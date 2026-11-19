@@ -218,7 +218,13 @@ class PowerGroundNetsTest {
         "2C",
         // Auto-generated EDA net names
         "Net-(U7-VI)",
-        "Net-(R1-Pad2)"
+        "Net-(R1-Pad2)",
+        // Signal/Sense/Status control nets with power prefixes
+        "/BATT_DETECT",
+        "/PWRON_DET",
+        "BATT_MONITOR",
+        "BATT_SENSE",
+        "VIN_UVLO"
       })
   @DisplayName("Non-power and non-ground nets are rejected by both classifiers")
   void testNonPowerNonGroundNets(String netName) {

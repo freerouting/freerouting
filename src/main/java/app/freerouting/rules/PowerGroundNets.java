@@ -31,7 +31,8 @@ public final class PowerGroundNets {
   private static final Pattern POWER_NET_EXCLUDE_PATTERN =
       Pattern.compile(
           "(?i).*(?:PWR_FLAG|VSW|LINE|NEUT|V-[LN]|PRI_"
-              + "|_(?:EN|PG|GOOD|DET|SENSE|FAULT|UVLO|FB|STATUS|OK|ALERT|FLAG)$).*");
+              + "|_(?:EN|PG|GOOD|DET(?:ECT)?|SENS(?:E)?|MON(?:ITOR)?"
+              + "|FAULT|UVLO|FB|STATUS|OK|ALERT|FLAG)$).*");
 
   private static final Pattern POWER_NET_PATTERN =
       Pattern.compile(
