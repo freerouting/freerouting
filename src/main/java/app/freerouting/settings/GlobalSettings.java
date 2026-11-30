@@ -6,6 +6,7 @@ import app.freerouting.autoroute.BoardUpdateStrategy;
 import app.freerouting.autoroute.ItemSelectionStrategy;
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.io.FileFormat;
+import app.freerouting.io.kicad.KiCadAdjacentFiles;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.util.ReflectionUtil;
@@ -195,6 +196,31 @@ public class GlobalSettings implements Serializable {
    * are applied to the planes of the design.
    */
   public transient String initialKiCadBoardFile;
+
+  /**
+   * Takes the KiCad files named like the DSN design and lying next to it ({@code
+   * <boardname>.kicad_pro}, {@code .kicad_dru}, {@code .kicad_pcb}) for those that were not given
+   * with the -de command line argument. A file given with -de is never replaced.
+   */
+  public void useAdjacentKiCadFiles() {
+    for (Path file :
+        KiCadAdjacentFiles.notGiven(
+            initialInputFile,
+            initialKiCadDesignRulesFile,
+            initialKiCadProjectFile,
+            initialKiCadBoardFile)) {
+      String name = file.toString();
+      if (name.endsWith(".kicad_pro")) {
+        initialKiCadProjectFile = name;
+      } else if (name.endsWith(".kicad_dru")) {
+        initialKiCadDesignRulesFile = name;
+      } else {
+        initialKiCadBoardFile = name;
+      }
+      FRLogger.info(
+          "Using '" + file.getFileName() + "', found next to the design (not given with -de).");
+    }
+  }
 
   /**
    * The designSessionFilename field stores the optional Specctra session file (.ses) path provided
