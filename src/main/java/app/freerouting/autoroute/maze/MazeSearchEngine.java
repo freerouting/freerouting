@@ -375,6 +375,15 @@ public class MazeSearchEngine {
 
   /** Classifies the give-up cause when {@link #findConnection()} exhausts the expansion list. */
   FailureReason classifyExhaustedFailure() {
+    if (!this.ctrl.ripupAllowed
+        && this.obstacleRoomsBlockedByRipupDisabled > 0
+        && this.rippableRoomsAccepted == 0) {
+      return new FailureReason(
+          FailureReason.FailureType.RIPUP_DISALLOWED,
+          "Path blocked by existing traces or vias while rip-up is disabled for net #"
+              + ctrl.netNumber
+              + ".");
+    }
     if (this.viaExpansionAttempts > 0
         && this.viaExpansionSuccesses == 0
         && this.ctrl.layerCount > 1) {
@@ -385,18 +394,13 @@ public class MazeSearchEngine {
           "Via placement exhausted; no via could be placed at any attempted location (all"
               + " candidate via layers failed DRC or via-mask checks).");
     }
-    if (this.obstacleRoomsBlockedByRipupDisabled > 0 && this.rippableRoomsAccepted == 0) {
-      return new FailureReason(
-          FailureReason.FailureType.RIPUP_DISALLOWED,
-          "Path blocked by existing traces or vias while rip-up is disabled for net #"
-              + (ctrl.netNumber + "."));
-    }
     if (this.obstacleRoomsBlockedByProtectedOrFixed > 0 && this.rippableRoomsAccepted == 0) {
       return new FailureReason(
           FailureReason.FailureType.RIPUP_BLOCKED,
           "Path blocked by unrippable or protected obstacles (fixed items, keepouts, or"
               + " rip-up-protected nets) for net #"
-              + (ctrl.netNumber + "."));
+              + ctrl.netNumber
+              + ".");
     }
     return new FailureReason(
         FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED,

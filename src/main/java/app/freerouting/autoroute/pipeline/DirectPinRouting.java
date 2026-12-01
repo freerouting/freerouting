@@ -150,7 +150,7 @@ final class DirectPinRouting {
             AutorouteAttemptState.FAILED,
             "Neck width is not narrower than the class width.",
             new FailureReason(
-                FailureReason.FailureType.INITIALIZATION_FAILED,
+                FailureReason.FailureType.TRACE_WIDTH_TOO_WIDE,
                 "Neck width is not narrower than the net class trace width."));
       }
       int compensation = control.compensatedTraceHalfWidth[layer] - control.traceHalfWidth[layer];

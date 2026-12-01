@@ -3,6 +3,7 @@ package app.freerouting.autoroute.maze;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.autoroute.FailureReason;
 import app.freerouting.board.facade.RoutingBoard;
@@ -43,11 +44,57 @@ class MazeSearchEngineFailureReasonTest {
   @Test
   void classifiesRipupDisallowed() throws IOException {
     MazeSearchEngine engine = createSearchEngine();
+    engine.ctrl.ripupAllowed = false;
     engine.obstacleRoomsBlockedByRipupDisabled = 3;
     engine.rippableRoomsAccepted = 0;
 
     FailureReason reason = engine.classifyExhaustedFailure();
     assertEquals(FailureReason.FailureType.RIPUP_DISALLOWED, reason.type());
+  }
+
+  @Test
+  void classifiesRipupDisallowedOverViaPlacementBlockedOnTwoLayerBoardWhenRipupDisabled()
+      throws IOException {
+    MazeSearchEngine engine = createSearchEngine();
+    assertTrue(engine.ctrl.layerCount > 1, "Fixture board must have at least 2 layers");
+    engine.ctrl.ripupAllowed = false;
+    engine.viaExpansionAttempts = 5;
+    engine.viaExpansionSuccesses = 0;
+    engine.obstacleRoomsBlockedByRipupDisabled = 2;
+    engine.rippableRoomsAccepted = 0;
+
+    FailureReason reason = engine.classifyExhaustedFailure();
+    assertEquals(FailureReason.FailureType.RIPUP_DISALLOWED, reason.type());
+  }
+
+  @Test
+  void classifiesViaPlacementBlockedWhenRipupDisabledAndNoObstacleRoomsBlockedByRipup()
+      throws IOException {
+    MazeSearchEngine engine = createSearchEngine();
+    assertTrue(engine.ctrl.layerCount > 1, "Fixture board must have at least 2 layers");
+    engine.ctrl.ripupAllowed = false;
+    engine.viaExpansionAttempts = 3;
+    engine.viaExpansionSuccesses = 0;
+    engine.obstacleRoomsBlockedByRipupDisabled = 0;
+    engine.rippableRoomsAccepted = 0;
+
+    FailureReason reason = engine.classifyExhaustedFailure();
+    assertEquals(FailureReason.FailureType.VIA_PLACEMENT_BLOCKED, reason.type());
+  }
+
+  @Test
+  void classifiesViaPlacementBlockedWhenRipupAllowedEvenIfRipupDisabledCounterNonZero()
+      throws IOException {
+    MazeSearchEngine engine = createSearchEngine();
+    assertTrue(engine.ctrl.layerCount > 1, "Fixture board must have at least 2 layers");
+    engine.ctrl.ripupAllowed = true;
+    engine.viaExpansionAttempts = 4;
+    engine.viaExpansionSuccesses = 0;
+    engine.obstacleRoomsBlockedByRipupDisabled = 1;
+    engine.rippableRoomsAccepted = 0;
+
+    FailureReason reason = engine.classifyExhaustedFailure();
+    assertEquals(FailureReason.FailureType.VIA_PLACEMENT_BLOCKED, reason.type());
   }
 
   @Test
