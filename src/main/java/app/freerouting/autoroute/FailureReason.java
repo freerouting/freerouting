@@ -1,6 +1,7 @@
 package app.freerouting.autoroute;
 
 import java.io.Serializable;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -12,11 +13,61 @@ import java.util.Objects;
  * <p>This record is immutable and short-lived: it is allocated only at give-up time (not per
  * expansion step) so it does not add GC pressure inside the maze search tight loop.
  */
-public record FailureReason(FailureType type, String description) implements Serializable {
-  /** Validates that {@code type} is non-null and normalizes null descriptions to empty string. */
+public record FailureReason(FailureType type, String description, FailureContext context)
+    implements Serializable {
+  /**
+   * Explicit {@code serialVersionUID = 0L} preserves binary compatibility with previously
+   * serialized 2-component {@code FailureReason} records in {@code .frb} files: Java record
+   * deserialization supplies {@code null} for the added {@code context} component, which the
+   * compact constructor normalizes to {@link FailureContext#EMPTY}.
+   */
+  private static final long serialVersionUID = 0L;
+
+  /**
+   * Validates that {@code type} is non-null, normalizes null descriptions to empty string, and
+   * normalizes null context to {@link FailureContext#EMPTY}.
+   */
   public FailureReason {
     Objects.requireNonNull(type, "type must not be null");
     description = (description != null) ? description : "";
+    context = (context != null) ? context : FailureContext.EMPTY;
+  }
+
+  /** Backward-compatible 2-argument constructor with an empty {@link FailureContext}. */
+  public FailureReason(FailureType type, String description) {
+    this(type, description, FailureContext.EMPTY);
+  }
+
+  /**
+   * Optional, immutable structured diagnostic parameters populated only at give-up time so callers
+   * (GUI, API, tests) can inspect machine-readable context without parsing English prose.
+   *
+   * @param netNumber Net number being routed when the failure occurred (nullable)
+   * @param layerIndex Relevant board layer index, e.g., an inactive destination layer (nullable)
+   * @param attemptedVias Number of via expansion attempts made before giving up (nullable)
+   * @param rejectedStartDoors Number of start-pin escape doors rejected for width/clearance
+   *     (nullable)
+   * @param blockedObstacles Number of obstacle rooms that blocked expansion (nullable)
+   */
+  public record FailureContext(
+      Integer netNumber,
+      Integer layerIndex,
+      Integer attemptedVias,
+      Integer rejectedStartDoors,
+      Integer blockedObstacles)
+      implements Serializable {
+
+    /** Shared empty context instance when no structured parameters are populated. */
+    public static final FailureContext EMPTY = new FailureContext(null, null, null, null, null);
+
+    /** Returns true if all structured context fields are null. */
+    public boolean isEmpty() {
+      return netNumber == null
+          && layerIndex == null
+          && attemptedVias == null
+          && rejectedStartDoors == null
+          && blockedObstacles == null;
+    }
   }
 
   /**
@@ -173,6 +224,16 @@ public record FailureReason(FailureType type, String description) implements Ser
      */
     public boolean isPermanentBoardOrRuleBlocker() {
       return this.permanentBoardOrRuleBlocker;
+    }
+
+    /** Returns the i18n resource bundle key for this failure type's localized display name. */
+    public String messageKey() {
+      return "failure_type_" + this.name().toLowerCase(Locale.ROOT);
+    }
+
+    /** Returns the i18n resource bundle key for this failure type's localized user guidance. */
+    public String guidanceKey() {
+      return "failure_guidance_" + this.name().toLowerCase(Locale.ROOT);
     }
   }
 }
