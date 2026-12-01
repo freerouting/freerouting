@@ -185,6 +185,11 @@ Below is a comprehensive list of command-line options available in Freerouting, 
 - **`-da`** (Deprecated)
   Legacy shorthand for `--usage_and_diagnostic_data.disable_analytics=true`. A warning is logged when it is used and it will be removed in a future release.
 
+- **`--cli.progress_format=[none|ndjson]`**
+  Selects the structured progress telemetry format emitted on stdout during headless CLI routing runs.
+  - `none` (default): Disabled; standard human-readable console/log output is unchanged.
+  - `ndjson`: Emits one single-line JSON object per routing pass or stage event (Newline-Delimited JSON), flushed immediately after each line. Each object includes `event`, `stage`, `pass`, `elapsed_seconds`, `message`, and—when available—`unrouted`, `clearance_violations`, `board_score`, and a structured `failures` summary (`total_nets`, `by_type`, `by_category`) from the board's routing failure log. Combine with `--logging.console.enabled=false` when piping stdout directly to a JSON line parser.
+
 - **`--logging.console.enabled=[true|false]`**
   Enables or disables console logging. Default is `true`.
 

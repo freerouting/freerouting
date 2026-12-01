@@ -142,6 +142,9 @@ public class GlobalSettings implements Serializable {
   @SerializedName("debug")
   public final transient DebugSettings debugSettings = new DebugSettings();
 
+  @SerializedName("cli")
+  public final transient CliApplicationSettings cliSettings = new CliApplicationSettings();
+
   private final transient String[] supportedLanguages = {
     "en", "de", "zh", "zh_TW", "hi", "es", "it", "fr", "ar", "bn", "ru", "pt", "pt_BR", "ja", "ko",
     "pl", "nl", "tr", "vi", "id", "uk", "cs", "hu", "th", "sv", "ro", "ca", "da", "el", "fi", "he",
@@ -671,6 +674,21 @@ public class GlobalSettings implements Serializable {
    */
   public Boolean setValue(String propertyName, String newValue) {
     try {
+      if ("cli.progress_format".equalsIgnoreCase(propertyName)) {
+        CliApplicationSettings.ProgressFormat parsed =
+            CliApplicationSettings.ProgressFormat.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'cli.progress_format'. Supported values: none, ndjson. Keeping '"
+                  + cliSettings.progressFormat.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        cliSettings.progressFormat = parsed;
+        return true;
+      }
       if (propertyName.startsWith("router.")) {
         String relative = propertyName.substring("router.".length());
         String canonical = LegacyRouterSettingsBridge.canonicalCliPath(relative);
