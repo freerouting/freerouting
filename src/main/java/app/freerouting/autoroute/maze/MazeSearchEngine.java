@@ -1,5 +1,6 @@
 package app.freerouting.autoroute.maze;
 
+import app.freerouting.autoroute.FailureReason;
 import app.freerouting.autoroute.ItemAutorouteInfo;
 import app.freerouting.autoroute.drill.DrillPage;
 import app.freerouting.autoroute.drill.ExpansionDrill;
@@ -19,6 +20,7 @@ import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.AngleRestriction;
+import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.searchtree.ShapeSearchTree;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.geometry.planar.FloatLine;
@@ -66,6 +68,13 @@ public class MazeSearchEngine {
   final Random randomGenerator = new Random();
 
   final MazeFanoutDiagnostics fanoutDiagnostics;
+
+  /**
+   * In a fanout search, the first drill into another net's plane whose via goes on to a signal
+   * layer the net may route on; see {@link #fanoutMayStopAt}.
+   */
+  private MazeListElement firstPlaneDrill;
+
   private final MazeExpansionEngine expansionEngine;
   private final MazeRipupResolver ripupResolver;
 
@@ -73,6 +82,40 @@ public class MazeSearchEngine {
   private ExpandableObject destinationDoor;
 
   private int sectionNoOfDestinationDoor;
+
+  /**
+   * When non-null, explains why {@link #findConnection()} returned null for this attempt. Populated
+   * only at give-up time; null on success. Per-instance (not shared) so it is safe in multithreaded
+   * routing; the optimizer/batch loop aggregates and deduplicates by net.
+   */
+  private FailureReason failureReason;
+
+  /** True when {@link #init} completed successfully for this instance. */
+  private boolean initialized;
+
+  /**
+   * Number of drill-layer via expansion attempts (one per {@code expandToOtherLayers} call) and
+   * number of via expansion elements accepted into the maze expansion list. Read at give-up time to
+   * distinguish {@link FailureReason.FailureType#VIA_PLACEMENT_BLOCKED} from a plain {@link
+   * FailureReason.FailureType#CLEARANCE_WALKED_EXHAUSTED}. Two int counters only — no allocation in
+   * the expansion hot loop.
+   */
+  int viaExpansionAttempts;
+
+  int viaExpansionSuccesses;
+
+  /**
+   * Primitive counters for obstacle-room rejections and acceptances during {@link
+   * #expandNextElement}. Read only at give-up time to distinguish {@link
+   * FailureReason.FailureType#RIPUP_DISALLOWED} and {@link FailureReason.FailureType#RIPUP_BLOCKED}
+   * from {@link FailureReason.FailureType#CLEARANCE_WALKED_EXHAUSTED} with zero hot-loop
+   * allocation.
+   */
+  int obstacleRoomsBlockedByRipupDisabled;
+
+  int obstacleRoomsBlockedByProtectedOrFixed;
+
+  int rippableRoomsAccepted;
 
   /** Creates a new instance of MazeSearchEngine. */
   MazeSearchEngine(AutorouteEngine autorouteEngine, AutorouteControl ctrl) {
@@ -133,6 +176,22 @@ public class MazeSearchEngine {
 
   /**
    * Initializes a new instance of MazeSearchEngine for searching a connection between startItems
+   * and destinationItems. Returns the instance even when initialisation failed; callers must check
+   * {@link #isInitialized()} and read {@link #getFailureReason()}. Use {@link #getInstance} for the
+   * legacy contract that returns null when initialisation failed.
+   */
+  public static MazeSearchEngine create(
+      Set<Item> startItems,
+      Set<Item> destinationItems,
+      AutorouteEngine autorouteDatabase,
+      AutorouteControl ctrl) {
+    MazeSearchEngine newInstance = new MazeSearchEngine(autorouteDatabase, ctrl);
+    newInstance.initialized = newInstance.init(startItems, destinationItems);
+    return newInstance;
+  }
+
+  /**
+   * Initializes a new instance of MazeSearchEngine for searching a connection between startItems
    * and destinationItems. Returns null, if the initialisation failed.
    */
   public static MazeSearchEngine getInstance(
@@ -140,14 +199,13 @@ public class MazeSearchEngine {
       Set<Item> destinationItems,
       AutorouteEngine autorouteDatabase,
       AutorouteControl ctrl) {
-    MazeSearchEngine newInstance = new MazeSearchEngine(autorouteDatabase, ctrl);
-    MazeSearchEngine result;
-    if (newInstance.init(startItems, destinationItems)) {
-      result = newInstance;
-    } else {
-      result = null;
-    }
-    return result;
+    MazeSearchEngine newInstance = create(startItems, destinationItems, autorouteDatabase, ctrl);
+    return newInstance.initialized ? newInstance : null;
+  }
+
+  /** Returns true, if {@link #init} completed successfully for this instance. */
+  public boolean isInitialized() {
+    return this.initialized;
   }
 
   /**
@@ -305,9 +363,53 @@ public class MazeSearchEngine {
       continue;
     }
     if (this.destinationDoor == null) {
+      // Exhausted the expansion list without reaching the destination; preserve any reason
+      // already recorded (e.g. TIME_LIMIT_EXCEEDED when a stop was requested).
+      if (this.failureReason == null) {
+        this.failureReason = classifyExhaustedFailure();
+      }
       return null;
     }
     return new Result(this.destinationDoor, this.sectionNoOfDestinationDoor);
+  }
+
+  /** Classifies the give-up cause when {@link #findConnection()} exhausts the expansion list. */
+  FailureReason classifyExhaustedFailure() {
+    if (this.viaExpansionAttempts > 0
+        && this.viaExpansionSuccesses == 0
+        && this.ctrl.layerCount > 1) {
+      // Vias were attempted during the search, but not a single via expansion element was ever
+      // accepted: the dominating cause is blocked via placement, not clearance walls.
+      return new FailureReason(
+          FailureReason.FailureType.VIA_PLACEMENT_BLOCKED,
+          "Via placement exhausted; no via could be placed at any attempted location (all"
+              + " candidate via layers failed DRC or via-mask checks).");
+    }
+    if (this.obstacleRoomsBlockedByRipupDisabled > 0 && this.rippableRoomsAccepted == 0) {
+      return new FailureReason(
+          FailureReason.FailureType.RIPUP_DISALLOWED,
+          "Path blocked by existing traces or vias while rip-up is disabled for net #"
+              + (ctrl.netNumber + "."));
+    }
+    if (this.obstacleRoomsBlockedByProtectedOrFixed > 0 && this.rippableRoomsAccepted == 0) {
+      return new FailureReason(
+          FailureReason.FailureType.RIPUP_BLOCKED,
+          "Path blocked by unrippable or protected obstacles (fixed items, keepouts, or"
+              + " rip-up-protected nets) for net #"
+              + (ctrl.netNumber + "."));
+    }
+    return new FailureReason(
+        FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED,
+        "Maze expansion list exhausted; no DRC-legal path to destination found for net #"
+            + ctrl.netNumber);
+  }
+
+  /**
+   * Returns the failure reason captured during {@link #findConnection()}, or null if the search
+   * succeeded. Callers should treat a null return as "no failure information available".
+   */
+  public FailureReason getFailureReason() {
+    return this.failureReason;
   }
 
   /**
@@ -324,6 +426,13 @@ public class MazeSearchEngine {
     boolean nextElementFound = false;
     while (!mazeExpansionList.isEmpty()) {
       if (this.autorouteEngine.isStopRequested()) {
+        // The routing thread requested a stop (time limit, user cancel, or global timeout).
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
+                "Maze expansion stopped by thread request; net #"
+                    + ctrl.netNumber
+                    + " did not reach destination");
         return false;
       }
 
@@ -347,6 +456,11 @@ public class MazeSearchEngine {
       }
     }
     if (!nextElementFound) {
+      if (ctrl.isFanout && firstPlaneDrill != null) {
+        // No drill to an active layer was found: the via through the plane is the escape.
+        this.destinationDoor = firstPlaneDrill.door;
+        this.sectionNoOfDestinationDoor = firstPlaneDrill.sectionNoOfDoor;
+      }
       return false;
     }
     currentDoorSection.backtrackDoor = listElement.backtrackDoor;
@@ -373,8 +487,12 @@ public class MazeSearchEngine {
         && listElement.backtrackDoor instanceof ExpansionDrill
         && fanoutMayStopAt(listElement)) {
       // algorithm completed after the first drill;
-      this.destinationDoor = listElement.door;
-      this.sectionNoOfDestinationDoor = listElement.sectionNoOfDoor;
+      MazeListElement end =
+          firstPlaneDrill != null && isFarFromFirstPlaneDrill(listElement)
+              ? firstPlaneDrill
+              : listElement;
+      this.destinationDoor = end.door;
+      this.sectionNoOfDestinationDoor = end.sectionNoOfDoor;
       return false;
     }
     if (ctrl.viasAllowed
@@ -398,8 +516,17 @@ public class MazeSearchEngine {
    * Whether a fanout search may end at the drill of {@code listElement}. The via is an escape only
    * if the net can use it: the drill leads to a layer the net may route on, or into the net's own
    * plane. Otherwise the search goes on from there instead of ending with a via the net cannot use:
-   * a drill to a signal layer the net may not use is dropped afterwards, and a drill into the plane
-   * of another net would leave a via that leads nowhere.
+   * a drill to a signal layer the net may not use is dropped afterwards, and a drill that ends in
+   * the plane of another net would leave a via that leads nowhere.
+   *
+   * <p>A drill into another net's plane whose via goes on to a signal layer the net may route on is
+   * an escape too, but it does not end the search at once: the first one is kept in {@link
+   * #firstPlaneDrill}, and the search goes on to a drill on the active layer, whose sorting value
+   * takes the way to the net's other items on that layer into account. When that drill lies farther
+   * than the fanout escape length from the first plane drill, or when there is none, the search
+   * ends at the plane drill instead.
+   *
+   * <p>The layers come from the drill and its sections, not from {@code listElement.nextRoom}.
    */
   private boolean fanoutMayStopAt(MazeListElement listElement) {
     ExpansionDrill drill = (ExpansionDrill) listElement.door;
@@ -414,6 +541,62 @@ public class MazeSearchEngine {
         new ItemSelectionFilter(ItemSelectionFilter.SelectableChoices.CONDUCTION);
     for (Item item : autorouteEngine.board.pickItems(drill.location, layer, filter)) {
       if (item.containsNet(ctrl.netNumber)) {
+        return true;
+      }
+    }
+    ExpansionDrill fromDrill = (ExpansionDrill) listElement.backtrackDoor;
+    int fromLayer = fromDrill.firstLayer + listElement.sectionNoOfBacktrackDoor;
+    if (firstPlaneDrill == null && everyViaThroughPlaneReachesAnActiveLayer(fromLayer, layer)) {
+      firstPlaneDrill = listElement;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the drill of {@code listElement} lies farther from the drill of {@link
+   * #firstPlaneDrill} than the fanout escape length ({@code fanout.max_escape_length_mm}, 4.5 mm by
+   * default).
+   */
+  private boolean isFarFromFirstPlaneDrill(MazeListElement listElement) {
+    if (listElement.door == firstPlaneDrill.door) {
+      return false;
+    }
+    double maxEscapeLengthUm =
+        ctrl.settings.fanout != null && ctrl.settings.fanout.maxEscapeLengthMm != null
+            ? ctrl.settings.fanout.maxEscapeLengthMm * 1000.0
+            : 3000.0;
+    double resolution = autorouteEngine.board.communication.getResolution(Unit.UM);
+    FloatPoint end = ((ExpansionDrill) listElement.door).location.toFloat();
+    FloatPoint plane = ((ExpansionDrill) firstPlaneDrill.door).location.toFloat();
+    return end.distance(plane) > maxEscapeLengthUm * resolution;
+  }
+
+  /**
+   * Whether a via from {@code fromLayer} to the plane layer {@code planeLayer} goes on to a signal
+   * layer the net may route on, other than {@code fromLayer}, whatever via of the rule is inserted
+   * for it. The inserter takes the first via of the rule that spans both layers and fits at the
+   * drill, so every such via must reach that layer: a blind or buried via that ends in the plane is
+   * no escape for a net that cannot use the plane.
+   */
+  private boolean everyViaThroughPlaneReachesAnActiveLayer(int fromLayer, int planeLayer) {
+    int low = Math.min(fromLayer, planeLayer);
+    int high = Math.max(fromLayer, planeLayer);
+    boolean spanningViaFound = false;
+    for (AutorouteControl.ViaMask via : ctrl.viaInfos) {
+      if (via.fromLayer > low || via.toLayer < high) {
+        continue;
+      }
+      spanningViaFound = true;
+      if (!viaReachesActiveLayer(via, fromLayer)) {
+        return false;
+      }
+    }
+    return spanningViaFound;
+  }
+
+  private boolean viaReachesActiveLayer(AutorouteControl.ViaMask via, int excludedLayer) {
+    for (int i = via.fromLayer; i <= via.toLayer; i++) {
+      if (i != excludedLayer && ctrl.layerActive[i]) {
         return true;
       }
     }
@@ -614,8 +797,14 @@ public class MazeSearchEngine {
           }
         }
         if (!roomRippable) {
+          if (!this.ctrl.ripupAllowed) {
+            this.obstacleRoomsBlockedByRipupDisabled++;
+          } else {
+            this.obstacleRoomsBlockedByProtectedOrFixed++;
+          }
           return true;
         }
+        this.rippableRoomsAccepted++;
       }
     }
 
@@ -1053,8 +1242,13 @@ public class MazeSearchEngine {
     }
     // process the destination items
     boolean destinationOk = false;
+    boolean anyInactiveDest = false;
     for (Item currentItem : destinationItems) {
       if (this.autorouteEngine.isStopRequested()) {
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
         return false;
       }
       ItemAutorouteInfo currentInfo = currentItem.getAutorouteInfo();
@@ -1074,6 +1268,7 @@ public class MazeSearchEngine {
           anyActive = true;
         } else {
           anyInactive = true;
+          anyInactiveDest = true;
         }
       }
       if (anyActive || !anyInactive) {
@@ -1089,6 +1284,20 @@ public class MazeSearchEngine {
     }
 
     if (!destinationOk) {
+      if (anyInactiveDest) {
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.LAYER_RESTRICTION_CONFLICT,
+                "All destination items lie on inactive routing layers for net #"
+                    + ctrl.netNumber
+                    + ".");
+      } else {
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.NO_VALID_DESTINATION_ITEMS,
+                "Destination set has no usable items on active layers; the maze has nothing to aim"
+                    + " at.");
+      }
       FRLogger.debug(
           "MazeSearchEngine.init: Failed - no valid destination items found"
               + " (dest set size: "
@@ -1102,6 +1311,10 @@ public class MazeSearchEngine {
     Collection<IncompleteFreeSpaceExpansionRoom> startRooms = new LinkedList<>();
     for (Item currentItem : startItems) {
       if (this.autorouteEngine.isStopRequested()) {
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
         return false;
       }
       ItemAutorouteInfo currentInfo = currentItem.getAutorouteInfo();
@@ -1129,6 +1342,10 @@ public class MazeSearchEngine {
 
     for (IncompleteFreeSpaceExpansionRoom currentRoom : startRooms) {
       if (this.autorouteEngine.isStopRequested()) {
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
         return false;
       }
       Collection<CompleteFreeSpaceExpansionRoom> currentCompletedRooms =
@@ -1141,10 +1358,16 @@ public class MazeSearchEngine {
     boolean startOk = false;
     int expansionDoorsFound = 0;
     int expansionDoorsDestination = 0;
+    int startDoorsSeen = 0;
+    int widthRejectedStartDoors = 0;
     for (CompleteFreeSpaceExpansionRoom currentRoom : completedStartRooms) {
       for (TargetItemExpansionDoor currentDoor : currentRoom.getTargetDoors()) {
         expansionDoorsFound++;
         if (this.autorouteEngine.isStopRequested()) {
+          this.failureReason =
+              new FailureReason(
+                  FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
+                  "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
           return false;
         }
         if (currentDoor.isDestinationDoor()) {
@@ -1154,8 +1377,10 @@ public class MazeSearchEngine {
         if (!currentDoor.isStartDoor()) {
           continue;
         }
+        startDoorsSeen++;
         TileShape safeConnectionShape = getWidthSafeTargetShape(currentDoor);
         if (safeConnectionShape == null || safeConnectionShape.isEmpty()) {
+          widthRejectedStartDoors++;
           continue;
         }
         FloatPoint currentCenter = safeConnectionShape.centreOfGravity();
@@ -1180,6 +1405,24 @@ public class MazeSearchEngine {
       }
     }
     if (!startOk) {
+      if (startDoorsSeen > 0 && widthRejectedStartDoors == startDoorsSeen) {
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.TRACE_WIDTH_TOO_WIDE,
+                "Configured trace width plus clearance is too wide for all "
+                    + startDoorsSeen
+                    + " start-pin escape door(s) on net #"
+                    + ctrl.netNumber
+                    + ".");
+      } else {
+        this.failureReason =
+            new FailureReason(
+                FailureReason.FailureType.START_PIN_ESCAPE_FAILED,
+                "Start items have no accessible expansion doors; the start pin cannot escape into"
+                    + " free space (ripupAllowed="
+                    + this.ctrl.ripupAllowed
+                    + ").");
+      }
       FRLogger.debug(
           "MazeSearchEngine.init: Failed - no accessible expansion doors found"
               + " (start items: "

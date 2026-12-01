@@ -159,6 +159,10 @@ public final class CliRunner {
       globalSettings.cliExitCode = 1;
       return false;
     }
+    // A board of KiCad 5 has no .kicad_pro: its minimum track width is in the .kicad_pcb.
+    if (globalSettings.initialKiCadProjectFile == null && routingJob.kicadProject != null) {
+      settingsMerger.addOrReplaceSources(new KiCadProjectSettings(routingJob.kicadProject));
+    }
 
     // Programmatic test overrides / API level settings
     if (globalSettings.routerSettings != null) {

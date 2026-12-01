@@ -483,7 +483,8 @@ public class RouterSettings implements Serializable, Cloneable {
       if (board.layerStructure.layers[i].isSignal) {
         currentPreferredDirectionIsHorizontal = !currentPreferredDirectionIsHorizontal;
       }
-      if (!board.layerStructure.layers[i].isSignal) {
+      boolean isInnerLayer = i > 0 && i < layerCount - 1;
+      if (!board.layerStructure.layers[i].isSignal && isInnerLayer) {
         layers[i].routable = false;
       } else if (layers[i].routable == null) {
         layers[i].routable = true;
@@ -866,6 +867,40 @@ public class RouterSettings implements Serializable, Cloneable {
       optimizer = new OptimizerSettings();
     }
     optimizer.enabled = value;
+  }
+
+  /** Returns the maximum number of optimizer passes, or null if not configured. */
+  public Integer getOptimizerMaxPasses() {
+    return optimizer != null ? optimizer.maxPasses : null;
+  }
+
+  /** Sets the maximum number of optimizer passes and fires a property change event. */
+  public void setOptimizerMaxPasses(Integer value) {
+    Integer oldValue = this.optimizer != null ? this.optimizer.maxPasses : null;
+    if (this.optimizer == null) {
+      this.optimizer = new OptimizerSettings();
+    }
+    this.optimizer.maxPasses = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("optimizer.maxPasses", oldValue, value);
+    }
+  }
+
+  /** Returns the optimizer patience preset, or null if not configured. */
+  public OptimizerPatience getOptimizerPatience() {
+    return optimizer != null ? optimizer.patience : null;
+  }
+
+  /** Sets the optimizer patience preset and fires a property change event. */
+  public void setOptimizerPatience(OptimizerPatience value) {
+    OptimizerPatience oldValue = this.optimizer != null ? this.optimizer.patience : null;
+    if (this.optimizer == null) {
+      this.optimizer = new OptimizerSettings();
+    }
+    this.optimizer.patience = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("optimizer.patience", oldValue, value);
+    }
   }
 
   /** Returns whether the fanout pre-pass should run. */
@@ -1273,6 +1308,10 @@ public class RouterSettings implements Serializable, Cloneable {
           "enabled", null, this.autorouter != null ? this.autorouter.enabled : null);
       pcs.firePropertyChange(
           "optimizer.enabled", null, this.optimizer != null ? this.optimizer.enabled : null);
+      pcs.firePropertyChange(
+          "optimizer.maxPasses", null, this.optimizer != null ? this.optimizer.maxPasses : null);
+      pcs.firePropertyChange(
+          "optimizer.patience", null, this.optimizer != null ? this.optimizer.patience : null);
       pcs.firePropertyChange(
           "fanout.enabled", null, this.fanout != null ? this.fanout.enabled : null);
     }
