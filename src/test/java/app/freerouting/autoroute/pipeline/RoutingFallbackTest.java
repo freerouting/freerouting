@@ -95,6 +95,18 @@ class RoutingFallbackTest {
   }
 
   @Test
+  void autoNeckDoesNotApplyWhenAutomaticNeckdownIsDisabled() {
+    RouterSettings settings = new DefaultSettings().getSettings();
+    List<RoutingFallback.Strategy> parsed = RoutingFallback.parse(settings, null);
+
+    settings.setAutomaticNeckdown(false);
+    assertTrue(
+        RoutingFallback.applicable(parsed, settings, true).stream()
+            .noneMatch(s -> "continue-auto-neck".equals(s.name)));
+    assertEquals(5, RoutingFallback.applicable(parsed, settings, true).size());
+  }
+
+  @Test
   void outcomeRanksFewerOpensThenFewerNewViolationsThenHigherScore() {
     RoutingFallback.Outcome worse = new RoutingFallback.Outcome("a", 2, 0, 0, 10, 0);
     RoutingFallback.Outcome better = new RoutingFallback.Outcome("b", 1, 0, 0, 1, 0);
