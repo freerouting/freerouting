@@ -121,7 +121,14 @@ class SerializedJdkTypesRegisteredTest extends RoutingFixtureTest {
         && !board.getItems().isEmpty()) {
       app.freerouting.board.model.items.Item sampleItem = board.getItems().iterator().next();
       rb.failureLog.recordFailure(
-          sampleItem, 1, app.freerouting.autoroute.AutorouteAttemptState.FAILED, "test failure");
+          sampleItem,
+          1,
+          app.freerouting.autoroute.AutorouteAttemptState.FAILED,
+          "test failure",
+          new app.freerouting.autoroute.FailureReason(
+              app.freerouting.autoroute.FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED,
+              "test failure"),
+          "test_net");
     }
 
     assertNotNull(board.getHash(), "Trace-profile snapshot must serialize on the JVM");
