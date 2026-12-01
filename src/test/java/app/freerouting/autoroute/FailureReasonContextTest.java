@@ -45,14 +45,14 @@ class FailureReasonContextTest {
             FailureReason.FailureType.VIA_PLACEMENT_BLOCKED, "Via blocked on net #42", ctx);
 
     ByteArrayOutputStream baos = new ByteArrayOutputStream();
-    try (ObjectOutputStream oos = new ObjectOutputStream(baos)) {
-      oos.writeObject(original);
+    try (ObjectOutputStream outputStream = new ObjectOutputStream(baos)) {
+      outputStream.writeObject(original);
     }
 
     FailureReason restored;
-    try (ObjectInputStream ois =
+    try (ObjectInputStream inputStream =
         new ObjectInputStream(new ByteArrayInputStream(baos.toByteArray()))) {
-      restored = (FailureReason) ois.readObject();
+      restored = (FailureReason) inputStream.readObject();
     }
 
     assertEquals(original, restored);
