@@ -234,7 +234,7 @@ public class GlobalSettings implements Serializable {
         board = name;
       }
     }
-    String argument =
+    List<String> files =
         Stream.of(
                 initialInputFile,
                 designSessionFilename,
@@ -243,18 +243,28 @@ public class GlobalSettings implements Serializable {
                 designRules,
                 board)
             .filter(Objects::nonNull)
-            .collect(Collectors.joining("+"));
-    if (argument.chars().anyMatch(Character::isWhitespace)) {
-      argument = "\"" + argument + "\"";
+            .toList();
+    boolean hasPlus = files.stream().anyMatch(f -> f.indexOf('+') >= 0);
+    String argument;
+    if (hasPlus) {
+      argument =
+          files.stream()
+              .map(f -> f.chars().anyMatch(Character::isWhitespace) ? "\"" + f + "\"" : f)
+              .collect(Collectors.joining(" "));
+    } else {
+      argument = String.join("+", files);
+      if (argument.chars().anyMatch(Character::isWhitespace)) {
+        argument = "\"" + argument + "\"";
+      }
     }
     FRLogger.warn(
         String.join(", ", names)
             + (names.size() == 1 ? " lies" : " lie")
             + " next to the design but "
             + (names.size() == 1 ? "is" : "are")
-            + " not loaded, because only the files given with -de are read. The KiCad DRC checks"
-            + " the rules that the DSN file does not carry (minimum track width, custom rules, zone"
-            + " fills), so the routed board may fail it. To use them, run with: -de "
+            + " not loaded, because these KiCad files are only read when given with -de. The KiCad"
+            + " DRC checks the rules that the DSN file does not carry (minimum track width, custom"
+            + " rules, zone fills), so the routed board may fail it. To use them, run with: -de "
             + argument);
     return argument;
   }

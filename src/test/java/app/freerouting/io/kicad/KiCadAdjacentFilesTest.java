@@ -128,4 +128,35 @@ class KiCadAdjacentFilesTest {
 
     assertEquals(List.of(project), KiCadAdjacentFiles.notGiven(design, null, null, null));
   }
+
+  @Test
+  void pathsContainingPlusUseSpaceSeparatedArguments() throws Exception {
+    Path folder = Files.createDirectory(dir.resolve("rev1+rev2"));
+    String design = Files.writeString(folder.resolve("board.dsn"), "(pcb board)").toString();
+    Path project = Files.writeString(folder.resolve("board.kicad_pro"), "{}");
+
+    GlobalSettings settings = new GlobalSettings();
+    settings.initialInputFile = design;
+
+    String argument = settings.warnAboutAdjacentKiCadFiles();
+    assertEquals(design + " " + project, argument);
+
+    // Verify the space-separated suggestion round-trips cleanly through CLI parsing
+    GlobalSettings parsed = new GlobalSettings();
+    parsed.applyCommandLineArguments(new String[] {"-de", design, project.toString()});
+    assertEquals(design, parsed.initialInputFile);
+    assertEquals(project.toString(), parsed.initialKiCadProjectFile);
+  }
+
+  @Test
+  void pathsContainingPlusAndSpaceQuoteEachToken() throws Exception {
+    Path folder = Files.createDirectory(dir.resolve("my rev1+rev2"));
+    String design = Files.writeString(folder.resolve("board.dsn"), "(pcb board)").toString();
+    Path project = Files.writeString(folder.resolve("board.kicad_pro"), "{}");
+
+    GlobalSettings settings = new GlobalSettings();
+    settings.initialInputFile = design;
+
+    assertEquals("\"" + design + "\" \"" + project + "\"", settings.warnAboutAdjacentKiCadFiles());
+  }
 }
