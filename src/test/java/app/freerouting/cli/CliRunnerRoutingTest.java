@@ -13,6 +13,7 @@ import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.ApiSettings;
 import app.freerouting.settings.sources.CliSettings;
 import app.freerouting.settings.sources.DefaultSettings;
+import app.freerouting.util.RuntimeTelemetryProvider;
 import app.freerouting.util.gson.GsonProvider;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -278,15 +279,20 @@ class CliRunnerRoutingTest {
     RoutingResultManifest manifest =
         GsonProvider.GSON.fromJson(Files.readString(manifestFile), RoutingResultManifest.class);
     assertNotNull(manifest.resourceUsage, "Manifest resourceUsage should not be null");
-    assertTrue(
-        manifest.resourceUsage.cpuTimeUsed > 0.0f,
-        "Manifest resourceUsage.cpuTimeUsed should be > 0 after routing");
+    RuntimeTelemetryProvider telemetry = RuntimeTelemetryProvider.get();
+    if (telemetry.currentThreadCpuNanos() >= 0L) {
+      assertTrue(
+          manifest.resourceUsage.cpuTimeUsed > 0.0f,
+          "Manifest resourceUsage.cpuTimeUsed should be > 0 after routing");
+    }
     assertTrue(
         manifest.resourceUsage.peakMemoryUsed > 0.0f,
         "Manifest resourceUsage.peakMemoryUsed should be > 0 after routing");
-    assertTrue(
-        manifest.resourceUsage.maxMemoryUsed > 0.0f,
-        "Manifest resourceUsage.maxMemoryUsed should be > 0 after routing");
+    if (telemetry.currentThreadAllocatedBytes() >= 0L) {
+      assertTrue(
+          manifest.resourceUsage.maxMemoryUsed > 0.0f,
+          "Manifest resourceUsage.maxMemoryUsed should be > 0 after routing");
+    }
     assertNotNull(manifest.phases.autorouter.peakHeapMb);
     assertTrue(
         manifest.phases.autorouter.peakHeapMb > 0.0f,

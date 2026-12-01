@@ -234,9 +234,9 @@ public final class FreeroutingHeadlessEngine {
     job.thread = thread;
     job.state = RoutingJobState.RUNNING;
 
+    RoutingJobResourceSampler resourceSampler = RoutingJobResourceSampler.forCurrentThread(job);
     RoutingPipeline pipeline = RoutingPipeline.createForHeadless(job);
 
-    RoutingJobResourceSampler resourceSampler = RoutingJobResourceSampler.forCurrentThread(job);
     pipeline.addTaskStateChangedEventListener(event -> resourceSampler.sample());
     pipeline.addBoardUpdatedEventListener(
         BoardUpdatedEventListener.ignoringStatistics(event -> resourceSampler.sample()));
