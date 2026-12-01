@@ -53,14 +53,14 @@ class RoutingBoardSerializationTest {
     assertEquals(reason, board.failureLog.getNetFailureReasons().get("NET_1"));
 
     ByteArrayOutputStream bytesOut = new ByteArrayOutputStream();
-    try (ObjectOutputStream objectOut = new ObjectOutputStream(bytesOut)) {
-      objectOut.writeObject(board);
+    try (ObjectOutputStream outputStream = new ObjectOutputStream(bytesOut)) {
+      outputStream.writeObject(board);
     }
 
     RoutingBoard deserialized;
-    try (ObjectInputStream objectIn =
+    try (ObjectInputStream inputStream =
         new ObjectInputStream(new ByteArrayInputStream(bytesOut.toByteArray()))) {
-      deserialized = (RoutingBoard) objectIn.readObject();
+      deserialized = (RoutingBoard) inputStream.readObject();
     }
 
     assertNotNull(deserialized.failureLog, "failureLog must be re-initialized on deserialization");
