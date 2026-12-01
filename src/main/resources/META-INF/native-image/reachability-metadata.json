@@ -69,6 +69,10 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.autoroute.FailureReason$FailureContext",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.autoroute.FailureReason$FailureType",
       "serializable": true
     },
