@@ -1,11 +1,13 @@
 package app.freerouting.core.facade;
 
+import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.pipeline.BatchOptimizer;
 import app.freerouting.autoroute.pipeline.RoutingPipeline;
 import app.freerouting.board.actions.ItemIdGenerator;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.RoutingStage;
 import app.freerouting.core.scoring.BoardStatistics;
@@ -234,6 +236,28 @@ public final class FreeroutingHeadlessEngine {
 
     RoutingPipeline pipeline = RoutingPipeline.createForHeadless(job);
 
+    RoutingJobResourceSampler resourceSampler = RoutingJobResourceSampler.forCurrentThread(job);
+    pipeline.addTaskStateChangedEventListener(event -> resourceSampler.sample());
+    pipeline.addBoardUpdatedEventListener(
+        BoardUpdatedEventListener.ignoringStatistics(event -> resourceSampler.sample()));
+    pipeline.addStageListener(
+        new RoutingPipeline.StageListener() {
+          @Override
+          public void afterRouting(BatchAutorouter autorouter) {
+            resourceSampler.sample();
+          }
+
+          @Override
+          public void beforeOptimization(BatchOptimizer optimizer) {
+            resourceSampler.sample();
+          }
+
+          @Override
+          public void afterOptimization(BatchOptimizer optimizer) {
+            resourceSampler.sample();
+          }
+        });
+
     if (progressListener != null) {
       pipeline.addTaskStateChangedEventListener(
           event -> {
@@ -313,6 +337,8 @@ public final class FreeroutingHeadlessEngine {
       return HeadlessRoutingResult.failure(
           "Routing pipeline execution failed: " + e.getMessage(),
           System.currentTimeMillis() - startTime);
+    } finally {
+      resourceSampler.sample();
     }
 
     // Refresh board reference in case autorouter or optimizer restored a candidate snapshot

@@ -7,13 +7,12 @@ import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.pipeline.BatchOptimizer;
 import app.freerouting.autoroute.pipeline.RoutingPipeline;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.StoppableThread;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.util.TextManager;
-import com.sun.management.ThreadMXBean;
-import java.lang.management.ManagementFactory;
 import java.time.Instant;
 
 /** Runs a stoppable routing action on behalf of the job scheduler. */
@@ -51,6 +50,8 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
         job.timeoutAt = job.startedAt.plusSeconds(timeout);
       }
 
+      RoutingJobResourceSampler resourceSampler = RoutingJobResourceSampler.forCurrentThread(job);
+
       // Start a new thread that will monitor the job thread
       Thread monitorThread =
           new Thread(
@@ -72,7 +73,7 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
                   if (job.state == RoutingJobState.RUNNING
                       || job.state == RoutingJobState.STOPPING) {
                     // Get the CPU time and memory usage of the job thread
-                    this.monitorCpuAndMemoryUsage(job);
+                    resourceSampler.sample();
 
                     // Check for timeout
                     if (job.timeoutAt != null && !Instant.now().isBefore(job.timeoutAt)) {
@@ -170,6 +171,7 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
                 completionStatus = job.isCancelledByUser() ? "cancelled:" : "interrupted:";
               }
 
+              resourceSampler.sample();
               job.logInfo(
                   String.format(
                       java.util.Locale.US,
@@ -195,10 +197,15 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
 
             @Override
             public void afterOptimization(BatchOptimizer optimizer) {
+              resourceSampler.sample();
               FRAnalytics.routeOptimizerFinished();
             }
           });
-      pipeline.run();
+      try {
+        pipeline.run();
+      } finally {
+        resourceSampler.sample();
+      }
       boolean outputReady = RoutingJobOutputWriter.write(job);
 
       boolean fanoutTimedOut = pipeline.getAutorouter().isFanoutTimedOut();
@@ -286,57 +293,6 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
         }
       }
       job.logError("Job '" + job.shortName + "' terminated due to an error: " + t.getMessage(), t);
-    }
-  }
-
-  private void monitorCpuAndMemoryUsage(RoutingJob job) {
-    try {
-      // Get the ThreadMXBean instance and cast it to com.sun.management.ThreadMXBean
-      ThreadMXBean threadManagementBean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-
-      // Get all live thread IDs
-      long[] threadIds = threadManagementBean.getAllThreadIds();
-
-      // Iterate through the thread IDs and get memory usage
-      for (long threadId : threadIds) {
-        if (threadId == job.thread.threadId()) {
-          // CPU time and memory usage
-          float cpuTime =
-              threadManagementBean.getThreadCpuTime(threadId) / 1000.0f / 1000.0f / 1000.0f;
-
-          // Enable thread memory allocation measurement
-          threadManagementBean.setThreadAllocatedMemoryEnabled(true);
-
-          // Get the thread's allocated memory in bytes
-          long allocatedMemory = threadManagementBean.getThreadAllocatedBytes(threadId);
-          float allocatedMemoryMb = allocatedMemory / (1024.0f * 1024.0f);
-
-          // Update the job's resource usage
-          // Fix: Use assignment instead of accumulation for total time, as
-          // getThreadCpuTime returns cumulative time
-          // Note: This only tracks the main thread. Worker threads add their stats
-          // separately.
-          job.resourceUsage.cpuTimeUsed = cpuTime;
-          // Fix: maxMemoryUsed represents total allocated bytes here, so we accumulate if
-          // we track partials,
-          // but here it tracks the monotonically increasing allocation of the main
-          // thread.
-          job.resourceUsage.maxMemoryUsed = allocatedMemoryMb;
-        }
-      }
-
-      // Track peak heap memory usage across all threads
-      java.lang.management.MemoryMXBean memoryManagementBean = ManagementFactory.getMemoryMXBean();
-      long heapUsed = memoryManagementBean.getHeapMemoryUsage().getUsed();
-      float heapUsedMb = heapUsed / (1024.0f * 1024.0f);
-
-      // Update peak memory if current usage is higher
-      if (heapUsedMb > job.resourceUsage.peakMemoryUsed) {
-        job.resourceUsage.peakMemoryUsed = heapUsedMb;
-      }
-    } catch (Throwable t) {
-      // java.management or jdk.management module may not be available in minimal JRE builds;
-      // resource usage stats will remain at their current values.
     }
   }
 
