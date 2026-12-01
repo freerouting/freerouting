@@ -799,12 +799,12 @@ public class GuiBoardManager extends HeadlessBoardManager implements WorkspaceCo
 
   /** GUI workspace member. */
   public void fixSelectedItems() {
-    legacyEditActions.fixSelectedItems();
+    interactionController.fixSelectedItems();
   }
 
   /** GUI workspace member. */
   public void unfixSelectedItems() {
-    legacyEditActions.unfixSelectedItems();
+    interactionController.unfixSelectedItems();
   }
 
   /** GUI workspace member. */

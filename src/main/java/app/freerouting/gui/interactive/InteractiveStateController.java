@@ -206,6 +206,20 @@ public final class InteractiveStateController implements EditorStateController {
   }
 
   @Override
+  public void fixSelectedItems() {
+    if (currentState instanceof InspectedItemState inspectedState) {
+      inspectedState.fixItems();
+    }
+  }
+
+  @Override
+  public void unfixSelectedItems() {
+    if (currentState instanceof InspectedItemState inspectedState) {
+      inspectedState.unfixItems();
+    }
+  }
+
+  @Override
   public void filterSelection() {
     if (currentState instanceof InspectedItemState inspectedState) {
       setState(inspectedState.filter());

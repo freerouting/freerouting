@@ -2,6 +2,7 @@ package app.freerouting.gui.interactive;
 
 import app.freerouting.board.model.items.Connectable;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.gui.rendering.BoardRenderer;
 import app.freerouting.gui.windows.board.WindowObjectInfo;
@@ -61,15 +62,35 @@ public final class InspectedItemState extends InteractiveState {
 
     switch (keyChar) {
       case 'e' -> result = this.extentToWholeConnections();
+      case 'f' -> this.fixItems();
       case 'i' -> result = this.info();
       case 'n' -> this.extentToWholeNets();
       case 'r' -> result = ZoomRegionState.getInstance(hdlg.getCurrentMousePosition(), this, hdlg);
       case 's' -> result = this.extentToWholeConnectedSets();
+      case 'u' -> this.unfixItems();
       case 'v' -> this.toggleClearanceViolations();
       case 'w' -> this.hdlg.zoomSelection();
       default -> result = super.keyTyped(keyChar);
     }
     return result;
+  }
+
+  /** Fixes all items in this selected set. */
+  public void fixItems() {
+    for (Item currItem : itemList) {
+      if (currItem.getFixedState().ordinal() < FixedState.USER_FIXED.ordinal()) {
+        currItem.setFixedState(FixedState.USER_FIXED);
+      }
+    }
+    hdlg.repaint();
+  }
+
+  /** Unfixes all items in this selected set. */
+  public void unfixItems() {
+    for (Item currItem : itemList) {
+      currItem.unfix();
+    }
+    hdlg.repaint();
   }
 
   /** Select also all items belonging to any net of the current selected items. */
