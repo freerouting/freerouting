@@ -268,6 +268,10 @@ public class AutorouteControllerV1 extends BaseController {
             stats.connections != null ? stats.connections.incompleteCount : 0;
         responsePayload.clearanceViolations =
             stats.clearanceViolations != null ? stats.clearanceViolations.totalCount : 0;
+        if (stats.unroutedNetFailures != null && !stats.unroutedNetFailures.isEmpty()) {
+          responsePayload.unroutedNetFailures =
+              new java.util.ArrayList<>(stats.unroutedNetFailures);
+        }
         if (job.routerSettings != null && job.routerSettings.scoring != null) {
           responsePayload.normalizedScore = stats.getRouterScore(job.routerSettings);
           responsePayload.optimizerScore = stats.getOptimizerScore(job.routerSettings);

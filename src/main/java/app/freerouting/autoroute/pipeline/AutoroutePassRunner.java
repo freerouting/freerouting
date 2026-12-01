@@ -236,10 +236,16 @@ final class AutoroutePassRunner {
           }
 
           if (autorouterResult.state == AutorouteAttemptState.ROUTED) {
+            if (router.board.failureLog != null) {
+              router.board.failureLog.recordSuccess(currentItem, netName(currentNetNo));
+            }
             ++routed;
           } else if ((autorouterResult.state == AutorouteAttemptState.ALREADY_CONNECTED)
               || (autorouterResult.state == AutorouteAttemptState.NO_UNCONNECTED_NETS)
               || (autorouterResult.state == AutorouteAttemptState.CONNECTED_TO_PLANE)) {
+            if (router.board.failureLog != null) {
+              router.board.failureLog.recordSuccess(currentItem, netName(currentNetNo));
+            }
             ++skipped;
           } else {
             Net net = router.board.rules.nets.get(currentItem.getNetNumber(i));
@@ -593,10 +599,12 @@ final class AutoroutePassRunner {
                     + netName(keptFromNet)
                     + "' is now kept away from it.";
               }
-              case RETIRED ->
-                  "failed again while '"
-                      + netName(keptFromNet)
-                      + "' was kept away; the pair is released.";
+              case RETIRED -> {
+                recordMaxRipupDepthFailure(netNo, keptFromNet, incompleteNets);
+                yield "failed again while '"
+                    + netName(keptFromNet)
+                    + "' was kept away; the pair is released.";
+              }
               case NONE -> "failed without ripping '" + netName(keptFromNet) + "'.";
             };
         logDebug(passNo, "net '" + netName(netNo) + "' " + message);
@@ -604,6 +612,38 @@ final class AutoroutePassRunner {
     }
     if (itemsRemovedByFlip > 0) {
       routerCounters.incompleteCount = router.calculateIncompleteCount(router.board);
+    }
+  }
+
+  /**
+   * Records {@link FailureReason.FailureType#MAX_RIPUP_DEPTH_REACHED} when the anti-oscillation
+   * {@link RipupMemory} retires a cyclic conflict pair after exhausting retries in both directions.
+   */
+  private void recordMaxRipupDepthFailure(int netNo, int keptFromNet, Set<Integer> incompleteNets) {
+    if (router.board.failureLog == null) {
+      return;
+    }
+    String netName = netName(netNo);
+    String keptFromName = netName(keptFromNet);
+    router.board.failureLog.recordNetFailure(
+        netName,
+        new FailureReason(
+            FailureReason.FailureType.MAX_RIPUP_DEPTH_REACHED,
+            "Cyclic rip-up conflict with net '"
+                + keptFromName
+                + "' exhausted anti-oscillation retry depth ("
+                + RipupMemory.MAX_FAILURES_WHILE_KEPT_AWAY
+                + " failed passes in each direction)."));
+    if (incompleteNets.contains(keptFromNet)) {
+      router.board.failureLog.recordNetFailure(
+          keptFromName,
+          new FailureReason(
+              FailureReason.FailureType.MAX_RIPUP_DEPTH_REACHED,
+              "Cyclic rip-up conflict with net '"
+                  + netName
+                  + "' exhausted anti-oscillation retry depth ("
+                  + RipupMemory.MAX_FAILURES_WHILE_KEPT_AWAY
+                  + " failed passes in each direction)."));
     }
   }
 

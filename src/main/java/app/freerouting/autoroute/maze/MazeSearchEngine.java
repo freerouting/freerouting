@@ -375,6 +375,17 @@ public class MazeSearchEngine {
 
   /** Classifies the give-up cause when {@link #findConnection()} exhausts the expansion list. */
   FailureReason classifyExhaustedFailure() {
+    if (!this.ctrl.ripupAllowed
+        && this.obstacleRoomsBlockedByRipupDisabled > 0
+        && this.rippableRoomsAccepted == 0) {
+      return new FailureReason(
+          FailureReason.FailureType.RIPUP_DISALLOWED,
+          "Path blocked by existing traces or vias while rip-up is disabled for net #"
+              + ctrl.netNumber
+              + ".",
+          new FailureReason.FailureContext(
+              ctrl.netNumber, null, null, null, this.obstacleRoomsBlockedByRipupDisabled));
+    }
     if (this.viaExpansionAttempts > 0
         && this.viaExpansionSuccesses == 0
         && this.ctrl.layerCount > 1) {
@@ -383,25 +394,30 @@ public class MazeSearchEngine {
       return new FailureReason(
           FailureReason.FailureType.VIA_PLACEMENT_BLOCKED,
           "Via placement exhausted; no via could be placed at any attempted location (all"
-              + " candidate via layers failed DRC or via-mask checks).");
-    }
-    if (this.obstacleRoomsBlockedByRipupDisabled > 0 && this.rippableRoomsAccepted == 0) {
-      return new FailureReason(
-          FailureReason.FailureType.RIPUP_DISALLOWED,
-          "Path blocked by existing traces or vias while rip-up is disabled for net #"
-              + (ctrl.netNumber + "."));
+              + " candidate via layers failed DRC or via-mask checks).",
+          new FailureReason.FailureContext(
+              ctrl.netNumber, null, this.viaExpansionAttempts, null, null));
     }
     if (this.obstacleRoomsBlockedByProtectedOrFixed > 0 && this.rippableRoomsAccepted == 0) {
       return new FailureReason(
           FailureReason.FailureType.RIPUP_BLOCKED,
           "Path blocked by unrippable or protected obstacles (fixed items, keepouts, or"
               + " rip-up-protected nets) for net #"
-              + (ctrl.netNumber + "."));
+              + ctrl.netNumber
+              + ".",
+          new FailureReason.FailureContext(
+              ctrl.netNumber, null, null, null, this.obstacleRoomsBlockedByProtectedOrFixed));
     }
     return new FailureReason(
         FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED,
         "Maze expansion list exhausted; no DRC-legal path to destination found for net #"
-            + ctrl.netNumber);
+            + ctrl.netNumber,
+        new FailureReason.FailureContext(
+            ctrl.netNumber,
+            null,
+            this.viaExpansionAttempts > 0 ? this.viaExpansionAttempts : null,
+            null,
+            null));
   }
 
   /**
@@ -432,7 +448,8 @@ public class MazeSearchEngine {
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
                 "Maze expansion stopped by thread request; net #"
                     + ctrl.netNumber
-                    + " did not reach destination");
+                    + " did not reach destination",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
 
@@ -1243,12 +1260,14 @@ public class MazeSearchEngine {
     // process the destination items
     boolean destinationOk = false;
     boolean anyInactiveDest = false;
+    int firstInactiveDestLayer = -1;
     for (Item currentItem : destinationItems) {
       if (this.autorouteEngine.isStopRequested()) {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
       ItemAutorouteInfo currentInfo = currentItem.getAutorouteInfo();
@@ -1269,6 +1288,9 @@ public class MazeSearchEngine {
         } else {
           anyInactive = true;
           anyInactiveDest = true;
+          if (firstInactiveDestLayer < 0) {
+            firstInactiveDestLayer = shapeLayer;
+          }
         }
       }
       if (anyActive || !anyInactive) {
@@ -1290,13 +1312,20 @@ public class MazeSearchEngine {
                 FailureReason.FailureType.LAYER_RESTRICTION_CONFLICT,
                 "All destination items lie on inactive routing layers for net #"
                     + ctrl.netNumber
-                    + ".");
+                    + ".",
+                new FailureReason.FailureContext(
+                    ctrl.netNumber,
+                    firstInactiveDestLayer >= 0 ? firstInactiveDestLayer : null,
+                    null,
+                    null,
+                    null));
       } else {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.NO_VALID_DESTINATION_ITEMS,
                 "Destination set has no usable items on active layers; the maze has nothing to aim"
-                    + " at.");
+                    + " at.",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
       }
       FRLogger.debug(
           "MazeSearchEngine.init: Failed - no valid destination items found"
@@ -1314,7 +1343,8 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
       ItemAutorouteInfo currentInfo = currentItem.getAutorouteInfo();
@@ -1345,7 +1375,8 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
       Collection<CompleteFreeSpaceExpansionRoom> currentCompletedRooms =
@@ -1367,7 +1398,8 @@ public class MazeSearchEngine {
           this.failureReason =
               new FailureReason(
                   FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                  "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
+                  "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                  new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
           return false;
         }
         if (currentDoor.isDestinationDoor()) {
@@ -1413,7 +1445,9 @@ public class MazeSearchEngine {
                     + startDoorsSeen
                     + " start-pin escape door(s) on net #"
                     + ctrl.netNumber
-                    + ".");
+                    + ".",
+                new FailureReason.FailureContext(
+                    ctrl.netNumber, null, null, widthRejectedStartDoors, null));
       } else {
         this.failureReason =
             new FailureReason(
@@ -1421,7 +1455,13 @@ public class MazeSearchEngine {
                 "Start items have no accessible expansion doors; the start pin cannot escape into"
                     + " free space (ripupAllowed="
                     + this.ctrl.ripupAllowed
-                    + ").");
+                    + ").",
+                new FailureReason.FailureContext(
+                    ctrl.netNumber,
+                    null,
+                    null,
+                    widthRejectedStartDoors > 0 ? widthRejectedStartDoors : null,
+                    null));
       }
       FRLogger.debug(
           "MazeSearchEngine.init: Failed - no accessible expansion doors found"

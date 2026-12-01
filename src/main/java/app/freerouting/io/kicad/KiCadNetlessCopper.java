@@ -1,4 +1,4 @@
-package app.freerouting.management;
+package app.freerouting.io.kicad;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
@@ -12,8 +12,6 @@ import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.PolygonShape;
-import app.freerouting.io.kicad.KiCadBoardDrawings;
-import app.freerouting.io.kicad.KiCadCopperGraphic;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,7 +33,7 @@ import java.util.TreeSet;
  * drawing: a filled rectangle that covers a pad touches it with its inside only, and its outline
  * would otherwise enclose the pad.
  */
-final class KiCadNetlessCopper {
+public final class KiCadNetlessCopper {
 
   /** The number of segments of a half circle around the end of a stroke. */
   private static final int CAP_SEGMENTS = 4;
@@ -43,9 +41,9 @@ final class KiCadNetlessCopper {
   private KiCadNetlessCopper() {}
 
   /** The counts of an insertion, for the log. */
-  record Result(int drawings, int areas, int connected, int skipped) {}
+  public record Result(int drawings, int areas, int connected, int skipped) {}
 
-  static Result insert(RoutingBoard board, KiCadBoardDrawings kicadBoard) {
+  public static Result insert(RoutingBoard board, KiCadBoardDrawings kicadBoard) {
     Communication communication = board.communication;
     int clearanceClass =
         board

@@ -1,35 +1,29 @@
 package app.freerouting.core.facade;
 
+import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.pipeline.BatchOptimizer;
 import app.freerouting.autoroute.pipeline.RoutingPipeline;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.RoutingStage;
 import app.freerouting.core.scoring.BoardStatistics;
-import app.freerouting.drc.ClearanceBaseline;
 import app.freerouting.drc.ClearanceViolation;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
-import app.freerouting.io.specctra.RulesReader;
 import app.freerouting.io.specctra.SesWriter;
 import app.freerouting.logger.FRLogger;
-import app.freerouting.rules.DifferentialPairDetector;
 import app.freerouting.settings.RouterSettings;
-import app.freerouting.settings.SettingsMerger;
-import app.freerouting.settings.sources.ApiSettings;
-import app.freerouting.settings.sources.DefaultSettings;
-import app.freerouting.settings.sources.DsnFileSettings;
-import app.freerouting.settings.sources.RulesFileSettings;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Single-entry, in-memory headless routing facade.
@@ -58,95 +52,170 @@ public final class FreeroutingHeadlessEngine {
 
     long startTime = System.currentTimeMillis();
 
-    if (request.cancellationToken().isCancelled()) {
+    if (request.cancellationToken().isCancelled()
+        && !request.cancellationToken().isSoftCancelled()) {
       return HeadlessRoutingResult.cancelled(null, null, System.currentTimeMillis() - startTime);
     }
 
-    // 1. Parse DSN into RoutingBoard (purely in-memory, no temporary files)
-    byte[] dsnBytes = request.dsnBytes();
-    BoardReadResult readResult = DsnReader.readBoard(dsnBytes, null, null, request.designName());
-
-    RoutingBoard board;
-    if (readResult instanceof BoardReadResult.Success s) {
-      board = (RoutingBoard) s.board();
-    } else if (readResult instanceof BoardReadResult.OutlineMissing o) {
-      board = (RoutingBoard) o.board();
-    } else if (readResult instanceof BoardReadResult.ParseError p) {
-      return HeadlessRoutingResult.failure(
-          "DSN parse error at '" + p.location() + "': " + p.detail(),
-          System.currentTimeMillis() - startTime);
-    } else if (readResult instanceof BoardReadResult.IoError io) {
-      return HeadlessRoutingResult.failure(
-          "DSN IO error: " + io.cause().getMessage(), System.currentTimeMillis() - startTime);
-    } else {
-      return HeadlessRoutingResult.failure(
-          "Unknown DSN board read result", System.currentTimeMillis() - startTime);
+    HeadlessRoutingSession session;
+    try {
+      session =
+          HeadlessRoutingSession.builder()
+              .designBytes(request.dsnBytes())
+              .designName(request.designName())
+              .rulesBytes(request.rulesBytes())
+              .rulesName(request.rulesName())
+              .sessionBytes(request.sessionBytes())
+              .sessionName(request.sessionName())
+              .kicadProjectBytes(request.kicadProjectBytes())
+              .kicadProjectName(request.kicadProjectName())
+              .kicadDesignRulesBytes(request.kicadDesignRulesBytes())
+              .kicadDesignRulesName(request.kicadDesignRulesName())
+              .kicadBoardBytes(request.kicadBoardBytes())
+              .kicadBoardName(request.kicadBoardName())
+              .settings(request.settings())
+              .routingScope(request.routingScope())
+              .prepare();
+    } catch (HeadlessRoutingSession.SessionSetupException e) {
+      return HeadlessRoutingResult.failure(e.getMessage(), System.currentTimeMillis() - startTime);
     }
 
-    if (board == null) {
-      return HeadlessRoutingResult.failure(
-          "DSN did not contain a valid board", System.currentTimeMillis() - startTime);
-    }
-
-    if (request.cancellationToken().isCancelled()) {
+    if (request.cancellationToken().isCancelled()
+        && !request.cancellationToken().isSoftCancelled()) {
       return HeadlessRoutingResult.cancelled(
-          board, new BoardStatistics(board, null, false), System.currentTimeMillis() - startTime);
+          session.board(),
+          new BoardStatistics(session.board(), null, false),
+          System.currentTimeMillis() - startTime);
     }
 
-    // 2. Resolve settings using SettingsMerger priority ladder and apply .rules to the board
-    SettingsMerger settingsMerger =
-        new SettingsMerger(
-            new DefaultSettings(),
-            new DsnFileSettings(new ByteArrayInputStream(dsnBytes), request.designName()));
+    return session.route(
+        request.cancellationToken(),
+        request.progressListener(),
+        request.checkpointListener(),
+        request.runDrc(),
+        request.computeSes());
+  }
 
-    byte[] rulesBytes = request.rulesBytes();
-    if (rulesBytes != null && rulesBytes.length > 0) {
-      String rulesName = request.rulesName() != null ? request.rulesName() : "rules.rules";
-      boolean rulesApplied =
-          RulesReader.read(new ByteArrayInputStream(rulesBytes), rulesName, board);
-      if (!rulesApplied) {
-        return HeadlessRoutingResult.failure(
-            "Failed to apply rules file '" + rulesName + "' to board",
-            System.currentTimeMillis() - startTime);
-      }
-      settingsMerger.addOrReplaceSources(
-          new RulesFileSettings(new ByteArrayInputStream(rulesBytes), rulesName));
+  /**
+   * Routes a configured routing job using the in-memory routing engine synchronously on the calling
+   * thread.
+   *
+   * @param job configured routing job containing board and routerSettings (must not be {@code
+   *     null})
+   * @param cancellationToken cooperative cancellation token (defaults to {@link
+   *     CancellationToken#none()} if null)
+   * @param progressListener optional progress listener
+   * @param runDrc whether to perform authoritative DRC upon completion
+   * @param computeSes whether to serialize the final board to Specctra SES format
+   * @return comprehensive routing outcome containing violations, statistics, and SES bytes
+   */
+  public static HeadlessRoutingResult route(
+      RoutingJob job,
+      CancellationToken cancellationToken,
+      HeadlessRoutingProgressListener progressListener,
+      boolean runDrc,
+      boolean computeSes) {
+    return route(job, cancellationToken, progressListener, null, runDrc, computeSes);
+  }
+
+  /**
+   * Routes a configured routing job using the in-memory routing engine synchronously on the calling
+   * thread, with optional pass-improvement checkpoint callbacks and two-stage cancellation support.
+   *
+   * @param job configured routing job containing board and routerSettings (must not be {@code
+   *     null})
+   * @param cancellationToken cooperative cancellation token (defaults to {@link
+   *     CancellationToken#none()} if null)
+   * @param progressListener optional progress listener
+   * @param checkpointListener optional checkpoint listener invoked with serialized SES on pass
+   *     improvements
+   * @param runDrc whether to perform authoritative DRC upon completion
+   * @param computeSes whether to serialize the final board to Specctra SES format
+   * @return comprehensive routing outcome containing violations, statistics, and SES bytes
+   */
+  public static HeadlessRoutingResult route(
+      RoutingJob job,
+      CancellationToken cancellationToken,
+      HeadlessRoutingProgressListener progressListener,
+      HeadlessCheckpointListener checkpointListener,
+      boolean runDrc,
+      boolean computeSes) {
+    if (job == null || job.board == null) {
+      throw new IllegalArgumentException("job and job.board must not be null");
+    }
+    if (cancellationToken == null) {
+      cancellationToken = CancellationToken.none();
     }
 
-    if (request.settings() != null) {
-      settingsMerger.addOrReplaceSources(new ApiSettings(request.settings()));
+    long startTime = System.currentTimeMillis();
+
+    boolean preSoftCancelled = cancellationToken.isSoftCancelled();
+    boolean preHardCancelled = cancellationToken.isCancelled() && !preSoftCancelled;
+    if (preHardCancelled) {
+      return HeadlessRoutingResult.cancelled(
+          job.board,
+          new BoardStatistics(job.board, null, false),
+          System.currentTimeMillis() - startTime);
+    }
+    if (preSoftCancelled) {
+      job.state = RoutingJobState.CANCELLED;
+      BoardStatistics stats = new BoardStatistics(job.board, null, false);
+      int unrouted = stats.connections != null ? stats.connections.incompleteCount : 0;
+      Collection<ClearanceViolation> violations =
+          runDrc ? checkDrc(job.board) : Collections.emptyList();
+      byte[] sesBytes = computeSes ? serializeSes(job.board, job.name) : new byte[0];
+      return new HeadlessRoutingResult(
+          false,
+          true,
+          unrouted,
+          violations,
+          stats,
+          sesBytes,
+          System.currentTimeMillis() - startTime,
+          "Routing was cancelled",
+          job.board);
     }
 
-    RouterSettings routerSettings = settingsMerger.merge();
-    int boardLayerCount = board.getLayerCount();
-    if (routerSettings.getLayerCount() != boardLayerCount) {
-      routerSettings.setLayerCount(boardLayerCount);
+    if (job.board.clearanceBaseline == null) {
+      HeadlessRoutingSession.captureInitialClearanceBaseline(job.board);
     }
-    routerSettings.applyBoardSpecificOptimizations(board);
-    routerSettings.applyNetClassExclusions(board);
-    applyBoardSettingsOverrides(board, routerSettings);
-    prepareBoardConnectivity(board, routerSettings);
-    captureInitialClearanceBaseline(board);
 
-    // 3. Prepare RoutingJob
-    RoutingJob job = new RoutingJob();
-    job.board = board;
-    job.routerSettings = routerSettings;
-    job.name = request.designName();
+    RouterSettings routerSettings =
+        job.routerSettings != null ? job.routerSettings : new RouterSettings();
     Long deadlineMillis = parseDeadlineMillis(startTime, routerSettings.jobTimeoutString);
-    HeadlessStoppableThread thread =
-        new HeadlessStoppableThread(request.cancellationToken(), deadlineMillis);
+    HeadlessStoppableThread thread = new HeadlessStoppableThread(cancellationToken, deadlineMillis);
     job.thread = thread;
     job.state = RoutingJobState.RUNNING;
 
-    // 4. Configure pipeline and listeners
+    RoutingJobResourceSampler resourceSampler = RoutingJobResourceSampler.forCurrentThread(job);
     RoutingPipeline pipeline = RoutingPipeline.createForHeadless(job);
 
-    if (request.progressListener() != null) {
+    pipeline.addTaskStateChangedEventListener(event -> resourceSampler.sample());
+    pipeline.addBoardUpdatedEventListener(
+        BoardUpdatedEventListener.ignoringStatistics(event -> resourceSampler.sample()));
+    pipeline.addStageListener(
+        new RoutingPipeline.StageListener() {
+          @Override
+          public void afterRouting(BatchAutorouter autorouter) {
+            resourceSampler.sample();
+          }
+
+          @Override
+          public void beforeOptimization(BatchOptimizer optimizer) {
+            resourceSampler.sample();
+          }
+
+          @Override
+          public void afterOptimization(BatchOptimizer optimizer) {
+            resourceSampler.sample();
+          }
+        });
+
+    if (progressListener != null) {
       pipeline.addTaskStateChangedEventListener(
           event -> {
             notifyProgress(
-                request.progressListener(),
+                progressListener,
                 new HeadlessRoutingProgress(
                     job.stage,
                     event.getPassNumber(),
@@ -161,7 +230,7 @@ public final class FreeroutingHeadlessEngine {
             int unrouted =
                 stats != null && stats.connections != null ? stats.connections.incompleteCount : 0;
             notifyProgress(
-                request.progressListener(),
+                progressListener,
                 new HeadlessRoutingProgress(
                     job.stage, job.getCurrentPass(), unrouted, stats, "Board updated"));
           });
@@ -172,7 +241,7 @@ public final class FreeroutingHeadlessEngine {
             public void afterRouting(BatchAutorouter autorouter) {
               BoardStatistics stats = job.board.getStatistics();
               notifyProgress(
-                  request.progressListener(),
+                  progressListener,
                   new HeadlessRoutingProgress(
                       RoutingStage.ROUTING,
                       job.getCurrentPass(),
@@ -189,7 +258,7 @@ public final class FreeroutingHeadlessEngine {
                       ? stats.connections.incompleteCount
                       : 0;
               notifyProgress(
-                  request.progressListener(),
+                  progressListener,
                   new HeadlessRoutingProgress(
                       RoutingStage.OPTIMIZATION, 0, unrouted, stats, "Optimization stage started"));
             }
@@ -202,7 +271,7 @@ public final class FreeroutingHeadlessEngine {
                       ? stats.connections.incompleteCount
                       : 0;
               notifyProgress(
-                  request.progressListener(),
+                  progressListener,
                   new HeadlessRoutingProgress(
                       RoutingStage.OPTIMIZATION,
                       0,
@@ -213,20 +282,55 @@ public final class FreeroutingHeadlessEngine {
           });
     }
 
-    // 5. Execute routing pipeline
+    if (checkpointListener != null) {
+      BoardStatistics initialStats = new BoardStatistics(job.board, null, false);
+      int initialUnrouted =
+          initialStats.connections != null
+              ? initialStats.connections.incompleteCount
+              : Integer.MAX_VALUE;
+      AtomicInteger bestUnrouted = new AtomicInteger(initialUnrouted);
+      AtomicInteger lastCheckpointPass = new AtomicInteger(-1);
+      pipeline.addBoardUpdatedEventListener(
+          event -> {
+            BoardStatistics stats = event.getBoardStatistics();
+            int unrouted =
+                stats != null && stats.connections != null
+                    ? stats.connections.incompleteCount
+                    : Integer.MAX_VALUE;
+            int currentPass = job.getCurrentPass();
+            if (unrouted < bestUnrouted.get() && currentPass != lastCheckpointPass.get()) {
+              bestUnrouted.set(unrouted);
+              lastCheckpointPass.set(currentPass);
+              RoutingBoard snapshotBoard = event.getBoard() != null ? event.getBoard() : job.board;
+              byte[] checkpointSes = serializeSes(snapshotBoard, job.name);
+              if (checkpointSes.length > 0) {
+                notifyCheckpoint(
+                    checkpointListener,
+                    new HeadlessRoutingCheckpoint(
+                        job.stage, currentPass, unrouted, stats, checkpointSes));
+              }
+            }
+          });
+    }
+
     try {
       pipeline.run();
     } catch (Exception e) {
       FRLogger.error("Error during in-memory routing pipeline execution", e);
+      job.state = RoutingJobState.TERMINATED;
       return HeadlessRoutingResult.failure(
           "Routing pipeline execution failed: " + e.getMessage(),
           System.currentTimeMillis() - startTime);
+    } finally {
+      resourceSampler.sample();
     }
 
-    // Refresh board reference in case the autorouter or optimizer installed a snapshot/candidate
-    board = job.board;
+    // Refresh board reference in case autorouter or optimizer restored a candidate snapshot
+    RoutingBoard board = job.board;
 
-    boolean cancelled = request.cancellationToken().isCancelled();
+    boolean softCancelled = cancellationToken.isSoftCancelled();
+    boolean hardCancelled = cancellationToken.isCancelled() && !softCancelled;
+    boolean cancelled = hardCancelled || softCancelled;
     boolean timedOut = !cancelled && thread.isTimedOut();
     if (cancelled) {
       job.state = RoutingJobState.CANCELLED;
@@ -236,7 +340,6 @@ public final class FreeroutingHeadlessEngine {
       job.state = RoutingJobState.COMPLETED;
     }
 
-    // 6. Gather results & statistics without duplicating the clearance check
     BoardStatistics stats = new BoardStatistics(board, null, false);
     int unrouted = stats.connections != null ? stats.connections.incompleteCount : 0;
 
@@ -247,9 +350,8 @@ public final class FreeroutingHeadlessEngine {
       errorMessage = "Routing timed out";
     }
 
-    // 7. Perform authoritative DRC once if requested
     Collection<ClearanceViolation> violations = Collections.emptyList();
-    if (request.runDrc() && !cancelled) {
+    if (runDrc && !hardCancelled) {
       try {
         violations = new DesignRulesChecker(board, null).getAllClearanceViolations();
       } catch (Exception e) {
@@ -260,12 +362,11 @@ public final class FreeroutingHeadlessEngine {
       }
     }
 
-    // 8. Serialize to SES if requested
     byte[] sesBytes = new byte[0];
-    if (request.computeSes() && !cancelled) {
+    if (computeSes && !hardCancelled) {
       try {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        SesWriter.write(board, baos, request.designName());
+        SesWriter.write(board, baos, job.name != null ? job.name : "board.dsn");
         sesBytes = baos.toByteArray();
       } catch (Exception e) {
         FRLogger.error("Failed to serialize SES output", e);
@@ -316,6 +417,28 @@ public final class FreeroutingHeadlessEngine {
     }
   }
 
+  private static void notifyCheckpoint(
+      HeadlessCheckpointListener listener, HeadlessRoutingCheckpoint checkpoint) {
+    if (listener != null) {
+      try {
+        listener.onCheckpoint(checkpoint);
+      } catch (RuntimeException e) {
+        FRLogger.warn("Checkpoint listener threw exception: " + e.getMessage());
+      }
+    }
+  }
+
+  private static byte[] serializeSes(RoutingBoard board, String designName) {
+    try {
+      ByteArrayOutputStream baos = new ByteArrayOutputStream();
+      SesWriter.write(board, baos, designName != null ? designName : "board.dsn");
+      return baos.toByteArray();
+    } catch (Exception e) {
+      FRLogger.warn("Failed to serialize SES checkpoint: " + e.getMessage());
+      return new byte[0];
+    }
+  }
+
   /** Standalone DRC check for an in-memory routing board. */
   public static Collection<ClearanceViolation> checkDrc(RoutingBoard board) {
     if (board == null) {
@@ -346,46 +469,6 @@ public final class FreeroutingHeadlessEngine {
       throw new UncheckedIOException("DSN IO error", io.cause());
     }
     throw new IllegalArgumentException("Unknown DSN board read result");
-  }
-
-  private static void applyBoardSettingsOverrides(
-      RoutingBoard board, RouterSettings routerSettings) {
-    if (board == null || routerSettings == null) {
-      return;
-    }
-    if (routerSettings.planeAsObstacle != null) {
-      board.changePlaneAsObstacle(routerSettings.planeAsObstacle);
-    }
-  }
-
-  private static void prepareBoardConnectivity(RoutingBoard board, RouterSettings routerSettings) {
-    if (board == null) {
-      return;
-    }
-    board.expandBoundingBoxToIncludeAllItems();
-    board.reduceNetsOfRouteItems();
-    boolean fixKicadFootprints =
-        routerSettings != null && Boolean.TRUE.equals(routerSettings.fixKicadFootprints);
-    board.connectNetlessPads(false, fixKicadFootprints, new int[1]);
-    board.clusterNetTies();
-    DifferentialPairDetector.detectAndRegister(board.rules);
-  }
-
-  private static void captureInitialClearanceBaseline(RoutingBoard board) {
-    if (board == null) {
-      return;
-    }
-    Collection<ClearanceViolation> initialViolations =
-        new DesignRulesChecker(board, null).getAllClearanceViolations();
-    board.preExistingClearanceViolationsCount = initialViolations.size();
-    int unfixable = 0;
-    for (ClearanceViolation v : initialViolations) {
-      if (v.isUnfixable()) {
-        unfixable++;
-      }
-    }
-    board.unfixableClearanceViolationsCount = unfixable;
-    board.clearanceBaseline = new ClearanceBaseline(initialViolations);
   }
 
   private static Long parseDeadlineMillis(long startTimeMillis, String timeoutString) {

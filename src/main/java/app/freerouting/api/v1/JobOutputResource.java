@@ -169,7 +169,9 @@ public class JobOutputResource extends BaseController {
     var result = new BoardFilePayload();
     result.jobId = job.id;
     result.setFilename(job.output.getFilename());
-    result.setData(outputData.readAllBytes());
+    var unroutedNetFailures =
+        job.output.statistics != null ? job.output.statistics.unroutedNetFailures : null;
+    result.setData(outputData.readAllBytes(), unroutedNetFailures);
     result.dataBase64 = Base64.getEncoder().encodeToString(result.getData().readAllBytes());
 
     var response = GSON.toJson(result);

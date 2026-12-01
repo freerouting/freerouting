@@ -4,20 +4,31 @@ import app.freerouting.analytics.FRAnalytics;
 import app.freerouting.analytics.model.JobLifecycleStatus;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
+import app.freerouting.core.facade.CancellationToken;
+import app.freerouting.core.facade.HeadlessRoutingProgressListener;
+import app.freerouting.core.facade.HeadlessRoutingResult;
+import app.freerouting.core.facade.HeadlessRoutingSession;
 import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
-import app.freerouting.management.sessions.SessionManager;
+import app.freerouting.management.jobs.RoutingJobOutputWriter;
+import app.freerouting.settings.CliApplicationSettings;
+import app.freerouting.settings.CliDeprecationWarnings;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.SettingsMerger;
-import app.freerouting.settings.sources.DsnFileSettings;
+import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.settings.sources.KiCadProjectSettings;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Executes a batch CLI routing job from command line arguments and settings. */
 public final class CliRunner {
@@ -31,21 +42,28 @@ public final class CliRunner {
    * @return true if the job completed cleanly with exit code 0, false otherwise
    */
   public static boolean initializeCli(GlobalSettings globalSettings) {
+    return initializeCli(globalSettings, System.out);
+  }
+
+  static boolean initializeCli(GlobalSettings globalSettings, PrintStream progressOutput) {
     if ((globalSettings.initialInputFile == null) || (globalSettings.initialOutputFile == null)) {
       FRLogger.error(
           "Both an input file and an output file must be specified with command line arguments "
               + "if you are running in CLI mode.",
           null);
+      globalSettings.cliExitCode = 1;
       return false;
     }
 
-    var cliSession =
-        SessionManager.getInstance()
-            .createSession(
-                UUID.fromString(globalSettings.userProfileSettings.userId),
-                "Freerouting/" + globalSettings.version);
+    UUID sessionId =
+        globalSettings.userProfileSettings != null
+                && globalSettings.userProfileSettings.userId != null
+                && !globalSettings.userProfileSettings.userId.isBlank()
+            ? UUID.fromString(globalSettings.userProfileSettings.userId)
+            : UUID.randomUUID();
 
-    RoutingJob routingJob = new RoutingJob(cliSession.id);
+    RoutingJob routingJob = new RoutingJob(sessionId);
+    routingJob.startedAt = Instant.now();
 
     try {
       routingJob.setInput(globalSettings.initialInputFile);
@@ -56,10 +74,9 @@ public final class CliRunner {
     if (routingJob.input == null) {
       FRLogger.warn(
           "Couldn't read the input file '" + globalSettings.initialInputFile + "', aborting.");
+      globalSettings.cliExitCode = 1;
       return false;
     }
-
-    cliSession.addJob(routingJob);
 
     var desiredOutputFile = new File(globalSettings.initialOutputFile);
     if (desiredOutputFile.exists()) {
@@ -70,18 +87,23 @@ public final class CliRunner {
 
     routingJob.tryToSetOutputFile(new File(globalSettings.initialOutputFile));
 
-    var settingsMerger = globalSettings.settingsMergerProtype.clone();
-    settingsMerger.addOrReplaceSources(
-        new DsnFileSettings(routingJob.input.getData(), routingJob.input.getFilename()));
+    var settingsMerger =
+        globalSettings.settingsMergerProtype != null
+            ? globalSettings.settingsMergerProtype.clone()
+            : new SettingsMerger(new DefaultSettings());
 
+    if (routingJob.input.format != FileFormat.DSN
+        && routingJob.input.format != FileFormat.KICAD_DESIGN_JSON) {
+      FRLogger.warn("Only DSN and JSON formats are supported as an input.");
+      routingJob.state = RoutingJobState.INVALID;
+      globalSettings.cliExitCode = 1;
+      return false;
+    }
+
+    // Explicit or adjacent rules file
     if (globalSettings.initialRulesFile != null) {
       try {
         routingJob.setRules(globalSettings.initialRulesFile);
-        if (routingJob.rules != null && routingJob.rules.getData() != null) {
-          settingsMerger.addOrReplaceSources(
-              new app.freerouting.settings.sources.RulesFileSettings(
-                  routingJob.rules.getData(), routingJob.rules.getFilename()));
-        }
       } catch (Exception e) {
         FRLogger.warn(
             "Couldn't load rules file '"
@@ -89,135 +111,264 @@ public final class CliRunner {
                 + "': "
                 + e.getMessage());
       }
+    } else if (routingJob.input.format == FileFormat.DSN
+        && routingJob.input.getDirectoryPath() != null
+        && !routingJob.input.getDirectoryPath().isBlank()) {
+      // Auto-discover adjacent <boardname>.rules
+      String baseName = routingJob.input.getFilename();
+      if (baseName.lastIndexOf('.') > 0) {
+        baseName = baseName.substring(0, baseName.lastIndexOf('.'));
+      }
+      File autoRules = new File(routingJob.input.getDirectoryPath(), baseName + ".rules");
+      if (autoRules.exists()) {
+        try {
+          routingJob.setRules(autoRules);
+          CliDeprecationWarnings.warnAutoDiscoveredRulesFile(autoRules.getPath());
+        } catch (Exception e) {
+          FRLogger.warn(
+              "Failed to read adjacent rules file '"
+                  + autoRules.getPath()
+                  + "': "
+                  + e.getMessage());
+        }
+      }
     }
 
-    // Routing without the rules of a .kicad_dru given on the command line would produce a board
-    // that fails the KiCad DRC.
-    if (!routingJob.loadKiCadDesignRules(globalSettings.initialKiCadDesignRulesFile)) {
+    // KiCad files named like the design that lie next to it are not loaded unless given with -de:
+    // say so, with the -de argument that would load them.
+    globalSettings.warnAboutAdjacentKiCadFiles();
+
+    byte[] kicadDruBytes = readOptionalSidecar(globalSettings.initialKiCadDesignRulesFile);
+    if (globalSettings.initialKiCadDesignRulesFile != null && kicadDruBytes == null) {
+      globalSettings.cliExitCode = 1;
       return false;
     }
-    // Without the minimum track width of the .kicad_pro, the router may neck traces down below it.
-    if (!addKiCadProjectSettings(
-        routingJob, globalSettings.initialKiCadProjectFile, settingsMerger)) {
+    byte[] kicadProBytes = readOptionalSidecar(globalSettings.initialKiCadProjectFile);
+    if (globalSettings.initialKiCadProjectFile != null && kicadProBytes == null) {
+      globalSettings.cliExitCode = 1;
       return false;
     }
-    // Without the fill settings of the zones of the .kicad_pcb, a plane that KiCad refills in
-    // several pieces counts as one.
-    if (!routingJob.loadKiCadBoardZones(globalSettings.initialKiCadBoardFile)) {
+    byte[] kicadPcbBytes = readOptionalSidecar(globalSettings.initialKiCadBoardFile);
+    if (globalSettings.initialKiCadBoardFile != null && kicadPcbBytes == null) {
+      globalSettings.cliExitCode = 1;
       return false;
-    }
-    // A board of KiCad 5 has no .kicad_pro: its minimum track width is in the .kicad_pcb.
-    if (globalSettings.initialKiCadProjectFile == null && routingJob.kicadProject != null) {
-      settingsMerger.addOrReplaceSources(new KiCadProjectSettings(routingJob.kicadProject));
     }
 
-    routingJob.routerSettings = settingsMerger.merge();
+    // Optional initial session (SES or KiCad JSON)
+    byte[] sessionData = null;
+    String sessionFilename = null;
+    if (routingJob.initialSession != null && routingJob.initialSession.getData() != null) {
+      sessionData = routingJob.initialSession.getData().readAllBytes();
+      sessionFilename = routingJob.initialSession.getFilename();
+    } else if (globalSettings.designSessionFilename != null) {
+      File sessionFile = new File(globalSettings.designSessionFilename);
+      if (sessionFile.exists()) {
+        try {
+          sessionData = Files.readAllBytes(sessionFile.toPath());
+          sessionFilename = sessionFile.getName();
+        } catch (IOException e) {
+          FRLogger.warn("Failed to read session file: " + sessionFile.getPath());
+        }
+      } else {
+        FRLogger.warn("Session file not found: " + globalSettings.designSessionFilename);
+      }
+    }
+
     routingJob.drcSettings = globalSettings.drcSettings.clone();
-    routingJob.state = RoutingJobState.READY_TO_START;
 
-    while (!isCliTerminalState(routingJob.state)) {
-      try {
-        Thread.sleep(50);
-      } catch (InterruptedException _) {
-        routingJob.state = RoutingJobState.CANCELLED;
-        break;
-      }
-      if (routingJob.thread != null
-          && routingJob.thread.getState() != Thread.State.NEW
-          && !routingJob.thread.isAlive()
-          && !isCliTerminalState(routingJob.state)) {
-        FRLogger.error(
-            "Routing thread terminated abnormally without assigning a terminal state.", null);
-        routingJob.state = RoutingJobState.TERMINATED;
-        break;
-      }
-    }
-
-    boolean outputWritten = writeCliOutputIfAvailable(globalSettings, routingJob);
-    int cliExitCode = computeCliExitCode(routingJob, outputWritten);
-    writeCliResultManifestIfRequested(globalSettings, routingJob, outputWritten, cliExitCode);
-
-    if (outputWritten
-        && (globalSettings.statistics.jobsCompleted >= 5)
-        && globalSettings.userProfileSettings.userEmail.isEmpty()) {
-      String nl = System.lineSeparator();
-      IO.println(
-          nl
-              + "╔══════════════════════════════════════════════════════════════════╗"
-              + nl
-              + "║           Thank you for using Freerouting!                       ║"
-              + nl
-              + "║                                                                  ║"
-              + nl
-              + "║  If you would like to support the project, please visit          ║"
-              + nl
-              + "║  https://www.freerouting.app/donate.html                         ║"
-              + nl
-              + "║  Every contribution helps keep this project open and active!     ║"
-              + nl
-              + "╚══════════════════════════════════════════════════════════════════╝");
-    }
-
+    HeadlessRoutingSession session;
     try {
-      JobLifecycleStatus status =
-          switch (routingJob.state) {
-            case COMPLETED ->
-                (cliExitCode == 0 ? JobLifecycleStatus.SUCCEEDED : JobLifecycleStatus.FAILED);
-            case TIMED_OUT -> JobLifecycleStatus.TIMED_OUT;
-            case CANCELLED -> JobLifecycleStatus.CANCELLED;
-            default -> JobLifecycleStatus.FAILED;
-          };
-      String failureReason =
-          cliExitCode != 0 ? "CLI exit code " + cliExitCode + " (" + routingJob.state + ")" : null;
-      var stats = routingJob.board != null ? routingJob.board.getStatistics() : null;
-      Integer netsTotal = stats != null && stats.nets != null ? stats.nets.totalCount : null;
-      Integer netsIncomplete =
-          stats != null && stats.connections != null ? stats.connections.incompleteCount : null;
-      Integer clearanceViolations =
-          stats != null && stats.clearanceViolations != null
-              ? stats.clearanceViolations.totalCount
-              : null;
-      Float normalizedScore =
-          stats != null && routingJob.routerSettings != null
-              ? stats.getRouterScore(routingJob.routerSettings)
-              : null;
-      int totalPasses =
-          routingJob.routerSettings != null
-                  && routingJob.routerSettings.autorouter.maxPasses != null
-              ? routingJob.routerSettings.autorouter.maxPasses
-              : 0;
-      double runtimeSeconds =
-          routingJob.startedAt != null
-              ? java.time.Duration.between(routingJob.startedAt, java.time.Instant.now()).toMillis()
-                  / 1000.0
-              : 0.0;
-      String inputBasename =
-          java.nio.file.Path.of(globalSettings.initialInputFile).getFileName().toString();
+      HeadlessRoutingSession.Builder sessionBuilder =
+          HeadlessRoutingSession.builder()
+              .routingJob(routingJob)
+              .baseSettingsMerger(settingsMerger)
+              .designBytes(routingJob.input.getData().readAllBytes())
+              .designName(routingJob.input.getFilename());
 
-      FRAnalytics.recordBatchJobSummary(
-          routingJob.id.toString(),
-          cliSession.id.toString(),
-          inputBasename,
-          cliExitCode,
-          status,
-          failureReason,
-          netsTotal,
-          netsIncomplete,
-          clearanceViolations,
-          normalizedScore,
-          totalPasses,
-          runtimeSeconds,
-          routingJob.resourceUsage.cpuTimeUsed,
-          routingJob.resourceUsage.peakMemoryUsed,
-          routingJob.getDetectedHost(),
-          null);
-      FRAnalytics.flush(1500);
-    } catch (Throwable ex) {
-      FRLogger.warn("Failed to record batch job summary: " + ex.getMessage());
+      if (routingJob.rules != null && routingJob.rules.getData() != null) {
+        sessionBuilder
+            .rulesBytes(routingJob.rules.getData().readAllBytes())
+            .rulesName(routingJob.rules.getFilename());
+      }
+      if (sessionData != null && sessionData.length > 0) {
+        sessionBuilder.sessionBytes(sessionData).sessionName(sessionFilename);
+      }
+      if (kicadDruBytes != null) {
+        sessionBuilder
+            .kicadDesignRulesBytes(kicadDruBytes)
+            .kicadDesignRulesName(
+                Path.of(globalSettings.initialKiCadDesignRulesFile).getFileName().toString());
+      }
+      if (kicadProBytes != null) {
+        sessionBuilder
+            .kicadProjectBytes(kicadProBytes)
+            .kicadProjectName(
+                Path.of(globalSettings.initialKiCadProjectFile).getFileName().toString());
+      }
+      if (kicadPcbBytes != null) {
+        sessionBuilder
+            .kicadBoardBytes(kicadPcbBytes)
+            .kicadBoardName(Path.of(globalSettings.initialKiCadBoardFile).getFileName().toString());
+      }
+
+      session = sessionBuilder.prepare();
+    } catch (HeadlessRoutingSession.SessionSetupException e) {
+      FRLogger.error("Failed to prepare headless routing session: " + e.getMessage(), e);
+      globalSettings.cliExitCode = 1;
+      return false;
+    }
+
+    // Graceful cancellation setup: bounded wait on SIGINT
+    CountDownLatch completionLatch = new CountDownLatch(1);
+    AtomicBoolean shutdownRequested = new AtomicBoolean(false);
+    CancellationToken cancellationToken = shutdownRequested::get;
+
+    Thread shutdownHook =
+        new Thread(
+            () -> {
+              shutdownRequested.set(true);
+              try {
+                // Give engine up to 5 seconds to unwind, save partial output, and flush analytics
+                completionLatch.await(5000, TimeUnit.MILLISECONDS);
+              } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+              }
+            },
+            "cli-shutdown-hook");
+    Runtime.getRuntime().addShutdownHook(shutdownHook);
+
+    boolean ndjsonEnabled =
+        globalSettings.cliSettings.progressFormat == CliApplicationSettings.ProgressFormat.NDJSON;
+    HeadlessRoutingProgressListener progressListener =
+        ndjsonEnabled
+            ? new NdjsonProgressListener(
+                routingJob, progressOutput != null ? progressOutput : System.out)
+            : null;
+
+    boolean outputWritten;
+    int cliExitCode;
+    try {
+      HeadlessRoutingResult result =
+          session.route(cancellationToken, progressListener, false, false);
+
+      routingJob.finishedAt = Instant.now();
+
+      if (result.board() != null) {
+        routingJob.board = result.board();
+      }
+
+      // Publish output using RoutingJobOutputWriter
+      RoutingJobOutputWriter.write(routingJob);
+      outputWritten = writeCliOutputIfAvailable(globalSettings, routingJob);
+
+      cliExitCode = computeCliExitCode(routingJob, outputWritten);
+      writeCliResultManifestIfRequested(globalSettings, routingJob, outputWritten, cliExitCode);
+
+      if (!ndjsonEnabled
+          && outputWritten
+          && (globalSettings.statistics.jobsCompleted >= 5)
+          && globalSettings.userProfileSettings.userEmail.isEmpty()) {
+        String nl = System.lineSeparator();
+        IO.println(
+            nl
+                + "╔══════════════════════════════════════════════════════════════════╗"
+                + nl
+                + "║           Thank you for using Freerouting!                       ║"
+                + nl
+                + "║                                                                  ║"
+                + nl
+                + "║  If you would like to support the project, please visit          ║"
+                + nl
+                + "║  https://www.freerouting.app/donate.html                         ║"
+                + nl
+                + "║  Every contribution helps keep this project open and active!     ║"
+                + nl
+                + "╚══════════════════════════════════════════════════════════════════╝");
+      }
+
+      try {
+        JobLifecycleStatus status =
+            switch (routingJob.state) {
+              case COMPLETED ->
+                  (cliExitCode == 0 ? JobLifecycleStatus.SUCCEEDED : JobLifecycleStatus.FAILED);
+              case TIMED_OUT -> JobLifecycleStatus.TIMED_OUT;
+              case CANCELLED -> JobLifecycleStatus.CANCELLED;
+              default -> JobLifecycleStatus.FAILED;
+            };
+        String failureReason =
+            cliExitCode != 0
+                ? "CLI exit code " + cliExitCode + " (" + routingJob.state + ")"
+                : null;
+        var stats = routingJob.board != null ? routingJob.board.getStatistics() : null;
+        Integer netsTotal = stats != null && stats.nets != null ? stats.nets.totalCount : null;
+        Integer netsIncomplete =
+            stats != null && stats.connections != null ? stats.connections.incompleteCount : null;
+        Integer clearanceViolations =
+            stats != null && stats.clearanceViolations != null
+                ? stats.clearanceViolations.totalCount
+                : null;
+        Float normalizedScore =
+            stats != null && routingJob.routerSettings != null
+                ? stats.getRouterScore(routingJob.routerSettings)
+                : null;
+        int totalPasses =
+            routingJob.routerSettings != null
+                    && routingJob.routerSettings.autorouter.maxPasses != null
+                ? routingJob.routerSettings.autorouter.maxPasses
+                : 0;
+        double runtimeSeconds =
+            routingJob.startedAt != null
+                ? java.time.Duration.between(routingJob.startedAt, java.time.Instant.now())
+                        .toMillis()
+                    / 1000.0
+                : 0.0;
+        String inputBasename =
+            java.nio.file.Path.of(globalSettings.initialInputFile).getFileName().toString();
+
+        FRAnalytics.recordBatchJobSummary(
+            routingJob.id.toString(),
+            sessionId.toString(),
+            inputBasename,
+            cliExitCode,
+            status,
+            failureReason,
+            netsTotal,
+            netsIncomplete,
+            clearanceViolations,
+            normalizedScore,
+            totalPasses,
+            runtimeSeconds,
+            routingJob.resourceUsage.cpuTimeUsed,
+            routingJob.resourceUsage.peakMemoryUsed,
+            routingJob.getDetectedHost(),
+            null);
+        FRAnalytics.flush(1500);
+      } catch (Throwable ex) {
+        FRLogger.warn("Failed to record batch job summary: " + ex.getMessage());
+      }
+    } finally {
+      completionLatch.countDown();
+      try {
+        Runtime.getRuntime().removeShutdownHook(shutdownHook);
+      } catch (IllegalStateException _) {
+        // Shutdown already started, hook removal is impossible and harmless
+      }
     }
 
     globalSettings.cliExitCode = cliExitCode;
     return cliExitCode == 0;
+  }
+
+  private static byte[] readOptionalSidecar(String filePath) {
+    if (filePath == null || filePath.isBlank()) {
+      return null;
+    }
+    try {
+      return Files.readAllBytes(Path.of(filePath));
+    } catch (IOException e) {
+      FRLogger.error("Couldn't read sidecar file '" + filePath + "': " + e.getMessage(), e);
+      return null;
+    }
   }
 
   /**
@@ -249,7 +400,8 @@ public final class CliRunner {
       return false;
     }
     if (routingJob.state != RoutingJobState.COMPLETED
-        && routingJob.state != RoutingJobState.TIMED_OUT) {
+        && routingJob.state != RoutingJobState.TIMED_OUT
+        && routingJob.state != RoutingJobState.CANCELLED) {
       return false;
     }
 
