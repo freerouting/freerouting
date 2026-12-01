@@ -31,7 +31,50 @@ public record HeadlessRoutingRequest(
     byte[] kicadDesignRulesBytes,
     String kicadDesignRulesName,
     byte[] kicadBoardBytes,
-    String kicadBoardName) {
+    String kicadBoardName,
+    HeadlessCheckpointListener checkpointListener,
+    RoutingScope routingScope) {
+
+  /** Backward-compatible constructor without checkpoint listener or routing scope. */
+  public HeadlessRoutingRequest(
+      byte[] dsnBytes,
+      String designName,
+      byte[] rulesBytes,
+      String rulesName,
+      RouterSettings settings,
+      CancellationToken cancellationToken,
+      HeadlessRoutingProgressListener progressListener,
+      boolean runDrc,
+      boolean computeSes,
+      byte[] sessionBytes,
+      String sessionName,
+      byte[] kicadProjectBytes,
+      String kicadProjectName,
+      byte[] kicadDesignRulesBytes,
+      String kicadDesignRulesName,
+      byte[] kicadBoardBytes,
+      String kicadBoardName) {
+    this(
+        dsnBytes,
+        designName,
+        rulesBytes,
+        rulesName,
+        settings,
+        cancellationToken,
+        progressListener,
+        runDrc,
+        computeSes,
+        sessionBytes,
+        sessionName,
+        kicadProjectBytes,
+        kicadProjectName,
+        kicadDesignRulesBytes,
+        kicadDesignRulesName,
+        kicadBoardBytes,
+        kicadBoardName,
+        null,
+        null);
+  }
 
   /** Backward-compatible constructor without KiCad sidecar inputs. */
   public HeadlessRoutingRequest(
@@ -63,6 +106,8 @@ public record HeadlessRoutingRequest(
         null,
         null,
         null,
+        null,
+        null,
         null);
   }
 
@@ -87,6 +132,8 @@ public record HeadlessRoutingRequest(
         progressListener,
         runDrc,
         computeSes,
+        null,
+        null,
         null,
         null,
         null,
@@ -176,7 +223,9 @@ public record HeadlessRoutingRequest(
         && Objects.equals(kicadBoardName, that.kicadBoardName)
         && Objects.equals(settings, that.settings)
         && Objects.equals(cancellationToken, that.cancellationToken)
-        && Objects.equals(progressListener, that.progressListener);
+        && Objects.equals(progressListener, that.progressListener)
+        && Objects.equals(checkpointListener, that.checkpointListener)
+        && Objects.equals(routingScope, that.routingScope);
   }
 
   @Override
@@ -192,6 +241,8 @@ public record HeadlessRoutingRequest(
             settings,
             cancellationToken,
             progressListener,
+            checkpointListener,
+            routingScope,
             runDrc,
             computeSes);
     result = 31 * result + Arrays.hashCode(dsnBytes);
@@ -242,6 +293,8 @@ public record HeadlessRoutingRequest(
     private RouterSettings settings;
     private CancellationToken cancellationToken = CancellationToken.none();
     private HeadlessRoutingProgressListener progressListener;
+    private HeadlessCheckpointListener checkpointListener;
+    private RoutingScope routingScope;
     private boolean runDrc = true;
     private boolean computeSes = true;
 
@@ -428,6 +481,18 @@ public record HeadlessRoutingRequest(
       return this;
     }
 
+    /** Sets an optional checkpoint listener invoked with serialized SES on pass improvements. */
+    public Builder checkpointListener(HeadlessCheckpointListener checkpointListener) {
+      this.checkpointListener = checkpointListener;
+      return this;
+    }
+
+    /** Sets an optional routing scope restricting routing to a subset of nets/components. */
+    public Builder routingScope(RoutingScope routingScope) {
+      this.routingScope = routingScope;
+      return this;
+    }
+
     /**
      * Configures whether to perform authoritative DRC checks upon completion. Defaults to {@code
      * true}.
@@ -465,7 +530,9 @@ public record HeadlessRoutingRequest(
           kicadDesignRulesBytes,
           kicadDesignRulesName,
           kicadBoardBytes,
-          kicadBoardName);
+          kicadBoardName,
+          checkpointListener,
+          routingScope);
     }
   }
 }
