@@ -229,6 +229,52 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.cli.NdjsonProgressListener$FailureSummary",
+      "fields": [
+        {
+          "name": "byCategory"
+        },
+        {
+          "name": "byType"
+        },
+        {
+          "name": "totalNets"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.cli.NdjsonProgressListener$ProgressEvent",
+      "fields": [
+        {
+          "name": "boardScore"
+        },
+        {
+          "name": "clearanceViolations"
+        },
+        {
+          "name": "elapsedSeconds"
+        },
+        {
+          "name": "event"
+        },
+        {
+          "name": "failures"
+        },
+        {
+          "name": "message"
+        },
+        {
+          "name": "pass"
+        },
+        {
+          "name": "stage"
+        },
+        {
+          "name": "unrouted"
+        }
+      ]
+    },
+    {
       "type": "app.freerouting.core.RouterJobResourceUsage",
       "fields": [
         {
@@ -1197,6 +1243,25 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.settings.CliApplicationSettings",
+      "fields": [
+        {
+          "name": "progressFormat"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.CliApplicationSettings$ProgressFormat",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.settings.DebugSettings",
       "fields": [
         {
@@ -1333,6 +1398,9 @@
         },
         {
           "name": "cliExitCode"
+        },
+        {
+          "name": "cliSettings"
         },
         {
           "name": "compareFile1"

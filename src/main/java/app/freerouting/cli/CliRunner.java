@@ -7,6 +7,7 @@ import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.facade.CancellationToken;
 import app.freerouting.core.facade.FreeroutingHeadlessEngine;
+import app.freerouting.core.facade.HeadlessRoutingProgressListener;
 import app.freerouting.core.facade.HeadlessRoutingResult;
 import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.io.FileFormat;
@@ -17,6 +18,7 @@ import app.freerouting.io.specctra.SesReader;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.management.HeadlessBoardManager;
 import app.freerouting.management.jobs.RoutingJobOutputWriter;
+import app.freerouting.settings.CliApplicationSettings;
 import app.freerouting.settings.CliDeprecationWarnings;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.SettingsMerger;
@@ -28,6 +30,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -51,6 +54,10 @@ public final class CliRunner {
    * @return true if the job completed cleanly with exit code 0, false otherwise
    */
   public static boolean initializeCli(GlobalSettings globalSettings) {
+    return initializeCli(globalSettings, System.out);
+  }
+
+  static boolean initializeCli(GlobalSettings globalSettings, PrintStream progressOutput) {
     if ((globalSettings.initialInputFile == null) || (globalSettings.initialOutputFile == null)) {
       FRLogger.error(
           "Both an input file and an output file must be specified with command line arguments "
@@ -276,11 +283,20 @@ public final class CliRunner {
             "cli-shutdown-hook");
     Runtime.getRuntime().addShutdownHook(shutdownHook);
 
+    boolean ndjsonEnabled =
+        globalSettings.cliSettings.progressFormat == CliApplicationSettings.ProgressFormat.NDJSON;
+    HeadlessRoutingProgressListener progressListener =
+        ndjsonEnabled
+            ? new NdjsonProgressListener(
+                routingJob, progressOutput != null ? progressOutput : System.out)
+            : null;
+
     boolean outputWritten;
     int cliExitCode;
     try {
       HeadlessRoutingResult result =
-          FreeroutingHeadlessEngine.route(routingJob, cancellationToken, null, false, false);
+          FreeroutingHeadlessEngine.route(
+              routingJob, cancellationToken, progressListener, false, false);
 
       routingJob.finishedAt = Instant.now();
 
@@ -295,7 +311,8 @@ public final class CliRunner {
       cliExitCode = computeCliExitCode(routingJob, outputWritten);
       writeCliResultManifestIfRequested(globalSettings, routingJob, outputWritten, cliExitCode);
 
-      if (outputWritten
+      if (!ndjsonEnabled
+          && outputWritten
           && (globalSettings.statistics.jobsCompleted >= 5)
           && globalSettings.userProfileSettings.userEmail.isEmpty()) {
         String nl = System.lineSeparator();

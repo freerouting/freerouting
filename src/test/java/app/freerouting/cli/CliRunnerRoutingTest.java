@@ -15,10 +15,16 @@ import app.freerouting.settings.sources.CliSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.util.RuntimeTelemetryProvider;
 import app.freerouting.util.gson.GsonProvider;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -297,5 +303,71 @@ class CliRunnerRoutingTest {
     assertTrue(
         manifest.phases.autorouter.peakHeapMb > 0.0f,
         "Autorouter phase peakHeapMb should be > 0 after routing");
+  }
+
+  @Test
+  void testNdjsonProgressTelemetryEmitsValidLinesOnFixtureRun(@TempDir Path tempDir) {
+    Path outputFile = tempDir.resolve("ndjson_out.ses");
+    GlobalSettings settings = newFastCliSettings(FIXTURE, outputFile.toString(), 1);
+    settings.applyCommandLineArguments(new String[] {"--cli.progress_format=ndjson"});
+
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    PrintStream capturedOut = new PrintStream(baos, true, StandardCharsets.UTF_8);
+
+    boolean result = CliRunner.initializeCli(settings, capturedOut);
+
+    assertTrue(result, "initializeCli should succeed with --cli.progress_format=ndjson");
+    assertEquals(0, settings.cliExitCode);
+
+    List<String> lines =
+        baos.toString(StandardCharsets.UTF_8).lines().filter(line -> !line.isBlank()).toList();
+    assertFalse(lines.isEmpty(), "NDJSON mode should emit progress lines");
+
+    List<JsonObject> events =
+        lines.stream().map(line -> JsonParser.parseString(line).getAsJsonObject()).toList();
+    for (JsonObject event : events) {
+      assertTrue(event.has("event"), "Each NDJSON line must include 'event'");
+      assertTrue(event.has("stage"), "Each NDJSON line must include 'stage'");
+      assertTrue(event.has("pass"), "Each NDJSON line must include 'pass'");
+      assertTrue(event.has("elapsed_seconds"), "Each NDJSON line must include 'elapsed_seconds'");
+      assertTrue(
+          event.get("elapsed_seconds").getAsDouble() >= 0.0,
+          "elapsed_seconds must be non-negative");
+    }
+
+    List<String> eventTypes = events.stream().map(e -> e.get("event").getAsString()).toList();
+    assertTrue(eventTypes.contains("task_started"), "Expected task_started event");
+    assertTrue(eventTypes.contains("pass_started"), "Expected pass_started event");
+    assertTrue(eventTypes.contains("board_updated"), "Expected board_updated event");
+    assertTrue(eventTypes.contains("routing_finished"), "Expected routing_finished event");
+
+    JsonObject routingFinished =
+        events.stream()
+            .filter(e -> "routing_finished".equals(e.get("event").getAsString()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("routing", routingFinished.get("stage").getAsString());
+    assertTrue(routingFinished.get("pass").getAsInt() >= 1);
+    assertTrue(routingFinished.has("unrouted"));
+    assertTrue(routingFinished.has("clearance_violations"));
+    assertTrue(routingFinished.has("board_score"));
+  }
+
+  @Test
+  void testDefaultProgressModeEmitsZeroNdjsonOutput(@TempDir Path tempDir) {
+    Path outputFile = tempDir.resolve("default_progress_out.ses");
+    GlobalSettings settings = newFastCliSettings(FIXTURE, outputFile.toString(), 1);
+
+    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+    PrintStream capturedOut = new PrintStream(baos, true, StandardCharsets.UTF_8);
+
+    boolean result = CliRunner.initializeCli(settings, capturedOut);
+
+    assertTrue(result, "initializeCli should succeed in default progress mode");
+    assertEquals(0, settings.cliExitCode);
+    assertEquals(
+        "",
+        baos.toString(StandardCharsets.UTF_8),
+        "Default progress mode (none) must emit zero NDJSON lines");
   }
 }
