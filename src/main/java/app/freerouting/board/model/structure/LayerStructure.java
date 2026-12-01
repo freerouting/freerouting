@@ -5,6 +5,8 @@ import java.io.Serializable;
 /** Describes the layer structure of the board. */
 public class LayerStructure implements Serializable {
 
+  private static final long serialVersionUID = -4019968265602504335L;
+
   public final Layer[] layers;
 
   /** Creates a new instance of LayerStructure. */
@@ -78,5 +80,37 @@ public class LayerStructure implements Serializable {
   public int getLayerNo(int signalLayerNo) {
     Layer currentSignalLayer = getSignalLayer(signalLayerNo);
     return getNo(currentSignalLayer);
+  }
+
+  /**
+   * Returns the optional Z position in millimeters of {@code layerNo}, or {@code null} if the index
+   * is out of bounds or the layer's Z position is unknown.
+   */
+  public Double getLayerZMm(int layerNo) {
+    if (layerNo < 0 || layerNo >= layers.length) {
+      return null;
+    }
+    return layers[layerNo].zMm;
+  }
+
+  /**
+   * Returns the vertical via length in millimeters between {@code firstLayer} and {@code
+   * lastLayer}. Returns {@code 0.0} when either layer index is out of bounds, the indices are
+   * equal, or either layer has an unknown Z position.
+   */
+  public double viaLengthMm(int firstLayer, int lastLayer) {
+    if (firstLayer < 0
+        || firstLayer >= layers.length
+        || lastLayer < 0
+        || lastLayer >= layers.length
+        || firstLayer == lastLayer) {
+      return 0.0;
+    }
+    Double zFirst = layers[firstLayer].zMm;
+    Double zLast = layers[lastLayer].zMm;
+    if (zFirst == null || zLast == null) {
+      return 0.0;
+    }
+    return Math.abs(zLast - zFirst);
   }
 }
