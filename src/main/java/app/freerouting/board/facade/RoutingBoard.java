@@ -71,6 +71,8 @@ import java.util.TreeSet;
  */
 public class RoutingBoard extends BasicBoard implements Serializable {
 
+  private static final long serialVersionUID = 2787095021839108160L;
+
   public transient app.freerouting.autoroute.RoutingFailureLog failureLog;
 
   /** The area marked for optimizing the route. */
