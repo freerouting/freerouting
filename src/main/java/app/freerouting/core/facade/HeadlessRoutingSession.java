@@ -6,6 +6,10 @@ import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.PadPlaneConnection;
 import app.freerouting.board.model.items.Pin;
+import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.Component;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.state.Communication;
 import app.freerouting.core.BoardSettingsApplier;
@@ -28,6 +32,7 @@ import app.freerouting.io.specctra.RulesReader;
 import app.freerouting.io.specctra.SesReader;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.DifferentialPairDetector;
+import app.freerouting.rules.Net;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.ApiSettings;
@@ -45,9 +50,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Unified, stream-capable, zero-disk session loader for headless routing.
@@ -101,8 +108,29 @@ public final class HeadlessRoutingSession {
       HeadlessRoutingProgressListener progressListener,
       boolean runDrc,
       boolean computeSes) {
+    return route(cancellationToken, progressListener, null, runDrc, computeSes);
+  }
+
+  /**
+   * Executes routing on this prepared session synchronously on the calling thread with an optional
+   * checkpoint callback.
+   *
+   * @param cancellationToken cooperative cancellation token (defaults to {@link
+   *     CancellationToken#none()} if null)
+   * @param progressListener optional progress callback listener
+   * @param checkpointListener optional checkpoint listener invoked on pass improvements
+   * @param runDrc whether to run authoritative DRC after routing
+   * @param computeSes whether to serialize the routed board to Specctra SES bytes
+   * @return routing result
+   */
+  public HeadlessRoutingResult route(
+      CancellationToken cancellationToken,
+      HeadlessRoutingProgressListener progressListener,
+      HeadlessCheckpointListener checkpointListener,
+      boolean runDrc,
+      boolean computeSes) {
     return FreeroutingHeadlessEngine.route(
-        routingJob, cancellationToken, progressListener, runDrc, computeSes);
+        routingJob, cancellationToken, progressListener, checkpointListener, runDrc, computeSes);
   }
 
   /** Creates a new builder for {@link HeadlessRoutingSession}. */
@@ -138,6 +166,7 @@ public final class HeadlessRoutingSession {
     private String kicadBoardName;
     private SettingsMerger baseSettingsMerger;
     private RouterSettings settings;
+    private RoutingScope routingScope;
 
     /** Sets an existing {@link RoutingJob} to populate instead of allocating a fresh one. */
     public Builder routingJob(RoutingJob routingJob) {
@@ -336,6 +365,12 @@ public final class HeadlessRoutingSession {
       return this;
     }
 
+    /** Sets an optional {@link RoutingScope} restricting routing to a subset of nets/components. */
+    public Builder routingScope(RoutingScope routingScope) {
+      this.routingScope = routingScope;
+      return this;
+    }
+
     /**
      * Parses all provided streams/bytes, merges settings, constructs and configures the {@link
      * RoutingBoard}, and returns a ready-to-route {@link HeadlessRoutingSession}.
@@ -442,6 +477,11 @@ public final class HeadlessRoutingSession {
           FRLogger.error("Failed to import session data onto board", e);
           throw new SessionSetupException("Failed to import session data: " + e.getMessage(), e);
         }
+      }
+
+      // 6. Optional granular routing scope (exclude unscoped nets, lock unscoped traces/vias)
+      if (routingScope != null && !routingScope.isUnrestricted()) {
+        applyRoutingScope(board, routingScope);
       }
 
       captureInitialClearanceBaseline(board);
@@ -736,6 +776,67 @@ public final class HeadlessRoutingSession {
     board.connectNetlessPads(isKicadJson, fixKicadFootprints, new int[1]);
     board.clusterNetTies();
     DifferentialPairDetector.detectAndRegister(board.rules);
+  }
+
+  static void applyRoutingScope(RoutingBoard board, RoutingScope scope) {
+    if (board == null || board.rules == null || scope == null || scope.isUnrestricted()) {
+      return;
+    }
+    Set<Integer> scopedNetNumbers = new HashSet<>();
+
+    if (!scope.includeNetNames().isEmpty()) {
+      for (int i = 1; i <= board.rules.nets.maxNetNumber(); i++) {
+        Net net = board.rules.nets.get(i);
+        if (net != null && scope.includeNetNames().contains(net.name)) {
+          scopedNetNumbers.add(net.netNumber);
+        }
+      }
+    }
+
+    if (!scope.includeComponentRefs().isEmpty() && board.components != null) {
+      Set<Integer> scopedComponentIds = new HashSet<>();
+      for (int i = 1; i <= board.components.count(); i++) {
+        Component component = board.components.get(i);
+        if (component != null && scope.includeComponentRefs().contains(component.name)) {
+          scopedComponentIds.add(component.id);
+        }
+      }
+      if (!scopedComponentIds.isEmpty()) {
+        for (Pin pin : board.getPins()) {
+          if (scopedComponentIds.contains(pin.getComponentId())) {
+            for (int netNo : pin.netNumbers) {
+              if (netNo > 0) {
+                scopedNetNumbers.add(netNo);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    for (int i = 1; i <= board.rules.nets.maxNetNumber(); i++) {
+      Net net = board.rules.nets.get(i);
+      if (net != null && !scopedNetNumbers.contains(net.netNumber)) {
+        net.setIgnoredByAutorouter(true);
+      }
+    }
+
+    if (scope.lockUnscopedTraces()) {
+      for (Item item : board.getItems()) {
+        if ((item instanceof Trace || item instanceof Via) && item.netCount() > 0) {
+          boolean inScope = false;
+          for (int netNo : item.netNumbers) {
+            if (scopedNetNumbers.contains(netNo)) {
+              inScope = true;
+              break;
+            }
+          }
+          if (!inScope && !item.isUserFixed()) {
+            item.setFixedState(FixedState.USER_FIXED);
+          }
+        }
+      }
+    }
   }
 
   static void captureInitialClearanceBaseline(RoutingBoard board) {

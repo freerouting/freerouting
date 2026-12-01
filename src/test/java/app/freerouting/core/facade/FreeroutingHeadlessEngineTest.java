@@ -7,11 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.Pin;
+import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.Component;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.ClearanceViolation;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.DsnTestFixtures;
+import app.freerouting.rules.Net;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.ApiSettings;
@@ -22,7 +28,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
@@ -398,5 +406,253 @@ class FreeroutingHeadlessEngineTest {
         Thread.getAllStackTraces().keySet().stream()
             .anyMatch(t -> t.getName().contains("freerouting-job-monitor-" + job.id));
     assertFalse(monitorThreadLeaked, "Headless engine must not spawn leaking monitor threads");
+  }
+
+  @Test
+  void testSoftCancelSerializesPartialCheckpointOutputWhileHardCancelSkipsIt() throws IOException {
+    byte[] dsnBytes;
+    try (var is = DsnTestFixtures.openResource(FIXTURE)) {
+      dsnBytes = is.readAllBytes();
+    }
+
+    RouterSettings overrides = new RouterSettings();
+    overrides.fanout.enabled = false;
+    overrides.autorouter.maxPasses = 5;
+    overrides.setRunOptimizer(false);
+
+    // 1. Soft-cancel after the first checkpoint improvement -> must serialize partial SES
+    CancellationToken.Controllable softToken = CancellationToken.create();
+    HeadlessRoutingRequest softRequest =
+        HeadlessRoutingRequest.builder()
+            .dsnBytes(dsnBytes)
+            .designName(FIXTURE)
+            .settings(overrides)
+            .cancellationToken(softToken)
+            .checkpointListener(checkpoint -> softToken.softCancel())
+            .runDrc(true)
+            .computeSes(true)
+            .build();
+
+    HeadlessRoutingResult softResult = FreeroutingHeadlessEngine.route(softRequest);
+
+    assertTrue(softResult.isCancelled(), "Soft-cancelled result should be marked cancelled");
+    assertFalse(softResult.isCompleted(), "Soft-cancelled result should not be marked completed");
+    assertNotNull(softResult.board(), "Soft-cancelled result should preserve board");
+    assertTrue(
+        softResult.sesBytes().length > 0,
+        "Soft-cancel must still serialize the best routed checkpoint SES");
+    assertTrue(
+        softResult.sesContent().contains("(session"),
+        "Soft-cancel SES output must contain a valid Specctra session header");
+
+    // 2. Hard-cancel after first progress update -> must abort without SES serialization
+    CancellationToken.Controllable hardToken = CancellationToken.create();
+    HeadlessRoutingRequest hardRequest =
+        HeadlessRoutingRequest.builder()
+            .dsnBytes(dsnBytes)
+            .designName(FIXTURE)
+            .settings(overrides)
+            .cancellationToken(hardToken)
+            .progressListener(progress -> hardToken.cancel())
+            .runDrc(true)
+            .computeSes(true)
+            .build();
+
+    HeadlessRoutingResult hardResult = FreeroutingHeadlessEngine.route(hardRequest);
+
+    assertTrue(hardResult.isCancelled(), "Hard-cancelled result should be marked cancelled");
+    assertEquals(
+        0,
+        hardResult.sesBytes().length,
+        "Hard-cancel must abort immediately without serializing SES");
+  }
+
+  @Test
+  void testCheckpointListenerFiresOnPassImprovementsWithValidSes() throws IOException {
+    byte[] dsnBytes;
+    try (var is = DsnTestFixtures.openResource(FIXTURE)) {
+      dsnBytes = is.readAllBytes();
+    }
+
+    RouterSettings overrides = new RouterSettings();
+    overrides.fanout.enabled = false;
+    overrides.autorouter.maxPasses = 2;
+    overrides.autorouter.maxItems = 30;
+    overrides.setRunOptimizer(false);
+
+    List<HeadlessRoutingCheckpoint> checkpoints = new ArrayList<>();
+
+    HeadlessRoutingRequest request =
+        HeadlessRoutingRequest.builder()
+            .dsnBytes(dsnBytes)
+            .designName(FIXTURE)
+            .settings(overrides)
+            .checkpointListener(checkpoints::add)
+            .runDrc(false)
+            .computeSes(true)
+            .build();
+
+    HeadlessRoutingResult result = FreeroutingHeadlessEngine.route(request);
+
+    assertTrue(result.isSuccess(), "Routing should succeed");
+    assertFalse(checkpoints.isEmpty(), "Checkpoint listener should fire on pass improvements");
+
+    int prevUnrouted = Integer.MAX_VALUE;
+    for (HeadlessRoutingCheckpoint cp : checkpoints) {
+      assertTrue(
+          cp.unroutedConnections() < prevUnrouted,
+          "Each checkpoint should strictly improve unrouted connection count");
+      prevUnrouted = cp.unroutedConnections();
+      assertNotNull(cp.statistics(), "Checkpoint statistics should be populated");
+      assertTrue(cp.sesBytes().length > 0, "Checkpoint SES bytes should be non-empty");
+      assertTrue(
+          cp.sesContent().contains("(session"),
+          "Checkpoint SES content should contain a valid Specctra session header");
+    }
+  }
+
+  @Test
+  void testGranularRoutingScopeRoutesOnlySelectedNetsAndLeavesUnscopedUntouched()
+      throws IOException {
+    byte[] dsnBytes;
+    try (var is = DsnTestFixtures.openResource(FIXTURE)) {
+      dsnBytes = is.readAllBytes();
+    }
+
+    // Inspect board to pick 2 real nets with multiple pins
+    BoardReadResult readResult = DsnReader.readBoard(dsnBytes, null, null, FIXTURE);
+    assertTrue(readResult instanceof BoardReadResult.Success);
+    RoutingBoard inspectionBoard = (RoutingBoard) ((BoardReadResult.Success) readResult).board();
+
+    List<String> selectedNets = new ArrayList<>();
+    for (int i = 1;
+        i <= inspectionBoard.rules.nets.maxNetNumber() && selectedNets.size() < 2;
+        i++) {
+      Net net = inspectionBoard.rules.nets.get(i);
+      if (net != null && net.getPins().size() >= 2) {
+        selectedNets.add(net.name);
+      }
+    }
+    assertEquals(2, selectedNets.size(), "Fixture should have at least 2 multi-pin nets");
+
+    RouterSettings overrides = new RouterSettings();
+    overrides.fanout.enabled = false;
+    overrides.autorouter.maxPasses = 3;
+    overrides.setRunOptimizer(false);
+
+    RoutingScope scope = RoutingScope.forNets(selectedNets);
+    HeadlessRoutingRequest request =
+        HeadlessRoutingRequest.builder()
+            .dsnBytes(dsnBytes)
+            .designName(FIXTURE)
+            .settings(overrides)
+            .routingScope(scope)
+            .runDrc(true)
+            .computeSes(true)
+            .build();
+
+    HeadlessRoutingResult result = FreeroutingHeadlessEngine.route(request);
+
+    assertTrue(result.isSuccess(), "Scoped routing should succeed");
+    assertTrue(result.isDrcClean(), "Scoped routing must remain DRC-clean");
+    assertNotNull(result.board(), "Result board should be present");
+
+    Set<Integer> scopedNetNumbers = new HashSet<>();
+    for (int i = 1; i <= result.board().rules.nets.maxNetNumber(); i++) {
+      Net net = result.board().rules.nets.get(i);
+      if (net == null) {
+        continue;
+      }
+      if (selectedNets.contains(net.name)) {
+        scopedNetNumbers.add(net.netNumber);
+        assertFalse(
+            net.isIgnoredByAutorouter(), "Scoped net '" + net.name + "' must not be ignored");
+      } else {
+        assertTrue(net.isIgnoredByAutorouter(), "Unscoped net '" + net.name + "' must be ignored");
+      }
+    }
+
+    int scopedRouteItems = 0;
+    int unscopedRouteItems = 0;
+    for (Item item : result.board().getItems()) {
+      if ((item instanceof Trace || item instanceof Via) && item.netCount() > 0) {
+        boolean inScope = false;
+        for (int netNo : item.netNumbers) {
+          if (scopedNetNumbers.contains(netNo)) {
+            inScope = true;
+            break;
+          }
+        }
+        if (inScope) {
+          scopedRouteItems++;
+        } else {
+          unscopedRouteItems++;
+        }
+      }
+    }
+
+    assertTrue(scopedRouteItems > 0, "Scoped nets should have routed traces/vias");
+    assertEquals(
+        0, unscopedRouteItems, "Unscoped nets must remain untouched with zero routed traces/vias");
+  }
+
+  @Test
+  void testGranularRoutingScopeByComponentRefIncludesConnectedNets() throws Exception {
+    byte[] dsnBytes;
+    try (var is = DsnTestFixtures.openResource(FIXTURE)) {
+      dsnBytes = is.readAllBytes();
+    }
+
+    BoardReadResult readResult = DsnReader.readBoard(dsnBytes, null, null, FIXTURE);
+    assertTrue(readResult instanceof BoardReadResult.Success);
+    RoutingBoard inspectionBoard = (RoutingBoard) ((BoardReadResult.Success) readResult).board();
+
+    Component targetComp = null;
+    Set<Integer> expectedNetNumbers = new HashSet<>();
+    for (int i = 1; i <= inspectionBoard.components.count(); i++) {
+      Component comp = inspectionBoard.components.get(i);
+      if (comp == null || comp.name == null || comp.name.isBlank()) {
+        continue;
+      }
+      Set<Integer> nets = new HashSet<>();
+      for (Pin pin : inspectionBoard.getPins()) {
+        if (pin.getComponentId() == comp.id) {
+          for (int netNo : pin.netNumbers) {
+            if (netNo > 0) {
+              nets.add(netNo);
+            }
+          }
+        }
+      }
+      if (!nets.isEmpty() && nets.size() < inspectionBoard.rules.nets.maxNetNumber()) {
+        targetComp = comp;
+        expectedNetNumbers = nets;
+        break;
+      }
+    }
+    assertNotNull(targetComp, "Fixture should have a component with connected nets");
+
+    HeadlessRoutingSession session =
+        HeadlessRoutingSession.builder()
+            .designBytes(dsnBytes)
+            .designName(FIXTURE)
+            .routingScope(RoutingScope.forComponents(targetComp.name))
+            .prepare();
+
+    for (int i = 1; i <= session.board().rules.nets.maxNetNumber(); i++) {
+      Net net = session.board().rules.nets.get(i);
+      if (net == null) {
+        continue;
+      }
+      if (expectedNetNumbers.contains(net.netNumber)) {
+        assertFalse(
+            net.isIgnoredByAutorouter(),
+            "Net connected to scoped component '" + targetComp.name + "' must not be ignored");
+      } else {
+        assertTrue(
+            net.isIgnoredByAutorouter(),
+            "Net not connected to scoped component '" + targetComp.name + "' must be ignored");
+      }
+    }
   }
 }

@@ -23,6 +23,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Single-entry, in-memory headless routing facade.
@@ -51,7 +52,8 @@ public final class FreeroutingHeadlessEngine {
 
     long startTime = System.currentTimeMillis();
 
-    if (request.cancellationToken().isCancelled()) {
+    if (request.cancellationToken().isCancelled()
+        && !request.cancellationToken().isSoftCancelled()) {
       return HeadlessRoutingResult.cancelled(null, null, System.currentTimeMillis() - startTime);
     }
 
@@ -72,12 +74,14 @@ public final class FreeroutingHeadlessEngine {
               .kicadBoardBytes(request.kicadBoardBytes())
               .kicadBoardName(request.kicadBoardName())
               .settings(request.settings())
+              .routingScope(request.routingScope())
               .prepare();
     } catch (HeadlessRoutingSession.SessionSetupException e) {
       return HeadlessRoutingResult.failure(e.getMessage(), System.currentTimeMillis() - startTime);
     }
 
-    if (request.cancellationToken().isCancelled()) {
+    if (request.cancellationToken().isCancelled()
+        && !request.cancellationToken().isSoftCancelled()) {
       return HeadlessRoutingResult.cancelled(
           session.board(),
           new BoardStatistics(session.board(), null, false),
@@ -87,6 +91,7 @@ public final class FreeroutingHeadlessEngine {
     return session.route(
         request.cancellationToken(),
         request.progressListener(),
+        request.checkpointListener(),
         request.runDrc(),
         request.computeSes());
   }
@@ -110,6 +115,31 @@ public final class FreeroutingHeadlessEngine {
       HeadlessRoutingProgressListener progressListener,
       boolean runDrc,
       boolean computeSes) {
+    return route(job, cancellationToken, progressListener, null, runDrc, computeSes);
+  }
+
+  /**
+   * Routes a configured routing job using the in-memory routing engine synchronously on the calling
+   * thread, with optional pass-improvement checkpoint callbacks and two-stage cancellation support.
+   *
+   * @param job configured routing job containing board and routerSettings (must not be {@code
+   *     null})
+   * @param cancellationToken cooperative cancellation token (defaults to {@link
+   *     CancellationToken#none()} if null)
+   * @param progressListener optional progress listener
+   * @param checkpointListener optional checkpoint listener invoked with serialized SES on pass
+   *     improvements
+   * @param runDrc whether to perform authoritative DRC upon completion
+   * @param computeSes whether to serialize the final board to Specctra SES format
+   * @return comprehensive routing outcome containing violations, statistics, and SES bytes
+   */
+  public static HeadlessRoutingResult route(
+      RoutingJob job,
+      CancellationToken cancellationToken,
+      HeadlessRoutingProgressListener progressListener,
+      HeadlessCheckpointListener checkpointListener,
+      boolean runDrc,
+      boolean computeSes) {
     if (job == null || job.board == null) {
       throw new IllegalArgumentException("job and job.board must not be null");
     }
@@ -119,11 +149,31 @@ public final class FreeroutingHeadlessEngine {
 
     long startTime = System.currentTimeMillis();
 
-    if (cancellationToken.isCancelled()) {
+    boolean preSoftCancelled = cancellationToken.isSoftCancelled();
+    boolean preHardCancelled = cancellationToken.isCancelled() && !preSoftCancelled;
+    if (preHardCancelled) {
       return HeadlessRoutingResult.cancelled(
           job.board,
           new BoardStatistics(job.board, null, false),
           System.currentTimeMillis() - startTime);
+    }
+    if (preSoftCancelled) {
+      job.state = RoutingJobState.CANCELLED;
+      BoardStatistics stats = new BoardStatistics(job.board, null, false);
+      int unrouted = stats.connections != null ? stats.connections.incompleteCount : 0;
+      Collection<ClearanceViolation> violations =
+          runDrc ? checkDrc(job.board) : Collections.emptyList();
+      byte[] sesBytes = computeSes ? serializeSes(job.board, job.name) : new byte[0];
+      return new HeadlessRoutingResult(
+          false,
+          true,
+          unrouted,
+          violations,
+          stats,
+          sesBytes,
+          System.currentTimeMillis() - startTime,
+          "Routing was cancelled",
+          job.board);
     }
 
     if (job.board.clearanceBaseline == null) {
@@ -232,6 +282,33 @@ public final class FreeroutingHeadlessEngine {
           });
     }
 
+    if (checkpointListener != null) {
+      BoardStatistics initialStats = new BoardStatistics(job.board, null, false);
+      int initialUnrouted =
+          initialStats.connections != null
+              ? initialStats.connections.incompleteCount
+              : Integer.MAX_VALUE;
+      AtomicInteger bestUnrouted = new AtomicInteger(initialUnrouted);
+      pipeline.addBoardUpdatedEventListener(
+          event -> {
+            BoardStatistics stats = event.getBoardStatistics();
+            int unrouted =
+                stats != null && stats.connections != null
+                    ? stats.connections.incompleteCount
+                    : Integer.MAX_VALUE;
+            if (unrouted < bestUnrouted.get()) {
+              bestUnrouted.set(unrouted);
+              byte[] checkpointSes = serializeSes(job.board, job.name);
+              if (checkpointSes.length > 0) {
+                notifyCheckpoint(
+                    checkpointListener,
+                    new HeadlessRoutingCheckpoint(
+                        job.stage, job.getCurrentPass(), unrouted, stats, checkpointSes));
+              }
+            }
+          });
+    }
+
     try {
       pipeline.run();
     } catch (Exception e) {
@@ -247,7 +324,9 @@ public final class FreeroutingHeadlessEngine {
     // Refresh board reference in case autorouter or optimizer restored a candidate snapshot
     RoutingBoard board = job.board;
 
-    boolean cancelled = cancellationToken.isCancelled();
+    boolean softCancelled = cancellationToken.isSoftCancelled();
+    boolean hardCancelled = cancellationToken.isCancelled() && !softCancelled;
+    boolean cancelled = hardCancelled || softCancelled;
     boolean timedOut = !cancelled && thread.isTimedOut();
     if (cancelled) {
       job.state = RoutingJobState.CANCELLED;
@@ -268,7 +347,7 @@ public final class FreeroutingHeadlessEngine {
     }
 
     Collection<ClearanceViolation> violations = Collections.emptyList();
-    if (runDrc && !cancelled) {
+    if (runDrc && !hardCancelled) {
       try {
         violations = new DesignRulesChecker(board, null).getAllClearanceViolations();
       } catch (Exception e) {
@@ -280,7 +359,7 @@ public final class FreeroutingHeadlessEngine {
     }
 
     byte[] sesBytes = new byte[0];
-    if (computeSes && !cancelled) {
+    if (computeSes && !hardCancelled) {
       try {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         SesWriter.write(board, baos, job.name != null ? job.name : "board.dsn");
@@ -331,6 +410,28 @@ public final class FreeroutingHeadlessEngine {
       } catch (RuntimeException e) {
         FRLogger.warn("Progress listener threw exception: " + e.getMessage());
       }
+    }
+  }
+
+  private static void notifyCheckpoint(
+      HeadlessCheckpointListener listener, HeadlessRoutingCheckpoint checkpoint) {
+    if (listener != null) {
+      try {
+        listener.onCheckpoint(checkpoint);
+      } catch (RuntimeException e) {
+        FRLogger.warn("Checkpoint listener threw exception: " + e.getMessage());
+      }
+    }
+  }
+
+  private static byte[] serializeSes(RoutingBoard board, String designName) {
+    try {
+      ByteArrayOutputStream baos = new ByteArrayOutputStream();
+      SesWriter.write(board, baos, designName != null ? designName : "board.dsn");
+      return baos.toByteArray();
+    } catch (Exception e) {
+      FRLogger.warn("Failed to serialize SES checkpoint: " + e.getMessage());
+      return new byte[0];
     }
   }
 
