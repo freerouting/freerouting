@@ -91,6 +91,10 @@ public final class CliRunner {
       }
     }
 
+    // KiCad files named like the design that lie next to it are not loaded unless given with -de:
+    // say so, with the -de argument that would load them.
+    globalSettings.warnAboutAdjacentKiCadFiles();
+
     // Routing without the rules of a .kicad_dru given on the command line would produce a board
     // that fails the KiCad DRC.
     if (!routingJob.loadKiCadDesignRules(globalSettings.initialKiCadDesignRulesFile)) {

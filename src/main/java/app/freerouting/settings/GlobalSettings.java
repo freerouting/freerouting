@@ -6,6 +6,7 @@ import app.freerouting.autoroute.BoardUpdateStrategy;
 import app.freerouting.autoroute.ItemSelectionStrategy;
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.io.FileFormat;
+import app.freerouting.io.kicad.KiCadAdjacentFiles;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.util.ReflectionUtil;
@@ -21,10 +22,14 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Aggregates persisted, runtime, and source-specific Freerouting settings. */
 public class GlobalSettings implements Serializable {
@@ -195,6 +200,74 @@ public class GlobalSettings implements Serializable {
    * are applied to the planes of the design.
    */
   public transient String initialKiCadBoardFile;
+
+  /**
+   * Warns when KiCad files named like the DSN design ({@code <boardname>.kicad_pro}, {@code
+   * .kicad_dru}, {@code .kicad_pcb}) lie next to it without having been given with the -de command
+   * line argument. They are not loaded: the inputs stay those given with -de. The warning prints
+   * the -de argument that would load them.
+   *
+   * @return the -de argument that also loads the adjacent files, or null if there are none
+   */
+  public String warnAboutAdjacentKiCadFiles() {
+    List<Path> adjacent =
+        KiCadAdjacentFiles.notGiven(
+            initialInputFile,
+            initialKiCadDesignRulesFile,
+            initialKiCadProjectFile,
+            initialKiCadBoardFile);
+    if (adjacent.isEmpty()) {
+      return null;
+    }
+    String project = initialKiCadProjectFile;
+    String designRules = initialKiCadDesignRulesFile;
+    String board = initialKiCadBoardFile;
+    List<String> names = new ArrayList<>();
+    for (Path file : adjacent) {
+      String name = file.toString();
+      names.add("'" + file.getFileName() + "'");
+      if (name.endsWith(".kicad_pro")) {
+        project = name;
+      } else if (name.endsWith(".kicad_dru")) {
+        designRules = name;
+      } else {
+        board = name;
+      }
+    }
+    List<String> files =
+        Stream.of(
+                initialInputFile,
+                designSessionFilename,
+                initialRulesFile,
+                project,
+                designRules,
+                board)
+            .filter(Objects::nonNull)
+            .toList();
+    boolean hasPlus = files.stream().anyMatch(f -> f.indexOf('+') >= 0);
+    String argument;
+    if (hasPlus) {
+      argument =
+          files.stream()
+              .map(f -> f.chars().anyMatch(Character::isWhitespace) ? "\"" + f + "\"" : f)
+              .collect(Collectors.joining(" "));
+    } else {
+      argument = String.join("+", files);
+      if (argument.chars().anyMatch(Character::isWhitespace)) {
+        argument = "\"" + argument + "\"";
+      }
+    }
+    FRLogger.warn(
+        String.join(", ", names)
+            + (names.size() == 1 ? " lies" : " lie")
+            + " next to the design but "
+            + (names.size() == 1 ? "is" : "are")
+            + " not loaded, because these KiCad files are only read when given with -de. The KiCad"
+            + " DRC checks the rules that the DSN file does not carry (minimum track width, custom"
+            + " rules, zone fills), so the routed board may fail it. To use them, run with: -de "
+            + argument);
+    return argument;
+  }
 
   /**
    * The designSessionFilename field stores the optional Specctra session file (.ses) path provided
