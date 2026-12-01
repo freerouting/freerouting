@@ -22,7 +22,6 @@ public final class InspectMenuState extends MenuState {
 
   private Item lastHoveredItem;
   private ClearanceViolation lastHoveredViolation;
-  private String backupMessage;
 
   /** Creates a new instance of InspectMenuState. */
   private InspectMenuState(GuiBoardManager boardHandling) {
@@ -67,11 +66,6 @@ public final class InspectMenuState extends MenuState {
     // If we found a violation, handle it
     if (currentViolation != null) {
       if (currentViolation != lastHoveredViolation) {
-        // Backup message if entering from no violation
-        if (lastHoveredViolation == null && lastHoveredItem == null) {
-          backupMessage = tm.getText("in_inspect_menu");
-        }
-
         // Clear previous item/violation
         lastHoveredItem = null;
         lastHoveredViolation = currentViolation;
@@ -82,10 +76,7 @@ public final class InspectMenuState extends MenuState {
     } else if (lastHoveredViolation != null) {
       // We left a violation
       lastHoveredViolation = null;
-      if (backupMessage != null) {
-        hdlg.screenMessages.setStatusMessage(backupMessage);
-        backupMessage = null;
-      }
+      hdlg.screenMessages.setStatusMessage("");
       hdlg.repaint();
     }
 
@@ -103,10 +94,9 @@ public final class InspectMenuState extends MenuState {
 
     // Handle item change
     if (currentItem != lastHoveredItem) {
-      // Restore backup message if we left the previous item
-      if (lastHoveredItem != null && currentItem == null && backupMessage != null) {
-        hdlg.screenMessages.setStatusMessage(backupMessage);
-        backupMessage = null;
+      // Clear status message if we left the previous item
+      if (lastHoveredItem != null && currentItem == null) {
+        hdlg.screenMessages.setStatusMessage("");
       }
 
       // Clear highlight on previous item
@@ -117,11 +107,6 @@ public final class InspectMenuState extends MenuState {
 
       // Set new item
       if (currentItem != null) {
-        // Backup current message if we're entering a new item from no item
-        if (lastHoveredItem == null) {
-          backupMessage = tm.getText("in_inspect_menu");
-        }
-
         lastHoveredItem = currentItem;
         displayItemInfo(currentItem);
         hdlg.repaint();
@@ -273,7 +258,7 @@ public final class InspectMenuState extends MenuState {
   @Override
   public void displayDefaultMessage() {
     if (lastHoveredItem == null && lastHoveredViolation == null) {
-      hdlg.screenMessages.setStatusMessage(tm.getText("in_inspect_menu"));
+      hdlg.screenMessages.setStatusMessage("");
     }
   }
 

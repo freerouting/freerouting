@@ -55,6 +55,7 @@ public class ScreenMessages {
     this.scoreField = scoreField;
     this.mousePosition = mousePosition;
     this.unitLabel = unitLabel;
+    this.statusField.setText(EMPTY_STRING);
     this.addField.setText(EMPTY_STRING);
 
     this.numberFormat = NumberFormat.getInstance(locale);

@@ -8,7 +8,6 @@ import app.freerouting.gui.workspace.controllers.EditorStateController;
 import app.freerouting.gui.workspace.progress.InteractiveCommand;
 import app.freerouting.gui.workspace.session.EditorEvent;
 import app.freerouting.gui.workspace.session.EditorStateHandle;
-import app.freerouting.util.TextManager;
 import java.awt.Graphics;
 import java.awt.geom.Point2D;
 import java.util.Set;
@@ -23,13 +22,11 @@ import javax.swing.JPopupMenu;
 public final class InteractiveStateController implements EditorStateController {
 
   private final GuiBoardManager boardManager;
-  private final TextManager textManager;
   private InteractiveState currentState;
 
   /** Creates the concrete editor-state controller for a board manager. */
   public InteractiveStateController(GuiBoardManager boardManager) {
     this.boardManager = boardManager;
-    this.textManager = new TextManager(GuiBoardManager.class, boardManager.getLocale());
   }
 
   /** Installs the default route-menu state after the view has registered this controller. */
@@ -119,19 +116,19 @@ public final class InteractiveStateController implements EditorStateController {
   @Override
   public void setInspectMenuState() {
     setState(InspectMenuState.getInstance(boardManager));
-    boardManager.screenMessages.setStatusMessage(textManager.getText("select_menu"));
+    boardManager.screenMessages.setStatusMessage("");
   }
 
   @Override
   public void setRouteMenuState() {
     setState(RouteMenuState.getInstance(boardManager));
-    boardManager.screenMessages.setStatusMessage(textManager.getText("route_menu"));
+    boardManager.screenMessages.setStatusMessage("");
   }
 
   @Override
   public void setDragMenuState() {
     setState(DragMenuState.getInstance(boardManager));
-    boardManager.screenMessages.setStatusMessage(textManager.getText("drag_menu"));
+    boardManager.screenMessages.setStatusMessage("");
   }
 
   @Override

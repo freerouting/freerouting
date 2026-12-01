@@ -307,7 +307,7 @@ public final class InspectedItemState extends InteractiveState {
 
   @Override
   public void displayDefaultMessage() {
-    hdlg.screenMessages.setStatusMessage(tm.getText("in_inspect_item_mode"));
+    hdlg.screenMessages.setStatusMessage("");
   }
 
   @Override
