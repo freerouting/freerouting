@@ -30,6 +30,23 @@ public class PopupMenuInspectedItems extends PopupMenuDisplay {
     // Reuse the inspect-toolbar bundle so popup labels cannot drift from toolbar labels.
     TextManager tm = new TextManager(BoardToolbarInspectedItem.class, boardFrame.getLocale());
 
+    int baseIndex = 0;
+    addMenuItem(
+        baseIndex++,
+        tm,
+        "fix",
+        GuiLocators.INSPECT_FIX,
+        "toolbarFixButton",
+        () -> boardPanel.boardHandling.fixSelectedItems());
+    addMenuItem(
+        baseIndex++,
+        tm,
+        "unfix",
+        GuiLocators.INSPECT_UNFIX,
+        "toolbarUnfixButton",
+        () -> boardPanel.boardHandling.unfixSelectedItems());
+    this.insert(new JSeparator(), baseIndex++);
+
     // Flat extend items (no submenu): one targeting operation per action. A non-interactive
     // section label provides the verb frame ("these extend your selection"); a separator
     // inserted at the group boundary (NOT appended - addSeparator() would land after the zoom
@@ -39,32 +56,31 @@ public class PopupMenuInspectedItems extends PopupMenuDisplay {
     String headerText = tm.getText("extend_selection");
     Component extendHeader =
         "extend_selection".equals(headerText) ? null : createSectionLabel(headerText);
-    int baseIndex = extendHeader == null ? 0 : 1;
     if (extendHeader != null) {
-      this.add(extendHeader, 0);
+      this.add(extendHeader, baseIndex++);
     }
-    addExtendItem(
+    addMenuItem(
         baseIndex++,
         tm,
         "nets",
         GuiLocators.INSPECT_EXTEND_NETS,
         "toolbarWholeNetsButton",
         () -> boardPanel.boardHandling.extendSelectionToWholeNets());
-    addExtendItem(
+    addMenuItem(
         baseIndex++,
         tm,
         "conn_sets",
         GuiLocators.INSPECT_EXTEND_CONNECTED_SETS,
         "toolbarWholeConnectedSetsButton",
         () -> boardPanel.boardHandling.extendSelectionToWholeConnectedSets());
-    addExtendItem(
+    addMenuItem(
         baseIndex++,
         tm,
         "connections",
         GuiLocators.INSPECT_EXTEND_CONNECTIONS,
         "toolbarWholeConnectionsButton",
         () -> boardPanel.boardHandling.extendSelectionToWholeConnections());
-    addExtendItem(
+    addMenuItem(
         baseIndex++,
         tm,
         "components",
@@ -138,7 +154,7 @@ public class PopupMenuInspectedItems extends PopupMenuDisplay {
     return header;
   }
 
-  private void addExtendItem(
+  private void addMenuItem(
       int index,
       TextManager tm,
       String textKey,

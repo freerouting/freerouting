@@ -2,6 +2,7 @@ package app.freerouting.gui.interactive;
 
 import app.freerouting.board.model.items.Connectable;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.gui.rendering.BoardRenderer;
 import app.freerouting.gui.windows.board.WindowObjectInfo;
@@ -61,15 +62,69 @@ public final class InspectedItemState extends InteractiveState {
 
     switch (keyChar) {
       case 'e' -> result = this.extentToWholeConnections();
+      case 'f' -> this.fixItems();
       case 'i' -> result = this.info();
       case 'n' -> this.extentToWholeNets();
       case 'r' -> result = ZoomRegionState.getInstance(hdlg.getCurrentMousePosition(), this, hdlg);
       case 's' -> result = this.extentToWholeConnectedSets();
+      case 'u' -> this.unfixItems();
       case 'v' -> this.toggleClearanceViolations();
       case 'w' -> this.hdlg.zoomSelection();
       default -> result = super.keyTyped(keyChar);
     }
     return result;
+  }
+
+  /** Fixes all items in this selected set. */
+  public void fixItems() {
+    boolean hasMutable = false;
+    for (Item currItem : itemList) {
+      if (currItem.getFixedState() != null
+          && currItem.getFixedState().ordinal() < FixedState.USER_FIXED.ordinal()) {
+        hasMutable = true;
+        break;
+      }
+    }
+    if (!hasMutable) {
+      return;
+    }
+    hdlg.generateSnapshot();
+    for (Item currItem : itemList) {
+      if (currItem.getFixedState() != null
+          && currItem.getFixedState().ordinal() < FixedState.USER_FIXED.ordinal()) {
+        currItem.setFixedState(FixedState.USER_FIXED);
+      }
+    }
+    hdlg.repaint();
+  }
+
+  /** Unfixes all items in this selected set. */
+  public void unfixItems() {
+    boolean hasUnfixable = false;
+    for (Item currItem : itemList) {
+      FixedState state = currItem.getFixedState();
+      if (state != null && state != FixedState.UNFIXED && state != FixedState.SYSTEM_FIXED) {
+        hasUnfixable = true;
+        break;
+      }
+    }
+    if (!hasUnfixable) {
+      return;
+    }
+    hdlg.generateSnapshot();
+    Set<Integer> affectedNets = new TreeSet<>();
+    for (Item currItem : itemList) {
+      if (currItem instanceof Connectable) {
+        for (int i = 0; i < currItem.netCount(); i++) {
+          affectedNets.add(currItem.getNetNumber(i));
+        }
+      }
+      currItem.unfixByUser();
+    }
+    for (int netNo : affectedNets) {
+      hdlg.updateRatsnest(netNo);
+    }
+    hdlg.repaint();
   }
 
   /** Select also all items belonging to any net of the current selected items. */
