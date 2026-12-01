@@ -6,9 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.ClearanceViolation;
+import app.freerouting.io.BoardReadResult;
+import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import app.freerouting.settings.RouterSettings;
+import app.freerouting.settings.SettingsMerger;
+import app.freerouting.settings.sources.ApiSettings;
+import app.freerouting.settings.sources.DefaultSettings;
+import app.freerouting.util.RuntimeTelemetryProvider;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -337,5 +345,58 @@ class FreeroutingHeadlessEngineTest {
     assertEquals(first.unroutedConnections(), second.unroutedConnections());
     assertEquals(first.clearanceViolations().size(), second.clearanceViolations().size());
     assertEquals(first.sesContent(), second.sesContent());
+  }
+
+  @Test
+  void testResourceUsageSamplingPopulatesJobMetricsWithoutLeakingMonitorThreads()
+      throws IOException {
+    byte[] dsnBytes;
+    try (var is = DsnTestFixtures.openResource(FIXTURE)) {
+      dsnBytes = is.readAllBytes();
+    }
+
+    BoardReadResult readResult = DsnReader.readBoard(dsnBytes, null, null, FIXTURE);
+    assertTrue(readResult instanceof BoardReadResult.Success);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) readResult).board();
+
+    RouterSettings overrides = new RouterSettings();
+    overrides.fanout.enabled = false;
+    overrides.autorouter.maxPasses = 1;
+    overrides.autorouter.maxItems = 20;
+    overrides.optimizer.maxPasses = 1;
+    overrides.setRunOptimizer(true);
+
+    SettingsMerger merger = new SettingsMerger(new DefaultSettings(), new ApiSettings(overrides));
+    RouterSettings resolved = merger.merge();
+    resolved.setLayerCount(board.getLayerCount());
+
+    RoutingJob job = new RoutingJob();
+    job.board = board;
+    job.routerSettings = resolved;
+    job.name = FIXTURE;
+
+    HeadlessRoutingResult result =
+        FreeroutingHeadlessEngine.route(job, CancellationToken.none(), null, false, false);
+
+    assertTrue(result.isSuccess(), "Routing should succeed");
+    RuntimeTelemetryProvider telemetry = RuntimeTelemetryProvider.get();
+    if (telemetry.currentThreadCpuNanos() >= 0L) {
+      assertTrue(
+          job.resourceUsage.cpuTimeUsed > 0.0f,
+          "RoutingJob.resourceUsage.cpuTimeUsed should be > 0 after headless routing");
+    }
+    assertTrue(
+        job.resourceUsage.peakMemoryUsed > 0.0f,
+        "RoutingJob.resourceUsage.peakMemoryUsed should be > 0 after headless routing");
+    if (telemetry.currentThreadAllocatedBytes() >= 0L) {
+      assertTrue(
+          job.resourceUsage.maxMemoryUsed > 0.0f,
+          "RoutingJob.resourceUsage.maxMemoryUsed should be > 0 after headless routing");
+    }
+
+    boolean monitorThreadLeaked =
+        Thread.getAllStackTraces().keySet().stream()
+            .anyMatch(t -> t.getName().contains("freerouting-job-monitor-" + job.id));
+    assertFalse(monitorThreadLeaked, "Headless engine must not spawn leaking monitor threads");
   }
 }

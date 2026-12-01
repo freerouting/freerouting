@@ -13,6 +13,7 @@ import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.ApiSettings;
 import app.freerouting.settings.sources.CliSettings;
 import app.freerouting.settings.sources.DefaultSettings;
+import app.freerouting.util.RuntimeTelemetryProvider;
 import app.freerouting.util.gson.GsonProvider;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -248,5 +249,53 @@ class CliRunnerRoutingTest {
     assertEquals(0, settings.cliExitCode);
     assertTrue(Files.exists(outputFile));
     assertTrue(outputFile.toFile().length() > 0);
+  }
+
+  @Test
+  void testResourceUsagePopulatedInManifest(@TempDir Path tempDir) throws Exception {
+    Path outputFile = tempDir.resolve("resource_usage_out.ses");
+    Path manifestFile = tempDir.resolve("resource_usage_manifest.json");
+    GlobalSettings settings = new GlobalSettings();
+    settings.initialInputFile = FIXTURE;
+    settings.initialOutputFile = outputFile.toString();
+
+    String[] cliArgs =
+        new String[] {
+          "--router.fanout.enabled=false",
+          "--router.autorouter.max_passes=1",
+          "--router.autorouter.max_items=20",
+          "--router.optimizer.enabled=false",
+          "--router.result_json_path=" + manifestFile
+        };
+    settings.settingsMergerProtype =
+        new SettingsMerger(new DefaultSettings(), new CliSettings(cliArgs));
+
+    boolean result = CliRunner.initializeCli(settings);
+
+    assertTrue(result, "initializeCli should succeed");
+    assertEquals(0, settings.cliExitCode);
+    assertTrue(Files.exists(manifestFile), "Result manifest should be written");
+
+    RoutingResultManifest manifest =
+        GsonProvider.GSON.fromJson(Files.readString(manifestFile), RoutingResultManifest.class);
+    assertNotNull(manifest.resourceUsage, "Manifest resourceUsage should not be null");
+    RuntimeTelemetryProvider telemetry = RuntimeTelemetryProvider.get();
+    if (telemetry.currentThreadCpuNanos() >= 0L) {
+      assertTrue(
+          manifest.resourceUsage.cpuTimeUsed > 0.0f,
+          "Manifest resourceUsage.cpuTimeUsed should be > 0 after routing");
+    }
+    assertTrue(
+        manifest.resourceUsage.peakMemoryUsed > 0.0f,
+        "Manifest resourceUsage.peakMemoryUsed should be > 0 after routing");
+    if (telemetry.currentThreadAllocatedBytes() >= 0L) {
+      assertTrue(
+          manifest.resourceUsage.maxMemoryUsed > 0.0f,
+          "Manifest resourceUsage.maxMemoryUsed should be > 0 after routing");
+    }
+    assertNotNull(manifest.phases.autorouter.peakHeapMb);
+    assertTrue(
+        manifest.phases.autorouter.peakHeapMb > 0.0f,
+        "Autorouter phase peakHeapMb should be > 0 after routing");
   }
 }
