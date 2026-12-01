@@ -51,6 +51,8 @@ import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.settings.RouterSettings;
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -69,7 +71,7 @@ import java.util.TreeSet;
  */
 public class RoutingBoard extends BasicBoard implements Serializable {
 
-  public final app.freerouting.autoroute.RoutingFailureLog failureLog;
+  public transient app.freerouting.autoroute.RoutingFailureLog failureLog;
 
   /** The area marked for optimizing the route. */
   public transient ChangedArea changedArea;
@@ -1912,5 +1914,10 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       undoFacade = new RoutingBoardUndoFacade(this);
     }
     return undoFacade;
+  }
+
+  private void readObject(ObjectInputStream stream) throws IOException, ClassNotFoundException {
+    stream.defaultReadObject();
+    this.failureLog = new app.freerouting.autoroute.RoutingFailureLog();
   }
 }
