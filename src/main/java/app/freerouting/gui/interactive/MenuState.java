@@ -37,7 +37,6 @@ public class MenuState extends InteractiveState {
     InteractiveState result;
     if (somethingFound) {
       result = InspectedItemState.getInstance(pickedItems, this, hdlg);
-      hdlg.screenMessages.setStatusMessage(tm.getText("in_inspect_mode"));
     } else {
       result = this;
     }
