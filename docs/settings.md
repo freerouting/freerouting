@@ -30,21 +30,26 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "dialog_confirmation_timeout": 5
   },
   "router": {
-    "default_preferred_direction_trace_cost": 1.0,
-    "default_undesired_direction_trace_cost": 2.5,
     "autorouter": {
       "enabled": true,
       "max_passes": 100
     },
+    "optimizer": {
+      "enabled": true,
+      "improvement_threshold": 2.5
+    },
+    "scoring": {
+      "default_preferred_direction_trace_cost": 1.0,
+      "default_undesired_direction_trace_cost": 2.5,
+      "via_costs": 50,
+      "plane_via_costs": 5,
+      "start_ripup_costs": 100
+    },
     "max_threads": 11,
-    "improvement_threshold": 2.5,
     "trace_pull_tight_accuracy": 500,
     "allowed_via_types": true,
-    "via_costs": 50,
-    "plane_via_costs": 5,
     "plane_nets": ["GND", "VCC"],
     "plane_as_obstacle": false,
-    "start_ripup_costs": 100,
     "automatic_neckdown": true,
     "meander_min_amplitude_mm": 0.2,
     "meander_max_amplitude_mm": 1.0,
@@ -129,8 +134,6 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 
 #### **`router` Section**
 
-- **`default_preferred_direction_trace_cost`**: Cost factor for routing traces in the preferred direction.
-- **`default_undesired_direction_trace_cost`**: Cost factor for routing traces in undesired directions.
 - **`autorouter`**: Batch autorouter stage knobs. Canonical CLI is
   `--router.autorouter.max_passes`. Flat keys (`--router.max_passes`, `-mp`,
   `FREEROUTING__ROUTER__MAX_PASSES`) still apply and warn until they are removed.
@@ -150,7 +153,7 @@ The primary way to configure Freerouting is through a JSON settings file. This f
       other. Use it for nets that must stay short or direct, such as differential pairs or analog
       inputs. Names resolve as for `ignore_net_classes`. CLI:
       `--router.autorouter.priority_net_classes=ETH_DIFF,ANALOG`.
-    - **`priority_via_costs`**: Via costs of the nets of `priority_net_classes`. Unset: `via_costs`.
+    - **`priority_via_costs`**: Via costs of the nets of `priority_net_classes`. Unset: `router.scoring.via_costs`.
     - **`plane_as_priority`**: For nets with a plane on a power layer, leave each SMD pad out of
       the fanout and route it to its plane first, so that it drops into the plane through a via of
       its own instead of being joined to the nearest pad of the net. While it searches, copper of the
@@ -170,14 +173,10 @@ The primary way to configure Freerouting is through a JSON settings file. This f
   processors. Nested stage settings (`--router.autorouter.max_threads`,
   `--router.optimizer.max_threads`) allow stage-specific fine-tuning within this ceiling.
   Legacy `-mt` maps here; `-mt 0` disables the optimizer like `--router.optimizer.enabled=false`.
-- **`improvement_threshold`**: Minimum improvement required to continue routing.
 - **`trace_pull_tight_accuracy`**: Accuracy for pulling traces tight.
 - **`allowed_via_types`**: Enables or disables the use of different via types.
-- **`via_costs`**: Cost factor for using vias.
-- **`plane_via_costs`**: Cost factor for using vias on plane layers: a via that drops into a plane is priced with this factor, separately from a signal layer change (`via_costs`).
 - **`plane_nets`**: Explicit array of net names to treat as power-plane nets, enabling plane-routing mode and discounted plane via costs for these nets.
 - **`plane_as_obstacle`**: Boolean controlling whether conduction areas (copper pours) act as obstacles blocking foreign traces from passing through. Default is `false` (foreign traces may route through fills).
-- **`start_ripup_costs`**: Cost factor for ripping up existing traces.
 - **`automatic_neckdown`**: Enables or disables automatic neckdown of traces.
 - **`meander_min_amplitude_mm`**: Minimum excursion amplitude for trace length tuning meanders in millimeters. Default is `0.2`.
 - **`meander_max_amplitude_mm`**: Maximum excursion amplitude for trace length tuning meanders in millimeters. Default is `1.0`.
@@ -229,6 +228,17 @@ Use the same seed, settings, worker count, and deterministic work limits when co
 runs. This guarantee does not canonicalize other DSN scopes or electrically equivalent copper
 representations. In particular, KiCad can join fixed track segments differently on separate
 exports; matching the seed alone does not make those different router inputs identical.
+
+##### **`scoring` Sub-section**
+
+Configures maze-search and rip-up costs used during routing (separate from the board-quality scores in `router_scoring` and `optimizer_scoring`; see [docs/scoring.md](scoring.md)). Canonical CLI prefix is `--router.scoring.*` (e.g., `--router.scoring.via_costs=100`, `--router.scoring.plane_via_costs=5`).
+
+- **`default_preferred_direction_trace_cost`**: Default cost of 1 mm of trace length routed in the preferred direction.
+- **`default_undesired_direction_trace_cost`**: Default cost of 1 mm of trace length routed in the undesired direction.
+- **`via_costs`**: Cost factor for using vias on regular (non-plane) nets. Default is `50`.
+- **`plane_via_costs`**: Cost factor for using vias on plane layers: a via that drops into a plane is priced with this factor, separately from a signal layer change (`via_costs`). Default is `5`.
+- **`start_ripup_costs`**: Base cost factor for ripping up existing traces in the first pass. Default is `100`.
+- **`default_bend_cost`**: Default bend cost/penalty per direction change on a layer.
 
 ##### **`optimizer` Sub-section**
 

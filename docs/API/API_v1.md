@@ -420,21 +420,25 @@ If `Freerouting-Environment-Host` is absent or does not match the `<ToolName>/<V
     "priority": "NORMAL",
     "stage": "ROUTING",
     "router_settings": {
-        "default_preferred_direction_trace_cost": 1.0,
-        "default_undesired_direction_trace_cost": 1.0,
         "autorouter": {
             "max_passes": 100
         },
         "fanout": {
             "max_passes": 20
         },
+        "optimizer": {
+            "improvement_threshold": 2.5
+        },
+        "scoring": {
+            "default_preferred_direction_trace_cost": 1.0,
+            "default_undesired_direction_trace_cost": 1.0,
+            "via_costs": 42,
+            "plane_via_costs": 5,
+            "start_ripup_costs": 100
+        },
         "max_threads": 1,
-        "improvement_threshold": 0.01,
         "trace_pull_tight_accuracy": 500,
         "allowed_via_types": true,
-        "via_costs": 42,
-        "plane_via_costs": 5,
-        "start_ripup_costs": 100,
         "automatic_neckdown": true
     }
   }

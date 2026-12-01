@@ -1850,7 +1850,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\r\n    \"max_passes\": 5,\r\n    \"via_costs\": 42,\r\n    \"job_timeout\": \"00:00:15\"\r\n}",
+							"raw": "{\r\n    \"autorouter\": {\r\n        \"max_passes\": 5\r\n    },\r\n    \"scoring\": {\r\n        \"via_costs\": 42\r\n    },\r\n    \"job_timeout\": \"00:00:15\"\r\n}",
 							"options": {
 								"raw": {
 									"language": "json"
