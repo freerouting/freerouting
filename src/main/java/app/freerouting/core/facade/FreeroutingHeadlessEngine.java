@@ -309,6 +309,7 @@ public final class FreeroutingHeadlessEngine {
       pipeline.run();
     } catch (Exception e) {
       FRLogger.error("Error during in-memory routing pipeline execution", e);
+      job.state = RoutingJobState.TERMINATED;
       return HeadlessRoutingResult.failure(
           "Routing pipeline execution failed: " + e.getMessage(),
           System.currentTimeMillis() - startTime);

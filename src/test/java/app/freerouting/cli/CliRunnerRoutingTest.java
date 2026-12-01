@@ -2,13 +2,18 @@ package app.freerouting.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.logger.AllowErrorLogs;
 import app.freerouting.settings.GlobalSettings;
+import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsMerger;
+import app.freerouting.settings.sources.ApiSettings;
 import app.freerouting.settings.sources.CliSettings;
 import app.freerouting.settings.sources.DefaultSettings;
+import app.freerouting.util.gson.GsonProvider;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,16 +25,27 @@ class CliRunnerRoutingTest {
 
   private static final String FIXTURE = "fixtures/Issue508-DAC2020_bm01.dsn";
 
+  private static GlobalSettings newFastCliSettings(
+      String inputFile, String outputFile, Integer maxPasses) {
+    GlobalSettings settings = new GlobalSettings();
+    settings.initialInputFile = inputFile;
+    settings.initialOutputFile = outputFile;
+
+    RouterSettings overrides = new RouterSettings();
+    overrides.fanout.enabled = false;
+    if (maxPasses != null) {
+      overrides.autorouter.maxPasses = maxPasses;
+    }
+    overrides.autorouter.maxItems = 10;
+    overrides.optimizer.enabled = false;
+    settings.settingsMergerProtype.addOrReplaceSources(new ApiSettings(overrides));
+    return settings;
+  }
+
   @Test
   void testInitializeCliRoutesBoardSuccessfully(@TempDir Path tempDir) {
     Path outputFile = tempDir.resolve("output.ses");
-    GlobalSettings settings = new GlobalSettings();
-    settings.initialInputFile = FIXTURE;
-    settings.initialOutputFile = outputFile.toString();
-    settings.routerSettings.fanout.enabled = false;
-    settings.routerSettings.autorouter.maxPasses = 1;
-    settings.routerSettings.autorouter.maxItems = 10;
-    settings.routerSettings.optimizer.enabled = false;
+    GlobalSettings settings = newFastCliSettings(FIXTURE, outputFile.toString(), 1);
 
     boolean result = CliRunner.initializeCli(settings);
 
@@ -40,24 +56,55 @@ class CliRunnerRoutingTest {
   }
 
   @Test
-  void testSettingsPrecedence(@TempDir Path tempDir) {
+  void testSettingsPrecedence(@TempDir Path tempDir) throws Exception {
+    Path dsnFile = tempDir.resolve("precedence_board.dsn");
+    try (InputStream in = Files.newInputStream(Path.of(FIXTURE))) {
+      Files.copy(in, dsnFile, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    Path rulesFile = tempDir.resolve("precedence_board.rules");
+    Files.writeString(
+        rulesFile,
+        "(rules PCB precedence_board (autoroute_settings (autoroute on) (via_costs 77)"
+            + " (start_ripup_costs 123)))\n");
+
     Path outputFile = tempDir.resolve("precedence_out.ses");
+    Path manifestFile = tempDir.resolve("manifest.json");
     GlobalSettings settings = new GlobalSettings();
-    settings.initialInputFile = FIXTURE;
+    settings.initialInputFile = dsnFile.toString();
     settings.initialOutputFile = outputFile.toString();
 
-    // CLI args: priority 60 should take precedence over file settings
-    String[] cliArgs = new String[] {"--router.max_passes=2", "--router.fanout.enabled=false"};
+    // CLI args (priority 60) should override .rules (priority 40), while .rules overrides defaults
+    String[] cliArgs =
+        new String[] {
+          "--router.fanout.enabled=false",
+          "--router.autorouter.max_passes=1",
+          "--router.autorouter.max_items=10",
+          "--router.scoring.via_costs=42",
+          "--router.optimizer.enabled=false",
+          "--router.result_json_path=" + manifestFile
+        };
     settings.settingsMergerProtype =
         new SettingsMerger(new DefaultSettings(), new CliSettings(cliArgs));
-    settings.routerSettings.autorouter.maxItems = 10;
-    settings.routerSettings.optimizer.enabled = false;
 
     boolean result = CliRunner.initializeCli(settings);
 
     assertTrue(result, "initializeCli should succeed with settings precedence");
     assertEquals(0, settings.cliExitCode);
     assertTrue(Files.exists(outputFile));
+    assertTrue(Files.exists(manifestFile), "Result manifest should be written");
+
+    RoutingResultManifest manifest =
+        GsonProvider.GSON.fromJson(Files.readString(manifestFile), RoutingResultManifest.class);
+    assertNotNull(manifest.settingsSnapshot);
+    assertEquals(
+        42,
+        manifest.settingsSnapshot.getViaCosts(),
+        "CLI --router.scoring.via_costs should override .rules via_costs");
+    assertEquals(
+        123,
+        manifest.settingsSnapshot.getStartRipupCosts(),
+        "Adjacent .rules start_ripup_costs should override DefaultSettings");
   }
 
   @Test
@@ -70,7 +117,7 @@ class CliRunnerRoutingTest {
     Path rulesFile = tempDir.resolve("test_board.rules");
     Files.writeString(
         rulesFile,
-        "(rules PCB test_board (autoroute_settings (autoroute yes) (fanout no) (passes 1)))\n");
+        "(rules PCB test_board (autoroute_settings (autoroute on) (start_ripup_costs 135)))\n");
 
     Path outputFile = tempDir.resolve("adjacent_out.ses");
     GlobalSettings settings = new GlobalSettings();
@@ -78,8 +125,16 @@ class CliRunnerRoutingTest {
     settings.initialOutputFile = outputFile.toString();
     settings.initialRulesFile =
         null; // Do not provide explicit rules; auto-discovery should find test_board.rules
-    settings.routerSettings.autorouter.maxItems = 10;
-    settings.routerSettings.optimizer.enabled = false;
+    Path manifestFile = tempDir.resolve("adjacent_manifest.json");
+    String[] cliArgs =
+        new String[] {
+          "--router.fanout.enabled=false",
+          "--router.autorouter.max_passes=1",
+          "--router.autorouter.max_items=10",
+          "--router.optimizer.enabled=false",
+          "--router.result_json_path=" + manifestFile
+        };
+    settings.settingsMergerProtype.addOrReplaceSources(new CliSettings(cliArgs));
 
     boolean result = CliRunner.initializeCli(settings);
 
@@ -87,6 +142,12 @@ class CliRunnerRoutingTest {
     assertEquals(0, settings.cliExitCode);
     assertTrue(Files.exists(outputFile));
     assertTrue(outputFile.toFile().length() > 0);
+    RoutingResultManifest manifest =
+        GsonProvider.GSON.fromJson(Files.readString(manifestFile), RoutingResultManifest.class);
+    assertEquals(
+        135,
+        manifest.settingsSnapshot.getStartRipupCosts(),
+        "Auto-discovered adjacent .rules file should be applied");
   }
 
   @Test
@@ -99,17 +160,12 @@ class CliRunnerRoutingTest {
     Path sesFile = tempDir.resolve("existing.ses");
     Files.writeString(
         sesFile,
-        "(session existing_session (base_design session_test) (placement) (was_is) (routes (library_out)))\n");
+        "(session existing_session (base_design session_test)"
+            + " (placement) (was_is) (routes (library_out)))\n");
 
     Path outputFile = tempDir.resolve("compound_out.ses");
-    GlobalSettings settings = new GlobalSettings();
-    settings.initialInputFile = dsnFile.toString();
+    GlobalSettings settings = newFastCliSettings(dsnFile.toString(), outputFile.toString(), 1);
     settings.designSessionFilename = sesFile.toString();
-    settings.initialOutputFile = outputFile.toString();
-    settings.routerSettings.fanout.enabled = false;
-    settings.routerSettings.autorouter.maxPasses = 1;
-    settings.routerSettings.autorouter.maxItems = 10;
-    settings.routerSettings.optimizer.enabled = false;
 
     boolean result = CliRunner.initializeCli(settings);
 
@@ -121,13 +177,7 @@ class CliRunnerRoutingTest {
   @Test
   void testNonSesOutputFormatScr(@TempDir Path tempDir) {
     Path outputFile = tempDir.resolve("output.scr");
-    GlobalSettings settings = new GlobalSettings();
-    settings.initialInputFile = FIXTURE;
-    settings.initialOutputFile = outputFile.toString();
-    settings.routerSettings.fanout.enabled = false;
-    settings.routerSettings.autorouter.maxPasses = 1;
-    settings.routerSettings.autorouter.maxItems = 10;
-    settings.routerSettings.optimizer.enabled = false;
+    GlobalSettings settings = newFastCliSettings(FIXTURE, outputFile.toString(), 1);
 
     boolean result = CliRunner.initializeCli(settings);
 
@@ -162,6 +212,21 @@ class CliRunnerRoutingTest {
   }
 
   @Test
+  void testInitializeCliRejectsUnsupportedInputFormat(@TempDir Path tempDir) throws Exception {
+    Path sesInput = tempDir.resolve("input.ses");
+    Files.writeString(sesInput, "(session foo (base_design bar))\n");
+
+    GlobalSettings settings = new GlobalSettings();
+    settings.initialInputFile = sesInput.toString();
+    settings.initialOutputFile = tempDir.resolve("output.ses").toString();
+
+    boolean result = CliRunner.initializeCli(settings);
+
+    assertFalse(result, "initializeCli should reject unsupported non-DSN/JSON input formats");
+    assertEquals(1, settings.cliExitCode);
+  }
+
+  @Test
   void testInitializeCliWithKiCadRulesAndProject(@TempDir Path tempDir) throws Exception {
     Path outputFile = tempDir.resolve("kicad_out.ses");
     Path druFile =
@@ -173,15 +238,9 @@ class CliRunnerRoutingTest {
             tempDir.resolve("custom.kicad_pro"),
             "{\"board\": {\"design_settings\": {\"rules\": {\"min_track_width\": 0.15}}}}");
 
-    GlobalSettings settings = new GlobalSettings();
-    settings.initialInputFile = FIXTURE;
-    settings.initialOutputFile = outputFile.toString();
+    GlobalSettings settings = newFastCliSettings(FIXTURE, outputFile.toString(), 1);
     settings.initialKiCadDesignRulesFile = druFile.toString();
     settings.initialKiCadProjectFile = proFile.toString();
-    settings.routerSettings.fanout.enabled = false;
-    settings.routerSettings.autorouter.maxPasses = 1;
-    settings.routerSettings.autorouter.maxItems = 10;
-    settings.routerSettings.optimizer.enabled = false;
 
     boolean result = CliRunner.initializeCli(settings);
 
