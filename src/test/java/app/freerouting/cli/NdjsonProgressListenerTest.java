@@ -50,12 +50,17 @@ class NdjsonProgressListenerTest {
     assertEquals(ProgressFormat.NONE, settings.cliSettings.progressFormat);
 
     assertFalse(settings.setValue("cli.progress_format", "xml"));
+    assertFalse(settings.setValue("cli.progress_format", ""));
+    assertFalse(settings.setValue("cli.progress_format", "   "));
     assertEquals(ProgressFormat.NONE, settings.cliSettings.progressFormat);
 
     settings.applyCommandLineArguments(new String[] {"--cli.progress_format=ndjson"});
     assertEquals(ProgressFormat.NDJSON, settings.cliSettings.progressFormat);
 
     settings.applyCommandLineArguments(new String[] {"--cli.progress_format=invalid_format"});
+    assertEquals(ProgressFormat.NDJSON, settings.cliSettings.progressFormat);
+
+    settings.applyCommandLineArguments(new String[] {"--cli.progress_format="});
     assertEquals(ProgressFormat.NDJSON, settings.cliSettings.progressFormat);
   }
 

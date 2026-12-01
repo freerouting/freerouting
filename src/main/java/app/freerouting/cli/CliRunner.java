@@ -284,9 +284,7 @@ public final class CliRunner {
     Runtime.getRuntime().addShutdownHook(shutdownHook);
 
     boolean ndjsonEnabled =
-        globalSettings.cliSettings != null
-            && globalSettings.cliSettings.progressFormat
-                == CliApplicationSettings.ProgressFormat.NDJSON;
+        globalSettings.cliSettings.progressFormat == CliApplicationSettings.ProgressFormat.NDJSON;
     HeadlessRoutingProgressListener progressListener =
         ndjsonEnabled
             ? new NdjsonProgressListener(

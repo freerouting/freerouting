@@ -26,7 +26,7 @@ public class CliApplicationSettings implements Serializable {
       }
       String normalized = value.trim().toLowerCase(Locale.ROOT);
       return switch (normalized) {
-        case "", "none" -> NONE;
+        case "none" -> NONE;
         case "ndjson" -> NDJSON;
         default -> null;
       };
