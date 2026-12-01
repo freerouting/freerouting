@@ -289,6 +289,7 @@ public final class FreeroutingHeadlessEngine {
               ? initialStats.connections.incompleteCount
               : Integer.MAX_VALUE;
       AtomicInteger bestUnrouted = new AtomicInteger(initialUnrouted);
+      AtomicInteger lastCheckpointPass = new AtomicInteger(-1);
       pipeline.addBoardUpdatedEventListener(
           event -> {
             BoardStatistics stats = event.getBoardStatistics();
@@ -296,14 +297,17 @@ public final class FreeroutingHeadlessEngine {
                 stats != null && stats.connections != null
                     ? stats.connections.incompleteCount
                     : Integer.MAX_VALUE;
-            if (unrouted < bestUnrouted.get()) {
+            int currentPass = job.getCurrentPass();
+            if (unrouted < bestUnrouted.get() && currentPass != lastCheckpointPass.get()) {
               bestUnrouted.set(unrouted);
-              byte[] checkpointSes = serializeSes(job.board, job.name);
+              lastCheckpointPass.set(currentPass);
+              RoutingBoard snapshotBoard = event.getBoard() != null ? event.getBoard() : job.board;
+              byte[] checkpointSes = serializeSes(snapshotBoard, job.name);
               if (checkpointSes.length > 0) {
                 notifyCheckpoint(
                     checkpointListener,
                     new HeadlessRoutingCheckpoint(
-                        job.stage, job.getCurrentPass(), unrouted, stats, checkpointSes));
+                        job.stage, currentPass, unrouted, stats, checkpointSes));
               }
             }
           });

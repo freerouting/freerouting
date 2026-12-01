@@ -824,14 +824,14 @@ public final class HeadlessRoutingSession {
     if (scope.lockUnscopedTraces()) {
       for (Item item : board.getItems()) {
         if ((item instanceof Trace || item instanceof Via) && item.netCount() > 0) {
-          boolean inScope = false;
+          boolean allNetsInScope = true;
           for (int netNo : item.netNumbers) {
-            if (scopedNetNumbers.contains(netNo)) {
-              inScope = true;
+            if (!scopedNetNumbers.contains(netNo)) {
+              allNetsInScope = false;
               break;
             }
           }
-          if (!inScope && !item.isUserFixed()) {
+          if (!allNetsInScope && !item.isUserFixed()) {
             item.setFixedState(FixedState.USER_FIXED);
           }
         }

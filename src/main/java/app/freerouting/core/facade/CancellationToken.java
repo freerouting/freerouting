@@ -1,5 +1,7 @@
 package app.freerouting.core.facade;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 /**
  * Functional cooperative cancellation hook for headless routing execution.
  *
@@ -42,30 +44,35 @@ public interface CancellationToken {
 
   /** Thread-safe mutable two-stage {@link CancellationToken}. */
   final class Controllable implements CancellationToken {
-    private volatile boolean hardCancelled;
-    private volatile boolean softCancelled;
+    private enum State {
+      NONE,
+      SOFT,
+      HARD
+    }
+
+    private final AtomicReference<State> state = new AtomicReference<>(State.NONE);
 
     /** Requests an immediate hard cancellation (no final SES serialization). */
     public void cancel() {
-      this.hardCancelled = true;
+      this.state.set(State.HARD);
     }
 
     /**
      * Requests a graceful soft cancellation (unwind at the current pass/item boundary and serialize
-     * the best routed checkpoint).
+     * the best routed checkpoint). Has no effect if hard cancellation was already requested.
      */
     public void softCancel() {
-      this.softCancelled = true;
+      this.state.compareAndSet(State.NONE, State.SOFT);
     }
 
     @Override
     public boolean isCancelled() {
-      return this.hardCancelled || this.softCancelled;
+      return this.state.get() != State.NONE;
     }
 
     @Override
     public boolean isSoftCancelled() {
-      return this.softCancelled && !this.hardCancelled;
+      return this.state.get() == State.SOFT;
     }
   }
 }
