@@ -866,7 +866,7 @@ public class PolylineTrace extends Trace implements Serializable {
       }
     }
     if (this.hasInteriorContacts()) {
-      List<Trace> pieces = this.splitAt(this.interiorJunctions());
+      List<Trace> pieces = this.splitAtReturningPieces(this.interiorJunctions());
       if (this.isOnTheBoard() || pieces.size() <= 1) {
         // Could not split at the interior junction (e.g. component trace or unrepresentable
         // rational point); do not mutate the trace across the junction.
