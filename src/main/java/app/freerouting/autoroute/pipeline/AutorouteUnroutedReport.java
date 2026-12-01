@@ -58,7 +58,8 @@ final class AutorouteUnroutedReport {
       boolean hasItemLevelReason = false;
       if (failureLog != null) {
         for (AirLine airline : netAirlines) {
-          if (failureLog.resolveItemFailureReason(airline.fromItem, airline.toItem) != null) {
+          if (failureLog.resolveItemFailureReason(airline.fromItem, airline.toItem, netName)
+              != null) {
             hasItemLevelReason = true;
             break;
           }
@@ -79,7 +80,7 @@ final class AutorouteUnroutedReport {
         result.append("    - ").append(fromDesc).append("  ->  ").append(toDesc);
         if (hasItemLevelReason) {
           FailureReason itemReason =
-              failureLog.resolveItemFailureReason(airline.fromItem, airline.toItem);
+              failureLog.resolveItemFailureReason(airline.fromItem, airline.toItem, netName);
           FailureReason effectiveReason = itemReason != null ? itemReason : netReason;
           appendInlineReason(result, effectiveReason);
         }

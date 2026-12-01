@@ -237,14 +237,14 @@ final class AutoroutePassRunner {
 
           if (autorouterResult.state == AutorouteAttemptState.ROUTED) {
             if (router.board.failureLog != null) {
-              router.board.failureLog.recordSuccess(currentItem);
+              router.board.failureLog.recordSuccess(currentItem, netName(currentNetNo));
             }
             ++routed;
           } else if ((autorouterResult.state == AutorouteAttemptState.ALREADY_CONNECTED)
               || (autorouterResult.state == AutorouteAttemptState.NO_UNCONNECTED_NETS)
               || (autorouterResult.state == AutorouteAttemptState.CONNECTED_TO_PLANE)) {
             if (router.board.failureLog != null) {
-              router.board.failureLog.recordSuccess(currentItem);
+              router.board.failureLog.recordSuccess(currentItem, netName(currentNetNo));
             }
             ++skipped;
           } else {

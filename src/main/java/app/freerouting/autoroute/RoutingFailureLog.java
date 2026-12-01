@@ -64,7 +64,7 @@ public class RoutingFailureLog implements Serializable {
             if (existing == null) {
               existing = new ItemFailureInfo(item);
             }
-            existing.recordFailure(passNo, state, reason, failureReason, sequence);
+            existing.recordFailure(passNo, state, reason, failureReason, sequence, netName);
             return existing;
           });
     }
@@ -100,12 +100,26 @@ public class RoutingFailureLog implements Serializable {
    * @param item The item that succeeded
    */
   public void recordSuccess(Item item) {
+    recordSuccess(item, null);
+  }
+
+  /**
+   * Clears stale item-level diagnostic failure reasons after an item routes successfully on a
+   * specific net. When {@code netName} is non-null and the stored item-level failure belongs to a
+   * different net (for example on multi-net/net-tie items), that other net's active failure reason
+   * is preserved. Preserves {@link ItemFailureInfo#failureCount} so cross-pass rip-up heuristics
+   * remain unaffected.
+   *
+   * @param item The item that succeeded
+   * @param netName The net that succeeded (or {@code null} to clear unconditionally)
+   */
+  public void recordSuccess(Item item, String netName) {
     if (item == null) {
       return;
     }
     ItemFailureInfo info = failures.get(item.getId());
     if (info != null) {
-      info.clearFailureReason();
+      info.clearFailureReasonForNet(netName);
     }
   }
 
@@ -199,6 +213,20 @@ public class RoutingFailureLog implements Serializable {
    * @return The most recent active item-level failure reason, or {@code null}
    */
   public FailureReason resolveItemFailureReason(Item fromItem, Item toItem) {
+    return resolveItemFailureReason(fromItem, toItem, null);
+  }
+
+  /**
+   * Resolves the most recent active item-level {@link FailureReason} for an unrouted connection
+   * endpoint pair ({@code fromItem}, {@code toItem}) scoped to {@code netName} when non-null, or
+   * {@code null} if neither endpoint has a matching active item-level reason.
+   *
+   * @param fromItem The first endpoint item (may be null)
+   * @param toItem The second endpoint item (may be null)
+   * @param netName The net name to match against multi-net item reasons (may be null)
+   * @return The most recent matching active item-level failure reason, or {@code null}
+   */
+  public FailureReason resolveItemFailureReason(Item fromItem, Item toItem, String netName) {
     ItemFailureInfo fromInfo = fromItem != null ? failures.get(fromItem.getId()) : null;
     ItemFailureInfo toInfo = toItem != null ? failures.get(toItem.getId()) : null;
 
@@ -207,9 +235,12 @@ public class RoutingFailureLog implements Serializable {
     long fromSeq = Long.MIN_VALUE;
     if (fromInfo != null) {
       synchronized (fromInfo) {
-        if (fromInfo.failureReason != null) {
+        if (fromInfo.matchesNet(netName) && fromInfo.failureReason != null) {
           fromReason = fromInfo.failureReason;
-          fromPass = fromInfo.lastAttemptPass;
+          fromPass =
+              fromInfo.lastFailureReasonPass > 0
+                  ? fromInfo.lastFailureReasonPass
+                  : fromInfo.lastAttemptPass;
           fromSeq = fromInfo.lastFailureSequence;
         }
       }
@@ -220,9 +251,12 @@ public class RoutingFailureLog implements Serializable {
     long toSeq = Long.MIN_VALUE;
     if (toInfo != null) {
       synchronized (toInfo) {
-        if (toInfo.failureReason != null) {
+        if (toInfo.matchesNet(netName) && toInfo.failureReason != null) {
           toReason = toInfo.failureReason;
-          toPass = toInfo.lastAttemptPass;
+          toPass =
+              toInfo.lastFailureReasonPass > 0
+                  ? toInfo.lastFailureReasonPass
+                  : toInfo.lastAttemptPass;
           toSeq = toInfo.lastFailureSequence;
         }
       }
@@ -244,11 +278,11 @@ public class RoutingFailureLog implements Serializable {
    *
    * @param fromItem The first endpoint item (may be null)
    * @param toItem The second endpoint item (may be null)
-   * @param netName The net name for net-level fallback (may be null)
+   * @param netName The net name for net-level scoping and fallback (may be null)
    * @return The resolved failure reason, or {@code null} if none is recorded
    */
   public FailureReason resolveConnectionFailureReason(Item fromItem, Item toItem, String netName) {
-    FailureReason itemReason = resolveItemFailureReason(fromItem, toItem);
+    FailureReason itemReason = resolveItemFailureReason(fromItem, toItem, netName);
     if (itemReason != null) {
       return itemReason;
     }
@@ -326,7 +360,9 @@ public class RoutingFailureLog implements Serializable {
     public String lastFailureReason;
     public FailureReason failureReason;
     public long lastAttemptPass;
+    public long lastFailureReasonPass;
     public long lastFailureSequence;
+    public String lastFailureReasonNetName;
 
     /** Creates failure tracking info for an item. */
     public ItemFailureInfo(Item item) {
@@ -337,7 +373,9 @@ public class RoutingFailureLog implements Serializable {
       this.lastFailureReason = "";
       this.failureReason = null;
       this.lastAttemptPass = 0;
+      this.lastFailureReasonPass = 0L;
       this.lastFailureSequence = 0L;
+      this.lastFailureReasonNetName = null;
     }
 
     /**
@@ -350,7 +388,7 @@ public class RoutingFailureLog implements Serializable {
      */
     public synchronized void recordFailure(
         long passNo, AutorouteAttemptState state, String reason, FailureReason failureReason) {
-      recordFailure(passNo, state, reason, failureReason, 0L);
+      recordFailure(passNo, state, reason, failureReason, 0L, null);
     }
 
     synchronized void recordFailure(
@@ -358,14 +396,17 @@ public class RoutingFailureLog implements Serializable {
         AutorouteAttemptState state,
         String reason,
         FailureReason failureReason,
-        long sequence) {
+        long sequence,
+        String netName) {
       this.failureCount++;
       this.lastAttemptPass = passNo;
       this.lastFailureState = state;
       this.lastFailureReason = reason != null ? reason : "";
       if (failureReason != null) {
         this.failureReason = failureReason;
+        this.lastFailureReasonPass = passNo;
         this.lastFailureSequence = sequence;
+        this.lastFailureReasonNetName = netName;
       }
     }
 
@@ -378,7 +419,7 @@ public class RoutingFailureLog implements Serializable {
      */
     public synchronized void recordFailure(
         long passNo, AutorouteAttemptState state, String reason) {
-      recordFailure(passNo, state, reason, null, 0L);
+      recordFailure(passNo, state, reason, null, 0L, null);
     }
 
     /**
@@ -386,10 +427,31 @@ public class RoutingFailureLog implements Serializable {
      * failureCount} for cross-pass rip-up heuristics.
      */
     public synchronized void clearFailureReason() {
+      clearFailureReasonForNet(null);
+    }
+
+    /**
+     * Clears stale diagnostic failure details when {@code netName} is {@code null} or matches the
+     * net that recorded the active {@code failureReason}.
+     */
+    synchronized void clearFailureReasonForNet(String netName) {
+      if (netName != null
+          && this.lastFailureReasonNetName != null
+          && !this.lastFailureReasonNetName.equals(netName)) {
+        return;
+      }
       this.failureReason = null;
       this.lastFailureState = null;
       this.lastFailureReason = "";
+      this.lastFailureReasonPass = 0L;
       this.lastFailureSequence = 0L;
+      this.lastFailureReasonNetName = null;
+    }
+
+    boolean matchesNet(String netName) {
+      return netName == null
+          || this.lastFailureReasonNetName == null
+          || this.lastFailureReasonNetName.equals(netName);
     }
 
     /** Returns the active structured failure reason (thread-safe). */

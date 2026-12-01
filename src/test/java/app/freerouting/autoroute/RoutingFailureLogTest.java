@@ -184,6 +184,50 @@ class RoutingFailureLogTest {
   }
 
   @Test
+  void recordSuccessForDifferentNetPreservesOtherNetFailureReason() {
+    RoutingFailureLog log = new RoutingFailureLog();
+    Item netTieItem = createMockItem(30, 1);
+    Item otherItem = createMockItem(31, 1);
+    FailureReason reasonNetA =
+        new FailureReason(
+            FailureReason.FailureType.START_PIN_ESCAPE_FAILED, "Net A escape blocked.");
+
+    log.recordFailure(netTieItem, 1, AutorouteAttemptState.FAILED, "Escape", reasonNetA, "NET_A");
+
+    // Success on NET_B must not clear NET_A's active item-level reason
+    log.recordSuccess(netTieItem, "NET_B");
+    assertEquals(reasonNetA, log.getItemFailureReason(netTieItem));
+    assertEquals(reasonNetA, log.resolveItemFailureReason(netTieItem, otherItem, "NET_A"));
+    // And NET_A's reason must not be attributed to NET_B
+    assertNull(log.resolveItemFailureReason(netTieItem, otherItem, "NET_B"));
+
+    // Success on NET_A clears it
+    log.recordSuccess(netTieItem, "NET_A");
+    assertNull(log.getItemFailureReason(netTieItem));
+    assertEquals(1, log.getFailureCount(netTieItem));
+  }
+
+  @Test
+  void unstructuredFailureDoesNotInflateStructuredReasonPassOrder() {
+    RoutingFailureLog log = new RoutingFailureLog();
+    Item pinA = createMockItem(40, 1);
+    Item pinB = createMockItem(41, 1);
+    FailureReason escapeReason =
+        new FailureReason(
+            FailureReason.FailureType.START_PIN_ESCAPE_FAILED, "Pin A pass 1 escape.");
+    FailureReason viaReason =
+        new FailureReason(FailureReason.FailureType.VIA_PLACEMENT_BLOCKED, "Pin B pass 2 via.");
+
+    log.recordFailure(pinA, 1, AutorouteAttemptState.FAILED, "Escape", escapeReason, "GND");
+    log.recordFailure(pinB, 2, AutorouteAttemptState.FAILED, "Via", viaReason, "GND");
+    // Unstructured failure on pinA in pass 3 must not promote its pass-1 structured reason over
+    // pinB's pass-2 structured reason
+    log.recordFailure(pinA, 3, AutorouteAttemptState.FAILED, "Skipped reverse", null, "GND");
+
+    assertEquals(viaReason, log.resolveItemFailureReason(pinA, pinB, "GND"));
+  }
+
+  @Test
   void nullItemAndNetHandledSafely() {
     RoutingFailureLog log = new RoutingFailureLog();
     log.recordFailure(null, 1, AutorouteAttemptState.FAILED, "details", null, null);
