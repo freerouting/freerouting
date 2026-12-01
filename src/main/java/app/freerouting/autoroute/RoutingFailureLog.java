@@ -1,6 +1,8 @@
 package app.freerouting.autoroute;
 
 import app.freerouting.board.model.items.Item;
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.Collections;
 import java.util.Map;
@@ -13,11 +15,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class RoutingFailureLog implements Serializable {
 
+  private static final long serialVersionUID = -4829213133217926883L;
+
   /** Map of item ID to failure information. */
-  private final ConcurrentHashMap<Integer, ItemFailureInfo> failures;
+  private ConcurrentHashMap<Integer, ItemFailureInfo> failures;
 
   /** Map of net name to latest failure reason. */
-  private final ConcurrentHashMap<String, FailureReason> netFailureReasons;
+  private ConcurrentHashMap<String, FailureReason> netFailureReasons;
 
   /** RoutingFailureLog. */
   public RoutingFailureLog() {
@@ -111,8 +115,20 @@ public class RoutingFailureLog implements Serializable {
     this.netFailureReasons.clear();
   }
 
+  private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+    in.defaultReadObject();
+    if (this.failures == null) {
+      this.failures = new ConcurrentHashMap<>();
+    }
+    if (this.netFailureReasons == null) {
+      this.netFailureReasons = new ConcurrentHashMap<>();
+    }
+  }
+
   /** Information about routing failures for a specific item. */
   public static class ItemFailureInfo implements Serializable {
+    private static final long serialVersionUID = 9173730466433633554L;
+
     public final Item item;
     public final int netNumber;
     public int failureCount;

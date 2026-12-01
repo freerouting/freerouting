@@ -363,8 +363,11 @@ public class MazeSearchEngine {
       continue;
     }
     if (this.destinationDoor == null) {
-      // Exhausted the expansion list without reaching the destination.
-      this.failureReason = classifyExhaustedFailure();
+      // Exhausted the expansion list without reaching the destination; preserve any reason
+      // already recorded (e.g. TIME_LIMIT_EXCEEDED when a stop was requested).
+      if (this.failureReason == null) {
+        this.failureReason = classifyExhaustedFailure();
+      }
       return null;
     }
     return new Result(this.destinationDoor, this.sectionNoOfDestinationDoor);

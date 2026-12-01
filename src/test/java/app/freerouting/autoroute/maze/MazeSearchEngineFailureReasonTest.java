@@ -1,14 +1,20 @@
 package app.freerouting.autoroute.maze;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import app.freerouting.autoroute.FailureReason;
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.items.Item;
 import app.freerouting.core.StoppableThread;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import java.io.IOException;
+import java.util.Collection;
+import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for {@link MazeSearchEngine#classifyExhaustedFailure()}. */
@@ -17,6 +23,7 @@ class MazeSearchEngineFailureReasonTest {
   private static MazeSearchEngine createSearchEngine() throws IOException {
     RoutingBoard board = DsnTestFixtures.loadBoard("Issue143-rpi_splitter.dsn");
     RouterSettings settings = new DefaultSettings().getSettings();
+    settings.setLayerCount(board.getLayerCount());
     AutorouteControl ctrl = new AutorouteControl(board, 1, settings);
     AutorouteEngine engine =
         board.initAutoroute(1, ctrl.traceClearanceClassIndex, (StoppableThread) null, null, false);
@@ -61,5 +68,55 @@ class MazeSearchEngineFailureReasonTest {
 
     FailureReason reason = engine.classifyExhaustedFailure();
     assertEquals(FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED, reason.type());
+  }
+
+  @Test
+  void preservesTimeLimitExceededWhenStopRequestedDuringSearch() throws IOException {
+    RoutingBoard board = DsnTestFixtures.loadBoard("Issue143-rpi_splitter.dsn");
+    RouterSettings settings = new DefaultSettings().getSettings();
+    settings.setLayerCount(board.getLayerCount());
+    AtomicBoolean stopRequested = new AtomicBoolean(false);
+    StoppableThread stoppable =
+        new StoppableThread() {
+          @Override
+          protected void threadAction() {}
+
+          @Override
+          public boolean isStopRequested() {
+            return stopRequested.get();
+          }
+        };
+
+    MazeSearchEngine searchEngine = null;
+    for (int netNo = 1; netNo <= board.rules.nets.maxNetNumber(); netNo++) {
+      Collection<Item> items = board.getConnectableItems(netNo);
+      if (items.size() < 2) {
+        continue;
+      }
+      Iterator<Item> it = items.iterator();
+      Item first = it.next();
+      Item second = it.next();
+      if (first.getConnectedSet(netNo).contains(second)) {
+        continue;
+      }
+      AutorouteControl ctrl = new AutorouteControl(board, netNo, settings);
+      AutorouteEngine autorouteEngine =
+          board.initAutoroute(netNo, ctrl.traceClearanceClassIndex, stoppable, null, false);
+      MazeSearchEngine candidate =
+          MazeSearchEngine.create(
+              first.getConnectedSet(netNo), second.getConnectedSet(netNo), autorouteEngine, ctrl);
+      if (candidate.isInitialized()) {
+        searchEngine = candidate;
+        break;
+      }
+    }
+    assertNotNull(searchEngine, "Fixture board must have an initializable unconnected net");
+
+    stopRequested.set(true);
+    MazeSearchEngine.Result result = searchEngine.findConnection();
+    assertNull(result);
+    assertNotNull(searchEngine.getFailureReason());
+    assertEquals(
+        FailureReason.FailureType.TIME_LIMIT_EXCEEDED, searchEngine.getFailureReason().type());
   }
 }

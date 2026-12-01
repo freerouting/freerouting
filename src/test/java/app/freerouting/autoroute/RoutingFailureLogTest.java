@@ -7,6 +7,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import app.freerouting.board.model.items.Item;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for {@link RoutingFailureLog} unified item and net-level failure tracking. */
@@ -101,5 +105,27 @@ class RoutingFailureLogTest {
     FailureReason reason =
         new FailureReason(FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED, null);
     assertEquals("", reason.description());
+  }
+
+  @Test
+  void serializesAndDeserializesNetFailureReasons() throws Exception {
+    RoutingFailureLog log = new RoutingFailureLog();
+    FailureReason reason =
+        new FailureReason(
+            FailureReason.FailureType.VIA_PLACEMENT_BLOCKED, "No valid via locations.");
+    log.recordNetFailure("NET_SER", reason);
+
+    ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+    try (ObjectOutputStream outStream = new ObjectOutputStream(outBytes)) {
+      outStream.writeObject(log);
+    }
+
+    RoutingFailureLog restored;
+    try (ObjectInputStream inStream =
+        new ObjectInputStream(new ByteArrayInputStream(outBytes.toByteArray()))) {
+      restored = (RoutingFailureLog) inStream.readObject();
+    }
+
+    assertEquals(reason, restored.getNetFailureReasons().get("NET_SER"));
   }
 }
