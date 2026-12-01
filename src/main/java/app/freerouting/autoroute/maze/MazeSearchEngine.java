@@ -448,7 +448,8 @@ public class MazeSearchEngine {
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
                 "Maze expansion stopped by thread request; net #"
                     + ctrl.netNumber
-                    + " did not reach destination");
+                    + " did not reach destination",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
 
@@ -1342,7 +1343,8 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
       ItemAutorouteInfo currentInfo = currentItem.getAutorouteInfo();
@@ -1373,7 +1375,8 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
+                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
       Collection<CompleteFreeSpaceExpansionRoom> currentCompletedRooms =
@@ -1395,7 +1398,8 @@ public class MazeSearchEngine {
           this.failureReason =
               new FailureReason(
                   FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                  "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".");
+                  "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                  new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
           return false;
         }
         if (currentDoor.isDestinationDoor()) {

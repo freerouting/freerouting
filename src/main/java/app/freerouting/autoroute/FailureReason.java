@@ -16,6 +16,14 @@ import java.util.Objects;
 public record FailureReason(FailureType type, String description, FailureContext context)
     implements Serializable {
   /**
+   * Explicit {@code serialVersionUID = 0L} preserves binary compatibility with previously
+   * serialized 2-component {@code FailureReason} records in {@code .frb} files: Java record
+   * deserialization supplies {@code null} for the added {@code context} component, which the
+   * compact constructor normalizes to {@link FailureContext#EMPTY}.
+   */
+  private static final long serialVersionUID = 0L;
+
+  /**
    * Validates that {@code type} is non-null, normalizes null descriptions to empty string, and
    * normalizes null context to {@link FailureContext#EMPTY}.
    */
