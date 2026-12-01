@@ -439,7 +439,7 @@ public abstract class TraceTightener {
   /** Smoothens acute angles with contact traces. Returns true, if something was changed. */
   private boolean smoothenEndCornersAtTrace1(PolylineTrace trace) {
     // try to improve the connection to other traces
-    if (trace.isShoveFixed()) {
+    if (trace.isShoveFixed() || trace.hasInteriorContacts()) {
       return false;
     }
     Set<Pin> savedContactPins = this.contactPins;

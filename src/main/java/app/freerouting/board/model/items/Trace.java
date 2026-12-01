@@ -163,6 +163,14 @@ public abstract class Trace extends Item implements Connectable, Serializable {
    * Splits this trace at each of points inside it; a point the trace cannot be split at is skipped.
    */
   public void splitAt(List<Point> points) {
+    splitAtReturningPieces(points);
+  }
+
+  /**
+   * Splits this trace at each of points inside it; a point the trace cannot be split at is skipped.
+   * Returns the resulting trace pieces (containing {@code this} if no split occurred).
+   */
+  public List<Trace> splitAtReturningPieces(List<Point> points) {
     List<Trace> pieces = new ArrayList<>();
     pieces.add(this);
     for (Point point : points) {
@@ -188,6 +196,7 @@ public abstract class Trace extends Item implements Connectable, Serializable {
       pieces.remove(index);
       pieces.addAll(Arrays.asList(split));
     }
+    return pieces;
   }
 
   @Override

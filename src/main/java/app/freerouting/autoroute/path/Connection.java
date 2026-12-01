@@ -37,7 +37,7 @@ public final class Connection {
    * connection.
    */
   public static Connection get(Item item) {
-    if (!item.isRoutable()) {
+    if (!item.isRoutable() || (item instanceof Trace trace && trace.hasInteriorContacts())) {
       return null;
     }
     Connection precalculatedConnection = item.getAutorouteInfo().getPrecalculatedConnection();
@@ -90,7 +90,9 @@ public final class Connection {
           ringLayer = prevContactLayer;
           ringMark *= 2;
         }
-        if (!currentItem.isRoutable() || forkFound) {
+        if (!currentItem.isRoutable()
+            || forkFound
+            || (currentItem instanceof Trace trace && trace.hasInteriorContacts())) {
           // connection ends
           if (startPoint == null) {
             startPoint = prevContactPoint;
