@@ -2,6 +2,7 @@ package app.freerouting.management.jobs;
 
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.management.HeadlessBoardManager;
@@ -62,7 +63,7 @@ public final class RoutingJobOutputWriter {
       }
       // Publish only the complete current snapshot. A failed export must not
       // leave an earlier preview available as a completed routing result.
-      job.output.setData(bytes);
+      job.output.setData(bytes, BoardStatistics.extractUnroutedNetFailures(job.board));
       return true;
     } catch (Exception error) {
       if (job.output != null) {

@@ -247,7 +247,9 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
           public void onBoardUpdatedEvent(BoardUpdatedEvent event) {
             try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
               SesWriter.write(routingJob.board, outputStream, routingJob.name);
-              routingJob.output.setData(outputStream.toByteArray());
+              routingJob.output.setData(
+                  outputStream.toByteArray(),
+                  BoardStatistics.extractUnroutedNetFailures(routingJob.board));
             } catch (Exception e) {
               routingJob.logError("Couldn't save the SES output into the job object.", e);
             }
@@ -645,7 +647,8 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
           SesWriter.write(routingJob.board, baos, routingJob.name);
           if (baos.size() > 0) {
-            routingJob.output.setData(baos.toByteArray());
+            routingJob.output.setData(
+                baos.toByteArray(), BoardStatistics.extractUnroutedNetFailures(routingJob.board));
             FRAnalytics.fileSaved("SES", routingJob.name);
           }
         } catch (Exception e) {

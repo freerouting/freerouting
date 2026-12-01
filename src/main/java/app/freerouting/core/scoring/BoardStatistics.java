@@ -1,6 +1,8 @@
 package app.freerouting.core.scoring;
 
+import app.freerouting.autoroute.FailureReason;
 import app.freerouting.board.facade.BasicBoard;
+import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.ComponentOutline;
 import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.DrillItem;
@@ -20,6 +22,7 @@ import app.freerouting.gui.workspace.progress.RatsNest;
 import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.BoardRules;
+import app.freerouting.rules.Net;
 import app.freerouting.settings.OptimizerScoreSettings;
 import app.freerouting.settings.RouterScoreSettings;
 import app.freerouting.settings.RouterSettings;
@@ -28,6 +31,7 @@ import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.util.TextManager;
 import app.freerouting.util.gson.GsonProvider;
 import com.google.gson.annotations.SerializedName;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -38,6 +42,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /** Statistics of a board. */
@@ -91,6 +96,14 @@ public class BoardStatistics implements Serializable {
 
   @SerializedName("fanout")
   public BoardStatisticsFanout fanout = new BoardStatisticsFanout();
+
+  @SerializedName("unrouted_net_failures")
+  @Schema(
+      name = "unrouted_net_failures",
+      description =
+          "Structured failure reasons for currently unrouted nets, ordered deterministically by"
+              + " net name; omitted when all nets are routed or no failure reasons are recorded")
+  public List<UnroutedNetFailure> unroutedNetFailures;
 
   /** Creates empty board statistics. */
   public BoardStatistics() {}
@@ -302,6 +315,7 @@ public class BoardStatistics implements Serializable {
       app.freerouting.drc.NetRoutingLedger ledger = board.routingLedger();
       this.connections.maximumCount = ledger.maximumConnections();
       this.connections.incompleteCount = ledger.incompleteCount();
+      this.unroutedNetFailures = extractUnroutedNetFailures(board, ledger);
     }
 
     // Bends
@@ -692,6 +706,58 @@ public class BoardStatistics implements Serializable {
       index += target.length();
     }
     return count;
+  }
+
+  /**
+   * Extracts a deterministically sorted list of structured failure summaries for nets that are
+   * currently unrouted on {@code board} and have a recorded {@link FailureReason}.
+   *
+   * @return a non-empty list ordered by {@code netName}, or {@code null} when there are no
+   *     currently unrouted nets with recorded failures
+   */
+  public static List<UnroutedNetFailure> extractUnroutedNetFailures(BasicBoard board) {
+    if (board == null) {
+      return null;
+    }
+    return extractUnroutedNetFailures(board, board.routingLedger());
+  }
+
+  private static List<UnroutedNetFailure> extractUnroutedNetFailures(
+      BasicBoard board, app.freerouting.drc.NetRoutingLedger ledger) {
+    if (!(board instanceof RoutingBoard routingBoard)
+        || routingBoard.failureLog == null
+        || board.rules == null
+        || board.rules.nets == null
+        || ledger == null) {
+      return null;
+    }
+    Map<String, FailureReason> netFailureReasons = routingBoard.failureLog.getNetFailureReasons();
+    if (netFailureReasons.isEmpty() || ledger.incompleteCount() == 0) {
+      return null;
+    }
+    Set<Integer> incompleteNetNumbers = ledger.incompleteNetNumbers();
+    if (incompleteNetNumbers.isEmpty()) {
+      return null;
+    }
+    Map<String, FailureReason> unroutedReasonsByName = new TreeMap<>();
+    for (int netNumber : incompleteNetNumbers) {
+      Net net = board.rules.nets.get(netNumber);
+      if (net == null || net.name == null) {
+        continue;
+      }
+      FailureReason reason = netFailureReasons.get(net.name);
+      if (reason != null) {
+        unroutedReasonsByName.put(net.name, reason);
+      }
+    }
+    if (unroutedReasonsByName.isEmpty()) {
+      return null;
+    }
+    List<UnroutedNetFailure> failures = new ArrayList<>(unroutedReasonsByName.size());
+    for (Map.Entry<String, FailureReason> entry : unroutedReasonsByName.entrySet()) {
+      failures.add(UnroutedNetFailure.fromFailureReason(entry.getKey(), entry.getValue()));
+    }
+    return failures;
   }
 
   /** Returns a JSON representation of this object. */

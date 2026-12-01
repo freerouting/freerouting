@@ -530,6 +530,9 @@
           "name": "unit"
         },
         {
+          "name": "unroutedNetFailures"
+        },
+        {
           "name": "vias"
         }
       ],
@@ -797,6 +800,30 @@
         },
         {
           "name": "totalCount"
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.core.scoring.UnroutedNetFailure",
+      "fields": [
+        {
+          "name": "category"
+        },
+        {
+          "name": "description"
+        },
+        {
+          "name": "failureType"
+        },
+        {
+          "name": "netName"
+        },
+        {
+          "name": "permanentBlocker"
+        },
+        {
+          "name": "retryable"
         }
       ],
       "serializable": true

@@ -826,6 +826,11 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
           float score = stats.getRouterScore(routerSettings);
           statsObj.addProperty("normalized_score", score);
         }
+        if (stats.unroutedNetFailures != null && !stats.unroutedNetFailures.isEmpty()) {
+          statsObj.add(
+              "unrouted_net_failures",
+              app.freerouting.util.gson.GsonProvider.GSON.toJsonTree(stats.unroutedNetFailures));
+        }
         json.add("statistics", statsObj);
       }
     }
