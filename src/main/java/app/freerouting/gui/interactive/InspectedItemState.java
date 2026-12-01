@@ -77,8 +77,21 @@ public final class InspectedItemState extends InteractiveState {
 
   /** Fixes all items in this selected set. */
   public void fixItems() {
+    boolean hasMutable = false;
     for (Item currItem : itemList) {
-      if (currItem.getFixedState().ordinal() < FixedState.USER_FIXED.ordinal()) {
+      if (currItem.getFixedState() != null
+          && currItem.getFixedState().ordinal() < FixedState.USER_FIXED.ordinal()) {
+        hasMutable = true;
+        break;
+      }
+    }
+    if (!hasMutable) {
+      return;
+    }
+    hdlg.generateSnapshot();
+    for (Item currItem : itemList) {
+      if (currItem.getFixedState() != null
+          && currItem.getFixedState().ordinal() < FixedState.USER_FIXED.ordinal()) {
         currItem.setFixedState(FixedState.USER_FIXED);
       }
     }
@@ -87,8 +100,29 @@ public final class InspectedItemState extends InteractiveState {
 
   /** Unfixes all items in this selected set. */
   public void unfixItems() {
+    boolean hasUnfixable = false;
     for (Item currItem : itemList) {
-      currItem.unfix();
+      FixedState state = currItem.getFixedState();
+      if (state != null && state != FixedState.UNFIXED && state != FixedState.SYSTEM_FIXED) {
+        hasUnfixable = true;
+        break;
+      }
+    }
+    if (!hasUnfixable) {
+      return;
+    }
+    hdlg.generateSnapshot();
+    Set<Integer> affectedNets = new TreeSet<>();
+    for (Item currItem : itemList) {
+      if (currItem instanceof Connectable) {
+        for (int i = 0; i < currItem.netCount(); i++) {
+          affectedNets.add(currItem.getNetNumber(i));
+        }
+      }
+      currItem.unfixByUser();
+    }
+    for (int netNo : affectedNets) {
+      hdlg.updateRatsnest(netNo);
     }
     hdlg.repaint();
   }

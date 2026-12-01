@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.gui.workspace.GuiBoardManager;
 import java.util.LinkedHashSet;
@@ -19,33 +20,37 @@ import org.junit.jupiter.api.Test;
 class InspectedItemStateTest {
 
   @Test
-  void keyTypedFAndUFixAndUnfixSelectedItemsWithoutTriggeringUndo() {
+  void keyTypedFAndUFixAndUnfixSelectedItemsIncludingInputFixedWithUndoAndRatsnest() {
     GuiBoardManager mockManager = mock(GuiBoardManager.class);
     when(mockManager.getLocale()).thenReturn(Locale.ENGLISH);
 
     Item unfixedItem = mock(Item.class);
     when(unfixedItem.getFixedState()).thenReturn(FixedState.UNFIXED);
 
-    Item shoveFixedItem = mock(Item.class);
-    when(shoveFixedItem.getFixedState()).thenReturn(FixedState.SHOVE_FIXED);
+    Trace inputFixedTrace = mock(Trace.class);
+    when(inputFixedTrace.getFixedState()).thenReturn(FixedState.INPUT_FIXED);
+    when(inputFixedTrace.netCount()).thenReturn(1);
+    when(inputFixedTrace.getNetNumber(0)).thenReturn(3);
 
     Item systemFixedItem = mock(Item.class);
     when(systemFixedItem.getFixedState()).thenReturn(FixedState.SYSTEM_FIXED);
 
-    Set<Item> selected = new LinkedHashSet<>(List.of(unfixedItem, shoveFixedItem, systemFixedItem));
+    Set<Item> selected =
+        new LinkedHashSet<>(List.of(unfixedItem, inputFixedTrace, systemFixedItem));
     InspectedItemState state = InspectedItemState.getInstance(selected, null, mockManager);
 
     InteractiveState afterF = state.keyTyped('f');
     assertSame(state, afterF);
     verify(unfixedItem).setFixedState(FixedState.USER_FIXED);
-    verify(shoveFixedItem).setFixedState(FixedState.USER_FIXED);
+    verify(inputFixedTrace, never()).setFixedState(FixedState.USER_FIXED);
     verify(systemFixedItem, never()).setFixedState(FixedState.USER_FIXED);
 
     InteractiveState afterU = state.keyTyped('u');
     assertSame(state, afterU);
-    verify(unfixedItem).unfix();
-    verify(shoveFixedItem).unfix();
-    verify(systemFixedItem).unfix();
+    verify(inputFixedTrace).unfixByUser();
+    verify(systemFixedItem).unfixByUser();
+    verify(mockManager, times(2)).generateSnapshot();
+    verify(mockManager).updateRatsnest(3);
     verify(mockManager, never()).undo();
     verify(mockManager, times(2)).repaint();
   }
@@ -57,7 +62,7 @@ class InspectedItemStateTest {
     when(mockManager.isBoardReadOnly()).thenReturn(true);
 
     Item item = mock(Item.class);
-    when(item.getFixedState()).thenReturn(FixedState.UNFIXED);
+    when(item.getFixedState()).thenReturn(FixedState.SHOVE_FIXED);
 
     InteractiveStateController controller = new InteractiveStateController(mockManager);
     InspectedItemState state = InspectedItemState.getInstance(Set.of(item), null, mockManager);
@@ -67,6 +72,6 @@ class InspectedItemStateTest {
     verify(item).setFixedState(FixedState.USER_FIXED);
 
     controller.unfixSelectedItems();
-    verify(item).unfix();
+    verify(item).unfixByUser();
   }
 }
