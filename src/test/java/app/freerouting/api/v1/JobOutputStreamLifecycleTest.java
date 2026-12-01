@@ -19,6 +19,7 @@ import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.Session;
+import app.freerouting.core.scoring.UnroutedNetFailure;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import app.freerouting.management.jobs.RoutingJobScheduler;
 import app.freerouting.management.sessions.SessionManager;
@@ -28,6 +29,7 @@ import jakarta.ws.rs.sse.OutboundSseEvent;
 import jakarta.ws.rs.sse.Sse;
 import jakarta.ws.rs.sse.SseEventSink;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -277,6 +279,40 @@ class JobOutputStreamLifecycleTest {
       assertTrue(payload.getAllValues().getLast().contains("ZmluYWwtb3V0cHV0"));
     } finally {
       delivery.complete(null);
+      closed.set(true);
+      job.state = RoutingJobState.CANCELLED;
+      awaitWorkerExit(existing);
+    }
+  }
+
+  @Test
+  void sesStreamSendsUpdatedFailureSummariesWhenOutputBytesAreUnchanged() throws Exception {
+    final Set<Thread> existing = workers();
+    job.output = new BoardFileDetails();
+    job.output.setData("current-output".getBytes(StandardCharsets.UTF_8));
+    job.output.statistics.unroutedNetFailures =
+        List.of(
+            new UnroutedNetFailure(
+                "NET_1", "DESIGN_BLOCKED", "DESIGN", false, true, "Initial failure"));
+    try {
+      withJob(() -> startStream(false));
+      verify(sink, timeout(2000)).send(any(OutboundSseEvent.class));
+
+      job.output.statistics.unroutedNetFailures =
+          List.of(
+              new UnroutedNetFailure(
+                  "NET_1", "CLEARANCE_WALKED_EXHAUSTED", "CONGESTION", true, false, "Updated"));
+      job.state = RoutingJobState.COMPLETED;
+
+      verify(sink, timeout(2000).times(2)).send(any(OutboundSseEvent.class));
+      verify(sink, timeout(2000)).close();
+      assertTrue(awaitWorkerExit(existing));
+
+      ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+      verify(eventBuilder, times(2)).data(payload.capture());
+      assertTrue(payload.getAllValues().getLast().contains("CLEARANCE_WALKED_EXHAUSTED"));
+      assertTrue(payload.getAllValues().getLast().contains("Updated"));
+    } finally {
       closed.set(true);
       job.state = RoutingJobState.CANCELLED;
       awaitWorkerExit(existing);

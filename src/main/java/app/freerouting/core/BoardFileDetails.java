@@ -104,7 +104,9 @@ public class BoardFileDetails implements Serializable {
 
   /** Replaces the file data and updates its metadata and statistics. */
   public void setData(byte[] data) {
-    setData(data, null);
+    List<UnroutedNetFailure> unroutedNetFailures =
+        this.statistics != null ? this.statistics.unroutedNetFailures : null;
+    setData(data, unroutedNetFailures);
   }
 
   /**

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.autoroute.FailureReason;
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.results.RoutingResultManifest;
@@ -94,6 +95,22 @@ class UnroutedNetFailureTest extends RoutingFixtureTest {
     BoardStatistics roundTrip = GsonProvider.GSON.fromJson(json, BoardStatistics.class);
     assertNotNull(roundTrip.unroutedNetFailures);
     assertEquals(List.of(failure), roundTrip.unroutedNetFailures);
+  }
+
+  @Test
+  void legacyBoardFileDataUpdatePreservesFailureSummaries() {
+    UnroutedNetFailure failure =
+        new UnroutedNetFailure(
+            "NET_CLK", "DESIGN_BLOCKED", "DESIGN", false, true, "Blocked by the board design");
+    BoardFileDetails output = new BoardFileDetails();
+    byte[] data = "routing-output".getBytes(StandardCharsets.UTF_8);
+
+    output.setData(data, List.of(failure));
+    output.setData(data);
+    assertEquals(List.of(failure), output.statistics.unroutedNetFailures);
+
+    output.setData(data, null);
+    assertNull(output.statistics.unroutedNetFailures);
   }
 
   @Test
