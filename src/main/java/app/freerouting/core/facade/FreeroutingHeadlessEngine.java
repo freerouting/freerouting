@@ -4,41 +4,25 @@ import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.pipeline.BatchOptimizer;
 import app.freerouting.autoroute.pipeline.RoutingPipeline;
-import app.freerouting.board.actions.ItemIdGenerator;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.RoutingStage;
 import app.freerouting.core.scoring.BoardStatistics;
-import app.freerouting.drc.ClearanceBaseline;
 import app.freerouting.drc.ClearanceViolation;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.io.BoardReadResult;
-import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.specctra.DsnReader;
-import app.freerouting.io.specctra.RulesReader;
-import app.freerouting.io.specctra.SesReader;
 import app.freerouting.io.specctra.SesWriter;
 import app.freerouting.logger.FRLogger;
-import app.freerouting.rules.DifferentialPairDetector;
 import app.freerouting.settings.RouterSettings;
-import app.freerouting.settings.SettingsMerger;
-import app.freerouting.settings.sources.ApiSettings;
-import app.freerouting.settings.sources.DefaultSettings;
-import app.freerouting.settings.sources.DsnFileSettings;
-import app.freerouting.settings.sources.RulesFileSettings;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Locale;
 
 /**
  * Single-entry, in-memory headless routing facade.
@@ -71,117 +55,36 @@ public final class FreeroutingHeadlessEngine {
       return HeadlessRoutingResult.cancelled(null, null, System.currentTimeMillis() - startTime);
     }
 
-    // 1. Parse DSN or KiCad JSON into RoutingBoard (purely in-memory, no temporary files)
-    byte[] dsnBytes = request.dsnBytes();
-    boolean isJson = isJsonContent(dsnBytes, request.designName());
-
-    BoardReadResult readResult;
-    if (isJson) {
-      try (Reader reader =
-          new InputStreamReader(new ByteArrayInputStream(dsnBytes), StandardCharsets.UTF_8)) {
-        readResult = KiCadJsonReader.readBoard(reader, null, new ItemIdGenerator());
-      } catch (Exception e) {
-        return HeadlessRoutingResult.failure(
-            "JSON IO error: " + e.getMessage(), System.currentTimeMillis() - startTime);
-      }
-    } else {
-      readResult = DsnReader.readBoard(dsnBytes, null, null, request.designName());
-    }
-
-    RoutingBoard board;
-    if (readResult instanceof BoardReadResult.Success s) {
-      board = (RoutingBoard) s.board();
-    } else if (readResult instanceof BoardReadResult.OutlineMissing o) {
-      board = (RoutingBoard) o.board();
-    } else if (readResult instanceof BoardReadResult.ParseError p) {
-      return HeadlessRoutingResult.failure(
-          "Design parse error at '" + p.location() + "': " + p.detail(),
-          System.currentTimeMillis() - startTime);
-    } else if (readResult instanceof BoardReadResult.IoError io) {
-      return HeadlessRoutingResult.failure(
-          "Design IO error: " + io.cause().getMessage(), System.currentTimeMillis() - startTime);
-    } else {
-      return HeadlessRoutingResult.failure(
-          "Unknown design board read result", System.currentTimeMillis() - startTime);
-    }
-
-    if (board == null) {
-      return HeadlessRoutingResult.failure(
-          "Design did not contain a valid board", System.currentTimeMillis() - startTime);
+    HeadlessRoutingSession session;
+    try {
+      session =
+          HeadlessRoutingSession.builder()
+              .designBytes(request.dsnBytes())
+              .designName(request.designName())
+              .rulesBytes(request.rulesBytes())
+              .rulesName(request.rulesName())
+              .sessionBytes(request.sessionBytes())
+              .sessionName(request.sessionName())
+              .kicadProjectBytes(request.kicadProjectBytes())
+              .kicadProjectName(request.kicadProjectName())
+              .kicadDesignRulesBytes(request.kicadDesignRulesBytes())
+              .kicadDesignRulesName(request.kicadDesignRulesName())
+              .kicadBoardBytes(request.kicadBoardBytes())
+              .kicadBoardName(request.kicadBoardName())
+              .settings(request.settings())
+              .prepare();
+    } catch (HeadlessRoutingSession.SessionSetupException e) {
+      return HeadlessRoutingResult.failure(e.getMessage(), System.currentTimeMillis() - startTime);
     }
 
     if (request.cancellationToken().isCancelled()) {
       return HeadlessRoutingResult.cancelled(
-          board, new BoardStatistics(board, null, false), System.currentTimeMillis() - startTime);
+          session.board(),
+          new BoardStatistics(session.board(), null, false),
+          System.currentTimeMillis() - startTime);
     }
 
-    // 2. Resolve settings using SettingsMerger priority ladder and apply .rules to the board
-    SettingsMerger settingsMerger = new SettingsMerger(new DefaultSettings());
-    if (!isJson) {
-      settingsMerger.addOrReplaceSources(
-          new DsnFileSettings(new ByteArrayInputStream(dsnBytes), request.designName()));
-    }
-
-    byte[] rulesBytes = request.rulesBytes();
-    if (rulesBytes != null && rulesBytes.length > 0) {
-      String rulesName = request.rulesName() != null ? request.rulesName() : "rules.rules";
-      boolean rulesApplied =
-          RulesReader.read(new ByteArrayInputStream(rulesBytes), rulesName, board);
-      if (!rulesApplied) {
-        return HeadlessRoutingResult.failure(
-            "Failed to apply rules file '" + rulesName + "' to board",
-            System.currentTimeMillis() - startTime);
-      }
-      settingsMerger.addOrReplaceSources(
-          new RulesFileSettings(new ByteArrayInputStream(rulesBytes), rulesName));
-    }
-
-    if (request.settings() != null) {
-      settingsMerger.addOrReplaceSources(new ApiSettings(request.settings()));
-    }
-
-    RouterSettings routerSettings = settingsMerger.merge();
-    int boardLayerCount = board.getLayerCount();
-    if (routerSettings.getLayerCount() != boardLayerCount) {
-      routerSettings.setLayerCount(boardLayerCount);
-    }
-    routerSettings.applyBoardSpecificOptimizations(board);
-    routerSettings.applyNetClassExclusions(board);
-    applyBoardSettingsOverrides(board, routerSettings);
-    prepareBoardConnectivity(board, routerSettings);
-
-    // Optional initial session (SES or KiCad JSON) import
-    byte[] sessionBytes = request.sessionBytes();
-    if (sessionBytes != null && sessionBytes.length > 0) {
-      try {
-        boolean isJsonSession = isJsonContent(sessionBytes, request.sessionName());
-        if (isJsonSession) {
-          try (Reader r =
-              new InputStreamReader(
-                  new ByteArrayInputStream(sessionBytes), StandardCharsets.UTF_8)) {
-            KiCadJsonReader.importSession(r, board);
-          }
-        } else {
-          SesReader.read(new ByteArrayInputStream(sessionBytes), board);
-        }
-      } catch (Exception e) {
-        FRLogger.error("Failed to import session data into board", e);
-        return HeadlessRoutingResult.failure(
-            "Failed to import session data: " + e.getMessage(),
-            System.currentTimeMillis() - startTime);
-      }
-    }
-
-    captureInitialClearanceBaseline(board);
-
-    // 3. Prepare RoutingJob and delegate to core execution
-    RoutingJob job = new RoutingJob();
-    job.board = board;
-    job.routerSettings = routerSettings;
-    job.name = request.designName();
-
-    return route(
-        job,
+    return session.route(
         request.cancellationToken(),
         request.progressListener(),
         request.runDrc(),
@@ -224,7 +127,7 @@ public final class FreeroutingHeadlessEngine {
     }
 
     if (job.board.clearanceBaseline == null) {
-      captureInitialClearanceBaseline(job.board);
+      HeadlessRoutingSession.captureInitialClearanceBaseline(job.board);
     }
 
     RouterSettings routerSettings =
@@ -461,60 +364,6 @@ public final class FreeroutingHeadlessEngine {
       throw new UncheckedIOException("DSN IO error", io.cause());
     }
     throw new IllegalArgumentException("Unknown DSN board read result");
-  }
-
-  private static boolean isJsonContent(byte[] data, String filename) {
-    if (filename != null && filename.toLowerCase(Locale.ROOT).endsWith(".json")) {
-      return true;
-    }
-    if (data != null) {
-      for (byte b : data) {
-        if (!Character.isWhitespace((char) b)) {
-          return b == '{';
-        }
-      }
-    }
-    return false;
-  }
-
-  private static void applyBoardSettingsOverrides(
-      RoutingBoard board, RouterSettings routerSettings) {
-    if (board == null || routerSettings == null) {
-      return;
-    }
-    if (routerSettings.planeAsObstacle != null) {
-      board.changePlaneAsObstacle(routerSettings.planeAsObstacle);
-    }
-  }
-
-  private static void prepareBoardConnectivity(RoutingBoard board, RouterSettings routerSettings) {
-    if (board == null) {
-      return;
-    }
-    board.expandBoundingBoxToIncludeAllItems();
-    board.reduceNetsOfRouteItems();
-    boolean fixKicadFootprints =
-        routerSettings != null && Boolean.TRUE.equals(routerSettings.fixKicadFootprints);
-    board.connectNetlessPads(false, fixKicadFootprints, new int[1]);
-    board.clusterNetTies();
-    DifferentialPairDetector.detectAndRegister(board.rules);
-  }
-
-  private static void captureInitialClearanceBaseline(RoutingBoard board) {
-    if (board == null) {
-      return;
-    }
-    Collection<ClearanceViolation> initialViolations =
-        new DesignRulesChecker(board, null).getAllClearanceViolations();
-    board.preExistingClearanceViolationsCount = initialViolations.size();
-    int unfixable = 0;
-    for (ClearanceViolation v : initialViolations) {
-      if (v.isUnfixable()) {
-        unfixable++;
-      }
-    }
-    board.unfixableClearanceViolationsCount = unfixable;
-    board.clearanceBaseline = new ClearanceBaseline(initialViolations);
   }
 
   private static Long parseDeadlineMillis(long startTimeMillis, String timeoutString) {

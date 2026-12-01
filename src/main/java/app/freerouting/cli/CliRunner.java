@@ -2,37 +2,25 @@ package app.freerouting.cli;
 
 import app.freerouting.analytics.FRAnalytics;
 import app.freerouting.analytics.model.JobLifecycleStatus;
-import app.freerouting.board.actions.ItemIdGenerator;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.facade.CancellationToken;
-import app.freerouting.core.facade.FreeroutingHeadlessEngine;
 import app.freerouting.core.facade.HeadlessRoutingProgressListener;
 import app.freerouting.core.facade.HeadlessRoutingResult;
+import app.freerouting.core.facade.HeadlessRoutingSession;
 import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.io.FileFormat;
-import app.freerouting.io.kicad.KiCadJsonReader;
-import app.freerouting.io.specctra.DsnReadOptions;
-import app.freerouting.io.specctra.RulesReader;
-import app.freerouting.io.specctra.SesReader;
 import app.freerouting.logger.FRLogger;
-import app.freerouting.management.HeadlessBoardManager;
 import app.freerouting.management.jobs.RoutingJobOutputWriter;
 import app.freerouting.settings.CliApplicationSettings;
 import app.freerouting.settings.CliDeprecationWarnings;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.DefaultSettings;
-import app.freerouting.settings.sources.DsnFileSettings;
 import app.freerouting.settings.sources.KiCadProjectSettings;
-import app.freerouting.settings.sources.RulesFileSettings;
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.PrintStream;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -104,9 +92,12 @@ public final class CliRunner {
             ? globalSettings.settingsMergerProtype.clone()
             : new SettingsMerger(new DefaultSettings());
 
-    if (routingJob.input.format == FileFormat.DSN) {
-      settingsMerger.addOrReplaceSources(
-          new DsnFileSettings(routingJob.input.getData(), routingJob.input.getFilename()));
+    if (routingJob.input.format != FileFormat.DSN
+        && routingJob.input.format != FileFormat.KICAD_DESIGN_JSON) {
+      FRLogger.warn("Only DSN and JSON formats are supported as an input.");
+      routingJob.state = RoutingJobState.INVALID;
+      globalSettings.cliExitCode = 1;
+      return false;
     }
 
     // Explicit or adjacent rules file
@@ -143,78 +134,27 @@ public final class CliRunner {
       }
     }
 
-    if (routingJob.rules != null && routingJob.rules.getData() != null) {
-      settingsMerger.addOrReplaceSources(
-          new RulesFileSettings(routingJob.rules.getData(), routingJob.rules.getFilename()));
-    }
-
     // KiCad files named like the design that lie next to it are not loaded unless given with -de:
     // say so, with the -de argument that would load them.
     globalSettings.warnAboutAdjacentKiCadFiles();
 
-    // Routing without the rules of a .kicad_dru given on the command line would produce a board
-    // that fails the KiCad DRC.
-    if (!routingJob.loadKiCadDesignRules(globalSettings.initialKiCadDesignRulesFile)) {
+    byte[] kicadDruBytes = readOptionalSidecar(globalSettings.initialKiCadDesignRulesFile);
+    if (globalSettings.initialKiCadDesignRulesFile != null && kicadDruBytes == null) {
       globalSettings.cliExitCode = 1;
       return false;
     }
-    // Without the minimum track width of the .kicad_pro, the router may neck traces down below it.
-    if (!addKiCadProjectSettings(
-        routingJob, globalSettings.initialKiCadProjectFile, settingsMerger)) {
+    byte[] kicadProBytes = readOptionalSidecar(globalSettings.initialKiCadProjectFile);
+    if (globalSettings.initialKiCadProjectFile != null && kicadProBytes == null) {
       globalSettings.cliExitCode = 1;
       return false;
     }
-    // Without the fill settings of the zones of the .kicad_pcb, a plane that KiCad refills in
-    // several pieces counts as one.
-    if (!routingJob.loadKiCadBoardZones(globalSettings.initialKiCadBoardFile)) {
-      globalSettings.cliExitCode = 1;
-      return false;
-    }
-    // A board of KiCad 5 has no .kicad_pro: its minimum track width is in the .kicad_pcb.
-    if (globalSettings.initialKiCadProjectFile == null && routingJob.kicadProject != null) {
-      settingsMerger.addOrReplaceSources(new KiCadProjectSettings(routingJob.kicadProject));
-    }
-
-    var importSettings = settingsMerger.merge();
-    var importOptions = DsnReadOptions.forSettings(importSettings);
-    routingJob.routerSettings = importSettings;
-    routingJob.drcSettings = globalSettings.drcSettings.clone();
-
-    HeadlessBoardManager boardManager = new HeadlessBoardManager(routingJob);
-    if (routingJob.input.format == FileFormat.DSN) {
-      boardManager.loadFromSpecctraDsn(
-          routingJob.input.getData(), null, new ItemIdGenerator(), importOptions);
-    } else if (routingJob.input.format == FileFormat.KICAD_DESIGN_JSON) {
-      boardManager.loadFromKiCadJson(routingJob.input.getData(), null, new ItemIdGenerator());
-    } else {
-      FRLogger.warn("Only DSN and JSON formats are supported as an input.");
-      routingJob.state = RoutingJobState.INVALID;
-      globalSettings.cliExitCode = 1;
-      return false;
-    }
-    routingJob.board = boardManager.getRoutingBoard();
-    if (routingJob.board == null) {
-      FRLogger.error("Failed to construct routing board from input", null);
+    byte[] kicadPcbBytes = readOptionalSidecar(globalSettings.initialKiCadBoardFile);
+    if (globalSettings.initialKiCadBoardFile != null && kicadPcbBytes == null) {
       globalSettings.cliExitCode = 1;
       return false;
     }
 
-    // Apply board-level rules onto the board (routerSettings were already merged at priority 40)
-    if (routingJob.rules != null && routingJob.rules.getData() != null) {
-      try {
-        RulesReader.read(
-            routingJob.rules.getData(),
-            routingJob.name != null ? routingJob.name : "board",
-            routingJob.board);
-      } catch (Exception e) {
-        FRLogger.error("Failed to apply rules from rules file onto board", e);
-      }
-    }
-
-    routingJob.routerSettings.applyBoardSpecificOptimizations(routingJob.board);
-    routingJob.routerSettings.applyNetClassExclusions(routingJob.board);
-
-    // Import initial session (SES or KiCad JSON) if present
+    // Optional initial session (SES or KiCad JSON)
     byte[] sessionData = null;
     String sessionFilename = null;
     if (routingJob.initialSession != null && routingJob.initialSession.getData() != null) {
@@ -234,34 +174,48 @@ public final class CliRunner {
       }
     }
 
-    if (sessionData != null && sessionData.length > 0) {
-      try {
-        boolean isJson =
-            (sessionFilename != null && sessionFilename.toLowerCase(Locale.ROOT).endsWith(".json"));
-        if (!isJson) {
-          for (byte b : sessionData) {
-            if (!Character.isWhitespace((char) b)) {
-              if (b == '{') {
-                isJson = true;
-              }
-              break;
-            }
-          }
-        }
-        if (isJson) {
-          FRLogger.info("Importing KiCad JSON session data onto board");
-          try (Reader r =
-              new InputStreamReader(
-                  new ByteArrayInputStream(sessionData), StandardCharsets.UTF_8)) {
-            KiCadJsonReader.importSession(r, routingJob.board);
-          }
-        } else {
-          FRLogger.info("Importing Specctra SES session data onto board");
-          SesReader.read(new ByteArrayInputStream(sessionData), routingJob.board);
-        }
-      } catch (Exception e) {
-        FRLogger.error("Failed to import session data onto board", e);
+    routingJob.drcSettings = globalSettings.drcSettings.clone();
+
+    HeadlessRoutingSession session;
+    try {
+      HeadlessRoutingSession.Builder sessionBuilder =
+          HeadlessRoutingSession.builder()
+              .routingJob(routingJob)
+              .baseSettingsMerger(settingsMerger)
+              .designBytes(routingJob.input.getData().readAllBytes())
+              .designName(routingJob.input.getFilename());
+
+      if (routingJob.rules != null && routingJob.rules.getData() != null) {
+        sessionBuilder
+            .rulesBytes(routingJob.rules.getData().readAllBytes())
+            .rulesName(routingJob.rules.getFilename());
       }
+      if (sessionData != null && sessionData.length > 0) {
+        sessionBuilder.sessionBytes(sessionData).sessionName(sessionFilename);
+      }
+      if (kicadDruBytes != null) {
+        sessionBuilder
+            .kicadDesignRulesBytes(kicadDruBytes)
+            .kicadDesignRulesName(
+                Path.of(globalSettings.initialKiCadDesignRulesFile).getFileName().toString());
+      }
+      if (kicadProBytes != null) {
+        sessionBuilder
+            .kicadProjectBytes(kicadProBytes)
+            .kicadProjectName(
+                Path.of(globalSettings.initialKiCadProjectFile).getFileName().toString());
+      }
+      if (kicadPcbBytes != null) {
+        sessionBuilder
+            .kicadBoardBytes(kicadPcbBytes)
+            .kicadBoardName(Path.of(globalSettings.initialKiCadBoardFile).getFileName().toString());
+      }
+
+      session = sessionBuilder.prepare();
+    } catch (HeadlessRoutingSession.SessionSetupException e) {
+      FRLogger.error("Failed to prepare headless routing session: " + e.getMessage(), e);
+      globalSettings.cliExitCode = 1;
+      return false;
     }
 
     // Graceful cancellation setup: bounded wait on SIGINT
@@ -295,8 +249,7 @@ public final class CliRunner {
     int cliExitCode;
     try {
       HeadlessRoutingResult result =
-          FreeroutingHeadlessEngine.route(
-              routingJob, cancellationToken, progressListener, false, false);
+          session.route(cancellationToken, progressListener, false, false);
 
       routingJob.finishedAt = Instant.now();
 
@@ -404,6 +357,18 @@ public final class CliRunner {
 
     globalSettings.cliExitCode = cliExitCode;
     return cliExitCode == 0;
+  }
+
+  private static byte[] readOptionalSidecar(String filePath) {
+    if (filePath == null || filePath.isBlank()) {
+      return null;
+    }
+    try {
+      return Files.readAllBytes(Path.of(filePath));
+    } catch (IOException e) {
+      FRLogger.error("Couldn't read sidecar file '" + filePath + "': " + e.getMessage(), e);
+      return null;
+    }
   }
 
   /**
