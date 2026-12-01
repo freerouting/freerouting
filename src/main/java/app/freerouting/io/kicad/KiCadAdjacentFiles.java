@@ -13,7 +13,8 @@ import java.util.Locale;
  * {@code .kicad_dru} and the {@code .kicad_pcb} of the board. A design given alone would be routed
  * without what the DSN file does not carry (the minimum track width, the custom rules, the zone
  * fills) and could fail the KiCad DRC while Freerouting reports no violation. This class finds the
- * files named like the design, so that they are used as if they had been given with it.
+ * files named like the design, so that a warning can name them with the -de argument that loads
+ * them. They are never loaded unless given: the inputs of a run stay explicit.
  */
 public final class KiCadAdjacentFiles {
 

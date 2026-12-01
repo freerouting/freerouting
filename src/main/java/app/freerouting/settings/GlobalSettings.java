@@ -22,10 +22,14 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Aggregates persisted, runtime, and source-specific Freerouting settings. */
 public class GlobalSettings implements Serializable {
@@ -198,28 +202,61 @@ public class GlobalSettings implements Serializable {
   public transient String initialKiCadBoardFile;
 
   /**
-   * Takes the KiCad files named like the DSN design and lying next to it ({@code
-   * <boardname>.kicad_pro}, {@code .kicad_dru}, {@code .kicad_pcb}) for those that were not given
-   * with the -de command line argument. A file given with -de is never replaced.
+   * Warns when KiCad files named like the DSN design ({@code <boardname>.kicad_pro}, {@code
+   * .kicad_dru}, {@code .kicad_pcb}) lie next to it without having been given with the -de command
+   * line argument. They are not loaded: the inputs stay those given with -de. The warning prints
+   * the -de argument that would load them.
+   *
+   * @return the -de argument that also loads the adjacent files, or null if there are none
    */
-  public void useAdjacentKiCadFiles() {
-    for (Path file :
+  public String warnAboutAdjacentKiCadFiles() {
+    List<Path> adjacent =
         KiCadAdjacentFiles.notGiven(
             initialInputFile,
             initialKiCadDesignRulesFile,
             initialKiCadProjectFile,
-            initialKiCadBoardFile)) {
-      String name = file.toString();
-      if (name.endsWith(".kicad_pro")) {
-        initialKiCadProjectFile = name;
-      } else if (name.endsWith(".kicad_dru")) {
-        initialKiCadDesignRulesFile = name;
-      } else {
-        initialKiCadBoardFile = name;
-      }
-      FRLogger.info(
-          "Using '" + file.getFileName() + "', found next to the design (not given with -de).");
+            initialKiCadBoardFile);
+    if (adjacent.isEmpty()) {
+      return null;
     }
+    String project = initialKiCadProjectFile;
+    String designRules = initialKiCadDesignRulesFile;
+    String board = initialKiCadBoardFile;
+    List<String> names = new ArrayList<>();
+    for (Path file : adjacent) {
+      String name = file.toString();
+      names.add("'" + file.getFileName() + "'");
+      if (name.endsWith(".kicad_pro")) {
+        project = name;
+      } else if (name.endsWith(".kicad_dru")) {
+        designRules = name;
+      } else {
+        board = name;
+      }
+    }
+    String argument =
+        Stream.of(
+                initialInputFile,
+                designSessionFilename,
+                initialRulesFile,
+                project,
+                designRules,
+                board)
+            .filter(Objects::nonNull)
+            .collect(Collectors.joining("+"));
+    if (argument.chars().anyMatch(Character::isWhitespace)) {
+      argument = "\"" + argument + "\"";
+    }
+    FRLogger.warn(
+        String.join(", ", names)
+            + (names.size() == 1 ? " lies" : " lie")
+            + " next to the design but "
+            + (names.size() == 1 ? "is" : "are")
+            + " not loaded, because only the files given with -de are read. The KiCad DRC checks"
+            + " the rules that the DSN file does not carry (minimum track width, custom rules, zone"
+            + " fills), so the routed board may fail it. To use them, run with: -de "
+            + argument);
+    return argument;
   }
 
   /**

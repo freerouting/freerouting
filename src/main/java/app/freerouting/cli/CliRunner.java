@@ -91,8 +91,9 @@ public final class CliRunner {
       }
     }
 
-    // A design given alone is routed with the KiCad files named like it that lie next to it.
-    globalSettings.useAdjacentKiCadFiles();
+    // KiCad files named like the design that lie next to it are not loaded unless given with -de:
+    // say so, with the -de argument that would load them.
+    globalSettings.warnAboutAdjacentKiCadFiles();
 
     // Routing without the rules of a .kicad_dru given on the command line would produce a board
     // that fails the KiCad DRC.

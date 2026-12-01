@@ -150,7 +150,7 @@ public class GuiManager {
         FRLogger.warn("File '" + globalSettings.initialInputFile + "' not found.");
         return false;
       }
-      globalSettings.useAdjacentKiCadFiles();
+      globalSettings.warnAboutAdjacentKiCadFiles();
       // the error, if a .kicad_dru given with -de cannot be read, is in the log
       routingJob.loadKiCadDesignRules(globalSettings.initialKiCadDesignRulesFile);
       routingJob.loadKiCadProject(globalSettings.initialKiCadProjectFile);

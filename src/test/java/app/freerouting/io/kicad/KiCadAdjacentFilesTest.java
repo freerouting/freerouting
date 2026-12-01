@@ -10,7 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The KiCad files next to a design that were not given with it are used as if given. */
+/** The KiCad files next to a design that were not given with it are named, never loaded. */
 class KiCadAdjacentFilesTest {
 
   @TempDir Path dir;
@@ -30,33 +30,63 @@ class KiCadAdjacentFilesTest {
   }
 
   @Test
-  void theSettingsTakeTheAdjacentFilesThatWereNotGiven() throws Exception {
-    Path project = Files.writeString(dir.resolve("board.kicad_pro"), "{}");
-    Path rules = Files.writeString(dir.resolve("board.kicad_dru"), "(version 1)");
-    Path board = Files.writeString(dir.resolve("board.kicad_pcb"), "(kicad_pcb)");
+  void theAdjacentFilesAreNotLoadedButTheWarningGivesTheArgument() throws Exception {
+    Files.writeString(dir.resolve("board.kicad_pro"), "{}");
+    Files.writeString(dir.resolve("board.kicad_pcb"), "(kicad_pcb)");
 
     GlobalSettings alone = new GlobalSettings();
-    alone.initialInputFile = design();
-    alone.useAdjacentKiCadFiles();
-    assertEquals(project.toString(), alone.initialKiCadProjectFile);
-    assertEquals(rules.toString(), alone.initialKiCadDesignRulesFile);
-    assertEquals(board.toString(), alone.initialKiCadBoardFile);
+    String design = design();
+    alone.initialInputFile = design;
+    String argument = alone.warnAboutAdjacentKiCadFiles();
 
-    // a file given with -de is never replaced by the adjacent one
-    GlobalSettings given = new GlobalSettings();
-    given.initialInputFile = design();
-    given.initialKiCadProjectFile = "elsewhere.kicad_pro";
-    given.useAdjacentKiCadFiles();
-    assertEquals("elsewhere.kicad_pro", given.initialKiCadProjectFile);
-    assertEquals(rules.toString(), given.initialKiCadDesignRulesFile);
+    // the inputs stay those given with -de
+    assertNull(alone.initialKiCadProjectFile);
+    assertNull(alone.initialKiCadDesignRulesFile);
+    assertNull(alone.initialKiCadBoardFile);
+    assertEquals(
+        design + "+" + dir.resolve("board.kicad_pro") + "+" + dir.resolve("board.kicad_pcb"),
+        argument);
   }
 
   @Test
-  void aDesignWithNothingNextToItKeepsItsSettings() throws Exception {
+  void theArgumentKeepsTheFilesGivenWithTheDesign() throws Exception {
+    Files.writeString(dir.resolve("board.kicad_dru"), "(version 1)");
+
+    GlobalSettings given = new GlobalSettings();
+    String design = design();
+    given.initialInputFile = design;
+    given.designSessionFilename = "board.ses";
+    given.initialRulesFile = "board.rules";
+    given.initialKiCadProjectFile = "elsewhere.kicad_pro";
+    String argument = given.warnAboutAdjacentKiCadFiles();
+
+    assertEquals("elsewhere.kicad_pro", given.initialKiCadProjectFile);
+    assertNull(given.initialKiCadDesignRulesFile);
+    assertEquals(
+        design + "+board.ses+board.rules+elsewhere.kicad_pro+" + dir.resolve("board.kicad_dru"),
+        argument);
+  }
+
+  @Test
+  void anArgumentWithASpaceIsQuoted() throws Exception {
+    Path folder = Files.createDirectory(dir.resolve("my boards"));
+    String design = Files.writeString(folder.resolve("board.dsn"), "(pcb board)").toString();
+    Files.writeString(folder.resolve("board.kicad_pro"), "{}");
+
+    GlobalSettings settings = new GlobalSettings();
+    settings.initialInputFile = design;
+
+    assertEquals(
+        "\"" + design + "+" + folder.resolve("board.kicad_pro") + "\"",
+        settings.warnAboutAdjacentKiCadFiles());
+  }
+
+  @Test
+  void aDesignWithNothingNextToItGivesNoWarning() throws Exception {
     GlobalSettings settings = new GlobalSettings();
     settings.initialInputFile = design();
-    settings.useAdjacentKiCadFiles();
 
+    assertNull(settings.warnAboutAdjacentKiCadFiles());
     assertNull(settings.initialKiCadProjectFile);
     assertNull(settings.initialKiCadDesignRulesFile);
     assertNull(settings.initialKiCadBoardFile);
