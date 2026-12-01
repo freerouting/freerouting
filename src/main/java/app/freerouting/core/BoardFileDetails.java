@@ -4,6 +4,7 @@ import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.core.events.BoardFileDetailsUpdatedEvent;
 import app.freerouting.core.events.BoardFileDetailsUpdatedEventListener;
 import app.freerouting.core.scoring.BoardStatistics;
+import app.freerouting.core.scoring.UnroutedNetFailure;
 import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.util.gson.GsonProvider;
@@ -103,6 +104,14 @@ public class BoardFileDetails implements Serializable {
 
   /** Replaces the file data and updates its metadata and statistics. */
   public void setData(byte[] data) {
+    setData(data, null);
+  }
+
+  /**
+   * Replaces the file data, updates its metadata and statistics, and attaches structured
+   * unrouted-net failure summaries when provided.
+   */
+  public void setData(byte[] data, List<UnroutedNetFailure> unroutedNetFailures) {
     this.size = data.length;
     CRC32 crc = new CRC32();
     crc.update(data);
@@ -123,6 +132,9 @@ public class BoardFileDetails implements Serializable {
 
     // set the statistical data based on the file content
     this.statistics = new BoardStatistics(data, this.format);
+    if (unroutedNetFailures != null && !unroutedNetFailures.isEmpty()) {
+      this.statistics.unroutedNetFailures = new ArrayList<>(unroutedNetFailures);
+    }
 
     // Publish the complete snapshot after its metadata is ready for polling readers.
     this.dataBytes = data;

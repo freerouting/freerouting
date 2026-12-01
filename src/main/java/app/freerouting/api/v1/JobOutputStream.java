@@ -67,7 +67,9 @@ final class JobOutputStream {
               BoardFilePayload payload = new BoardFilePayload();
               payload.jobId = job.id;
               payload.setFilename(output.getFilename());
-              payload.setData(bytes);
+              var unroutedNetFailures =
+                  output.statistics != null ? output.statistics.unroutedNetFailures : null;
+              payload.setData(bytes, unroutedNetFailures);
               if (payload.crc32 == previousChecksum.get()) {
                 return null;
               }
