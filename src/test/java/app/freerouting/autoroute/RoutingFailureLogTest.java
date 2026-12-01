@@ -1,6 +1,7 @@
 package app.freerouting.autoroute;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -76,5 +77,29 @@ class RoutingFailureLogTest {
 
     assertEquals(0, log.getFailureCount(null));
     assertTrue(log.getNetFailureReasons().isEmpty());
+  }
+
+  @Test
+  void nullFailureReasonPreservesExistingNetReason() {
+    RoutingFailureLog log = new RoutingFailureLog();
+    Item item = createMockItem(7, 2);
+    FailureReason original =
+        new FailureReason(
+            FailureReason.FailureType.VIA_PLACEMENT_BLOCKED, "No valid via locations.");
+
+    log.recordFailure(item, 1, AutorouteAttemptState.FAILED, "Via blocked", original, "NET_SPI");
+    log.recordFailure(
+        item, 1, AutorouteAttemptState.FAILED, "Skipped reverse attempt", null, "NET_SPI");
+
+    assertEquals(2, log.getFailureCount(item));
+    assertEquals(original, log.getNetFailureReasons().get("NET_SPI"));
+  }
+
+  @Test
+  void failureReasonValidatesTypeAndNormalizesNullDescription() {
+    assertThrows(NullPointerException.class, () -> new FailureReason(null, "desc"));
+    FailureReason reason =
+        new FailureReason(FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED, null);
+    assertEquals("", reason.description());
   }
 }

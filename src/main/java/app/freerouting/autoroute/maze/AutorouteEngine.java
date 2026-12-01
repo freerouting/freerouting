@@ -151,7 +151,7 @@ public class AutorouteEngine {
               + ", because the maze search algorithm could not be created.",
           new FailureReason(
               FailureReason.FailureType.INITIALIZATION_FAILED,
-              "MazeSearchEngine.getInstance returned null for net #" + ctrl.netNumber));
+              "MazeSearchEngine.create failed for net #" + ctrl.netNumber));
     }
 
     if (!mazeSearchAlgo.isInitialized()) {

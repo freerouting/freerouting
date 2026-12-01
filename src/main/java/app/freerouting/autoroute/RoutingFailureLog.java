@@ -146,7 +146,9 @@ public class RoutingFailureLog implements Serializable {
       this.lastAttemptPass = passNo;
       this.lastFailureState = state;
       this.lastFailureReason = reason != null ? reason : "";
-      this.failureReason = failureReason;
+      if (failureReason != null) {
+        this.failureReason = failureReason;
+      }
     }
 
     /**

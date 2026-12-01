@@ -1,6 +1,7 @@
 package app.freerouting.autoroute;
 
 import java.io.Serializable;
+import java.util.Objects;
 
 /**
  * Captures the transient reason why MazeSearchEngine failed to find a route. This is attached to
@@ -12,6 +13,12 @@ import java.io.Serializable;
  * expansion step) so it does not add GC pressure inside the maze search tight loop.
  */
 public record FailureReason(FailureType type, String description) implements Serializable {
+  /** Validates that {@code type} is non-null and normalizes null descriptions to empty string. */
+  public FailureReason {
+    Objects.requireNonNull(type, "type must not be null");
+    description = (description != null) ? description : "";
+  }
+
   /**
    * The coarse category of failure. Future contributors can add new constants here without changing
    * the plumbing that threads {@link FailureReason} up to the unrouted report.

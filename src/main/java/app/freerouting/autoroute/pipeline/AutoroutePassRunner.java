@@ -179,11 +179,7 @@ final class AutoroutePassRunner {
             autorouterResult =
                 new AutorouteAttemptResult(
                     AutorouteAttemptState.FAILED,
-                    "Skipped reverse attempt in same pass (pair already failed with 0 ripups).",
-                    new FailureReason(
-                        FailureReason.FailureType.CLEARANCE_WALKED_EXHAUSTED,
-                        "Skipped reverse attempt in same pass (pair already failed with 0"
-                            + " ripups)."));
+                    "Skipped reverse attempt in same pass (pair already failed with 0 ripups).");
           } else {
             autorouterResult =
                 router.autorouteItem(
@@ -258,19 +254,20 @@ final class AutoroutePassRunner {
             router.job.logDebug("Autorouter " + autorouterResult.details);
             int failureCount = router.board.failureLog.getFailureCount(currentItem);
             int netNo = currentItem.getNetNumber(i);
-            boolean isDesignBlocked = designBlocked(router.board, currentItem, netNo);
-            if (isDesignBlocked) {
-              router.board.failureLog.recordNetFailure(
-                  netName,
-                  new FailureReason(
-                      FailureReason.FailureType.DESIGN_BLOCKED,
-                      "Connection is blocked by the board design (e.g. pin overlapping foreign"
-                          + " copper)."));
-            } else if (failureCount >= 2) {
-              List<Item> tracesToRip = failedNetRipItems(router.board, currentItem, netNo);
-              if (!tracesToRip.isEmpty()) {
-                router.board.removeItems(tracesToRip);
-                invalidateZeroRipupPairs(zeroRipupFailedPairs, tracesToRip);
+            if (failureCount >= 2) {
+              if (designBlocked(router.board, currentItem, netNo)) {
+                router.board.failureLog.recordNetFailure(
+                    netName,
+                    new FailureReason(
+                        FailureReason.FailureType.DESIGN_BLOCKED,
+                        "Connection is blocked by the board design (e.g. pin overlapping foreign"
+                            + " copper)."));
+              } else {
+                List<Item> tracesToRip = failedNetRipItems(router.board, currentItem, netNo);
+                if (!tracesToRip.isEmpty()) {
+                  router.board.removeItems(tracesToRip);
+                  invalidateZeroRipupPairs(zeroRipupFailedPairs, tracesToRip);
+                }
               }
             }
             if (itemsToGoCount <= 5 || failureCount >= 3) {
