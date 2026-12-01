@@ -104,6 +104,21 @@ class RoutingFallbackTest {
         RoutingFallback.applicable(parsed, settings, true).stream()
             .noneMatch(s -> "continue-auto-neck".equals(s.name)));
     assertEquals(5, RoutingFallback.applicable(parsed, settings, true).size());
+    assertTrue(RoutingFallback.applicable(parsed, settings, false).isEmpty());
+  }
+
+  @Test
+  void explicitNeckStrategiesStillApplyWhenAutomaticNeckdownIsDisabled() {
+    RouterSettings settings = new DefaultSettings().getSettings();
+    settings.setAutomaticNeckdown(false);
+    settings.setNeckWidthUm(200);
+    settings.autorouter.fallbackStrategies =
+        "no-neck,continue-no-neck,continue-fine-neck,continue-auto-neck";
+    List<RoutingFallback.Strategy> parsed = RoutingFallback.parse(settings, null);
+
+    List<String> names =
+        RoutingFallback.applicable(parsed, settings, false).stream().map(s -> s.name).toList();
+    assertEquals(List.of("no-neck", "continue-no-neck", "continue-fine-neck"), names);
   }
 
   @Test
