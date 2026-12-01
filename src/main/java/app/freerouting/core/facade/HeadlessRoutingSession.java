@@ -8,6 +8,7 @@ import app.freerouting.board.model.items.PadPlaneConnection;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.state.Communication;
+import app.freerouting.core.BoardSettingsApplier;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.ClearanceBaseline;
 import app.freerouting.drc.ClearanceViolation;
@@ -394,11 +395,7 @@ public final class HeadlessRoutingSession {
       } else {
         readResult =
             DsnReader.readBoard(
-                new ByteArrayInputStream(designBytes),
-                null,
-                new ItemIdGenerator(),
-                designName,
-                importOptions);
+                designBytes, null, new ItemIdGenerator(), designName, importOptions);
       }
 
       RoutingBoard board = extractBoard(readResult);
@@ -423,7 +420,7 @@ public final class HeadlessRoutingSession {
       routerSettings.applyBoardSpecificOptimizations(board);
       routerSettings.applyNetClassExclusions(board);
       applyKiCadSidecarsToBoard(job, board);
-      applyBoardSettingsOverrides(board, routerSettings);
+      new BoardSettingsApplier().applyAll(board, job);
       prepareBoardConnectivity(board, routerSettings, isJsonDesign);
 
       // 5. Optional initial session (SES or KiCad JSON) import
@@ -725,16 +722,6 @@ public final class HeadlessRoutingSession {
       }
     }
     return false;
-  }
-
-  private static void applyBoardSettingsOverrides(
-      RoutingBoard board, RouterSettings routerSettings) {
-    if (board == null || routerSettings == null) {
-      return;
-    }
-    if (routerSettings.planeAsObstacle != null) {
-      board.changePlaneAsObstacle(routerSettings.planeAsObstacle);
-    }
   }
 
   private static void prepareBoardConnectivity(
