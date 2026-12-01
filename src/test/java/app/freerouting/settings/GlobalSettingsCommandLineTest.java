@@ -41,7 +41,7 @@ class GlobalSettingsCommandLineTest {
   }
 
   @Test
-  void versionFlagLeavesTheSettingsUntouched() {
+  void versionFlagIsIgnoredWhileOtherArgumentsAreParsed() {
     String versionBefore = settings.version;
     settings.applyCommandLineArguments(new String[] {"--version", "-de", "myboard.dsn"});
 
