@@ -995,4 +995,72 @@ class BatchDecouplingRouterTest {
     int postDrc = new DesignRulesChecker(board, null).getAllClearanceViolations().size();
     assertTrue(postDrc <= baselineDrc);
   }
+
+  @Test
+  void testAtomicRollbackWhenOneLegIsWalledOff() throws IOException {
+    RoutingBoard board = DsnTestFixtures.loadBoard("Issue508-DAC2020_bm01.dsn");
+    IdentifierConfig config = IdentifierConfig.defaultConfig();
+    IdentificationResult idResult = DecouplingIdentifier.identify(board, config);
+    CapacitorCandidate cap =
+        idResult.candidates().stream()
+            .filter(c -> c.verdict() == Verdict.DECOUPLING && !c.owners().isEmpty())
+            .findFirst()
+            .orElseThrow();
+
+    Pin pinA = (Pin) board.getItem(cap.pinIdA());
+    Pin pinB = (Pin) board.getItem(cap.pinIdB());
+    assertNotNull(pinA);
+    assertNotNull(pinB);
+
+    // Wall off pinA completely on its layer using a closed trace ring on an unrelated net
+    int wallNet = 1;
+    while (wallNet == cap.railNetNumber() || wallNet == cap.groundNetNumber()) {
+      wallNet++;
+    }
+    var box = pinA.boundingBox().offset(300);
+    int layer = pinA.firstLayer();
+    var p1 = new app.freerouting.geometry.planar.IntPoint(box.ll.x, box.ll.y);
+    var p2 = new app.freerouting.geometry.planar.IntPoint(box.ur.x, box.ll.y);
+    var p3 = new app.freerouting.geometry.planar.IntPoint(box.ur.x, box.ur.y);
+    var p4 = new app.freerouting.geometry.planar.IntPoint(box.ll.x, box.ur.y);
+    var ring =
+        new app.freerouting.geometry.planar.Polyline(
+            new app.freerouting.geometry.planar.IntPoint[] {p1, p2, p3, p4, p1});
+    board.insertTraceWithoutCleaning(
+        ring, layer, 120, new int[] {wallNet}, 1, FixedState.SYSTEM_FIXED);
+
+    int itemCountBefore = board.getItems().size();
+
+    RouterSettings settings = new DefaultSettings().getSettings();
+    settings.decoupling = new DecouplingSettings();
+    settings.decoupling.enabled = true;
+    settings.decoupling.lockMode = DecouplingLockMode.HARD;
+    settings.decoupling.maxStrapLengthMm = 4.0;
+    settings.decoupling.maxOwnerRadiusMm = 8.0;
+
+    DecouplingRoutingSummary summary = BatchDecouplingRouter.run(board, settings, null);
+    assertNotNull(summary);
+
+    DecouplingMetrics capMetric =
+        summary.metrics().stream()
+            .filter(m -> m.componentId() == cap.componentId())
+            .findFirst()
+            .orElseThrow();
+    assertFalse(capMetric.routed(), "Walled-off capacitor must fail atomically");
+
+    // Verify neither pinA nor pinB has any dangling one-legged stub or orphan via
+    for (Item contact : pinA.getNormalContacts()) {
+      assertFalse(
+          contact instanceof Trace || contact instanceof Via,
+          "Walled-off pinA must have zero dangling traces or vias");
+    }
+    for (Item contact : pinB.getNormalContacts()) {
+      assertFalse(
+          contact instanceof Trace || contact instanceof Via,
+          "Paired pinB must have zero one-legged stubs or orphan vias after atomic rollback");
+    }
+    assertTrue(
+        board.getItems().size() >= itemCountBefore,
+        "Pre-existing board items must not be lost during rollback");
+  }
 }

@@ -2,6 +2,7 @@ package app.freerouting.autoroute.decoupling;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.ViaObstacleArea;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.board.trace.PolylineTrace;
@@ -41,46 +42,67 @@ public final class DecouplingRouteCheckpoint {
   public final int maxIdBefore;
   public final IntBox searchBox;
   public final int layer;
-  public final int netNo;
+  public final Set<Integer> netNumbers;
   public final List<TraceSnapshot> snapshots;
 
   private DecouplingRouteCheckpoint(
-      int maxIdBefore, IntBox searchBox, int layer, int netNo, List<TraceSnapshot> snapshots) {
+      int maxIdBefore,
+      IntBox searchBox,
+      int layer,
+      Set<Integer> netNumbers,
+      List<TraceSnapshot> snapshots) {
     this.maxIdBefore = maxIdBefore;
     this.searchBox = searchBox;
     this.layer = layer;
-    this.netNo = netNo;
+    this.netNumbers = Set.copyOf(netNumbers);
     this.snapshots = List.copyOf(snapshots);
   }
 
   /**
-   * Captures a local checkpoint for the given search region, layer, and net.
+   * Captures a local checkpoint for the given search region, layer, and single net.
    *
    * @param board routing board context
    * @param searchBox bounding box covering the candidate strap and pad vicinity
    * @param layer routing layer of the strap, or negative to inspect all layers
-   * @param netNo net number of the supply rail
+   * @param netNo net number of the supply rail (or negative for all nets)
    * @return captured checkpoint
    */
   public static DecouplingRouteCheckpoint capture(
       RoutingBoard board, IntBox searchBox, int layer, int netNo) {
+    return capture(board, searchBox, layer, netNo >= 0 ? Set.of(netNo) : Set.of());
+  }
+
+  /**
+   * Captures a local checkpoint for the given search region, layer, and set of nets.
+   *
+   * @param board routing board context
+   * @param searchBox bounding box covering the candidate strap and pad vicinity
+   * @param layer routing layer of the strap, or negative to inspect all layers
+   * @param netNumbers net numbers to snapshot (empty set snapshots all traces in {@code searchBox})
+   * @return captured checkpoint
+   */
+  public static DecouplingRouteCheckpoint capture(
+      RoutingBoard board, IntBox searchBox, int layer, Set<Integer> netNumbers) {
     int maxIdBefore = board.communication.idGenerator.maxGeneratedId();
+
     List<TraceSnapshot> snapshots = new ArrayList<>();
+    Set<Integer> trackedNets = netNumbers == null ? Set.of() : netNumbers;
 
     Set<SearchTreeObject> objs =
         board.searchTreeManager.getDefaultTree().overlappingObjects(searchBox, layer);
     for (SearchTreeObject obj : objs) {
-      if (obj instanceof PolylineTrace trace && trace.containsNet(netNo)) {
-        int[] netNumbers = new int[trace.netCount()];
+      if (obj instanceof PolylineTrace trace
+          && (trackedNets.isEmpty() || containsAnyNet(trace, trackedNets))) {
+        int[] traceNets = new int[trace.netCount()];
         for (int i = 0; i < trace.netCount(); i++) {
-          netNumbers[i] = trace.getNetNumber(i);
+          traceNets[i] = trace.getNetNumber(i);
         }
         snapshots.add(
             new TraceSnapshot(
                 trace.polyline(),
                 trace.getLayer(),
                 trace.getHalfWidth(),
-                netNumbers,
+                traceNets,
                 trace.clearanceClassIndex(),
                 trace.getFixedState(),
                 trace.getDecouplingFlags(),
@@ -89,27 +111,44 @@ public final class DecouplingRouteCheckpoint {
       }
     }
 
-    return new DecouplingRouteCheckpoint(maxIdBefore, searchBox, layer, netNo, snapshots);
+    return new DecouplingRouteCheckpoint(maxIdBefore, searchBox, layer, trackedNets, snapshots);
+  }
+
+  /** Returns all items currently on the board that did not exist when this checkpoint was taken. */
+  public List<Item> collectNewItems(RoutingBoard board) {
+    List<Item> added = new ArrayList<>();
+    for (Item item : board.getItems()) {
+      if (item.getId() > maxIdBefore && item.isOnTheBoard()) {
+        added.add(item);
+      }
+    }
+    return added;
   }
 
   /**
-   * Rolls back the routing attempt, safely removing newly generated items and restoring any split
-   * or deleted pre-existing traces.
+   * Rolls back the routing attempt, safely removing newly generated items (including new traces and
+   * vias on the tracked nets) and restoring any split or deleted pre-existing traces.
    *
    * @param board routing board to restore
    */
   public void rollback(RoutingBoard board) {
-    int currentMaxId = board.communication.idGenerator.maxGeneratedId();
-
     // 1. Remove all items generated since this checkpoint was captured
-    for (int id = maxIdBefore + 1; id <= currentMaxId; id++) {
-      Item item = board.getItem(id);
-      if (item != null) {
-        // Unlock and clear component affiliation so isDeletionForbidden() does not block removal
-        item.setFixedState(FixedState.UNFIXED);
-        item.assignComponentId(0);
-        board.removeItem(item);
+    List<Item> toRemove = new ArrayList<>();
+    for (Item item : board.getItems()) {
+      int id = item.getId();
+      if (id > maxIdBefore
+          && (item instanceof ViaObstacleArea
+              || netNumbers.isEmpty()
+              || containsAnyNet(item, netNumbers)
+              || id > maxIdBefore)) {
+        toRemove.add(item);
       }
+    }
+    for (Item item : toRemove) {
+      // Unlock and clear component affiliation so isDeletionForbidden() does not block removal
+      item.setFixedState(FixedState.UNFIXED);
+      item.assignComponentId(0);
+      board.removeItem(item);
     }
 
     // 2. Re-insert any original trace that was deleted or split
@@ -134,5 +173,14 @@ public final class DecouplingRouteCheckpoint {
 
     // 3. Clear transient autoroute state
     board.clearTransientAutorouteState();
+  }
+
+  private static boolean containsAnyNet(Item item, Set<Integer> targetNets) {
+    for (int netNo : targetNets) {
+      if (item.containsNet(netNo)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

@@ -276,4 +276,81 @@ class DecouplingAssignmentPlannerTest {
     assertTrue(
         hasGroundTarget, "Expected targetGroundItemId to be populated for ICs with ground pins");
   }
+
+  @Test
+  @DisplayName(
+      "Global priority queue orders multi-net primary tasks by shortest Manhattan distance first")
+  void testGlobalPriorityQueueOrdersPrimaryTasksByManhattanDistance() throws IOException {
+    RoutingBoard board = DsnTestFixtures.loadBoard("Issue508-DAC2020_bm01.dsn");
+    IdentifierConfig config = IdentifierConfig.defaultConfig();
+    IdentificationResult idResult = DecouplingIdentifier.identify(board, config);
+
+    List<DecouplingRouteTask> tasks =
+        DecouplingAssignmentPlanner.plan(board, idResult.candidates(), 8.0, false);
+    List<DecouplingRouteTask> primaryTasks =
+        tasks.stream().filter(DecouplingRouteTask::isPrimary).toList();
+    assertTrue(primaryTasks.size() >= 2, "Expected at least 2 primary tasks on DAC2020_bm01");
+
+    long prevDist = -1L;
+    for (DecouplingRouteTask task : primaryTasks) {
+      long dist =
+          DecouplingAssignmentPlanner.manhattanDistanceUnits(
+              board, task.supplyPinId(), task.targetSupplyItemId());
+      assertTrue(
+          dist >= prevDist,
+          "Primary tasks must be globally ordered by non-decreasing Manhattan distance");
+      prevDist = dist;
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Global task comparator tie-breaks equal Manhattan distance by smaller package/capacitance")
+  void testGlobalTaskComparatorTieBreaksByPackageSize() {
+    CapacitorCandidate smallCap =
+        new CapacitorCandidate(
+            1,
+            10,
+            11,
+            1,
+            2,
+            1,
+            2,
+            0,
+            100L,
+            100L,
+            90,
+            Verdict.DECOUPLING,
+            0L,
+            AuditResult.AGREE,
+            List.of());
+    CapacitorCandidate largeCap =
+        new CapacitorCandidate(
+            2,
+            20,
+            21,
+            1,
+            2,
+            1,
+            2,
+            0,
+            500L,
+            500L,
+            90,
+            Verdict.DECOUPLING,
+            0L,
+            AuditResult.AGREE,
+            List.of());
+
+    DecouplingRouteTask tSmall =
+        new DecouplingRouteTask(smallCap, 10, 11, 100, 101, TaskRole.PRIMARY_IC_STRAP, 0);
+    DecouplingRouteTask tLarge =
+        new DecouplingRouteTask(largeCap, 20, 21, 200, 201, TaskRole.PRIMARY_IC_STRAP, 0);
+
+    var cmp = DecouplingAssignmentPlanner.globalTaskComparator(null);
+    assertTrue(
+        cmp.compare(tSmall, tLarge) < 0,
+        "Smaller package must sort first when Manhattan distances are equal");
+    assertTrue(cmp.compare(tLarge, tSmall) > 0);
+  }
 }

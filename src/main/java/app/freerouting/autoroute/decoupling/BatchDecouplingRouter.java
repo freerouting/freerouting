@@ -17,10 +17,8 @@ import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.core.StoppableThread;
-import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
-import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.geometry.planar.Vector;
 import app.freerouting.logger.FRLogger;
@@ -94,7 +92,6 @@ public final class BatchDecouplingRouter {
             : 1.5;
 
     double mmResolution = board.communication.getResolution(Unit.MM);
-    double maxStrapLengthUnits = maxStrapLengthMm * mmResolution;
 
     IdentifierConfig defaultConfig = IdentifierConfig.defaultConfig();
     List<String> combinedPowerNets = new ArrayList<>();
@@ -428,37 +425,42 @@ public final class BatchDecouplingRouter {
                 && board.getItem(task.pairedPrimaryCapPinId()) instanceof Pin primaryPin
                 && supplyPin.getConnectedSet(railNetNo).contains(primaryPin));
 
-    boolean groundAlreadyConnected = false;
-    for (Item it : groundPin.getNormalContacts()) {
-      if (it instanceof ConductionArea || it instanceof Via) {
-        groundAlreadyConnected = true;
-        break;
-      }
-    }
+    boolean hasGndTargetPlane =
+        PlaneViaPrimitive.hasTargetPlaneCopper(board, groundPin, groundNetNo);
+    boolean groundAlreadyConnected = hasLockedUserRoute(groundPin, groundNetNo);
     if (!groundAlreadyConnected) {
-      Net gNet = board.rules.nets.get(groundNetNo);
-      if (gNet != null && gNet.containsPlane()) {
-        for (Item it : groundPin.getConnectedSet(groundNetNo)) {
-          if (it instanceof ConductionArea || it instanceof Via) {
+      if (hasGndTargetPlane) {
+        Via localStitch =
+            PlaneViaPrimitive.findLocalStitchingVia(
+                board,
+                groundPin,
+                groundNetNo,
+                PlaneViaPrimitive.LOCAL_STITCH_RADIUS_MM,
+                mmResolution);
+        groundAlreadyConnected =
+            localStitch != null && groundPin.getConnectedSet(groundNetNo).contains(localStitch);
+      } else {
+        for (Item it : groundPin.getNormalContacts()) {
+          if (it instanceof Via) {
             groundAlreadyConnected = true;
             break;
           }
         }
-      }
-    }
-    if (!groundAlreadyConnected && ownerCompId > 0) {
-      for (Item it : groundPin.getConnectedSet(groundNetNo)) {
-        if (it instanceof Pin p && p.getComponentId() == ownerCompId) {
-          groundAlreadyConnected = true;
-          break;
+        if (!groundAlreadyConnected && ownerCompId > 0) {
+          for (Item it : groundPin.getConnectedSet(groundNetNo)) {
+            if (it instanceof Pin p && p.getComponentId() == ownerCompId) {
+              groundAlreadyConnected = true;
+              break;
+            }
+          }
         }
-      }
-    }
-    if (!groundAlreadyConnected) {
-      for (Item it : groundPin.getConnectedSet(groundNetNo)) {
-        if (it.isDecouplingProtected() && !it.equals(groundPin)) {
-          groundAlreadyConnected = true;
-          break;
+        if (!groundAlreadyConnected) {
+          for (Item it : groundPin.getConnectedSet(groundNetNo)) {
+            if (it.isDecouplingProtected() && !it.equals(groundPin)) {
+              groundAlreadyConnected = true;
+              break;
+            }
+          }
         }
       }
     }
@@ -466,6 +468,8 @@ public final class BatchDecouplingRouter {
     if (supplyConnectedToOwner && (groundAlreadyConnected || task.isPlaneOnly())) {
       tagDecouplingProtected(supplyPin, lockMode);
       tagDecouplingProtected(groundPin, lockMode);
+      protectPreservedConnectedCopper(supplyPin, railNetNo, lockMode);
+      protectPreservedConnectedCopper(groundPin, groundNetNo, lockMode);
       if (ownerPin != null) {
         tagDecouplingProtected(ownerPin, lockMode);
       }
@@ -478,17 +482,38 @@ public final class BatchDecouplingRouter {
     }
     int searchRadius = (int) Math.ceil(maxStrapLengthMm * mmResolution) + 10000;
     final DecouplingRouteCheckpoint atomicCheckpoint =
-        DecouplingRouteCheckpoint.capture(board, transactionBox.offset(searchRadius), -1, -1);
+        DecouplingRouteCheckpoint.capture(
+            board, transactionBox.offset(searchRadius), -1, Set.of(railNetNo, groundNetNo));
 
-    boolean pwrBoxedIn = isPadBoxedIn(supplyPin, groundPin, ownerPin);
+    boolean isFilteredIsland = ReasonCode.FILTERED_ISLAND.isSet(task.candidate().reasonMask());
+    boolean pwrUsesPlaneVia =
+        !isFilteredIsland
+            && (task.isPlaneOnly()
+                || (ownerPin == null
+                    && PlaneViaPrimitive.hasTargetPlaneCopper(board, supplyPin, railNetNo)));
+    boolean pwrUsesSameLayer =
+        ownerPin != null && SameLayerPinPrimitive.isEligible(supplyPin, ownerPin);
+    boolean gndUsesPlaneVia = hasGndTargetPlane;
+    boolean gndUsesSameLayer = !gndUsesPlaneVia && ownerCompId > 0;
+
+    boolean routePowerFirst;
+    if (pwrUsesPlaneVia && gndUsesSameLayer) {
+      routePowerFirst = true;
+    } else if (gndUsesPlaneVia && pwrUsesSameLayer) {
+      routePowerFirst = false;
+    } else {
+      routePowerFirst = isPadBoxedIn(supplyPin, groundPin, ownerPin);
+    }
+
     LegRouteOutcome firstLeg;
     LegRouteOutcome secondLeg;
 
-    if (pwrBoxedIn) {
+    if (routePowerFirst) {
       firstLeg =
           routePowerLeg(
               board,
               supplyPin,
+              groundPin,
               ownerPin,
               capLayer,
               railNetNo,
@@ -511,6 +536,7 @@ public final class BatchDecouplingRouter {
           routeGroundLeg(
               board,
               groundPin,
+              supplyPin,
               ownerPin,
               capLayer,
               groundNetNo,
@@ -533,6 +559,7 @@ public final class BatchDecouplingRouter {
           routeGroundLeg(
               board,
               groundPin,
+              supplyPin,
               ownerPin,
               capLayer,
               groundNetNo,
@@ -555,6 +582,7 @@ public final class BatchDecouplingRouter {
           routePowerLeg(
               board,
               supplyPin,
+              groundPin,
               ownerPin,
               capLayer,
               railNetNo,
@@ -578,8 +606,8 @@ public final class BatchDecouplingRouter {
     combinedItems.addAll(firstLeg.newItems());
     combinedItems.addAll(secondLeg.newItems());
 
-    Via placedGndVia = pwrBoxedIn ? secondLeg.placedVia() : firstLeg.placedVia();
-    Via placedSupplyVia = pwrBoxedIn ? firstLeg.placedVia() : secondLeg.placedVia();
+    Via placedGndVia = routePowerFirst ? secondLeg.placedVia() : firstLeg.placedVia();
+    Via placedSupplyVia = routePowerFirst ? firstLeg.placedVia() : secondLeg.placedVia();
 
     FloatPoint p1 = groundPin.getCenter().toFloat();
     FloatPoint p2 = supplyPin.getCenter().toFloat();
@@ -589,7 +617,10 @@ public final class BatchDecouplingRouter {
     double escapeDistance = 0.5 * mmResolution;
 
     Net railNet = board.rules.nets.get(railNetNo);
-    if (railNet != null && railNet.containsPlane() && placedSupplyVia == null) {
+    if (!isFilteredIsland
+        && railNet != null
+        && railNet.containsPlane()
+        && placedSupplyVia == null) {
       boolean supplyIsSmd = (supplyPin.firstLayer() == supplyPin.lastLayer());
       boolean supplyAlreadyOnPlane = !supplyIsSmd;
       if (!supplyAlreadyOnPlane) {
@@ -623,10 +654,6 @@ public final class BatchDecouplingRouter {
             double offsetY = v1.y - p1.y;
             double compN = offsetX * nx + offsetY * ny;
             if (Math.abs(compN) >= 0.2 * escapeDistance) {
-              double sign = Math.signum(compN);
-              if (sign == 0.0) {
-                sign = 1.0;
-              }
               primarySupplyTarget = new FloatPoint(p2.x + compN * nx, p2.y + compN * ny);
               secondarySupplyTarget = new FloatPoint(p2.x - compN * nx, p2.y - compN * ny);
             } else {
@@ -675,30 +702,31 @@ public final class BatchDecouplingRouter {
       }
     }
 
-    for (Item it : combinedItems) {
-      if (it.isOnTheBoard() && !it.clearanceViolations().isEmpty()) {
+    int accuracy = settings.tracePullTightAccuracy != null ? settings.tracePullTightAccuracy : 500;
+    board.optChangedArea(new int[] {railNetNo, groundNetNo}, null, accuracy, null, thread, 0);
+
+    List<Item> pairItems = atomicCheckpoint.collectNewItems(board);
+    for (Item it : pairItems) {
+      if (!it.clearanceViolations().isEmpty()) {
         atomicCheckpoint.rollback(board);
         return new PairRouteResult(false, "PAIR_DRC_ROLLBACK", List.of(), 0.0, 0, 0.0, 0, 0);
       }
     }
 
-    int accuracy = settings.tracePullTightAccuracy != null ? settings.tracePullTightAccuracy : 500;
-    board.optChangedArea(new int[] {railNetNo, groundNetNo}, null, accuracy, null, thread, 0);
-
     int viasPlacedForCap = 0;
-    for (Item it : combinedItems) {
-      if (it.isOnTheBoard()) {
-        if (it instanceof Via) {
-          viasPlacedForCap++;
-        }
-        tagDecouplingProtected(it, lockMode);
-        if (ReasonCode.FILTERED_ISLAND.isSet(candidate.reasonMask())) {
-          it.setFilteredIslandNonFeeder(true);
-        }
+    for (Item it : pairItems) {
+      if (it instanceof Via) {
+        viasPlacedForCap++;
+      }
+      tagDecouplingProtected(it, lockMode);
+      if (ReasonCode.FILTERED_ISLAND.isSet(candidate.reasonMask())) {
+        it.setFilteredIslandNonFeeder(true);
       }
     }
     tagDecouplingProtected(supplyPin, lockMode);
     tagDecouplingProtected(groundPin, lockMode);
+    protectPreservedConnectedCopper(supplyPin, railNetNo, lockMode);
+    protectPreservedConnectedCopper(groundPin, groundNetNo, lockMode);
     if (ownerPin != null) {
       tagDecouplingProtected(ownerPin, lockMode);
       if (ReasonCode.FILTERED_ISLAND.isSet(candidate.reasonMask())) {
@@ -713,9 +741,9 @@ public final class BatchDecouplingRouter {
                 / mmResolution
             : 0.0;
 
-    String finalStatus = pwrBoxedIn ? firstLeg.status() : secondLeg.status();
+    String finalStatus = routePowerFirst ? firstLeg.status() : secondLeg.status();
     if ("ALREADY_CONNECTED".equals(finalStatus)) {
-      String otherStatus = pwrBoxedIn ? secondLeg.status() : firstLeg.status();
+      String otherStatus = routePowerFirst ? secondLeg.status() : firstLeg.status();
       if (!"ALREADY_CONNECTED".equals(otherStatus)) {
         finalStatus = otherStatus;
       }
@@ -724,7 +752,7 @@ public final class BatchDecouplingRouter {
     return new PairRouteResult(
         true,
         finalStatus,
-        combinedItems,
+        pairItems,
         totalLengthMm,
         viasPlacedForCap,
         gndViaDistMm,
@@ -735,6 +763,7 @@ public final class BatchDecouplingRouter {
   static LegRouteOutcome routePowerLeg(
       RoutingBoard board,
       Pin supplyPin,
+      Pin groundPin,
       Pin ownerPin,
       int capLayer,
       int railNetNo,
@@ -748,21 +777,31 @@ public final class BatchDecouplingRouter {
       RouterSettings settings,
       StoppableThread thread,
       DecouplingRouteTask task) {
+    boolean isFilteredIsland = ReasonCode.FILTERED_ISLAND.isSet(task.candidate().reasonMask());
     if (ownerPin == null) {
-      if (task.isPlaneOnly()) {
-        boolean supplyIsSmd = (supplyPin.firstLayer() == supplyPin.lastLayer());
-        if (!supplyIsSmd) {
-          return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
-        }
-        for (Item it : supplyPin.getNormalContacts()) {
-          if (it instanceof ConductionArea || it instanceof Via) {
-            return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
+      if (task.isPlaneOnly() && !isFilteredIsland) {
+        boolean hasPlaneCopper =
+            PlaneViaPrimitive.hasTargetPlaneCopper(board, supplyPin, railNetNo);
+        if (hasPlaneCopper) {
+          LegRouteOutcome planeOrBank =
+              tryPlaneOrBankVia(
+                  board,
+                  settings,
+                  thread,
+                  supplyPin,
+                  groundPin,
+                  railNetNo,
+                  groundNetNo,
+                  ownerCompId,
+                  capCompId,
+                  mmResolution,
+                  forbiddenCourtyardBox);
+          if (planeOrBank != null) {
+            return planeOrBank;
           }
         }
         Net railNet = board.rules.nets.get(railNetNo);
-        if (railNet != null
-            && (isPlaneDirectlyUnderneath(board, supplyPin, railNetNo)
-                || railNet.containsPlane())) {
+        if (railNet != null && railNet.containsPlane()) {
           FloatPoint p1 = supplyPin.getCenter().toFloat();
           double escapeDistance = 0.5 * mmResolution;
           FloatPoint biasTarget = new FloatPoint(p1.x + escapeDistance, p1.y + escapeDistance);
@@ -782,7 +821,8 @@ public final class BatchDecouplingRouter {
           }
           return new LegRouteOutcome(false, "PLANE_VIA_FAILED", List.of(), 0.0, null);
         }
-        return new LegRouteOutcome(false, "NO_GROUND_PLANE", List.of(), 0.0, null);
+        return new LegRouteOutcome(
+            false, hasPlaneCopper ? "PLANE_VIA_FAILED" : "NO_GROUND_PLANE", List.of(), 0.0, null);
       }
       return new LegRouteOutcome(false, "NO_OWNER_IN_RADIUS", List.of(), 0.0, null);
     }
@@ -791,6 +831,26 @@ public final class BatchDecouplingRouter {
     double lateralDistUnits =
         supplyPin.getCenter().toFloat().distance(ownerPin.getCenter().toFloat());
     if (lateralDistUnits > maxStrapLengthUnits) {
+      if (!isFilteredIsland
+          && PlaneViaPrimitive.hasTargetPlaneCopper(board, supplyPin, railNetNo)) {
+        LegRouteOutcome planeOrBank =
+            tryPlaneOrBankVia(
+                board,
+                settings,
+                thread,
+                supplyPin,
+                groundPin,
+                railNetNo,
+                groundNetNo,
+                ownerCompId,
+                capCompId,
+                mmResolution,
+                forbiddenCourtyardBox);
+        if (planeOrBank != null) {
+          return planeOrBank;
+        }
+        return new LegRouteOutcome(false, "PLANE_VIA_FAILED", List.of(), 0.0, null);
+      }
       return new LegRouteOutcome(false, "DISTANCE_EXCEEDED", List.of(), 0.0, null);
     }
 
@@ -799,77 +859,33 @@ public final class BatchDecouplingRouter {
       return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
     }
 
-    int ownerLayer = ownerPin.firstLayer();
-    boolean isSameLayer = (capLayer == ownerLayer);
-    boolean isOwnerTht =
-        (ownerPin.firstLayer() != ownerPin.lastLayer()) && ownerPin.isOnLayer(capLayer);
+    if (SameLayerPinPrimitive.isEligible(supplyPin, ownerPin)) {
+      StrapAttemptOutcome outcome =
+          SameLayerPinPrimitive.route(
+              board,
+              settings,
+              thread,
+              supplyPin,
+              ownerPin,
+              groundPin,
+              railNetNo,
+              groundNetNo,
+              ownerCompId,
+              capCompId,
+              traceWidthScale,
+              maxStrapLengthMm,
+              mmResolution);
 
-    double[] scalesToTry =
-        (traceWidthScale > 1.0) ? new double[] {traceWidthScale, 1.0} : new double[] {1.0};
-
-    if (isSameLayer || isOwnerTht) {
-      int targetLayer = capLayer;
-      AutorouteControl control = new AutorouteControl(board, railNetNo, settings);
-      if (targetLayer < 0
-          || targetLayer >= control.layerCount
-          || !control.layerActive[targetLayer]) {
-        return new LegRouteOutcome(false, "LAYER_DISABLED", List.of(), 0.0, null);
-      }
-
-      control.viasAllowed = false;
-      control.ripupAllowed = false;
-      control.removeUnconnectedVias = false;
-      if (settings.decoupling != null && settings.decoupling.maxDoorExpansions != null) {
-        control.maxDoorExpansions = settings.decoupling.maxDoorExpansions;
-      }
-      for (int i = 0; i < control.layerCount; i++) {
-        control.layerActive[i] = control.layerActive[i] && (i == targetLayer);
-      }
-
-      StrapAttemptOutcome outcome = null;
-      for (double scale : scalesToTry) {
-        Set<Item> currentSupplyConnected = supplyPin.getConnectedSet(railNetNo);
-        Set<Item> currentOwnerConnected = ownerPin.getConnectedSet(railNetNo);
-        outcome =
-            tryRouteStrap(
-                board,
-                settings,
-                thread,
-                control,
-                supplyPin,
-                ownerPin,
-                currentSupplyConnected,
-                currentOwnerConnected,
-                capLayer,
-                targetLayer,
-                railNetNo,
-                groundNetNo,
-                ownerCompId,
-                capCompId,
-                scale,
-                maxStrapLengthMm,
-                mmResolution);
-        if (outcome.success()) {
-          break;
-        }
-      }
-
-      if (outcome != null && outcome.success()) {
-        Via placedVia = null;
-        for (Item it : outcome.newItems()) {
-          if (it instanceof Via v) {
-            placedVia = v;
-          }
-        }
+      if (outcome.success()) {
         return new LegRouteOutcome(
-            true, outcome.status(), outcome.newItems(), outcome.lengthMm(), placedVia);
+            true, outcome.status(), outcome.newItems(), outcome.lengthMm(), null);
       }
 
       // Secondary overflow cap: fallback flanking attempt to primary cap pad
       if (task.isSecondary() && task.pairedPrimaryCapPinId() > 0) {
         Item primaryCapItem = board.getItem(task.pairedPrimaryCapPinId());
         if (primaryCapItem instanceof Pin primaryCapPin
-            && primaryCapPin.firstLayer() == supplyPin.firstLayer()
+            && SameLayerPinPrimitive.isEligible(supplyPin, primaryCapPin)
             && !primaryCapPin.equals(ownerPin)
             && !primaryCapPin.hasIgnoredNets()) {
           Set<Item> primaryCapConnected = primaryCapPin.getConnectedSet(railNetNo);
@@ -877,137 +893,52 @@ public final class BatchDecouplingRouter {
             return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
           }
           if (primaryCapConnected.contains(ownerPin)) {
-            double flankDistUnits =
-                supplyPin.getCenter().toFloat().distance(primaryCapPin.getCenter().toFloat());
-            if (flankDistUnits <= maxStrapLengthUnits) {
-              StrapAttemptOutcome flankOutcome = null;
-              for (double scale : scalesToTry) {
-                Set<Item> currentSupplyConnected = supplyPin.getConnectedSet(railNetNo);
-                Set<Item> currentPrimaryConnected = primaryCapPin.getConnectedSet(railNetNo);
-                flankOutcome =
-                    tryRouteStrap(
-                        board,
-                        settings,
-                        thread,
-                        control,
-                        supplyPin,
-                        primaryCapPin,
-                        currentSupplyConnected,
-                        currentPrimaryConnected,
-                        capLayer,
-                        capLayer,
-                        railNetNo,
-                        groundNetNo,
-                        primaryCapPin.getComponentId(),
-                        capCompId,
-                        scale,
-                        maxStrapLengthMm,
-                        mmResolution);
-                if (flankOutcome.success()) {
-                  break;
-                }
-              }
-              if (flankOutcome != null && flankOutcome.success()) {
-                Via placedVia = null;
-                for (Item it : flankOutcome.newItems()) {
-                  if (it instanceof Via v) {
-                    placedVia = v;
-                  }
-                }
-                return new LegRouteOutcome(
-                    true,
-                    "ROUTED_FLANKING",
-                    flankOutcome.newItems(),
-                    flankOutcome.lengthMm(),
-                    placedVia);
-              }
+            StrapAttemptOutcome flankOutcome =
+                SameLayerPinPrimitive.route(
+                    board,
+                    settings,
+                    thread,
+                    supplyPin,
+                    primaryCapPin,
+                    groundPin,
+                    railNetNo,
+                    groundNetNo,
+                    primaryCapPin.getComponentId(),
+                    capCompId,
+                    traceWidthScale,
+                    maxStrapLengthMm,
+                    mmResolution);
+            if (flankOutcome.success()) {
+              return new LegRouteOutcome(
+                  true, "ROUTED_FLANKING", flankOutcome.newItems(), flankOutcome.lengthMm(), null);
             }
           }
         }
       }
 
-      return new LegRouteOutcome(
-          false, outcome != null ? outcome.status() : "NO_ROUTE_FOUND", List.of(), 0.0, null);
+      return new LegRouteOutcome(false, outcome.status(), List.of(), 0.0, null);
     } else {
-      boolean oppositeSideEnabled =
-          settings.decoupling == null
-              || settings.decoupling.oppositeSideRouting == null
-              || Boolean.TRUE.equals(settings.decoupling.oppositeSideRouting);
-      if (!oppositeSideEnabled) {
-        return new LegRouteOutcome(false, "OPPOSITE_SIDE_DISABLED", List.of(), 0.0, null);
-      }
-
-      AutorouteControl control = new AutorouteControl(board, railNetNo, settings);
-      if (capLayer < 0
-          || capLayer >= control.layerCount
-          || ownerLayer < 0
-          || ownerLayer >= control.layerCount
-          || !control.layerActive[capLayer]
-          || !control.layerActive[ownerLayer]) {
-        return new LegRouteOutcome(false, "LAYER_DISABLED", List.of(), 0.0, null);
-      }
-
-      control.viasAllowed = true;
-      control.ripupAllowed = false;
-      control.removeUnconnectedVias = false;
-      if (settings.decoupling != null && settings.decoupling.maxDoorExpansions != null) {
-        control.maxDoorExpansions = settings.decoupling.maxDoorExpansions;
-      }
-      for (int i = 0; i < control.layerCount; i++) {
-        control.layerActive[i] = (i == capLayer || i == ownerLayer);
-      }
-
-      StrapAttemptOutcome outcome = null;
-      for (double scale : scalesToTry) {
-        Set<Item> currentSupplyConnected = supplyPin.getConnectedSet(railNetNo);
-        Set<Item> currentOwnerConnected = ownerPin.getConnectedSet(railNetNo);
-        outcome =
-            tryRouteStrap(
-                board,
-                settings,
-                thread,
-                control,
-                supplyPin,
-                ownerPin,
-                currentSupplyConnected,
-                currentOwnerConnected,
-                capLayer,
-                ownerLayer,
-                railNetNo,
-                groundNetNo,
-                ownerCompId,
-                capCompId,
-                scale,
-                maxStrapLengthMm,
-                mmResolution);
-        if (outcome.success()) {
-          break;
-        }
-      }
-
-      if (outcome != null && outcome.success()) {
-        Via placedVia = null;
-        for (Item it : outcome.newItems()) {
-          if (it instanceof Via v) {
-            placedVia = v;
-          }
-        }
-        return new LegRouteOutcome(
-            true,
-            "ROUTED_OPPOSITE_FEEDTHROUGH_VIA",
-            outcome.newItems(),
-            outcome.lengthMm(),
-            placedVia);
-      }
-
-      return new LegRouteOutcome(
-          false, outcome != null ? outcome.status() : "NO_ROUTE_FOUND", List.of(), 0.0, null);
+      return OppositeLayerPinPrimitive.route(
+          board,
+          settings,
+          thread,
+          supplyPin,
+          ownerPin,
+          groundPin,
+          railNetNo,
+          groundNetNo,
+          ownerCompId,
+          capCompId,
+          traceWidthScale,
+          maxStrapLengthMm,
+          mmResolution);
     }
   }
 
   static LegRouteOutcome routeGroundLeg(
       RoutingBoard board,
       Pin groundPin,
+      Pin supplyPin,
       Pin ownerPwrPin,
       int capLayer,
       int groundNetNo,
@@ -1021,20 +952,49 @@ public final class BatchDecouplingRouter {
       StoppableThread thread,
       FloatPoint primaryGroundTarget,
       FloatPoint secondaryGroundTarget) {
-    Net groundNet = board.rules.nets.get(groundNetNo);
     boolean groundIsSmd = (groundPin.firstLayer() == groundPin.lastLayer());
-    if (!groundIsSmd) {
+    if (hasLockedUserRoute(groundPin, groundNetNo)) {
       return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
     }
-    for (Item it : groundPin.getNormalContacts()) {
-      if (it instanceof ConductionArea || it instanceof Via) {
+    boolean hasTargetPlane = PlaneViaPrimitive.hasTargetPlaneCopper(board, groundPin, groundNetNo);
+    int ownerCompId = (ownerPwrPin != null) ? ownerPwrPin.getComponentId() : -1;
+
+    // Tier 2 (PLANE_VIA): When real inner/other-layer ground plane copper exists, always require
+    // a local stitching via reaching that plane (even if groundPin sits inside a same-layer pour).
+    if (hasTargetPlane) {
+      LegRouteOutcome planeOutcome =
+          PlaneViaPrimitive.route(
+              board,
+              groundPin,
+              supplyPin,
+              groundNetNo,
+              railNetNo,
+              ownerCompId,
+              candidate.componentId(),
+              Math.min(maxStrapLengthMm, PlaneViaPrimitive.LOCAL_STITCH_RADIUS_MM),
+              mmResolution,
+              forbiddenCourtyardBox,
+              primaryGroundTarget,
+              secondaryGroundTarget,
+              thread);
+      if (planeOutcome.success()) {
+        return planeOutcome;
+      }
+    } else {
+      if (!groundIsSmd) {
         return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
       }
-    }
-    if (groundNet != null && groundNet.containsPlane()) {
-      for (Item it : groundPin.getConnectedSet(groundNetNo)) {
-        if (it instanceof ConductionArea) {
+      for (Item it : groundPin.getNormalContacts()) {
+        if (it instanceof ConductionArea || it instanceof Via) {
           return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
+        }
+      }
+      Net groundNet = board.rules.nets.get(groundNetNo);
+      if (groundNet != null && groundNet.containsPlane()) {
+        for (Item it : groundPin.getConnectedSet(groundNetNo)) {
+          if (it instanceof ConductionArea || it instanceof Via) {
+            return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
+          }
         }
       }
     }
@@ -1042,25 +1002,29 @@ public final class BatchDecouplingRouter {
     Item targetGndItem =
         (task.targetGroundItemId() > 0) ? board.getItem(task.targetGroundItemId()) : null;
     Pin targetGndPin = (targetGndItem instanceof Pin p) ? p : null;
-    if (targetGndPin != null && groundPin.getConnectedSet(groundNetNo).contains(targetGndPin)) {
+    if (!hasTargetPlane
+        && targetGndPin != null
+        && groundPin.getConnectedSet(groundNetNo).contains(targetGndPin)) {
       return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
     }
 
-    int ownerCompId = (ownerPwrPin != null) ? ownerPwrPin.getComponentId() : -1;
-    if (ownerCompId > 0) {
+    if (!hasTargetPlane && ownerCompId > 0) {
       for (Item it : groundPin.getConnectedSet(groundNetNo)) {
         if (it instanceof Pin p && p.getComponentId() == ownerCompId) {
           return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
         }
       }
     }
-    for (Item it : groundPin.getConnectedSet(groundNetNo)) {
-      if (it.isDecouplingProtected() && !it.equals(groundPin)) {
-        return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
+    if (!hasTargetPlane) {
+      for (Item it : groundPin.getConnectedSet(groundNetNo)) {
+        if (it.isDecouplingProtected() && !it.equals(groundPin)) {
+          return new LegRouteOutcome(true, "ALREADY_CONNECTED", List.of(), 0.0, null);
+        }
       }
     }
 
-    // --- Tier 1: Any ground pin on the SAME IC within 3.0 mm of paired power pin ---
+    // --- Tier 1 & Distant Return Under-IC Hop: IC ground pins (<= 3.0 mm first, then distant) ---
+    List<Pin> distantIcGndPins = new ArrayList<>();
     if (ownerCompId > 0) {
       Collection<Pin> ownerPins = board.getComponentPins(ownerCompId);
       List<Pin> candidateIcGndPins = new ArrayList<>();
@@ -1074,56 +1038,86 @@ public final class BatchDecouplingRouter {
                     : 0.0;
             if (distToPwrPinMm <= 3.0) {
               candidateIcGndPins.add(p);
+            } else {
+              distantIcGndPins.add(p);
             }
           }
         }
       }
 
       final Pin preferredGnd = targetGndPin;
-      candidateIcGndPins.sort(
-          Comparator.comparingDouble(
-              p -> {
-                if (p.equals(preferredGnd)) {
-                  return -1.0;
-                }
-                return p.getCenter().toFloat().distance(groundPin.getCenter().toFloat());
-              }));
+      Comparator<Pin> gndPinCmp =
+          Comparator.<Pin>comparingDouble(
+                  p -> {
+                    if (p.equals(preferredGnd)) {
+                      return -1.0;
+                    }
+                    return p.getCenter().toFloat().distance(groundPin.getCenter().toFloat());
+                  })
+              .thenComparingInt(Item::getId);
+      candidateIcGndPins.sort(gndPinCmp);
+      distantIcGndPins.sort(gndPinCmp);
 
+      int icTried = 0;
       for (Pin candidatePin : candidateIcGndPins) {
-        StrapAttemptOutcome gndOutcome =
-            tryRouteGroundStrap(
-                board,
-                settings,
-                thread,
-                groundPin,
-                candidatePin,
-                capLayer,
-                groundNetNo,
-                railNetNo,
-                candidate,
-                maxStrapLengthMm,
-                mmResolution);
-        if (gndOutcome != null && gndOutcome.success()) {
-          Via placedVia = null;
-          for (Item it : gndOutcome.newItems()) {
-            if (it instanceof Via v) {
-              placedVia = v;
-            }
-          }
+        if (icTried++ >= 3) {
+          break;
+        }
+        LegRouteOutcome gndOutcome;
+        if (SameLayerPinPrimitive.isEligible(groundPin, candidatePin)) {
+          StrapAttemptOutcome sameOutcome =
+              SameLayerPinPrimitive.route(
+                  board,
+                  settings,
+                  thread,
+                  groundPin,
+                  candidatePin,
+                  supplyPin,
+                  groundNetNo,
+                  railNetNo,
+                  candidatePin.getComponentId(),
+                  candidate.componentId(),
+                  1.0,
+                  maxStrapLengthMm,
+                  mmResolution);
+          gndOutcome =
+              new LegRouteOutcome(
+                  sameOutcome.success(),
+                  sameOutcome.status(),
+                  sameOutcome.newItems(),
+                  sameOutcome.lengthMm(),
+                  null);
+        } else {
+          gndOutcome =
+              OppositeLayerPinPrimitive.route(
+                  board,
+                  settings,
+                  thread,
+                  groundPin,
+                  candidatePin,
+                  supplyPin,
+                  groundNetNo,
+                  railNetNo,
+                  candidatePin.getComponentId(),
+                  candidate.componentId(),
+                  1.0,
+                  maxStrapLengthMm,
+                  mmResolution);
+        }
+        if (gndOutcome.success()) {
           return new LegRouteOutcome(
               true,
               "ROUTED_IC_GROUND_PIN",
               gndOutcome.newItems(),
               gndOutcome.lengthMm(),
-              placedVia);
+              gndOutcome.placedVia());
         }
       }
     }
 
-    // --- Tier 2: Existing ground plane or existing ground via within 3.5 mm ---
-    boolean planeUnderneath = isPlaneDirectlyUnderneath(board, groundPin, groundNetNo);
-    boolean groundNetHasPlane = groundNet != null && groundNet.containsPlane();
-    if (planeUnderneath || groundNetHasPlane) {
+    // --- Tier 2 fallback: synthetic containsPlane() without ConductionArea, or existing via ---
+    Net groundNet = board.rules.nets.get(groundNetNo);
+    if (!hasTargetPlane && groundNet != null && groundNet.containsPlane()) {
       ViaDropResult groundViaResult =
           tryViaFanoutWithDualFlankProbe(
               board,
@@ -1145,77 +1139,107 @@ public final class BatchDecouplingRouter {
       }
     }
 
-    double maxExistingViaDistUnits = 3.5 * mmResolution;
-    Via closestExistingVia = null;
-    double minViaDist = Double.MAX_VALUE;
-    for (Item it : board.getItems()) {
-      if (it instanceof Via v && v.containsNet(groundNetNo) && !v.isDecouplingProtected()) {
-        double dist = v.getCenter().toFloat().distance(groundPin.getCenter().toFloat());
-        if (dist <= maxExistingViaDistUnits && dist < minViaDist) {
-          minViaDist = dist;
-          closestExistingVia = v;
+    // Distant return under-IC hop on plane-less boards
+    if (!hasTargetPlane && !distantIcGndPins.isEmpty()) {
+      double distantBudgetMm = Math.max(maxStrapLengthMm, 6.0);
+      int distantTried = 0;
+      for (Pin distantPin : distantIcGndPins) {
+        if (distantTried++ >= 3) {
+          break;
+        }
+        if (SameLayerPinPrimitive.isEligible(groundPin, distantPin)) {
+          StrapAttemptOutcome hopOutcome =
+              SameLayerPinPrimitive.route(
+                  board,
+                  settings,
+                  thread,
+                  groundPin,
+                  distantPin,
+                  supplyPin,
+                  groundNetNo,
+                  railNetNo,
+                  distantPin.getComponentId(),
+                  candidate.componentId(),
+                  1.0,
+                  distantBudgetMm,
+                  mmResolution);
+          if (hopOutcome.success()) {
+            return new LegRouteOutcome(
+                true,
+                "ROUTED_DISTANT_IC_GROUND_HOP",
+                hopOutcome.newItems(),
+                hopOutcome.lengthMm(),
+                null);
+          }
         }
       }
     }
-    if (closestExistingVia != null) {
-      AutorouteControl control = new AutorouteControl(board, groundNetNo, settings);
-      control.viasAllowed = false;
-      control.ripupAllowed = false;
-      for (int i = 0; i < control.layerCount; i++) {
-        control.layerActive[i] = (i == capLayer);
-      }
-      StrapAttemptOutcome outcome =
-          tryRouteStrap(
+
+    // Tier 3: Share an existing same-net ground via within 3.5 mm (including bank-placed vias)
+    LegRouteOutcome bankOutcome =
+        tryShareBankVia(
+            board,
+            settings,
+            thread,
+            groundPin,
+            groundNetNo,
+            railNetNo,
+            ownerCompId,
+            candidate.componentId(),
+            mmResolution,
+            hasTargetPlane);
+    if (bankOutcome != null) {
+      return bankOutcome;
+    }
+    if (hasTargetPlane) {
+      LegRouteOutcome escapeOutcome =
+          tryBoundedPlaneViaEscape(
               board,
               settings,
               thread,
-              control,
               groundPin,
-              closestExistingVia,
-              groundPin.getConnectedSet(groundNetNo),
-              Set.of(closestExistingVia),
-              capLayer,
-              capLayer,
               groundNetNo,
-              railNetNo,
+              forbiddenCourtyardBox,
               ownerCompId,
-              candidate.componentId(),
-              1.0,
-              3.5,
               mmResolution);
-      if (outcome.success()) {
-        return new LegRouteOutcome(
-            true, "ROUTED_EXISTING_GROUND_VIA", outcome.newItems(), outcome.lengthMm(), null);
+      if (escapeOutcome != null) {
+        return escapeOutcome;
       }
     }
 
     // --- Tier 3: Search within 6.0 mm for ground pin/via; fallback to standalone stub via ---
     double maxTier3DistUnits = 6.0 * mmResolution;
+    IntBox tier3QueryBox = groundPin.boundingBox().offset((int) Math.ceil(maxTier3DistUnits));
     List<Item> nearbyGndTargets = new ArrayList<>();
-    for (Item it : board.getItems()) {
-      if ((it instanceof Pin p
+    for (var obj : board.searchTreeManager.getDefaultTree().overlappingObjects(tier3QueryBox, -1)) {
+      if ((obj instanceof Pin p
               && p.containsNet(groundNetNo)
               && !p.equals(groundPin)
               && !p.hasIgnoredNets())
-          || (it instanceof Via v && v.containsNet(groundNetNo) && !v.isDecouplingProtected())) {
+          || (obj instanceof Via v && v.containsNet(groundNetNo))) {
+        Item it = (Item) obj;
         double dist =
             ((DrillItem) it).getCenter().toFloat().distance(groundPin.getCenter().toFloat());
-        if (dist <= maxTier3DistUnits) {
+        if (dist <= maxTier3DistUnits && !nearbyGndTargets.contains(it)) {
           nearbyGndTargets.add(it);
         }
       }
     }
     nearbyGndTargets.sort(
-        Comparator.comparingDouble(
-            it ->
-                ((DrillItem) it).getCenter().toFloat().distance(groundPin.getCenter().toFloat())));
+        Comparator.<Item>comparingDouble(
+                it ->
+                    ((DrillItem) it)
+                        .getCenter()
+                        .toFloat()
+                        .distance(groundPin.getCenter().toFloat()))
+            .thenComparingInt(Item::getId));
 
     int candidatesTried = 0;
     for (Item gndTarget : nearbyGndTargets) {
       if (candidatesTried++ >= 3) {
         break;
       }
-      int targetLayer = gndTarget.firstLayer();
+      int targetLayer = gndTarget.isOnLayer(capLayer) ? capLayer : gndTarget.firstLayer();
       boolean sameLayer = (targetLayer == capLayer);
       AutorouteControl control = new AutorouteControl(board, groundNetNo, settings);
       control.viasAllowed = !sameLayer;
@@ -1278,109 +1302,7 @@ public final class BatchDecouplingRouter {
    * above the capacitor ground pin on another layer.
    */
   static boolean isPlaneDirectlyUnderneath(RoutingBoard board, Pin groundPin, int groundNetNo) {
-    if (groundNetNo <= 0 || board == null || board.rules == null || board.rules.nets == null) {
-      return false;
-    }
-    Net groundNet = board.rules.nets.get(groundNetNo);
-    if (groundNet == null) {
-      return false;
-    }
-    Point center = groundPin.getCenter();
-    int pinLayer = groundPin.firstLayer();
-    for (ConductionArea ca : board.getConductionAreas()) {
-      if (ca.containsNet(groundNetNo) && ca.getLayer() != pinLayer) {
-        if (ca.getArea() != null && ca.getArea().contains(center)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Routes a direct surface return strap from the capacitor ground pad directly to the paired IC
-   * ground pin, restricting destination copper exclusively to the target IC to prevent shorting to
-   * arbitrary neighboring components, and supporting opposite-side mounting through feed-through
-   * vias.
-   */
-  private static StrapAttemptOutcome tryRouteGroundStrap(
-      RoutingBoard board,
-      RouterSettings settings,
-      StoppableThread thread,
-      Pin groundPin,
-      Pin targetGndPin,
-      int capLayer,
-      int groundNetNo,
-      int railNetNo,
-      CapacitorCandidate candidate,
-      double maxStrapLengthMm,
-      double mmResolution) {
-    AutorouteControl gndControl = new AutorouteControl(board, groundNetNo, settings);
-    gndControl.ripupAllowed = false;
-    gndControl.removeUnconnectedVias = false;
-    if (settings.decoupling != null && settings.decoupling.maxDoorExpansions != null) {
-      gndControl.maxDoorExpansions = settings.decoupling.maxDoorExpansions;
-    }
-
-    int ownerLayer = targetGndPin.firstLayer();
-    boolean isSameLayer = (capLayer == ownerLayer);
-    boolean oppositeSideEnabled =
-        settings.decoupling == null
-            || settings.decoupling.oppositeSideRouting == null
-            || Boolean.TRUE.equals(settings.decoupling.oppositeSideRouting);
-
-    if (!isSameLayer && !oppositeSideEnabled) {
-      return new StrapAttemptOutcome(false, "OPPOSITE_SIDE_DISABLED", 0.0, List.of());
-    }
-
-    // Restrict destination set strictly to targetGndPin and IC-owned ground items
-    // (prevents short-circuiting to arbitrary neighboring capacitors or unrelated ground copper)
-    Set<Item> restrictedTargetGnd = new java.util.HashSet<>();
-    restrictedTargetGnd.add(targetGndPin);
-    for (Item it : targetGndPin.getConnectedSet(groundNetNo)) {
-      if (it instanceof Pin p && p.getComponentId() == targetGndPin.getComponentId()) {
-        restrictedTargetGnd.add(p);
-      } else if (it instanceof Via || it instanceof Trace) {
-        if (it.getNormalContacts().contains(targetGndPin)) {
-          restrictedTargetGnd.add(it);
-        }
-      }
-    }
-
-    int effectiveTargetLayer;
-    if (isSameLayer) {
-      effectiveTargetLayer = capLayer;
-      gndControl.viasAllowed = false;
-      for (int i = 0; i < gndControl.layerCount; i++) {
-        gndControl.layerActive[i] = gndControl.layerActive[i] && (i == capLayer);
-      }
-    } else {
-      effectiveTargetLayer = ownerLayer;
-      gndControl.viasAllowed = true;
-      for (int i = 0; i < gndControl.layerCount; i++) {
-        gndControl.layerActive[i] = (i == capLayer || i == ownerLayer);
-      }
-    }
-
-    Set<Item> curGndConnected = groundPin.getConnectedSet(groundNetNo);
-    return tryRouteStrap(
-        board,
-        settings,
-        thread,
-        gndControl,
-        groundPin,
-        targetGndPin,
-        curGndConnected,
-        restrictedTargetGnd,
-        capLayer,
-        effectiveTargetLayer,
-        groundNetNo,
-        railNetNo,
-        targetGndPin.getComponentId(),
-        candidate.componentId(),
-        1.0,
-        maxStrapLengthMm,
-        mmResolution);
+    return PlaneViaPrimitive.hasTargetPlaneCopper(board, groundPin, groundNetNo);
   }
 
   /**
@@ -1514,8 +1436,7 @@ public final class BatchDecouplingRouter {
     AutorouteAttemptResult attempt;
     try {
       var engine =
-          board.initAutoroute(
-              railNetNo, control.traceClearanceClassIndex, thread, new TimeLimit(1000), false);
+          board.initAutoroute(railNetNo, control.traceClearanceClassIndex, thread, null, false);
       attempt =
           engine.autorouteConnection(
               filteredSupply, filteredTarget, control, new TreeSet<>(), null);
@@ -1534,17 +1455,16 @@ public final class BatchDecouplingRouter {
 
     // Deterministic pull-tight optimization with timeLimit = 0
     int accuracy = settings.tracePullTightAccuracy != null ? settings.tracePullTightAccuracy : 500;
-    board.optChangedArea(new int[] {railNetNo}, null, accuracy, control.traceCosts, thread, 0);
+    board.optChangedArea(
+        new int[] {railNetNo},
+        searchBox.boundingOctagon(),
+        accuracy,
+        control.traceCosts,
+        thread,
+        0);
 
     // Collect newly added items
-    List<Item> newItems = new ArrayList<>();
-    int currentMaxId = board.communication.idGenerator.maxGeneratedId();
-    for (int id = checkpoint.maxIdBefore + 1; id <= currentMaxId; id++) {
-      Item it = board.getItem(id);
-      if (it != null && it.isOnTheBoard()) {
-        newItems.add(it);
-      }
-    }
+    List<Item> newItems = checkpoint.collectNewItems(board);
 
     // Strict via count verification
     int viasPlacedInStrap = 0;
@@ -1674,10 +1594,14 @@ public final class BatchDecouplingRouter {
     }
     int baseHalfWidth = board.rules.getTraceHalfWidth(railNetNo, layer);
     double neckWidthUm = settings.getNeckWidthUm();
-    double neckHalfWidthUnits =
-        (neckWidthUm > 0) ? (neckWidthUm * (mmResolution / 1000.0) / 2.0) : 0.0;
-    int minAllowedHalfWidth = (int) Math.max(baseHalfWidth, Math.round(neckHalfWidthUnits));
-    int effectiveHalfWidth = (int) Math.max(minAllowedHalfWidth, Math.round(baseHalfWidth * scale));
+    int neckHalfWidth =
+        (neckWidthUm > 0)
+            ? (int) Math.max(1, Math.round(neckWidthUm * (mmResolution / 1000.0) / 2.0))
+            : baseHalfWidth;
+    int effectiveHalfWidth =
+        (scale < 1.0)
+            ? Math.max(neckHalfWidth, (int) Math.round(baseHalfWidth * scale))
+            : (int) Math.max(baseHalfWidth, Math.round(baseHalfWidth * scale));
 
     control.traceHalfWidth[layer] = effectiveHalfWidth;
     control.compensatedTraceHalfWidth[layer] =
@@ -1694,6 +1618,30 @@ public final class BatchDecouplingRouter {
         control.compensatedTraceHalfWidth[layer]
             + AutorouteEngine.TRACE_WIDTH_TOLERANCE
             + safetyMargin;
+  }
+
+  private static boolean hasLockedUserRoute(Pin pin, int netNo) {
+    if (pin == null || netNo <= 0) {
+      return false;
+    }
+    for (Item it : pin.getConnectedSet(netNo)) {
+      if ((it instanceof Trace || it instanceof Via) && it.getFixedState().isPreservedRoute()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static void protectPreservedConnectedCopper(
+      Pin pin, int netNo, DecouplingLockMode lockMode) {
+    if (pin == null || netNo <= 0) {
+      return;
+    }
+    for (Item it : pin.getConnectedSet(netNo)) {
+      if ((it instanceof Trace || it instanceof Via) && it.getFixedState().isPreservedRoute()) {
+        tagDecouplingProtected(it, lockMode);
+      }
+    }
   }
 
   private static void tagDecouplingProtected(Item item, DecouplingLockMode lockMode) {
@@ -1733,6 +1681,242 @@ public final class BatchDecouplingRouter {
     return null;
   }
 
+  /**
+   * Attempts local plane-via stitching followed by 3.5 mm bank-via sharing on {@code supplyPin}.
+   */
+  private static LegRouteOutcome tryPlaneOrBankVia(
+      RoutingBoard board,
+      RouterSettings settings,
+      StoppableThread thread,
+      Pin supplyPin,
+      Pin groundPin,
+      int railNetNo,
+      int groundNetNo,
+      int ownerCompId,
+      int capCompId,
+      double mmResolution,
+      IntBox forbiddenCourtyardBox) {
+    LegRouteOutcome planeOutcome =
+        PlaneViaPrimitive.route(
+            board,
+            supplyPin,
+            groundPin,
+            railNetNo,
+            groundNetNo,
+            ownerCompId,
+            capCompId,
+            PlaneViaPrimitive.LOCAL_STITCH_RADIUS_MM,
+            mmResolution,
+            forbiddenCourtyardBox,
+            null,
+            null,
+            thread);
+    if (planeOutcome.success()) {
+      return planeOutcome;
+    }
+    LegRouteOutcome bankOutcome =
+        tryShareBankVia(
+            board,
+            settings,
+            thread,
+            supplyPin,
+            railNetNo,
+            groundNetNo,
+            ownerCompId,
+            capCompId,
+            mmResolution,
+            true);
+    if (bankOutcome != null) {
+      return bankOutcome;
+    }
+    return tryBoundedPlaneViaEscape(
+        board,
+        settings,
+        thread,
+        supplyPin,
+        railNetNo,
+        forbiddenCourtyardBox,
+        ownerCompId,
+        mmResolution);
+  }
+
+  /**
+   * Bounded {@code MazeSearchEngine} fallback (max 150 door expansions, 3.0 mm reach, no ripup)
+   * when fixed-offset plane stitching and 3.5 mm bank-via sharing are blocked in tight pinfields.
+   */
+  private static LegRouteOutcome tryBoundedPlaneViaEscape(
+      RoutingBoard board,
+      RouterSettings settings,
+      StoppableThread thread,
+      Pin pin,
+      int targetNetNo,
+      IntBox forbiddenCourtyardBox,
+      int ownerCompId,
+      double mmResolution) {
+    if (board == null || pin == null || board.searchTreeManager == null) {
+      return null;
+    }
+    int capLayer = pin.firstLayer();
+    double maxEscapeMm = 3.0;
+    int radiusUnits = (int) Math.ceil(maxEscapeMm * mmResolution);
+    IntBox searchBox = pin.boundingBox().offset(radiusUnits);
+
+    Set<Item> targetPlanes = new HashSet<>();
+    boolean[] activePlaneLayers = new boolean[board.getLayerCount()];
+    activePlaneLayers[capLayer] = true;
+    var tree = board.searchTreeManager.getDefaultTree();
+    for (int layer = 0; layer < board.getLayerCount(); layer++) {
+      if (layer == capLayer) {
+        continue;
+      }
+      for (var obj : tree.overlappingObjects(searchBox, layer)) {
+        if (obj instanceof ConductionArea ca && ca.containsNet(targetNetNo)) {
+          targetPlanes.add(ca);
+          activePlaneLayers[layer] = true;
+        }
+      }
+    }
+    if (targetPlanes.isEmpty()) {
+      return null;
+    }
+
+    AutorouteControl control = new AutorouteControl(board, targetNetNo, settings);
+    control.viasAllowed = true;
+    control.ripupAllowed = false;
+    control.maxDoorExpansions = 150;
+    for (int i = 0; i < control.layerCount; i++) {
+      control.layerActive[i] = (i < activePlaneLayers.length && activePlaneLayers[i]);
+    }
+
+    DecouplingRouteCheckpoint checkpoint =
+        DecouplingRouteCheckpoint.capture(board, searchBox, -1, targetNetNo);
+    var engine =
+        board.initAutoroute(targetNetNo, control.traceClearanceClassIndex, thread, null, false);
+    AutorouteAttemptResult attempt =
+        engine.autorouteConnection(Set.of(pin), targetPlanes, control, new TreeSet<>(), null);
+    if (attempt.state != AutorouteAttemptState.ROUTED) {
+      checkpoint.rollback(board);
+      return null;
+    }
+
+    List<Item> newItems = checkpoint.collectNewItems(board);
+    Via placedVia = null;
+    int viaCount = 0;
+    double traceLenMm = 0.0;
+    for (Item item : newItems) {
+      if (item instanceof Via v) {
+        viaCount++;
+        placedVia = v;
+      } else if (item instanceof Trace t) {
+        traceLenMm += t.getLength() / mmResolution;
+      }
+      if (!item.clearanceViolations().isEmpty()) {
+        checkpoint.rollback(board);
+        return null;
+      }
+    }
+    if (viaCount != 1
+        || placedVia == null
+        || traceLenMm > 3.5
+        || !PlaneViaPrimitive.viaReachesAnyPlaneLayer(board, placedVia, capLayer, targetNetNo)
+        || (forbiddenCourtyardBox != null
+            && forbiddenCourtyardBox.contains(placedVia.getCenter()))) {
+      checkpoint.rollback(board);
+      return null;
+    }
+    return new LegRouteOutcome(
+        true, "ROUTED_BOUNDED_PLANE_ESCAPE", newItems, traceLenMm, placedVia);
+  }
+
+  /**
+   * Shares an existing same-net via within 3.5 mm for dense capacitor banks — either already
+   * connected through an outer-layer copper pour or reachable via a single-layer surface strap.
+   */
+  private static LegRouteOutcome tryShareBankVia(
+      RoutingBoard board,
+      RouterSettings settings,
+      StoppableThread thread,
+      Pin pin,
+      int targetNetNo,
+      int companionNetNo,
+      int ownerCompId,
+      int capCompId,
+      double mmResolution,
+      boolean requirePlaneLayer) {
+    if (board == null || pin == null || board.searchTreeManager == null) {
+      return null;
+    }
+    int capLayer = pin.firstLayer();
+    double maxDistUnits = 3.5 * mmResolution;
+    IntBox queryBox = pin.boundingBox().offset((int) Math.ceil(maxDistUnits));
+    List<Via> bankVias = new ArrayList<>();
+    for (var obj :
+        board.searchTreeManager.getDefaultTree().overlappingObjects(queryBox, capLayer)) {
+      if (obj instanceof Via v && v.containsNet(targetNetNo) && v.isOnLayer(capLayer)) {
+        double dist = v.getCenter().toFloat().distance(pin.getCenter().toFloat());
+        if (dist > maxDistUnits) {
+          continue;
+        }
+        if (requirePlaneLayer
+            && !PlaneViaPrimitive.viaReachesAnyPlaneLayer(board, v, capLayer, targetNetNo)) {
+          continue;
+        }
+        bankVias.add(v);
+      }
+    }
+    if (bankVias.isEmpty()) {
+      return null;
+    }
+    bankVias.sort(
+        Comparator.<Via>comparingDouble(
+                v -> v.getCenter().toFloat().distance(pin.getCenter().toFloat()))
+            .thenComparingInt(Item::getId));
+
+    Set<Item> connected = pin.getConnectedSet(targetNetNo);
+    for (Via v : bankVias) {
+      if ((requirePlaneLayer || v.isDecouplingProtected()) && connected.contains(v)) {
+        return new LegRouteOutcome(true, "SHARED_BANK_POUR_VIA", List.of(), 0.0, v);
+      }
+    }
+
+    AutorouteControl control = new AutorouteControl(board, targetNetNo, settings);
+    control.viasAllowed = false;
+    control.ripupAllowed = false;
+    for (int i = 0; i < control.layerCount; i++) {
+      control.layerActive[i] = (i == capLayer);
+    }
+    int tried = 0;
+    for (Via v : bankVias) {
+      if (tried++ >= 3) {
+        break;
+      }
+      StrapAttemptOutcome outcome =
+          tryRouteStrap(
+              board,
+              settings,
+              thread,
+              control,
+              pin,
+              v,
+              Set.of(pin),
+              Set.of(v),
+              capLayer,
+              capLayer,
+              targetNetNo,
+              companionNetNo,
+              ownerCompId,
+              capCompId,
+              1.0,
+              3.5,
+              mmResolution);
+      if (outcome.success()) {
+        return new LegRouteOutcome(
+            true, "ROUTED_EXISTING_BANK_VIA", outcome.newItems(), outcome.lengthMm(), v);
+      }
+    }
+    return null;
+  }
+
   /** Performs a single fanout attempt with clearance violation checks and automatic rollback. */
   private static ViaDropResult trySingleViaFanout(
       RoutingBoard board,
@@ -1743,20 +1927,20 @@ public final class BatchDecouplingRouter {
       FloatPoint biasTarget,
       IntBox forbiddenCourtyardBox,
       int ownerCompId) {
-    int maxIdBefore = board.communication.idGenerator.maxGeneratedId();
-    AutorouteAttemptResult attempt =
-        board.fanout(pin, settings, -1, thread, new TimeLimit(1000), biasTarget);
+    int checkpointOffset = (int) Math.ceil(2.0 * board.communication.getResolution(Unit.MM));
+    DecouplingRouteCheckpoint checkpoint =
+        DecouplingRouteCheckpoint.capture(
+            board, pin.boundingBox().offset(checkpointOffset), -1, netNo);
+    AutorouteAttemptResult attempt = board.fanout(pin, settings, -1, thread, null, biasTarget);
     if (attempt.state != AutorouteAttemptState.ROUTED) {
+      checkpoint.rollback(board);
       return null;
     }
-    List<Item> newItems = new ArrayList<>();
+    List<Item> newItems = checkpoint.collectNewItems(board);
     Via placedVia = null;
-    for (Item it : pin.getConnectedSet(netNo)) {
-      if (it.getId() > maxIdBefore) {
-        newItems.add(it);
-        if (it instanceof Via v) {
-          placedVia = v;
-        }
+    for (Item it : newItems) {
+      if (it instanceof Via v) {
+        placedVia = v;
       }
     }
     boolean violation = false;
@@ -1787,10 +1971,7 @@ public final class BatchDecouplingRouter {
       }
     }
     if (violation) {
-      for (Item item : newItems) {
-        item.setFixedState(FixedState.UNFIXED);
-        board.removeItem(item);
-      }
+      checkpoint.rollback(board);
       return null;
     }
     return new ViaDropResult(placedVia, newItems);

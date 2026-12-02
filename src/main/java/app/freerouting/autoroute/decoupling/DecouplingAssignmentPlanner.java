@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -104,13 +105,84 @@ public final class DecouplingAssignmentPlanner {
           board, key, clusterCaps, maxRadiusSq, primaryTasks, secondaryTasks, fallbackTasks);
     }
 
-    // 4. Combine in execution order: Primary straps first, then secondary parallel, then fallbacks
+    // 4. Order globally via PriorityQueue: shortest Manhattan distance first, then
+    // CapacitanceParser (smaller value / smaller package), then deterministic tie-breakers.
+    Comparator<DecouplingRouteTask> globalCmp = globalTaskComparator(board);
+    PriorityQueue<DecouplingRouteTask> primaryQueue = new PriorityQueue<>(globalCmp);
+    primaryQueue.addAll(primaryTasks);
+    PriorityQueue<DecouplingRouteTask> secondaryQueue = new PriorityQueue<>(globalCmp);
+    secondaryQueue.addAll(secondaryTasks);
+    PriorityQueue<DecouplingRouteTask> fallbackQueue = new PriorityQueue<>(globalCmp);
+    fallbackQueue.addAll(fallbackTasks);
+
     List<DecouplingRouteTask> allTasks =
         new ArrayList<>(primaryTasks.size() + secondaryTasks.size() + fallbackTasks.size());
-    allTasks.addAll(primaryTasks);
-    allTasks.addAll(secondaryTasks);
-    allTasks.addAll(fallbackTasks);
+    while (!primaryQueue.isEmpty()) {
+      allTasks.add(primaryQueue.poll());
+    }
+    while (!secondaryQueue.isEmpty()) {
+      allTasks.add(secondaryQueue.poll());
+    }
+    while (!fallbackQueue.isEmpty()) {
+      allTasks.add(fallbackQueue.poll());
+    }
     return Collections.unmodifiableList(allTasks);
+  }
+
+  /**
+   * Global priority comparator for decoupling route tasks:
+   *
+   * <ol>
+   *   <li>Shortest Manhattan distance ({@code |dx| + |dy|}) from the capacitor's power pad to the
+   *       target IC pin.
+   *   <li>{@link CapacitanceParser#capacitanceOrPackageComparator(BasicBoard)} (smaller capacitance
+   *       value or smaller package pad area first).
+   *   <li>Deterministic tie-breakers: candidate score descending, component ID ascending, pin A
+   *       ascending.
+   * </ol>
+   */
+  static Comparator<DecouplingRouteTask> globalTaskComparator(BasicBoard board) {
+    Comparator<CapacitorCandidate> capCmp = CapacitanceParser.capacitanceOrPackageComparator(board);
+    return (t1, t2) -> {
+      long manhattan1 = manhattanDistanceUnits(board, t1.supplyPinId(), t1.targetSupplyItemId());
+      long manhattan2 = manhattanDistanceUnits(board, t2.supplyPinId(), t2.targetSupplyItemId());
+      int cmp = Long.compare(manhattan1, manhattan2);
+      if (cmp != 0) {
+        return cmp;
+      }
+      cmp = capCmp.compare(t1.candidate(), t2.candidate());
+      if (cmp != 0) {
+        return cmp;
+      }
+      cmp = Integer.compare(t2.candidate().score(), t1.candidate().score());
+      if (cmp != 0) {
+        return cmp;
+      }
+      cmp = Integer.compare(t1.candidate().componentId(), t2.candidate().componentId());
+      if (cmp != 0) {
+        return cmp;
+      }
+      return Integer.compare(t1.candidate().pinIdA(), t2.candidate().pinIdA());
+    };
+  }
+
+  static long manhattanDistanceUnits(BasicBoard board, int supplyPinId, int targetPinId) {
+    if (board == null || supplyPinId <= 0 || targetPinId <= 0) {
+      return Long.MAX_VALUE;
+    }
+    Pin supplyPin = getPin(board, supplyPinId);
+    Pin targetPin = getPin(board, targetPinId);
+    if (supplyPin == null || targetPin == null) {
+      return Long.MAX_VALUE;
+    }
+    Point p1 = supplyPin.getCenter();
+    Point p2 = targetPin.getCenter();
+    if (p1 == null || p2 == null) {
+      return Long.MAX_VALUE;
+    }
+    var fp1 = p1.toFloat();
+    var fp2 = p2.toFloat();
+    return Math.round(Math.abs(fp1.x - fp2.x) + Math.abs(fp1.y - fp2.y));
   }
 
   private static void planCluster(
@@ -125,11 +197,12 @@ public final class DecouplingAssignmentPlanner {
       return;
     }
 
-    // Sort candidates: lowest ESL (padArea sum asc), distanceSquared asc, score desc, compId asc,
-    // pinIdA asc
+    // Sort candidates: smaller capacitance / smaller package (padArea sum asc), distanceSquared
+    // asc, score desc, compId asc, pinIdA asc
+    Comparator<CapacitorCandidate> capCmp = CapacitanceParser.capacitanceOrPackageComparator(board);
     clusterCaps.sort(
         (a, b) -> {
-          int cmp = Long.compare(a.padAreaA() + a.padAreaB(), b.padAreaA() + b.padAreaB());
+          int cmp = capCmp.compare(a, b);
           if (cmp != 0) {
             return cmp;
           }

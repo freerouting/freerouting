@@ -7,13 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.trace.PolylineTrace;
+import app.freerouting.core.library.Padstack;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import java.io.IOException;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -155,5 +158,90 @@ class DecouplingRouteCheckpointTest {
 
     assertEquals(countBefore, countAfter, "Trace count must not change when no items were split");
     assertNotNull(board.getItem(traceId), "Original unsplit trace must remain in board");
+  }
+
+  @Test
+  @DisplayName(
+      "Multi-net rollback deletes newly created traces and vias on both rail and ground nets"
+          + " while restoring split traces")
+  void testMultiNetRollbackDeletesNewTracesAndViasAndRestoresBothNets() throws IOException {
+    RoutingBoard board = DsnTestFixtures.loadBoard("Issue508-DAC2020_bm01.dsn");
+
+    int railNetNo = 1;
+    int groundNetNo = 2;
+    int layer = 0;
+
+    Polyline railOrigLine = new Polyline(new IntPoint(10000, 10000), new IntPoint(16000, 10000));
+    Polyline gndOrigLine = new Polyline(new IntPoint(10000, 14000), new IntPoint(16000, 14000));
+    PolylineTrace railOrig =
+        board.insertTraceWithoutCleaning(
+            railOrigLine, layer, 150, new int[] {railNetNo}, 1, FixedState.UNFIXED);
+    PolylineTrace gndOrig =
+        board.insertTraceWithoutCleaning(
+            gndOrigLine, layer, 150, new int[] {groundNetNo}, 1, FixedState.UNFIXED);
+    assertNotNull(railOrig);
+    assertNotNull(gndOrig);
+    int railOrigId = railOrig.getId();
+    int gndOrigId = gndOrig.getId();
+
+    IntBox searchBox = railOrig.boundingBox().union(gndOrig.boundingBox()).offset(2000);
+    DecouplingRouteCheckpoint checkpoint =
+        DecouplingRouteCheckpoint.capture(board, searchBox, -1, Set.of(railNetNo, groundNetNo));
+    assertEquals(2, checkpoint.snapshots.size());
+
+    // Simulate splitting the pre-existing ground trace and adding new traces + via on both nets
+    board.removeItem(gndOrig);
+    assertNull(board.getItem(gndOrigId));
+
+    PolylineTrace newRailTrace =
+        board.insertTraceWithoutCleaning(
+            new Polyline(new IntPoint(11000, 11000), new IntPoint(14000, 11000)),
+            layer,
+            150,
+            new int[] {railNetNo},
+            1,
+            FixedState.SYSTEM_FIXED);
+    PolylineTrace splitGndChild =
+        board.insertTraceWithoutCleaning(
+            new Polyline(new IntPoint(10000, 14000), new IntPoint(13000, 14000)),
+            layer,
+            150,
+            new int[] {groundNetNo},
+            1,
+            FixedState.UNFIXED);
+    Padstack viaPadstack = board.library.getViaPadstack(0);
+    assertNotNull(viaPadstack);
+    Via newVia =
+        board.insertVia(
+            viaPadstack,
+            new IntPoint(15000, 14000),
+            new int[] {groundNetNo},
+            1,
+            FixedState.SYSTEM_FIXED,
+            false);
+
+    assertNotNull(newRailTrace);
+    assertNotNull(splitGndChild);
+    assertNotNull(newVia);
+
+    checkpoint.rollback(board);
+
+    assertNull(board.getItem(newRailTrace.getId()), "New rail trace must be deleted");
+    assertNull(board.getItem(splitGndChild.getId()), "Split child trace must be deleted");
+    assertNull(board.getItem(newVia.getId()), "New ground via must be deleted");
+    assertNotNull(board.getItem(railOrigId), "Unsplit rail trace must remain");
+
+    boolean gndRestored = false;
+    for (Item it : board.getItems()) {
+      if (it instanceof PolylineTrace pt
+          && pt.containsNet(groundNetNo)
+          && pt.getLayer() == layer
+          && pt.firstCorner().equals(gndOrigLine.firstCorner())
+          && pt.lastCorner().equals(gndOrigLine.lastCorner())) {
+        gndRestored = true;
+        break;
+      }
+    }
+    assertTrue(gndRestored, "Split pre-existing ground trace must be restored");
   }
 }
