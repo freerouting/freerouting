@@ -10,6 +10,7 @@ import app.freerouting.gui.windows.board.WindowMessage;
 import app.freerouting.gui.workspace.GuiBoardManager;
 import app.freerouting.gui.workspace.session.InteractiveActionThread;
 import app.freerouting.io.FileFormat;
+import app.freerouting.io.kicad.KiCadAdjacentFiles;
 import app.freerouting.io.specctra.RulesReader;
 import app.freerouting.io.specctra.SesImportSummary;
 import app.freerouting.io.specctra.SesReader;
@@ -150,7 +151,19 @@ public class GuiManager {
         FRLogger.warn("File '" + globalSettings.initialInputFile + "' not found.");
         return false;
       }
-      globalSettings.warnAboutAdjacentKiCadFiles();
+      // KiCad files named like the design that lie next to it, not given with -de: loaded with
+      // feature_flags.load_adjacent_files or if the user confirms the dialog, else named in the log
+      if (AdjacentKiCadFilesPrompt.shouldLoad(
+          KiCadAdjacentFiles.notGiven(
+              globalSettings.initialInputFile,
+              globalSettings.initialKiCadDesignRulesFile,
+              globalSettings.initialKiCadProjectFile,
+              globalSettings.initialKiCadBoardFile),
+          globalSettings)) {
+        globalSettings.loadAdjacentKiCadFiles();
+      } else {
+        globalSettings.warnAboutAdjacentKiCadFiles();
+      }
       // the error, if a .kicad_dru given with -de cannot be read, is in the log
       routingJob.loadKiCadDesignRules(globalSettings.initialKiCadDesignRulesFile);
       routingJob.loadKiCadProject(globalSettings.initialKiCadProjectFile);

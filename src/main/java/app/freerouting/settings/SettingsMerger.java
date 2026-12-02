@@ -128,6 +128,16 @@ public class SettingsMerger implements Cloneable {
   }
 
   /**
+   * Removes the settings sources of the given class, for example the KiCad project of a design that
+   * is no longer loaded.
+   *
+   * @param type the exact class of the sources to remove
+   */
+  public void removeSources(Class<? extends SettingsSource> type) {
+    sources.removeIf(source -> source.getClass().equals(type));
+  }
+
+  /**
    * Merges router settings from multiple sources according to their priority.
    *
    * @return Merged RouterSettings object with all settings resolved

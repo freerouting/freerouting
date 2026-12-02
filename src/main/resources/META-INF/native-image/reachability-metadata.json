@@ -1365,6 +1365,9 @@
           "name": "inspectionMode"
         },
         {
+          "name": "loadAdjacentFiles"
+        },
+        {
           "name": "multiThreading"
         },
         {
