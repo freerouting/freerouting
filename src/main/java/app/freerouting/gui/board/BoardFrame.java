@@ -378,6 +378,19 @@ public class BoardFrame extends WindowBase {
   }
 
   /**
+   * Prepares the KiCad files of a design opened from the GUI: drops those of the previous design
+   * and loads, or offers to load, those lying next to a DSN design. Call it before loading the
+   * design, so that the board and the router settings get them.
+   *
+   * @param design the opened design file
+   * @param globalSettings the settings holding the feature flags and the locale
+   */
+  void prepareKiCadFilesOfOpenedDesign(File design, GlobalSettings globalSettings) {
+    AdjacentKiCadFilesPrompt.prepareOpenedDesign(
+        routingJob, design, globalSettings, settingsMerger);
+  }
+
+  /**
    * Parses a design file on a background thread, then completes GUI setup on the EDT in phases.
    * Keeps the BoardFrame and tool windows responsive during DSN/JSON parsing and heavy post-load
    * work.
@@ -1212,6 +1225,7 @@ public class BoardFrame extends WindowBase {
       }
 
       if (format == FileFormat.DSN || format == FileFormat.KICAD_DESIGN_JSON) {
+        prepareKiCadFilesOfOpenedDesign(file, Freerouting.globalSettings);
         loadFromBytesAsync(fileContent, format, routingJob);
         FRAnalytics.buttonClicked(
             "file_dropped_" + format.name().toLowerCase(), routingJob.getInputFileDetails());

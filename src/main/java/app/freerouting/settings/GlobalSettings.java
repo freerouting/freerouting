@@ -205,10 +205,53 @@ public class GlobalSettings implements Serializable {
   public transient String initialKiCadBoardFile;
 
   /**
+   * Handles the KiCad files named like the DSN design that lie next to it without having been given
+   * with the -de command line argument: with {@code feature_flags.load_adjacent_files} they are
+   * loaded as if they had been given ({@link #loadAdjacentKiCadFiles()}), otherwise a warning names
+   * them ({@link #warnAboutAdjacentKiCadFiles()}).
+   */
+  public void loadOrWarnAboutAdjacentKiCadFiles() {
+    if (featureFlags.loadAdjacentFiles) {
+      loadAdjacentKiCadFiles();
+    } else {
+      warnAboutAdjacentKiCadFiles();
+    }
+  }
+
+  /**
+   * Takes the KiCad files named like the DSN design and lying next to it ({@code
+   * <boardname>.kicad_pro}, {@code .kicad_dru}, {@code .kicad_pcb}) as if they had been given with
+   * the -de command line argument, for each kind that was not given. A file given with -de is never
+   * replaced. The log names every file taken this way.
+   *
+   * @return the files taken, empty if there are none
+   */
+  public List<Path> loadAdjacentKiCadFiles() {
+    List<Path> adjacent =
+        KiCadAdjacentFiles.notGiven(
+            initialInputFile,
+            initialKiCadDesignRulesFile,
+            initialKiCadProjectFile,
+            initialKiCadBoardFile);
+    for (Path file : adjacent) {
+      String name = file.toString();
+      if (name.endsWith(".kicad_pro")) {
+        initialKiCadProjectFile = name;
+      } else if (name.endsWith(".kicad_dru")) {
+        initialKiCadDesignRulesFile = name;
+      } else {
+        initialKiCadBoardFile = name;
+      }
+      FRLogger.info("Loading '" + file + "', found next to the design and not given with -de.");
+    }
+    return adjacent;
+  }
+
+  /**
    * Warns when KiCad files named like the DSN design ({@code <boardname>.kicad_pro}, {@code
    * .kicad_dru}, {@code .kicad_pcb}) lie next to it without having been given with the -de command
    * line argument. They are not loaded: the inputs stay those given with -de. The warning prints
-   * the -de argument that would load them.
+   * the -de argument that would load them, and the feature flag that loads them automatically.
    *
    * @return the -de argument that also loads the adjacent files, or null if there are none
    */
@@ -268,7 +311,9 @@ public class GlobalSettings implements Serializable {
             + " not loaded, because these KiCad files are only read when given with -de. The KiCad"
             + " DRC checks the rules that the DSN file does not carry (minimum track width, custom"
             + " rules, zone fills), so the routed board may fail it. To use them, run with: -de "
-            + argument);
+            + argument
+            + " (or add --feature_flags.load_adjacent_files=true to load the files next to the"
+            + " design automatically)");
     return argument;
   }
 

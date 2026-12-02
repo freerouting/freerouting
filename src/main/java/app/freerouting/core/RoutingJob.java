@@ -389,6 +389,17 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
   }
 
   /**
+   * Forgets the KiCad files (design rules, project, board) read for the previous design of this
+   * job, so that they are not applied to another design opened into it.
+   */
+  public void clearKiCadFiles() {
+    this.kicadDesignRules = null;
+    this.kicadProject = null;
+    this.kicadBoardZones = null;
+    this.kicadBoardDrawings = null;
+  }
+
+  /**
    * Reads the KiCad custom design rules of this job when explicitly provided.
    *
    * @param explicitFile the .kicad_dru given with the design, or null
