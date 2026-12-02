@@ -98,7 +98,8 @@ final class AutorouteBatchLoop {
           againstCosts);
     }
 
-    if (router.settings.isDecouplingEnabled()) {
+    if (router.settings.isDecouplingEnabled() && !router.decouplingPassCompleted) {
+      router.decouplingPassCompleted = true;
       job.logInfo("Decoupling capacitor pre-routing pass started.");
       Instant decapStart = Instant.now();
       float decapCpuStart = AutorouteRuntimeMetrics.currentThreadCpuSeconds();

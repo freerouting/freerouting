@@ -770,6 +770,10 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     settings.setOptimizerEnabled(selected);
   }
 
+  public static void applyDecouplingEnabledSelection(RouterSettings settings, boolean selected) {
+    settings.setDecouplingEnabled(selected);
+  }
+
   @Override
   public void setLanguage(Locale locale) {
     if (tm != null) {
@@ -1230,28 +1234,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   }
 
   private void setDecouplingComponentsEnabled(boolean enabled) {
-    if (this.decouplingMaxStrapLengthField != null) {
-      this.decouplingMaxStrapLengthField.setEnabled(enabled);
-    }
-    if (this.decouplingMaxOwnerRadiusField != null) {
-      this.decouplingMaxOwnerRadiusField.setEnabled(enabled);
-    }
-    if (this.decouplingTraceWidthScaleField != null) {
-      this.decouplingTraceWidthScaleField.setEnabled(enabled);
-    }
-    if (this.decouplingLockModeComboBox != null) {
-      this.decouplingLockModeComboBox.setEnabled(enabled);
-    }
-    if (this.decouplingRipupMultiplierField != null) {
-      this.decouplingRipupMultiplierField.setEnabled(enabled);
-    }
-    if (this.decouplingOppositeSideRoutingCheckBox != null) {
-      this.decouplingOppositeSideRoutingCheckBox.setEnabled(enabled);
-    }
-    if (this.decouplingMutualInductanceBiasCheckBox != null) {
-      this.decouplingMutualInductanceBiasCheckBox.setEnabled(enabled);
-    }
     if (this.decouplingPanel != null) {
+      this.decouplingPanel.setEnabled(enabled);
       for (java.awt.Component comp : this.decouplingPanel.getComponents()) {
         comp.setEnabled(enabled);
       }
@@ -1458,7 +1442,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
       RouterSettings autorouteSettings = boardHandling.getCurrentRoutingJob().routerSettings;
       isUpdatingFromSettings = true;
       try {
-        autorouteSettings.setDecouplingEnabled(selected);
+        applyDecouplingEnabledSelection(autorouteSettings, selected);
         setDecouplingComponentsEnabled(selected);
         syncSettingsToWorkspace();
       } finally {

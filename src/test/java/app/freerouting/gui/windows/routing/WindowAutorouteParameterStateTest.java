@@ -1,7 +1,13 @@
 package app.freerouting.gui.windows.routing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import app.freerouting.settings.RouterSettings;
+import app.freerouting.settings.SettingsMerger;
+import app.freerouting.settings.SettingsSource;
+import app.freerouting.settings.sources.DefaultSettings;
+import app.freerouting.settings.sources.GuiSettingsSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -40,5 +46,43 @@ class WindowAutorouteParameterStateTest {
     assertEquals(100, WindowAutorouteParameterState.normalizeIntInput(500, 5, 1, 100));
     assertEquals(5, WindowAutorouteParameterState.normalizeIntInput("not a number", 5, 1, 100));
     assertEquals(5, WindowAutorouteParameterState.normalizeIntInput(null, 5, 1, 100));
+  }
+
+  @Test
+  @DisplayName("Unchecked decoupling in GUI overrides lower-priority enabled setting in merger")
+  void testUncheckedDecouplingOverridesLowerPrioritySource() {
+    RouterSettings fileSettings = new RouterSettings();
+    fileSettings.setDecouplingEnabled(true);
+
+    RouterSettings guiSettings = new RouterSettings();
+    WindowAutorouteParameter.applyDecouplingEnabledSelection(guiSettings, false);
+
+    SettingsSource fileSource =
+        new SettingsSource() {
+          @Override
+          public RouterSettings getSettings() {
+            return fileSettings;
+          }
+
+          @Override
+          public String getSourceName() {
+            return "TestFileSettings";
+          }
+
+          @Override
+          public int getPriority() {
+            return 10;
+          }
+        };
+
+    SettingsMerger merger = new SettingsMerger();
+    merger.addOrReplaceSources(new DefaultSettings());
+    merger.addOrReplaceSources(fileSource);
+    merger.addOrReplaceSources(new GuiSettingsSource(guiSettings));
+
+    RouterSettings merged = merger.merge();
+    assertFalse(
+        merged.isDecouplingEnabled(),
+        "Unchecked decoupling checkbox in GUI must keep decoupling disabled after merge");
   }
 }
