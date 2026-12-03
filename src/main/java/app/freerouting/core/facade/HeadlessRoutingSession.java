@@ -569,15 +569,15 @@ public final class HeadlessRoutingSession {
       job.logInfo(KiCadDesignRulesTranslator.summary(result, job.kicadDesignRules.sourceName()));
     }
 
-    if (job.kicadProject != null && job.kicadProject.minTrackWidthUm() != null) {
+    if (job.kicadProject != null && job.kicadProject.narrowestTraceWidthUm() != null) {
       double minWidth =
-          board.communication.physicalToBoard(job.kicadProject.minTrackWidthUm(), Unit.UM);
+          board.communication.physicalToBoard(job.kicadProject.narrowestTraceWidthUm(), Unit.UM);
       int minHalfWidth = (int) Math.ceil(minWidth / 2);
       if (minHalfWidth > board.rules.getMinAllowedTraceHalfWidth()) {
         board.rules.setMinAllowedTraceHalfWidth(minHalfWidth);
         job.logInfo(
-            "KiCad project: no automatic narrowing below the minimum track width of "
-                + job.kicadProject.minTrackWidthUm()
+            "KiCad project: no automatic narrowing below the minimum track or connection width of "
+                + job.kicadProject.narrowestTraceWidthUm()
                 + " um.");
       }
     }
