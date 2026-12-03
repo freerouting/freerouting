@@ -502,7 +502,8 @@ public class HeadlessBoardManager implements BoardManager {
   }
 
   /**
-   * Makes the minimum track width of the KiCad project of the job the narrowest trace the board
+   * Makes the larger of the minimum track width and the minimum connection width of the KiCad
+   * project of the job, both checked on traces by the KiCad DRC, the narrowest trace the board
    * allows. The neck width taken from the project is only a router setting, which the fallback
    * strategies relax (no-neck, continue-no-neck, continue-fine-neck, neck-100um); every automatic
    * narrowing also stops at the narrowest allowed trace, so none of them goes below the width the
@@ -510,16 +511,17 @@ public class HeadlessBoardManager implements BoardManager {
    */
   private void applyKiCadProjectMinTrackWidth() {
     KiCadProject project = this.routingJob.kicadProject;
-    if (project == null || project.minTrackWidthUm() == null || this.board == null) {
+    if (project == null || project.narrowestTraceWidthUm() == null || this.board == null) {
       return;
     }
-    double minWidth = this.board.communication.physicalToBoard(project.minTrackWidthUm(), Unit.UM);
+    double minWidth =
+        this.board.communication.physicalToBoard(project.narrowestTraceWidthUm(), Unit.UM);
     int minHalfWidth = (int) Math.ceil(minWidth / 2);
     if (minHalfWidth > this.board.rules.getMinAllowedTraceHalfWidth()) {
       this.board.rules.setMinAllowedTraceHalfWidth(minHalfWidth);
       this.routingJob.logInfo(
-          "KiCad project: no automatic narrowing below the minimum track width of "
-              + project.minTrackWidthUm()
+          "KiCad project: no automatic narrowing below the minimum track or connection width of "
+              + project.narrowestTraceWidthUm()
               + " um.");
     }
   }
