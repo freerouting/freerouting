@@ -34,6 +34,17 @@ class RoutingFallbackTest {
   }
 
   @Test
+  void neckStrategiesNeckFromTheFirstPass() {
+    // They run after the default configuration stopped improving the board at the net class
+    // width: the necked retry does not wait for a new stagnation there (discussion #508).
+    for (RoutingFallback.Strategy strategy : RoutingFallback.KNOWN) {
+      boolean neck =
+          strategy.name.equals("continue-auto-neck") || strategy.name.equals("continue-fine-neck");
+      assertEquals(neck, strategy.necksFromStart(), strategy.name);
+    }
+  }
+
+  @Test
   void noneDisablesFallbackAndUnknownNamesAreSkipped() {
     RouterSettings settings = new DefaultSettings().getSettings();
     settings.autorouter.fallbackStrategies = "none";

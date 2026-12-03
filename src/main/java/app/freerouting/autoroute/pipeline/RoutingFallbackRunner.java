@@ -318,6 +318,11 @@ final class RoutingFallbackRunner {
       if (strategy != null && strategy.fanoutOnly) {
         router.setRepeatsPassLoop(hash -> hash != null && this.passLoopStarts.containsKey(hash));
       }
+      if (strategy != null && strategy.necksFromStart()) {
+        // This strategy runs because the passes at the net class width already stopped improving
+        // the board: the stagnation that unlocks the necked retry has happened.
+        router.neckingUnlocked = true;
+      }
       router.runBatchLoop();
       RoutingFallback.Outcome outcome =
           RoutingFallback.Outcome.of(strategyName, job.board, savedSettings);
