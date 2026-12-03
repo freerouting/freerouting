@@ -504,7 +504,28 @@ public final class BatchOptimizer extends NamedAlgorithm {
                   passesWithoutGainInARow));
           break;
         }
+        if (!this.useIncreasedRipupCosts) {
+          // The next passes use the normal ripup costs: they start their own count.
+          passesWithoutGainInARow = 0;
+        }
         scoreImprovement = -1;
+      } else if (!passHadGain) {
+        ++passesWithoutGainInARow;
+        // A pass without gain restarts from the same incumbent, with the same ripup costs: only
+        // the preferred directions, which alternate, tell it apart from the pass before. After a
+        // second pass in a row without gain, both have been tried, and the next passes would
+        // only repeat them. A threshold above zero stops on the first one; a threshold of zero
+        // (optimizer.patience=exhaustive) never does, and the optimizer would cycle until its
+        // timeout or max_passes.
+        if (stopAfterPassesWithoutGainWithNormalRipupCosts(passesWithoutGainInARow)) {
+          job.logInfo(
+              String.format(
+                  Locale.US,
+                  "Stopping optimizer after %d consecutive passes without gain with normal ripup costs.",
+                  passesWithoutGainInARow));
+          break;
+        }
+        scoreImprovement = stopRuleView.percent();
       } else {
         passesWithoutGainInARow = 0;
         scoreImprovement = stopRuleView.percent();
@@ -1667,6 +1688,16 @@ public final class BatchOptimizer extends NamedAlgorithm {
       OptimizerSettings optimizerSettings, int passesWithoutGainInARow) {
     return !increasedRipupCostsAfterPassWithoutGain(optimizerSettings)
         || passesWithoutGainInARow < 2;
+  }
+
+  /**
+   * Whether the optimizer stops after passes in a row without gain with the normal ripup costs.
+   * Each one restarts from the same incumbent, and only its preferred directions, which alternate,
+   * tell it apart from the one before: after two, the next passes would only repeat them, whatever
+   * the improvement threshold.
+   */
+  static boolean stopAfterPassesWithoutGainWithNormalRipupCosts(int passesWithoutGainInARow) {
+    return passesWithoutGainInARow >= 2;
   }
 
   /**

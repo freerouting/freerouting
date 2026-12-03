@@ -255,7 +255,8 @@ Configures the optional route-optimization stage that runs after autorouting.
     `max_consecutive_failures_pass1 = 100`, `max_consecutive_failures = 250`).
   - `exhaustive`: Exhaustive mode evaluating all candidate items across every pass without early
     abort (`improvement_threshold = 0.00%`, `max_consecutive_failures = 0` / unlimited). Runs until
-    `max_passes` or timeout.
+    `max_passes`, timeout, or two passes in a row without gain with the normal ripup costs (the
+    next passes would repeat them).
   Equivalent CLI flag: `--router.optimizer.patience=<balanced|patient|exhaustive>`.
 - **`max_items`**: Maximum number of item optimization attempts.
 - **`max_threads`**: Optimizer worker-thread cap. Canonical CLI is
