@@ -110,7 +110,9 @@ public class RouterSettings implements Serializable, Cloneable {
    * Opt-in width necking: when a connection fails at its net-class trace width, retry it once with
    * all trace half-widths clamped to this width (in micrometers). Intended for fine-pitch regions
    * where the class width physically cannot exit the pads; supply a legal manufacturable width
-   * (e.g. the project's densest net class). 0/absent = off.
+   * (e.g. the project's densest net class). The retry starts once the routing passes stop improving
+   * the board with connections still open: before that, a failure is usually congestion that the
+   * next pass resolves. 0/absent = off.
    */
   @SerializedName("neck_width_um")
   public Double neckWidthUm;

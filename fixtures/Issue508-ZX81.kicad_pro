@@ -1,0 +1,18 @@
+{
+  "board": {
+    "design_settings": {
+      "rules": {
+        "min_clearance": 0.15,
+        "min_connection": 0.15,
+        "min_copper_edge_clearance": 0.5,
+        "min_hole_clearance": 0.25,
+        "min_hole_to_hole": 0.25,
+        "min_track_width": 0.15
+      }
+    }
+  },
+  "meta": {
+    "filename": "Issue508-ZX81.kicad_pro",
+    "version": 3
+  }
+}

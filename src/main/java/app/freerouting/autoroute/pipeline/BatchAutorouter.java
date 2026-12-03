@@ -57,6 +57,9 @@ public final class BatchAutorouter extends NamedAlgorithm {
   static final int LAST_MILE_INCOMPLETE_LIMIT = 8;
   static final int LAST_MILE_STAGNATION_PASSES = 3;
   static final int LAST_MILE_MAX_ATTEMPTS = 2;
+  // The necked retry is a last resort, like the last-mile rip-up: it starts once the passes have
+  // not improved the board for this many passes with connections still open.
+  static final int NECK_STAGNATION_PASSES = 3;
   // Progress statistics are informational only; avoid rebuilding the expensive snapshot for
   // every item while keeping the GUI reasonably current on large boards.
   static final int PROGRESS_STATISTICS_ITEM_INTERVAL = 10;
@@ -153,6 +156,14 @@ public final class BatchAutorouter extends NamedAlgorithm {
    * had necked traces when the loop started).
    */
   final Set<Integer> neckedRouteNets = new TreeSet<>();
+
+  /**
+   * Whether the necked retry may run in the pass loop. It is set once the passes stop improving the
+   * board with connections still open (see {@link #NECK_STAGNATION_PASSES}), and stays set: until
+   * then a connection that fails at its class width is left to the next pass, whose higher ripup
+   * costs resolve congestion, the usual cause of such a failure (discussion #508).
+   */
+  boolean neckingUnlocked;
 
   /**
    * Erik Gavriluk (freerouting.net): whether nets in neckedRouteNets route at neck width directly.
@@ -282,7 +293,8 @@ public final class BatchAutorouter extends NamedAlgorithm {
         settings.autorouter == null
             || settings.autorouter.startNecked == null
             || settings.autorouter.startNecked;
-    if (this.startNecked && board != null) {
+    // Also read by the optimizer, which has start_necked off but necks only the nets found here.
+    if (board != null) {
       for (Trace trace : board.getTraces()) {
         if (trace.netCount() == 1
             && board.rules.nets.get(trace.getNetNumber(0)) != null
