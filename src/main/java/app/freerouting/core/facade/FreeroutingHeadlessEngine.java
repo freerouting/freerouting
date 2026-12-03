@@ -3,6 +3,7 @@ package app.freerouting.core.facade;
 import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.pipeline.BatchOptimizer;
+import app.freerouting.autoroute.pipeline.RoutingJobSummaryLog;
 import app.freerouting.autoroute.pipeline.RoutingPipeline;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.core.RoutingJob;
@@ -21,6 +22,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -198,6 +200,16 @@ public final class FreeroutingHeadlessEngine {
           @Override
           public void afterRouting(BatchAutorouter autorouter) {
             resourceSampler.sample();
+            if (RoutingJobSummaryLog.isRouterEnabled(job)) {
+              String completionStatus = "completed:";
+              if (thread.isTimedOut()) {
+                completionStatus = "completed with timeout:";
+              } else if (thread.isStopRequested()) {
+                completionStatus = "cancelled:";
+              }
+              RoutingJobSummaryLog.logRoutingStageFinished(
+                  job, autorouter, job.board.getStatistics(), completionStatus);
+            }
           }
 
           @Override
@@ -318,6 +330,7 @@ public final class FreeroutingHeadlessEngine {
     } catch (Exception e) {
       FRLogger.error("Error during in-memory routing pipeline execution", e);
       job.state = RoutingJobState.TERMINATED;
+      RoutingJobSummaryLog.logJobFinished(job, pipeline, Instant.now());
       return HeadlessRoutingResult.failure(
           "Routing pipeline execution failed: " + e.getMessage(),
           System.currentTimeMillis() - startTime);
@@ -339,6 +352,7 @@ public final class FreeroutingHeadlessEngine {
     } else {
       job.state = RoutingJobState.COMPLETED;
     }
+    RoutingJobSummaryLog.logJobFinished(job, pipeline, Instant.now());
 
     BoardStatistics stats = new BoardStatistics(board, null, false);
     int unrouted = stats.connections != null ? stats.connections.incompleteCount : 0;
