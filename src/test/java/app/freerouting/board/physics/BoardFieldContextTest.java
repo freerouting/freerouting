@@ -276,4 +276,57 @@ class BoardFieldContextTest {
         new DesignRulesChecker(board, null).getAllClearanceViolations().isEmpty(),
         "Spread trace must have 0 DRC violations");
   }
+
+  @Test
+  void physicsEngineBuilderComposesFieldContributorsAndPostOperators() {
+    RoutingBoard board = createSyntheticBoard(1, new IntBox(0, 0, 10_000, 10_000));
+    int net1 = board.rules.nets.newNet(java.util.Locale.US).netNumber;
+    Polyline p = new Polyline(new Point[] {new IntPoint(1_000, 5_000), new IntPoint(9_000, 5_000)});
+    board.insertTraceWithoutCleaning(p, 0, 25, new int[] {net1}, 0, FixedState.UNFIXED);
+
+    boolean[] contributorRan = {false};
+    boolean[] operatorRan = {false};
+
+    PhysicsEngine engine =
+        PhysicsEngine.builder()
+            .addFieldContributor(
+                new StaticFieldContributor() {
+                  @Override
+                  public String id() {
+                    return "test_contributor";
+                  }
+
+                  @Override
+                  public void contribute(
+                      app.freerouting.board.facade.BasicBoard b, BoardFieldContext ctx) {
+                    contributorRan[0] = true;
+                  }
+                })
+            .addPostOperator(
+                new GeometryTransformOperator() {
+                  @Override
+                  public String id() {
+                    return "test_operator";
+                  }
+
+                  @Override
+                  public PhysicsOptimizationPass.MoveAttempt proposeAndApply(
+                      RoutingBoard b,
+                      BoardFieldContext ctx,
+                      PhysicsEvaluator eval,
+                      app.freerouting.board.trace.PolylineTrace trace,
+                      app.freerouting.board.model.structure.AngleRestriction ar,
+                      double cutoffUnits) {
+                    operatorRan[0] = true;
+                    return new PhysicsOptimizationPass.MoveAttempt(1, false, null);
+                  }
+                })
+            .relaxTraces(false)
+            .build();
+
+    PhysicsOptimizationPass.Result result = engine.run(board, null);
+    assertTrue(contributorRan[0], "Custom StaticFieldContributor must be invoked");
+    assertTrue(operatorRan[0], "Custom GeometryTransformOperator must be invoked");
+    assertEquals(1, result.triedMoves());
+  }
 }

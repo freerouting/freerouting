@@ -34,7 +34,6 @@ public final class PhysicsOptimizationPass {
   /** Default maximum relaxation iterations when none is configured. */
   public static final int DEFAULT_MAX_ITERATIONS = 8;
 
-  private static final int DEFAULT_BLUR_PASSES = 4;
   private static final double WIRE_LENGTH_PENALTY_PER_STEP = 0.015;
   private static final double BEND_PENALTY_PER_CORNER = 0.12;
   private static final double JOG_MIN_SEGMENT_ENERGY = 0.05;
@@ -64,15 +63,7 @@ public final class PhysicsOptimizationPass {
    * time. Cancellation is checked via {@code stoppable} and thread interruption.
    */
   public static Result run(RoutingBoard board, PhysicsSettings settings, Stoppable stoppable) {
-    double identityWeight =
-        (settings != null && settings.identityWeight != null) ? settings.identityWeight : 1.0;
-    double repulsionWeight =
-        (settings != null && settings.repulsionWeight != null) ? settings.repulsionWeight : 1.0;
-    PhysicsEvaluator evaluator =
-        new PhysicsEvaluator(
-            List.of(IdentityPhysicsRule.INSTANCE, ElectrostaticRepulsionRule.INSTANCE),
-            new double[] {identityWeight, repulsionWeight});
-    return run(board, settings, evaluator, repulsionWeight > 0.0, stoppable);
+    return PhysicsEngine.defaultEngine(settings).run(board, stoppable);
   }
 
   /** Executes the physics pass on {@code board} with a caller-supplied {@link PhysicsEvaluator}. */
@@ -81,32 +72,25 @@ public final class PhysicsOptimizationPass {
       PhysicsSettings settings,
       PhysicsEvaluator evaluator,
       Stoppable stoppable) {
-    return run(board, settings, evaluator, false, stoppable);
+    return PhysicsEngine.builder()
+        .fromSettings(settings)
+        .evaluator(evaluator)
+        .relaxTraces(false)
+        .build()
+        .run(board, stoppable);
   }
 
-  private static Result run(
+  static Result runWithContext(
       RoutingBoard board,
-      PhysicsSettings settings,
+      BoardFieldContext context,
       PhysicsEvaluator evaluator,
+      int maxIterations,
       boolean relaxTraces,
-      Stoppable stoppable) {
-    long startNanos = System.nanoTime();
-    if (board == null || evaluator == null) {
+      Stoppable stoppable,
+      long startNanos) {
+    if (board == null || context == null || evaluator == null) {
       return new Result(0.0, 0.0, 0, 0, 0, System.nanoTime() - startNanos);
     }
-
-    double resolutionMm =
-        (settings != null && settings.gridResolutionMm != null)
-            ? settings.gridResolutionMm
-            : BoardFieldContext.DEFAULT_RESOLUTION_MM;
-    int maxIterations =
-        (settings != null && settings.maxIterations != null && settings.maxIterations >= 0)
-            ? settings.maxIterations
-            : DEFAULT_MAX_ITERATIONS;
-
-    // Tier 1 static fields built ONCE per pass (planes, vias, pins, board outline never move)
-    BoardFieldContext context = BoardFieldContext.fromBoard(board, resolutionMm);
-    context.rasterizeStaticBoard(board, DEFAULT_BLUR_PASSES);
 
     double initialEnergy = evaluator.evaluateBoard(board, context);
     double currentEnergy = initialEnergy;
