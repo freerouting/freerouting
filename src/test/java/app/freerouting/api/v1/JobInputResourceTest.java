@@ -38,6 +38,30 @@ class JobInputResourceTest {
   }
 
   @Test
+  void enqueueRejectsMissingSessionId() {
+    Response response = resource.enqueueJob("{\"name\":\"no-session\"}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void enqueueRejectsMalformedSessionId() {
+    Response response = resource.enqueueJob("{\"session_id\":\"not-a-uuid\"}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void enqueueRejectsMalformedJson() {
+    Response response = resource.enqueueJob("{\"session_id\":");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void enqueueAcceptsKnownSessionId() {
+    Response response = resource.enqueueJob("{\"session_id\":\"" + sessionId + "\"}");
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+  }
+
+  @Test
   void uploadInputRejectsMalformedBase64() {
     String malformedPayload = "{\"data\":\"%%%not-valid-base64%%%\"}";
     Response response = resource.uploadInput(jobId, malformedPayload);

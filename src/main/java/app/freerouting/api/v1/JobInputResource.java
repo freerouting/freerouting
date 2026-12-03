@@ -13,6 +13,7 @@ import app.freerouting.management.jobs.RoutingJobScheduler;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.util.TextManager;
+import com.google.gson.JsonParseException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -94,12 +95,23 @@ public class JobInputResource extends BaseController {
   @Consumes(MediaType.APPLICATION_JSON)
   public Response enqueueJob(String requestBody) {
     // Authenticate the user
-    UUID userId = authenticateUser();
+    final UUID userId = authenticateUser();
 
-    RoutingJob job = GSON.fromJson(requestBody, RoutingJob.class);
+    RoutingJob job;
+    try {
+      job = GSON.fromJson(requestBody, RoutingJob.class);
+    } catch (JsonParseException e) {
+      // Malformed JSON, or a session_id that is not a UUID
+      job = null;
+    }
     if (job == null) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity("{\"error\":\"The job data is invalid.\"}")
+          .build();
+    }
+    if (job.sessionId == null) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The session_id field is required.\"}")
           .build();
     }
 
