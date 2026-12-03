@@ -371,6 +371,24 @@ public class RouterSettings implements Serializable, Cloneable {
     }
   }
 
+  /** Enables or disables the post-routing physics pass and fires a property change event. */
+  public void setPhysicsEnabled(Boolean value) {
+    Boolean oldValue =
+        (this.optimizer != null && this.optimizer.physics != null)
+            ? this.optimizer.physics.enabled
+            : null;
+    if (this.optimizer == null) {
+      this.optimizer = new OptimizerSettings();
+    }
+    if (this.optimizer.physics == null) {
+      this.optimizer.physics = new PhysicsSettings();
+    }
+    this.optimizer.physics.enabled = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("optimizer.physics.enabled", oldValue, value);
+    }
+  }
+
   /**
    * Applies board-specific optimizations only when the board dimensions or layer count changed.
    *
@@ -869,6 +887,24 @@ public class RouterSettings implements Serializable, Cloneable {
     optimizer.enabled = value;
   }
 
+  /** Returns whether the post-routing physics optimization pass should run. */
+  public boolean getRunPhysics() {
+    return optimizer != null
+        && optimizer.physics != null
+        && Boolean.TRUE.equals(optimizer.physics.enabled);
+  }
+
+  /** Sets whether the post-routing physics optimization pass should run. */
+  public void setRunPhysics(boolean value) {
+    if (optimizer == null) {
+      optimizer = new OptimizerSettings();
+    }
+    if (optimizer.physics == null) {
+      optimizer.physics = new PhysicsSettings();
+    }
+    optimizer.physics.enabled = value;
+  }
+
   /** Returns the maximum number of optimizer passes, or null if not configured. */
   public Integer getOptimizerMaxPasses() {
     return optimizer != null ? optimizer.maxPasses : null;
@@ -1308,6 +1344,12 @@ public class RouterSettings implements Serializable, Cloneable {
           "enabled", null, this.autorouter != null ? this.autorouter.enabled : null);
       pcs.firePropertyChange(
           "optimizer.enabled", null, this.optimizer != null ? this.optimizer.enabled : null);
+      pcs.firePropertyChange(
+          "optimizer.physics.enabled",
+          null,
+          (this.optimizer != null && this.optimizer.physics != null)
+              ? this.optimizer.physics.enabled
+              : null);
       pcs.firePropertyChange(
           "optimizer.maxPasses", null, this.optimizer != null ? this.optimizer.maxPasses : null);
       pcs.firePropertyChange(
