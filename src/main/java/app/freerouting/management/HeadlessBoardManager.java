@@ -943,9 +943,9 @@ public class HeadlessBoardManager implements BoardManager {
     if (usesDefaultEdgeClearanceValue) {
       // The default value is only a guess. Never demand more edge clearance than the input already
       // has: a pin that is closer to the outline than the default would block every connection.
-      double minimumPinGap = outline.minimumPinGap();
-      if (minimumPinGap < configuredClearanceBoardUnits) {
-        int cappedClearanceBoardUnits = (int) Math.max(0, Math.floor(minimumPinGap));
+      double maximumPinClearance = outline.maximumPinClearance();
+      if (maximumPinClearance < configuredClearanceBoardUnits) {
+        int cappedClearanceBoardUnits = (int) Math.max(0, Math.floor(maximumPinClearance));
         FRLogger.debug(
             "Copper-to-edge clearance capped from "
                 + configuredClearanceBoardUnits

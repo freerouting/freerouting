@@ -194,6 +194,20 @@ public class BoardOutline extends Item implements Serializable {
   }
 
   /**
+   * Returns the largest clearance, in board units, that the outline can get without any pin
+   * violating it: the smallest gap of {@link #minimumPinGap} less the half width of the outline
+   * lines, since the clearance checks measure from the edge of those lines and not from their
+   * centre. Returns {@link Double#POSITIVE_INFINITY} if the board has no pins.
+   */
+  public double maximumPinClearance() {
+    double gap = minimumPinGap();
+    if (Double.isInfinite(gap)) {
+      return gap;
+    }
+    return Math.max(0.0, gap - HALF_WIDTH);
+  }
+
+  /**
    * Gap between a pad shape and the outline for edge-window checks: exact for circles (instead of
    * the conservative bounding-box corner sample in {@link #cornerGap}), and corner-sampled for
    * polygonal shapes.
