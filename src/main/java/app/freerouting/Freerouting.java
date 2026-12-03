@@ -465,9 +465,7 @@ public class Freerouting {
                                 StandardCharsets.UTF_8));
                     String responseBody = response.body();
                     if (responseBody != null) {
-                      String singleLineResponse = responseBody.replace("\r", "").replace("\n", "");
-                      originalOut.println(singleLineResponse);
-                      originalOut.flush();
+                      writeMcpStdioMessage(originalOut, responseBody);
                     }
                   } catch (Exception e) {
                     FRLogger.error("Error in MCP stdio bridge request forwarding", e);
@@ -483,6 +481,25 @@ public class Freerouting {
             "mcp-stdio-bridge");
     bridgeThread.setDaemon(true);
     bridgeThread.start();
+  }
+
+  /**
+   * Writes one MCP stdio message as a single UTF-8 line.
+   *
+   * <p>The bridge reads requests as UTF-8, so responses must be UTF-8 too. Printing through the
+   * {@link java.io.PrintStream} would encode the text with {@code stdout.encoding}, which on
+   * Windows is the console code page (for example cp1252 or cp950), and every non-ASCII character
+   * in a response would reach the client as {@code ?}.
+   *
+   * @param out stream receiving the message bytes
+   * @param responseBody JSON-RPC message; line breaks are removed so it stays on one line
+   * @throws IOException if writing to the stream fails
+   */
+  static void writeMcpStdioMessage(java.io.OutputStream out, String responseBody)
+      throws IOException {
+    String singleLineResponse = responseBody.replace("\r", "").replace("\n", "");
+    out.write((singleLineResponse + System.lineSeparator()).getBytes(StandardCharsets.UTF_8));
+    out.flush();
   }
 
   private static Set<String> splitCommaSeparated(String value) {
