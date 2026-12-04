@@ -64,6 +64,14 @@ public final class BatchOptimizer extends NamedAlgorithm {
     return this.totalItemsOptimized;
   }
 
+  /**
+   * Whether the next pass of this optimizer run would still use the increased ripup costs of the
+   * start; after the run, whether it ended without a pass with the normal ripup costs.
+   */
+  public boolean usesIncreasedRipupCosts() {
+    return this.useIncreasedRipupCosts;
+  }
+
   protected Long deadlineMs;
   protected boolean isTimedOut;
   protected RoutingBoard bestBoard;
@@ -504,7 +512,28 @@ public final class BatchOptimizer extends NamedAlgorithm {
                   passesWithoutGainInARow));
           break;
         }
+        if (!this.useIncreasedRipupCosts) {
+          // The next passes use the normal ripup costs: they start their own count.
+          passesWithoutGainInARow = 0;
+        }
         scoreImprovement = -1;
+      } else if (!passHadGain) {
+        ++passesWithoutGainInARow;
+        // A pass without gain restarts from the same incumbent, with the same ripup costs: only
+        // the preferred directions, which alternate, tell it apart from the pass before. After a
+        // second pass in a row without gain, both have been tried, and the next passes would
+        // only repeat them. A threshold above zero stops on the first one; a threshold of zero
+        // (optimizer.patience=exhaustive) never does, and the optimizer would cycle until its
+        // timeout or max_passes.
+        if (stopAfterPassesWithoutGainWithNormalRipupCosts(passesWithoutGainInARow)) {
+          job.logInfo(
+              String.format(
+                  Locale.US,
+                  "Stopping optimizer after %d consecutive passes without gain with normal ripup costs.",
+                  passesWithoutGainInARow));
+          break;
+        }
+        scoreImprovement = stopRuleView.percent();
       } else {
         passesWithoutGainInARow = 0;
         scoreImprovement = stopRuleView.percent();
@@ -513,6 +542,22 @@ public final class BatchOptimizer extends NamedAlgorithm {
       if (scoreImprovement != -1
           && effectiveImprovementThreshold > 0.0f
           && scoreImprovement < effectiveImprovementThreshold) {
+        if (continueWithNormalRipupCostsBelowThreshold(
+            job.routerSettings.optimizer, this.useIncreasedRipupCosts)) {
+          // The increased ripup costs only let the pass reroute few items: a small gain says
+          // that they have run their course, not that the board is done. Go on with the normal
+          // ripup costs, as after a pass without gain, and let the threshold judge those passes.
+          job.logInfo(
+              String.format(
+                  Locale.US,
+                  "Optimizer pass #%d with increased ripup costs improved by %.4f%%, below the "
+                      + "threshold (%.2f%%): going on with normal ripup costs.",
+                  currentPass,
+                  scoreImprovement,
+                  effectiveImprovementThreshold));
+          this.useIncreasedRipupCosts = false;
+          continue;
+        }
         job.logInfo(
             String.format(
                 Locale.US,
@@ -1667,6 +1712,28 @@ public final class BatchOptimizer extends NamedAlgorithm {
       OptimizerSettings optimizerSettings, int passesWithoutGainInARow) {
     return !increasedRipupCostsAfterPassWithoutGain(optimizerSettings)
         || passesWithoutGainInARow < 2;
+  }
+
+  /**
+   * Whether the optimizer goes on with the normal ripup costs, instead of stopping, after a pass
+   * whose gain is below the improvement threshold. It does after a pass with the increased ripup
+   * costs of the start, unless {@code optimizer.keep_increased_ripup_costs} keeps them: the
+   * threshold judges what the passes with the normal ripup costs gain, as a pass without gain with
+   * the increased ones already hands over to them.
+   */
+  static boolean continueWithNormalRipupCostsBelowThreshold(
+      OptimizerSettings optimizerSettings, boolean useIncreasedRipupCosts) {
+    return useIncreasedRipupCosts && !increasedRipupCostsAfterPassWithoutGain(optimizerSettings);
+  }
+
+  /**
+   * Whether the optimizer stops after passes in a row without gain with the normal ripup costs.
+   * Each one restarts from the same incumbent, and only its preferred directions, which alternate,
+   * tell it apart from the one before: after two, the next passes would only repeat them, whatever
+   * the improvement threshold.
+   */
+  static boolean stopAfterPassesWithoutGainWithNormalRipupCosts(int passesWithoutGainInARow) {
+    return passesWithoutGainInARow >= 2;
   }
 
   /**
