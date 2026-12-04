@@ -320,6 +320,26 @@ If `Freerouting-Environment-Host` is absent or does not match the `<ToolName>/<V
   }
   ```
 
+- **Submit a KiCad File of the Design for a Job**
+
+  ```http
+  POST /jobs/{jobId}/kicad
+  ```
+
+  **Parameters:**
+    - `jobId` *(required)*: The unique identifier of the job.
+
+  **Description:** Submits one of the KiCad files that go with a Specctra DSN design, as the `-de` command line argument takes them (see [command line arguments](../command_line_arguments.md)): the custom design rules (`.kicad_dru`), the project (`.kicad_pro`) or the board (`.kicad_pcb`). The extension of `filename` says which file it is, so `filename` is required. The file is read when it is submitted: a file that cannot be read is refused with HTTP **400** and the reason, and the job keeps the file of the same kind it had. Submitting a file of the same kind again replaces it. The job must still be in `QUEUED` state. Nothing is read from the disk of the server: a file that is not submitted is not used.
+
+  **Request body:** Contains the filename and the [Base64-encoded](https://en.wikipedia.org/wiki/Base64) file.
+
+  ```json
+  {
+    "filename": "board.kicad_dru",
+    "data": "KHZlcnNpb24gMSkK..."
+  }
+  ```
+
 - **Get Output for a Job**
 
   ```http

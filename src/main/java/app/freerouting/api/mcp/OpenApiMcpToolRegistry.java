@@ -211,7 +211,10 @@ public final class OpenApiMcpToolRegistry {
     filePathUploadInput.addProperty(
         "description",
         "The absolute or relative path to the local PCB design file (typically Specctra DSN format)"
-            + " to upload.");
+            + " to upload. A KiCad file that goes with the design, its custom design rules"
+            + " (.kicad_dru), project (.kicad_pro) or board (.kicad_pcb), is uploaded as such"
+            + " (upload_job_kicad_file), as the -de command line argument takes it; the file name"
+            + " says which.");
     JsonObject uploadInputProps = new JsonObject();
     uploadInputProps.add("jobId", jobIdUploadInput);
     uploadInputProps.add("filePath", filePathUploadInput);
@@ -241,7 +244,8 @@ public final class OpenApiMcpToolRegistry {
             "upload_job_input_from_local_file",
             "custom",
             "custom",
-            "Reads a local PCB design file, encodes it to Base64 in-memory, and uploads it to the"
+            "Reads a local PCB design file, or a KiCad file that goes with it (.kicad_dru,"
+                + " .kicad_pro, .kicad_pcb), encodes it to Base64 in-memory, and uploads it to the"
                 + " routing engine. Works in both local (offline) and cloud (online) MCP"
                 + " configurations. Use this tool instead of reading and transmitting file contents"
                 + " to conserve context window.",
@@ -436,6 +440,11 @@ public final class OpenApiMcpToolRegistry {
         && cleanPath.endsWith("/input")
         && "POST".equalsIgnoreCase(method)) {
       return "upload_job_input_file";
+    }
+    if (cleanPath.startsWith("/v1/jobs/")
+        && cleanPath.endsWith("/kicad")
+        && "POST".equalsIgnoreCase(method)) {
+      return "upload_job_kicad_file";
     }
     if (cleanPath.startsWith("/v1/jobs/")
         && cleanPath.endsWith("/settings")

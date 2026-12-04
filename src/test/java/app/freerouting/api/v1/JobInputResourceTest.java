@@ -1,14 +1,20 @@
 package app.freerouting.api.v1;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.Freerouting;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.Session;
 import app.freerouting.management.jobs.RoutingJobScheduler;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.GlobalSettings;
 import jakarta.ws.rs.core.Response;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,5 +76,96 @@ class JobInputResourceTest {
     RoutingJob job = RoutingJobScheduler.getInstance().getJob(jobId);
     org.junit.jupiter.api.Assertions.assertNotNull(job.rules);
     assertEquals("test.rules", job.rules.getFilename());
+  }
+
+  private static final String RULES =
+      "(version 1)\n"
+          + "(rule hv (condition \"A.NetClass == 'HV'\") (constraint clearance (min 3mm)))\n";
+
+  private Response uploadKiCadFile(String filename, String content) {
+    String base64 = Base64.getEncoder().encodeToString(content.getBytes(StandardCharsets.UTF_8));
+    String payload =
+        filename == null
+            ? "{\"data\":\"" + base64 + "\"}"
+            : "{\"data\":\"" + base64 + "\",\"filename\":\"" + filename + "\"}";
+    return resource.uploadKiCadFile(jobId, payload);
+  }
+
+  private RoutingJob job() {
+    return RoutingJobScheduler.getInstance().getJob(jobId);
+  }
+
+  @Test
+  void uploadKiCadFileReadsTheDesignRules() {
+    Response response = uploadKiCadFile("board.kicad_dru", RULES);
+
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+    assertNotNull(job().kicadDesignRules);
+    assertEquals("board.kicad_dru", job().kicadDesignRules.sourceName());
+    assertEquals(1, job().kicadDesignRules.rules().size());
+  }
+
+  @Test
+  void uploadKiCadFileNeedsAFileNameThatSaysWhichFile() {
+    Response withoutName = uploadKiCadFile(null, RULES);
+    Response otherFile = uploadKiCadFile("board.rules", RULES);
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), withoutName.getStatus());
+    assertTrue(withoutName.getEntity().toString().contains("filename"));
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), otherFile.getStatus());
+    assertTrue(otherFile.getEntity().toString().contains(".kicad_dru"));
+    assertNull(job().kicadDesignRules);
+  }
+
+  @Test
+  void uploadKiCadFileRefusesAFileItCannotReadAndKeepsThePreviousOne() {
+    assertEquals(
+        Response.Status.OK.getStatusCode(), uploadKiCadFile("board.kicad_dru", RULES).getStatus());
+
+    Response unreadable = uploadKiCadFile("other.kicad_dru", "(rule unterminated");
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), unreadable.getStatus());
+    assertTrue(
+        unreadable
+            .getEntity()
+            .toString()
+            .contains("Couldn't read the KiCad file 'other.kicad_dru'"),
+        unreadable.getEntity().toString());
+    assertEquals("board.kicad_dru", job().kicadDesignRules.sourceName());
+    assertEquals(
+        Response.Status.BAD_REQUEST.getStatusCode(),
+        uploadKiCadFile("board.kicad_pro", "[]").getStatus());
+    assertNull(job().kicadProject);
+  }
+
+  @Test
+  void theKiCadProjectWinsOverTheBoardDefaultsInEitherOrder() {
+    String project = "{\"board\":{\"design_settings\":{\"rules\":{\"min_track_width\":0.2}}}}";
+    String board = "(kicad_pcb (version 20240108))";
+
+    assertEquals(
+        Response.Status.OK.getStatusCode(), uploadKiCadFile("board.kicad_pcb", board).getStatus());
+    assertEquals("board.kicad_pcb", job().kicadProject.sourceName());
+    assertEquals(
+        Response.Status.OK.getStatusCode(),
+        uploadKiCadFile("board.kicad_pro", project).getStatus());
+    assertEquals("board.kicad_pro", job().kicadProject.sourceName());
+    assertEquals(
+        Response.Status.OK.getStatusCode(), uploadKiCadFile("board.kicad_pcb", board).getStatus());
+
+    assertEquals("board.kicad_pro", job().kicadProject.sourceName());
+    assertEquals(200.0, job().kicadProject.minTrackWidthUm(), 1e-9);
+    assertNotNull(job().kicadBoardZones);
+    assertNotNull(job().kicadBoardDrawings);
+  }
+
+  @Test
+  void uploadKiCadFileRefusesAStartedJob() {
+    job().state = RoutingJobState.RUNNING;
+
+    Response response = uploadKiCadFile("board.kicad_dru", RULES);
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    assertNull(job().kicadDesignRules);
   }
 }
