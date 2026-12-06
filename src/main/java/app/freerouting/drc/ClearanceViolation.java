@@ -9,6 +9,7 @@ import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.BoardOutline;
 import app.freerouting.geometry.planar.ConvexShape;
+import app.freerouting.geometry.planar.Shape;
 import app.freerouting.util.TextManager;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -21,6 +22,12 @@ public class ClearanceViolation implements ItemInfoPrinter.Printable {
   /** Categorization of clearance violations by item fixability and participant types. */
   public enum Category {
     PIN_TO_PIN,
+    /**
+     * A fixed via whose copper overlaps the copper of a single-layer (SMD) pad, whatever the nets:
+     * between nets it is a short, on the pad's own net it is a via the board rules do not allow in
+     * the pad (otherwise it would not be a violation).
+     */
+    VIA_IN_SMD_PAD,
     PIN_TO_OUTLINE_OR_KEEPOUT,
     FIXED_ROUTE,
     OTHER_UNFIXABLE,
@@ -96,6 +103,9 @@ public class ClearanceViolation implements ItemInfoPrinter.Printable {
     if (firstIsPin && secondIsPin) {
       return Category.PIN_TO_PIN;
     }
+    if (viaInSmdPad() != null) {
+      return Category.VIA_IN_SMD_PAD;
+    }
     boolean firstIsOutlineOrKeepout = isOutlineOrKeepout(this.firstItem);
     boolean secondIsOutlineOrKeepout = isOutlineOrKeepout(this.secondItem);
     if ((firstIsPin && secondIsOutlineOrKeepout) || (secondIsPin && firstIsOutlineOrKeepout)) {
@@ -107,6 +117,33 @@ public class ClearanceViolation implements ItemInfoPrinter.Printable {
       return Category.FIXED_ROUTE;
     }
     return Category.OTHER_UNFIXABLE;
+  }
+
+  /**
+   * Returns the via of this violation when it is a via whose copper overlaps the copper of an SMD
+   * (single-layer) pad on the violation's layer, or {@code null} otherwise.
+   */
+  public Via viaInSmdPad() {
+    Via via;
+    Pin pin;
+    if (this.firstItem instanceof Via v && this.secondItem instanceof Pin p) {
+      via = v;
+      pin = p;
+    } else if (this.secondItem instanceof Via v && this.firstItem instanceof Pin p) {
+      via = v;
+      pin = p;
+    } else {
+      return null;
+    }
+    if (!pin.drillAllowed() || this.layer < 0) {
+      return null;
+    }
+    Shape viaShape = via.getShapeOnLayer(this.layer);
+    Shape padShape = pin.getShapeOnLayer(this.layer);
+    if (viaShape == null || padShape == null || !viaShape.intersects(padShape)) {
+      return null;
+    }
+    return via;
   }
 
   private static boolean isOutlineOrKeepout(Item item) {

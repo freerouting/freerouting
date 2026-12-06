@@ -14,8 +14,10 @@ import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
 import app.freerouting.board.state.Communication;
+import app.freerouting.core.RoutingJob;
 import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.drc.ClearanceViolation;
+import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.PolylineShape;
@@ -25,6 +27,9 @@ import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.ClearanceMatrix;
+import app.freerouting.settings.sources.DefaultSettings;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -154,5 +159,67 @@ class PreExistingClearanceViolationsWarningTest {
     assertNotNull(statsWithClearance.clearanceViolations);
     assertEquals(67, statsWithClearance.clearanceViolations.totalCount);
     assertEquals(67, statsWithClearance.clearanceViolations.unfixableCount);
+  }
+
+  /**
+   * A fixed via of net GND in the middle of the SMD pad C1.1 (GND) while via-in-pad is not allowed,
+   * among six ordinary fixed via clearance violations. The via in the pad gets its own category,
+   * listed in full, and every line gives the position of the violation in DSN units.
+   */
+  private static final String DSN_FIXED_VIA_IN_SMD_PAD =
+      """
+      (pcb via_in_smd_pad (resolution um 1) (unit um)
+        (structure (layer top (type signal)) (layer bottom (type signal))
+          (boundary (rect pcb 0 0 30000 20000)) (via V) (rule (width 150) (clearance 200)))
+        (placement
+          (component CAP (place C1 5000 5000 front 0))
+          (component R (place R1 15000 5000 front 0) (place R2 15000 8000 front 0)
+            (place R3 15000 11000 front 0) (place R4 15000 14000 front 0)
+            (place R5 15000 17000 front 0) (place R6 22000 17000 front 0)))
+        (library
+          (image CAP (pin P 1 -500 0) (pin P 2 500 0))
+          (image R (pin P 1 -500 0) (pin P 2 500 0))
+          (padstack P (shape (rect top -300 -300 300 300)) (attach off))
+          (padstack V (shape (circle top 600)) (shape (circle bottom 600)) (attach off)))
+        (network
+          (net GND (pins C1-1 R1-1 R2-1 R3-1 R4-1 R5-1 R6-1))
+          (net VCC (pins C1-2 R1-2 R2-2 R3-2 R4-2 R5-2 R6-2)))
+        (wiring
+          (via V 4500 5000 (net GND) (type fix))
+          (via V 15300 5700 (net GND) (type fix))
+          (via V 15300 8700 (net GND) (type fix))
+          (via V 15300 11700 (net GND) (type fix))
+          (via V 15300 14700 (net GND) (type fix))
+          (via V 15300 17700 (net GND) (type fix))
+          (via V 22300 17700 (net GND) (type fix))))
+      """;
+
+  @Test
+  void fixedViaInsideAnSmdPadIsListedInItsOwnCategoryWithItsPosition() {
+    RoutingJob job = new RoutingJob();
+    job.routerSettings = new DefaultSettings().getSettings();
+    job.routerSettings.autorouter.viaInPad = false;
+    job.routerSettings.autorouter.viaTouchingPad = false;
+    HeadlessBoardManager manager = new HeadlessBoardManager(job);
+    manager.loadFromSpecctraDsn(
+        new ByteArrayInputStream(DSN_FIXED_VIA_IN_SMD_PAD.getBytes(StandardCharsets.UTF_8)),
+        null,
+        null);
+    RoutingBoard board = manager.getRoutingBoard();
+    var violations = new DesignRulesChecker(board, null).getAllClearanceViolations();
+    assertEquals(7, violations.size());
+
+    String warning =
+        HeadlessBoardManager.formatPreExistingClearanceViolationsWarning(board, violations);
+
+    assertTrue(warning.contains("1 fixed vias inside an SMD pad:"), warning);
+    assertTrue(warning.contains("[net GND] <-> C1.1 [net GND] at (4500, 5000) um"), warning);
+    assertTrue(
+        warning.contains("6 fixed trace/via clearance violations (first 5 shown):"), warning);
+    // The via in the pad, then the 5 lines shown of the fixed via category.
+    assertEquals(
+        6,
+        warning.lines().filter(line -> line.contains(" at (") && line.endsWith(") um")).count(),
+        warning);
   }
 }
