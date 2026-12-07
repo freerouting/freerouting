@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.util.TextManager;
 import javax.swing.JMenu;
@@ -29,7 +29,7 @@ public final class BoardMenuInfo extends JMenu {
     infoPackagesMenuitem.addActionListener(
         _ -> infoMenu.boardFrame.packagesWindow.setVisible(true));
     infoPackagesMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("infoPackagesMenuitem", infoPackagesMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("infoPackagesMenuitem", infoPackagesMenuitem.getText()));
     infoMenu.add(infoPackagesMenuitem);
 
     JMenuItem infoPadstacksMenuitem = new JMenuItem();
@@ -37,7 +37,7 @@ public final class BoardMenuInfo extends JMenu {
     infoPadstacksMenuitem.addActionListener(
         _ -> infoMenu.boardFrame.padstacksWindow.setVisible(true));
     infoPadstacksMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("infoPadstacksMenuitem", infoPadstacksMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("infoPadstacksMenuitem", infoPadstacksMenuitem.getText()));
     infoMenu.add(infoPadstacksMenuitem);
 
     JMenuItem infoComponentsMenuitem = new JMenuItem();
@@ -45,7 +45,7 @@ public final class BoardMenuInfo extends JMenu {
     infoComponentsMenuitem.addActionListener(
         _ -> infoMenu.boardFrame.componentsWindow.setVisible(true));
     infoComponentsMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("infoComponentsMenuitem", infoComponentsMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("infoComponentsMenuitem", infoComponentsMenuitem.getText()));
     infoMenu.add(infoComponentsMenuitem);
 
     JMenuItem infoIncompletesMenuitem = new JMenuItem();
@@ -54,7 +54,7 @@ public final class BoardMenuInfo extends JMenu {
         _ -> infoMenu.boardFrame.incompletesWindow.setVisible(true));
     infoIncompletesMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "infoIncompletesMenuitem", infoIncompletesMenuitem.getText()));
     infoMenu.add(infoIncompletesMenuitem);
 
@@ -64,7 +64,7 @@ public final class BoardMenuInfo extends JMenu {
         _ -> infoMenu.boardFrame.lengthViolationsWindow.setVisible(true));
     infoLengthViolationsMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "infoLengthViolationsMenuitem", infoLengthViolationsMenuitem.getText()));
     infoMenu.add(infoLengthViolationsMenuitem);
 
@@ -74,7 +74,7 @@ public final class BoardMenuInfo extends JMenu {
         _ -> infoMenu.boardFrame.clearanceViolationsWindow.setVisible(true));
     infoClearanceViolationsMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "infoClearanceViolationsMenuitem", infoClearanceViolationsMenuitem.getText()));
     infoMenu.add(infoClearanceViolationsMenuitem);
 
@@ -84,7 +84,7 @@ public final class BoardMenuInfo extends JMenu {
         _ -> infoMenu.boardFrame.unconnectedRouteWindow.setVisible(true));
     infoUnconnectedRoutesMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "infoUnconnectedRoutesMenuitem", infoUnconnectedRoutesMenuitem.getText()));
     infoMenu.add(infoUnconnectedRoutesMenuitem);
 
@@ -93,7 +93,7 @@ public final class BoardMenuInfo extends JMenu {
     infoRouteStubsMenuitem.addActionListener(
         _ -> infoMenu.boardFrame.routeStubsWindow.setVisible(true));
     infoRouteStubsMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("infoRouteStubsMenuitem", infoRouteStubsMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("infoRouteStubsMenuitem", infoRouteStubsMenuitem.getText()));
     infoMenu.add(infoRouteStubsMenuitem);
 
     return infoMenu;
