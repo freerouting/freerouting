@@ -16,9 +16,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Manages analytics identity, application events, and API usage events. */
+/** Manages telemetry identity, application events, and API usage events. */
 @SuppressWarnings("AbbreviationAsWordInName")
-public final class FRAnalytics {
+public final class FRTelemetry {
 
   private static final HashMap<String, String> appLocationTable;
   private static AnalyticsClient analytics;
@@ -182,7 +182,7 @@ public final class FRAnalytics {
     appLocationTable.put("helpAboutMenuitem", "app.freerouting.gui/Board/Menu/Help/About");
   }
 
-  private FRAnalytics() {}
+  private FRTelemetry() {}
 
   /**
    * Configures the analytics client used for subsequent events.
@@ -191,7 +191,6 @@ public final class FRAnalytics {
    * @param key the analytics access key
    */
   public static void setAccessKey(String libraryVersion, String key) {
-    // analytics = new SegmentClient(libraryVersion, key);
     // analytics = new BigQueryClient(libraryVersion, key);
     analytics = new FreeroutingAnalyticsClient(libraryVersion, key);
   }
@@ -218,7 +217,7 @@ public final class FRAnalytics {
 
       analytics.identify(userId, null, t);
     } catch (Exception e) {
-      FRLogger.error("Exception in FRAnalytics.identifyUser: " + e.getMessage(), e);
+      FRLogger.error("Exception in FRTelemetry.identifyUser: " + e.getMessage(), e);
     }
   }
 
@@ -281,8 +280,12 @@ public final class FRAnalytics {
 
       analytics.identify(null, anonymousId, t);
     } catch (Exception e) {
-      FRLogger.error("Exception in FRAnalytics.identifyAnonymous: " + e.getMessage(), e);
+      FRLogger.error("Exception in FRTelemetry.identifyAnonymous: " + e.getMessage(), e);
     }
+  }
+
+  private static boolean isExtendedTelemetryEnabled() {
+    return globalSettings != null && globalSettings.usageAndDiagnosticData.extendedTelemetry;
   }
 
   private static void trackAnonymousAction(
@@ -296,10 +299,16 @@ public final class FRAnalytics {
     }
 
     try {
+      boolean extended = isExtendedTelemetryEnabled();
+
       Properties p = new Properties();
       p.put("current_time_utc", Instant.now().toString());
-      p.put("user_id", permanentUserId);
-      p.put("user_email", permanentUserEmail);
+      if (extended && anonymousId != null) {
+        p.put("user_id", anonymousId);
+        if (permanentUserEmail != null && !permanentUserEmail.isBlank()) {
+          p.put("user_email", permanentUserEmail);
+        }
+      }
       p.put("app_current_location", appCurrentLocation);
       p.put("app_previous_location", appPreviousLocation);
       p.put("app_window_title", appWindowTitle);
@@ -313,13 +322,29 @@ public final class FRAnalytics {
         p.put("session_id", sessionId);
       }
       if (properties != null) {
-        p.putAll(properties);
+        for (Map.Entry<String, String> entry : properties.entrySet()) {
+          String key = entry.getKey();
+          if (!extended && isRestrictedBasicProperty(key)) {
+            continue;
+          }
+          p.put(key, entry.getValue());
+        }
       }
 
-      analytics.track(null, anonymousId, action, p);
+      String effectiveAnonymousId = extended ? anonymousId : null;
+      analytics.track(null, effectiveAnonymousId, action, p);
     } catch (Exception e) {
-      FRLogger.error("Exception in FRAnalytics.trackAnonymousAction: " + e.getMessage(), e);
+      FRLogger.error("Exception in FRTelemetry.trackAnonymousAction: " + e.getMessage(), e);
     }
+  }
+
+  private static boolean isRestrictedBasicProperty(String key) {
+    return "user_id".equals(key)
+        || "user_email".equals(key)
+        || "profile_id".equals(key)
+        || "profile_email".equals(key)
+        || "api_request".equals(key)
+        || "api_response".equals(key);
   }
 
   private static boolean isEventTrackingEnabled(String action) {
@@ -333,8 +358,11 @@ public final class FRAnalytics {
     };
   }
 
-  /** Sends the current persistent identity traits to the analytics backend. */
+  /** Sends the current persistent identity traits when extended telemetry is enabled. */
   public static void identify() {
+    if (!isExtendedTelemetryEnabled()) {
+      return;
+    }
     identifyAnonymous(permanentUserId, buildIdentifyTraits());
   }
 
@@ -343,12 +371,15 @@ public final class FRAnalytics {
    * {@code first_seen} stable so returning users are not misclassified as new.
    */
   public static void refreshIdentity() {
+    if (!isExtendedTelemetryEnabled()) {
+      return;
+    }
     identifyAnonymous(permanentUserId, buildIdentifyTraits());
   }
 
   private static Map<String, String> buildIdentifyTraits() {
     Map<String, String> traits = new HashMap<>();
-    traits.put("anonymous", "true");
+    traits.put("anonymous", "false");
     traits.put("user_id", permanentUserId);
     traits.put("user_email", permanentUserEmail);
     String firstSeen = (globalSettings != null) ? globalSettings.statistics.startTime : null;
@@ -370,10 +401,7 @@ public final class FRAnalytics {
     traits.put("pipeline", currentPipeline.name());
     traits.put("actor_type", currentActorType.name());
     traits.put("integration_tool", currentIntegrationTool);
-    traits.put(
-        "allow_telemetry",
-        Boolean.toString(
-            globalSettings != null && globalSettings.userProfileSettings.isTelemetryAllowed));
+    traits.put("extended_telemetry", Boolean.toString(isExtendedTelemetryEnabled()));
     traits.put(
         "allow_contact",
         Boolean.toString(
@@ -381,17 +409,16 @@ public final class FRAnalytics {
     return traits;
   }
 
-  /**
-   * Emitted when the user saves profile settings. Uses explicit fields instead of serialising the
-   * full settings object.
-   */
+  /** Emitted when the user saves profile settings. Only sent when extended telemetry is enabled. */
   public static void profileUpdated() {
+    if (!isExtendedTelemetryEnabled()) {
+      return;
+    }
     Map<String, String> properties = new HashMap<>();
     properties.put("user_email", permanentUserEmail);
     properties.put(
         "allow_contact", Boolean.toString(globalSettings.userProfileSettings.isContactAllowed));
-    properties.put(
-        "allow_telemetry", Boolean.toString(globalSettings.userProfileSettings.isTelemetryAllowed));
+    properties.put("extended_telemetry", Boolean.toString(isExtendedTelemetryEnabled()));
     trackAnonymousAction(permanentUserId, "Profile Updated", properties);
   }
 
@@ -427,7 +454,6 @@ public final class FRAnalytics {
 
     Properties p = new Properties();
     p.put("button_name", buttonClassName);
-    p.put("button_text", buttonText);
     trackAnonymousAction(permanentUserId, "Button Clicked", p);
   }
 
@@ -498,7 +524,6 @@ public final class FRAnalytics {
     properties.put("session_id", sessionId);
     properties.put("build_version", freeroutingVersion);
     properties.put("build_date", freeroutingBuildDate);
-    properties.put("command_line_arguments", commandLineArguments);
     properties.put("os_name", osName);
     properties.put("os_architecture", osArchitecture);
     properties.put("os_version", osVersion);
@@ -560,7 +585,7 @@ public final class FRAnalytics {
 
     Map<String, String> properties = new HashMap<>();
     if (globalSettings != null) {
-      properties.put("settings", GsonProvider.GSON.toJson(globalSettings));
+      properties.put("settings", GsonProvider.GSON.toJson(globalSettings.routerSettings));
     }
     properties.put("session_count", String.valueOf(sessionCount));
 
@@ -614,7 +639,7 @@ public final class FRAnalytics {
 
     Map<String, String> properties = new HashMap<>();
     if (globalSettings != null) {
-      properties.put("settings", GsonProvider.GSON.toJson(globalSettings));
+      properties.put("settings", GsonProvider.GSON.toJson(globalSettings.routerSettings));
     }
     properties.put("session_count", String.valueOf(sessionCount));
     trackAnonymousAction(permanentUserId, "Route Optimizer Started", properties);
@@ -628,7 +653,7 @@ public final class FRAnalytics {
 
     Map<String, String> properties = new HashMap<>();
     if (globalSettings != null) {
-      properties.put("settings", GsonProvider.GSON.toJson(globalSettings));
+      properties.put("settings", GsonProvider.GSON.toJson(globalSettings.routerSettings));
     }
     properties.put("session_count", String.valueOf(sessionCount));
     properties.put("route_optimizer_runtime", String.valueOf(routeOptimizerRuntime));
@@ -662,7 +687,7 @@ public final class FRAnalytics {
   public static void boardLoaded(
       String hostName, String hostVersion, int layerCount, int componentCount, int netCount) {
     Map<String, String> properties = new HashMap<>();
-    properties.put("host_name", hostName);
+    properties.put("cad_host_name", hostName);
     properties.put("hostVersion", hostVersion);
     properties.put("layerCount", Integer.toString(layerCount));
     properties.put("component_count", Integer.toString(componentCount));
@@ -680,7 +705,6 @@ public final class FRAnalytics {
   public static void fileSaved(String fileFormat, String fileDetails) {
     Map<String, String> properties = new HashMap<>();
     properties.put("file_format", fileFormat);
-    properties.put("file_details", fileDetails);
 
     trackAnonymousAction(permanentUserId, "File Saved", properties);
   }
@@ -692,18 +716,28 @@ public final class FRAnalytics {
    * @param e the exception
    */
   public static void exceptionThrown(String localizedMessage, Throwable e) {
-    StringBuilder sb = new StringBuilder();
-    for (StackTraceElement ste : e.getStackTrace()) {
-      sb.append(ste.toString());
-      sb.append("\n");
+    Map<String, String> properties = new HashMap<>();
+    if (e != null) {
+      properties.put("exception_details", e.getClass().getName());
+      properties.put("exception_stacktrace", formatSanitizedStackTrace(e));
     }
 
-    Map<String, String> properties = new HashMap<>();
-    properties.put("exception_message", localizedMessage);
-    properties.put("exception_details", e.toString());
-    properties.put("exception_stacktrace", sb.toString());
-
     trackAnonymousAction(permanentUserId, "Exception Thrown", properties);
+  }
+
+  private static String formatSanitizedStackTrace(Throwable e) {
+    StringBuilder sb = new StringBuilder();
+    for (StackTraceElement ste : e.getStackTrace()) {
+      if (ste.getClassName().startsWith("app.freerouting.")) {
+        sb.append(ste.getClassName())
+            .append('.')
+            .append(ste.getMethodName())
+            .append(':')
+            .append(ste.getLineNumber())
+            .append('\n');
+      }
+    }
+    return sb.toString();
   }
 
   /**
@@ -854,9 +888,6 @@ public final class FRAnalytics {
     }
     if (sessionId != null) {
       properties.put("session_id", sessionId);
-    }
-    if (inputFileName != null) {
-      properties.put("input_file_name", inputFileName);
     }
     properties.put("exit_code", Integer.toString(exitCode));
     properties.put("status", status != null ? status.name() : "UNKNOWN");
@@ -1116,15 +1147,9 @@ public final class FRAnalytics {
     Map<String, String> properties = new HashMap<>();
     properties.put("error_category", category != null ? category : "SYSTEM");
     properties.put("error_code", errorCode != null ? errorCode : "UNKNOWN_ERROR");
-    properties.put(
-        "error_message", message != null ? message : (ex != null ? ex.getMessage() : ""));
     if (ex != null) {
       properties.put("exception_class", ex.getClass().getName());
-      StringBuilder sb = new StringBuilder();
-      for (StackTraceElement ste : ex.getStackTrace()) {
-        sb.append(ste.toString()).append("\n");
-      }
-      properties.put("exception_stacktrace", sb.toString());
+      properties.put("exception_stacktrace", formatSanitizedStackTrace(ex));
     }
     if (correlationId != null && !correlationId.isBlank()) {
       properties.put("correlation_id", correlationId);

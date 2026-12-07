@@ -3,7 +3,7 @@ package app.freerouting.gui.support;
 import static javax.swing.JOptionPane.OK_OPTION;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.logger.FRLogger;
 import java.awt.Frame;
 import java.awt.GraphicsEnvironment;
@@ -21,7 +21,7 @@ public class DefaultExceptionHandler implements Thread.UncaughtExceptionHandler 
   public static void handleException(Throwable e) {
     // Here you should have a more robust, permanent record of problems
     FRLogger.error(e.getMessage(), e);
-    FRAnalytics.exceptionThrown(e.getMessage(), e);
+    FRTelemetry.exceptionThrown(e.getMessage(), e);
     if (shouldShowDialog()) {
       JOptionPane.showMessageDialog(
           findActiveFrame(), e.toString(), "Exception Occurred", OK_OPTION);
