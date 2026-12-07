@@ -2,7 +2,7 @@ package app.freerouting.management;
 
 import static app.freerouting.util.gson.GsonProvider.GSON;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.ComponentOutline;
 import app.freerouting.board.model.items.ConductionArea;
@@ -1436,8 +1436,8 @@ public class HeadlessBoardManager implements BoardManager {
             () -> {
               try {
                 var boardStats = new BoardStatistics(loadedBoard, null, false, false);
-                FRAnalytics.fileLoaded(analyticsFormat, GSON.toJson(boardStats));
-                FRAnalytics.boardLoaded(
+                FRTelemetry.fileLoaded(analyticsFormat, GSON.toJson(boardStats));
+                FRTelemetry.boardLoaded(
                     loadedBoard.communication.specctraParserInfo.hostCad,
                     loadedBoard.communication.specctraParserInfo.hostVersion,
                     loadedBoard.getLayerCount(),
