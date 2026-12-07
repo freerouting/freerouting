@@ -8,7 +8,10 @@ import app.freerouting.board.searchtree.ShapeSearchTree;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.library.Padstack;
 import app.freerouting.drc.DesignRulesChecker;
+import app.freerouting.geometry.planar.Circle;
+import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.geometry.planar.IntBox;
+import app.freerouting.geometry.planar.Point;
 import app.freerouting.settings.sources.TestingSettings;
 import org.junit.jupiter.api.Test;
 
@@ -81,5 +84,14 @@ class SmdPadNoDrillHoleTest extends RoutingFixtureTest {
     RoutingJob job = loadBm05WithHoleClearance();
 
     assertEquals(0, new DesignRulesChecker(job.board, null).getAllClearanceViolations().size());
+  }
+
+  @Test
+  void singleLayerPadWithNameEncodedDrillKeepsDrillRadius() {
+    RoutingJob job = loadBm05WithHoleClearance();
+    ConvexShape[] shapes = new ConvexShape[] {new Circle(Point.ZERO, 5000), null};
+    Padstack padstack =
+        job.board.library.padstacks.add("Round[T]Pad_1000:500_um", shapes, null, true, false);
+    assertEquals(2500.0, padstack.getDrillRadius(), 1e-6);
   }
 }
