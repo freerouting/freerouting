@@ -23,4 +23,11 @@ public class FeatureFlagsSettings implements Serializable {
   /** Whether completed jobs may be saved. */
   @SerializedName("save_jobs")
   public boolean saveJobs;
+
+  /**
+   * Whether offline mode is enabled. When {@code true}, Freerouting makes no outbound network
+   * requests (disabling telemetry, version checks, and external calls).
+   */
+  @SerializedName("offline_mode")
+  public boolean offlineMode;
 }

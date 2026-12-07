@@ -1,7 +1,7 @@
 package app.freerouting.gui.board;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.actions.ItemIdGenerator;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.structure.Unit;
@@ -1213,7 +1213,7 @@ public class BoardFrame extends WindowBase {
 
       if (format == FileFormat.DSN || format == FileFormat.KICAD_DESIGN_JSON) {
         loadFromBytesAsync(fileContent, format, routingJob);
-        FRAnalytics.buttonClicked(
+        FRTelemetry.buttonClicked(
             "file_dropped_" + format.name().toLowerCase(), routingJob.getInputFileDetails());
       }
     }
@@ -1286,7 +1286,7 @@ public class BoardFrame extends WindowBase {
           return false; // Cancel loading
         } else if (selectedValue.equals(tm.getText("confirm_save_yes"))) {
           // User wants to save - trigger save dialog via menu action
-          FRAnalytics.buttonClicked("drop_load_confirm_save", "save");
+          FRTelemetry.buttonClicked("drop_load_confirm_save", "save");
           // The actual save would be handled by the file menu save action
           // For now, we proceed with loading since the user confirmed they want to save
         }
@@ -1327,7 +1327,7 @@ public class BoardFrame extends WindowBase {
         Object selectedValue = optionPane.getValue();
         if (selectedValue == null || selectedValue.equals(tm.getText("confirm_exit_no"))) {
           setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-          FRAnalytics.buttonClicked("board_confirm_exit_dialog_no", tm.getText("confirm_cancel"));
+          FRTelemetry.buttonClicked("board_confirm_exit_dialog_no", tm.getText("confirm_cancel"));
           return;
         }
       }
