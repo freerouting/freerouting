@@ -1,7 +1,7 @@
 package app.freerouting.gui.board;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.gui.rendering.TutorialBoardPalette;
@@ -271,7 +271,7 @@ public class GuiManager {
         startNowButton.addActionListener(_ -> autoStartRoutingDialog.setValue(options[0]));
         startNowButton.addActionListener(
             _ ->
-                FRAnalytics.buttonClicked(
+                FRTelemetry.buttonClicked(
                     "auto_start_routing_dialog_start", startNowButton.getText()));
 
         final String autostartTitle = tm.getText("auto_start_routing_title");
@@ -293,7 +293,7 @@ public class GuiManager {
                         startNowButton.setText(startNowText + " (" + secondsLeft + ")");
                       } else {
                         autoStartRoutingDialog.setValue(options[0]);
-                        FRAnalytics.buttonClicked(
+                        FRTelemetry.buttonClicked(
                             "auto_start_routing_dialog_start_with_timeout",
                             startNowButton.getText());
                       }
@@ -327,7 +327,7 @@ public class GuiManager {
 
         if (choice == options[1]) {
           globalSettings.guiSettings.exitWhenFinished = false;
-          FRAnalytics.buttonClicked("auto_start_routing_dialog_cancel", "Cancel");
+          FRTelemetry.buttonClicked("auto_start_routing_dialog_cancel", "Cancel");
         }
       }
     } else {
@@ -429,7 +429,7 @@ public class GuiManager {
       newFrame.boardPanel.setBackground(TutorialBoardPalette.backgroundColor());
     }
 
-    FRAnalytics.buttonClicked("fileio_loaddsn", routingJob.getInputFileDetails());
+    FRTelemetry.buttonClicked("fileio_loaddsn", routingJob.getInputFileDetails());
 
     if (!globalSettings.featureFlags.inspectionMode) {
       newFrame.boardPanel.boardHandling.setRouteMenuState();

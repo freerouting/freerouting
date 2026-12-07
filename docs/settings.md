@@ -59,7 +59,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "meander_single_sided": false
   },
   "usage_and_diagnostic_data": {
-    "disable_analytics": false,
+    "basic_telemetry": true,
+    "extended_telemetry": false,
     "analytics_modulo": 16
   },
   "feature_flags": {
@@ -343,8 +344,8 @@ Configures the SMD-pin fanout pre-pass stage.
 
 #### **`usage_and_diagnostic_data` Section**
 
-- **`disable_analytics`**: Disables sending anonymous usage and diagnostic data.
-- **`analytics_modulo`**: Sends usage data after every Nth run, where N is the value of `analytics_modulo`.
+- **`basic_telemetry`**: Enables or disables anonymous basic telemetry (application version, OS, Java version, and aggregate routing metrics; no profile IDs, file paths, or filenames). Default is `true`.
+- **`extended_telemetry`**: Opt-in toggle for pseudonymous extended telemetry (associates events with your persistent profile ID). Default is `false`.
 
 #### **`feature_flags` Section**
 
@@ -354,6 +355,7 @@ Configures the SMD-pin fanout pre-pass stage.
 - **`inspection_mode`**: Enables or disables inspection mode in the GUI.
 - **`other_menu`**: Enables or disables the "Other" menu in the GUI.
 - **`save_jobs`**: Enables or disables saving routing jobs to disk.
+- **`offline_mode`**: When `true`, guarantees zero outbound network requests (disables all telemetry, skips update checks, and leaves `freerouting.json` untouched on CLI runs). Default is `false`.
 
 #### **`api_server` Section**
 
