@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.util.TextManager;
@@ -28,7 +28,7 @@ public class BoardMenuHelp extends JMenu {
     helpAboutMenuitem.setText(tm.getText("about"));
     helpAboutMenuitem.addActionListener(_ -> boardFrame.aboutWindow.setVisible(true));
     helpAboutMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("helpAboutMenuitem", helpAboutMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("helpAboutMenuitem", helpAboutMenuitem.getText()));
     this.add(helpAboutMenuitem);
 
     JMenuItem helpSponsorMenuItem = new JMenuItem();
@@ -42,7 +42,7 @@ public class BoardMenuHelp extends JMenu {
           }
         });
     helpSponsorMenuItem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("helpSponsorMenuItem", helpSponsorMenuItem.getText()));
+        _ -> FRTelemetry.buttonClicked("helpSponsorMenuItem", helpSponsorMenuItem.getText()));
     this.add(helpSponsorMenuItem);
   }
 }

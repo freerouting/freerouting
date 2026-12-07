@@ -2,7 +2,7 @@ package app.freerouting.gui.windows.board;
 
 import static app.freerouting.Freerouting.globalSettings;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.GlobalSettings;
@@ -146,10 +146,11 @@ public final class WindowUserSettings {
     gbc.gridy = 3;
     gbc.gridwidth = 4;
     JCheckBox telemetryCheckbox = new JCheckBox(tm.getText("allow_telemetry"));
-    telemetryCheckbox.setSelected(globalSettings.userProfileSettings.isTelemetryAllowed);
+    telemetryCheckbox.setSelected(globalSettings.usageAndDiagnosticData.extendedTelemetry);
     telemetryCheckbox.addItemListener(
         _ ->
-            globalSettings.userProfileSettings.isTelemetryAllowed = telemetryCheckbox.isSelected());
+            globalSettings.usageAndDiagnosticData.extendedTelemetry =
+                telemetryCheckbox.isSelected());
     contentPanel.add(telemetryCheckbox, gbc);
 
     // Contacting
@@ -157,7 +158,8 @@ public final class WindowUserSettings {
     gbc.gridy = 4;
     gbc.gridwidth = 4;
     JCheckBox allowContactCheckbox = new JCheckBox(tm.getText("allow_contact"));
-    allowContactCheckbox.setSelected(globalSettings.userProfileSettings.isContactAllowed);
+    allowContactCheckbox.setSelected(
+        Boolean.TRUE.equals(globalSettings.userProfileSettings.isContactAllowed));
     allowContactCheckbox.addItemListener(
         _ ->
             globalSettings.userProfileSettings.isContactAllowed =
@@ -179,11 +181,11 @@ public final class WindowUserSettings {
           @Override
           public void actionPerformed(ActionEvent e) {
             globalSettings.userProfileSettings.userEmail = emailField.getText();
-            FRAnalytics.setUserId(
+            FRTelemetry.setUserId(
                 globalSettings.userProfileSettings.userId,
                 globalSettings.userProfileSettings.userEmail);
-            FRAnalytics.refreshIdentity();
-            FRAnalytics.profileUpdated();
+            FRTelemetry.refreshIdentity();
+            FRTelemetry.profileUpdated();
             try {
               GlobalSettings.saveAsJson(globalSettings);
             } catch (IOException ex) {
