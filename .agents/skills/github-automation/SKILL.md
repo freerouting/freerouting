@@ -70,9 +70,11 @@ gh pr edit <pr-number> --body-file "path/to/pr_body.md"
   9. **Pre-Merge Summary & Milestone Verification:**
      - Ensure all review comment threads on the PR are formally resolved (`isResolved: true`). Never mark a PR ready to merge if unresolved comments remain.
      - Verify that Copilot Lite was triggered at least once, its review has completed, and all valid remarks have been addressed and verified.
-     - Check the PR milestone (`gh pr view <number> --json milestone`) and any linked/fixed issue milestones (`gh issue view <issue-number> --json milestone`).
-     - If the PR or linked issue milestone is unset, set to `"Future"`, or set to a closed milestone, update both to the latest open versioned milestone (highest version-numbered open milestone, e.g. `2.7`):
+     - Check the PR milestone and discover all linked/fixed issues via `gh pr view <number> --json milestone,closingIssuesReferences`.
+     - For each issue returned in `closingIssuesReferences`, inspect its milestone (`gh issue view <issue-number> --json milestone`).
+     - If the PR or any linked issue milestone is unset, set to `"Future"`, or set to a closed milestone, update both the PR and every such linked issue to the latest open versioned milestone (highest version-numbered open milestone, e.g. `2.7`):
        ```powershell
+       gh pr view <number> --json milestone,closingIssuesReferences
        gh pr edit <number> --milestone "<next-release-milestone>"
        gh issue edit <issue-number> --milestone "<next-release-milestone>"
        ```

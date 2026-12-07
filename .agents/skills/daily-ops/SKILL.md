@@ -44,12 +44,20 @@ query {
         author { login }
         category { name }
         answerChosenAt
-        comments(last: 5) {
+        comments(last: 50) {
+          pageInfo {
+            hasPreviousPage
+            startCursor
+          }
           nodes {
             author { login }
             createdAt
             body
-            replies(last: 5) {
+            replies(last: 20) {
+              pageInfo {
+                hasPreviousPage
+                startCursor
+              }
               nodes {
                 author { login }
                 createdAt
@@ -75,7 +83,7 @@ Categorize all open, non-draft PRs and open issues into topic buckets (draft PRs
 For each open PR and open issue, assess **Impact** (`High` / `Medium` / `Low`), **Risk** (`High` / `Medium` / `Low`), and **Effort** (`High` / `Medium` / `Low`).
 
 ### Step 3: Assess GitHub Discussions & Draft Replies
-Inspect the recent comments (and nested replies) in the fetched GitHub Discussions:
+Inspect the recent comments (and nested replies) in the fetched GitHub Discussions (if `pageInfo.hasPreviousPage` is `true` on `comments` or `replies`, paginate backwards using `before: "<startCursor>"` so replies on older parent comments are not missed):
 - Identify discussions with new/unanswered user comments (where the latest activity is not from the maintainer or where a follow-up question/bug report/feature request was raised).
 - Assess whether each discussion needs a maintainer response (`Needs Reply` / `No Action Needed`).
 - For every discussion needing a response, draft a concise, technically accurate reply following repository communication rules (first-person singular `I/me/my/mine`, capitalized `Freerouting`, no emojis, lowercase `snake_case` CLI parameters).
@@ -142,8 +150,10 @@ Each subagent executes the following inside its isolated `share` workspace witho
    - Run `./gradlew.bat spotlessCheck checkstyleMain checkstyleTest -q` and `pre-commit run --all-files`.
    - If any fixes, conflict resolutions, or Copilot refinements were made, commit and push directly to the PR branch.
 9. **Milestone Verification:**
-   - Check the PR milestone (`gh pr view <number> --json milestone`) and any linked/fixed issue milestones. If unset, set to `"Future"`, or set to a closed milestone, update both the PR and its linked issue(s) to the latest open versioned milestone (highest version-numbered open milestone, e.g. `2.7`):
+   - Check the PR milestone and discover all linked/fixed issues via `gh pr view <number> --json milestone,closingIssuesReferences`.
+   - For each issue returned in `closingIssuesReferences`, inspect its milestone (`gh issue view <issue-number> --json milestone`). If the PR or any linked issue milestone is unset, set to `"Future"`, or set to a closed milestone, update both the PR and every such linked issue to the latest open versioned milestone (highest version-numbered open milestone, e.g. `2.7`):
      ```powershell
+     gh pr view <number> --json milestone,closingIssuesReferences
      gh pr edit <number> --milestone "<next-release-milestone>"
      gh issue edit <issue-number> --milestone "<next-release-milestone>"
      ```
