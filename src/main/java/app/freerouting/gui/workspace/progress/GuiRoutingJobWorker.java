@@ -2,7 +2,7 @@ package app.freerouting.gui.workspace.progress;
 
 import static app.freerouting.Freerouting.globalSettings;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.model.JobLifecycleStatus;
 import app.freerouting.autoroute.events.BoardUpdatedEvent;
 import app.freerouting.autoroute.events.BoardUpdatedEventListener;
@@ -384,7 +384,7 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
       }
     }
 
-    FRAnalytics.autorouterFinished(
+    FRTelemetry.autorouterFinished(
         boardStatistics.nets.totalCount,
         boardStatistics.connections.incompleteCount,
         boardStatistics.clearanceViolations.totalCount,
@@ -406,7 +406,7 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
             + "...");
 
     FRLogger.traceEntry("BatchAutorouterThread.thread_action()-routeoptimization");
-    FRAnalytics.routeOptimizerStarted();
+    FRTelemetry.routeOptimizerStarted();
     TextManager tm = new TextManager(ScreenMessages.class, sessionPort.locale());
     sessionPort.publishProgress(
         RouteProgress.status(generation, tm.getText("batch_optimizer_start_message")));
@@ -437,7 +437,7 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
     TextManager tm = new TextManager(ScreenMessages.class, sessionPort.locale());
     sessionPort.publishProgress(
         RouteProgress.status(generation, tm.getText("optimization_end_message", currentMessage)));
-    FRAnalytics.routeOptimizerFinished();
+    FRTelemetry.routeOptimizerFinished();
   }
 
   /**
@@ -591,18 +591,18 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
       FRLogger.traceEntry("BatchAutorouterThread.thread_action()-autorouting");
 
       globalSettings.statistics.incrementJobsCompleted();
-      FRAnalytics.autorouterStarted();
+      FRTelemetry.autorouterStarted();
 
       String inputFormat =
           routingJob.input != null && routingJob.input.format != null
               ? routingJob.input.format.name()
               : null;
-      FRAnalytics.recordJobLifecycle(
+      FRTelemetry.recordJobLifecycle(
           routingJob.id.toString(),
           routingJob.sessionId != null ? routingJob.sessionId.toString() : null,
           JobLifecycleStatus.STARTED,
-          FRAnalytics.getCurrentPipeline(),
-          FRAnalytics.getCurrentActorType(),
+          FRTelemetry.getCurrentPipeline(),
+          FRTelemetry.getCurrentActorType(),
           null,
           null,
           null,
@@ -649,7 +649,7 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
           if (baos.size() > 0) {
             routingJob.output.setData(
                 baos.toByteArray(), BoardStatistics.extractUnroutedNetFailures(routingJob.board));
-            FRAnalytics.fileSaved("SES", routingJob.name);
+            FRTelemetry.fileSaved("SES", routingJob.name);
           }
         } catch (Exception e) {
           routingJob.logError("Couldn't save the output into the job object.", e);
@@ -738,12 +738,12 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
             ? routingJob.input.format.name()
             : null;
 
-    FRAnalytics.recordJobLifecycle(
+    FRTelemetry.recordJobLifecycle(
         routingJob.id.toString(),
         routingJob.sessionId != null ? routingJob.sessionId.toString() : null,
         lifecycleStatus,
-        FRAnalytics.getCurrentPipeline(),
-        FRAnalytics.getCurrentActorType(),
+        FRTelemetry.getCurrentPipeline(),
+        FRTelemetry.getCurrentActorType(),
         this.isStopRequested() ? "User interrupted autorouter in GUI" : null,
         netsTotal,
         netsIncomplete,

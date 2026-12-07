@@ -462,10 +462,12 @@ public final class OpenApiMcpToolRegistry {
       return "get_job_details";
     }
 
-    if ("/v1/analytics/identify".equals(cleanPath) && "POST".equalsIgnoreCase(method)) {
+    if (("/v1/analytics/identify".equals(cleanPath) || "/v1/telemetry/identify".equals(cleanPath))
+        && "POST".equalsIgnoreCase(method)) {
       return "identify_user";
     }
-    if ("/v1/analytics/track".equals(cleanPath) && "POST".equalsIgnoreCase(method)) {
+    if (("/v1/analytics/track".equals(cleanPath) || "/v1/telemetry/track".equals(cleanPath))
+        && "POST".equalsIgnoreCase(method)) {
       return "track_user_action";
     }
 
