@@ -1,15 +1,18 @@
 package app.freerouting.api;
 
+import app.freerouting.settings.RouterSettings;
 import com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility;
 import com.fasterxml.jackson.databind.AnnotationIntrospector;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyName;
 import com.fasterxml.jackson.databind.introspect.Annotated;
+import com.fasterxml.jackson.databind.introspect.AnnotatedField;
 import com.fasterxml.jackson.databind.introspect.AnnotatedMember;
 import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import com.google.gson.annotations.SerializedName;
 import io.swagger.v3.core.jackson.ModelResolver;
 import io.swagger.v3.core.util.Json;
+import java.lang.reflect.Modifier;
 
 /**
  * Makes the OpenAPI schemas describe the JSON that the API actually reads and writes.
@@ -60,7 +63,17 @@ public class GsonSchemaModelResolver extends ModelResolver {
 
     @Override
     public boolean hasIgnoreMarker(AnnotatedMember member) {
-      return member.getDeclaringClass().getName().startsWith("java.");
+      if (member.getDeclaringClass().getName().startsWith("java.")) {
+        return true;
+      }
+      if (member instanceof AnnotatedField field
+          && Modifier.isTransient(field.getAnnotated().getModifiers())) {
+        // RouterSettingsTypeAdapterFactory explicitly serializes and deserializes
+        // RouterSettings.layers even though the field is marked transient.
+        return !(field.getDeclaringClass() == RouterSettings.class
+            && "layers".equals(field.getName()));
+      }
+      return false;
     }
 
     @Override

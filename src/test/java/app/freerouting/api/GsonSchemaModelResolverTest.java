@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.analytics.dto.Traits;
+import app.freerouting.core.RoutingJob;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import com.google.gson.JsonElement;
@@ -36,6 +37,23 @@ class GsonSchemaModelResolverTest {
     Map<String, Schema> autorouter = properties(resolved, root.get("autorouter"));
     assertTrue(autorouter.containsKey("max_passes"), autorouter.keySet()::toString);
     assertFalse(autorouter.containsKey("maxPasses"), autorouter.keySet()::toString);
+
+    // Adapter-emitted transient field must be modeled, while internal transient fields are excluded
+    assertTrue(root.containsKey("layers"), root.keySet()::toString);
+    assertFalse(root.containsKey("boardSpecificTraceCostsApplied"), root.keySet()::toString);
+    assertFalse(root.containsKey("pcs"), root.keySet()::toString);
+  }
+
+  @Test
+  void routingJobSchemaExcludesTransientRuntimeFields() {
+    Map<String, Schema> properties = resolve(RoutingJob.class).schema.getProperties();
+
+    assertNotNull(properties);
+    assertFalse(properties.containsKey("apiKeyHash"), properties.keySet()::toString);
+    assertFalse(properties.containsKey("board"), properties.keySet()::toString);
+    assertFalse(properties.containsKey("thread"), properties.keySet()::toString);
+    assertFalse(
+        properties.containsKey("settingsUpdatedEventListeners"), properties.keySet()::toString);
   }
 
   @Test
