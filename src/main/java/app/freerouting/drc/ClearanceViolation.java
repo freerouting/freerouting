@@ -8,8 +8,10 @@ import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.BoardOutline;
+import app.freerouting.geometry.planar.Circle;
 import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.geometry.planar.Shape;
+import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.util.TextManager;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -140,10 +142,30 @@ public class ClearanceViolation implements ItemInfoPrinter.Printable {
     }
     Shape viaShape = via.getShapeOnLayer(this.layer);
     Shape padShape = pin.getShapeOnLayer(this.layer);
-    if (viaShape == null || padShape == null || !viaShape.intersects(padShape)) {
+    if (viaShape == null || padShape == null || !hasPositiveAreaOverlap(viaShape, padShape)) {
       return null;
     }
     return via;
+  }
+
+  private static boolean hasPositiveAreaOverlap(Shape a, Shape b) {
+    if (a instanceof Circle c1 && b instanceof Circle c2) {
+      return c1.center.distance(c2.center) < (double) c1.radius + c2.radius;
+    }
+    TileShape[] piecesA = a.splitToConvex();
+    TileShape[] piecesB = b.splitToConvex();
+    if (piecesA == null || piecesB == null) {
+      return false;
+    }
+    for (TileShape pa : piecesA) {
+      for (TileShape pb : piecesB) {
+        TileShape intersection = pa.intersection(pb);
+        if (intersection != null && intersection.dimension() == 2) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private static boolean isOutlineOrKeepout(Item item) {

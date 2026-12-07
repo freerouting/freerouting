@@ -222,4 +222,38 @@ class PreExistingClearanceViolationsWarningTest {
         warning.lines().filter(line -> line.contains(" at (") && line.endsWith(") um")).count(),
         warning);
   }
+
+  @Test
+  void edgeTouchingViaIsNotClassifiedAsViaInSmdPad() {
+    // C1-1 (GND) is centered at (4500, 5000) with half-width 300 (left edge x=4200).
+    // A fixed VCC via of radius 300 at (3900, 5000) has right edge x=4200: boundary-touching only.
+    String dsn =
+        """
+        (pcb edge_touch_via (resolution um 1) (unit um)
+          (structure (layer top (type signal)) (layer bottom (type signal))
+            (boundary (rect pcb 0 0 10000 10000)) (via V) (rule (width 150) (clearance 200)))
+          (placement (component CAP (place C1 5000 5000 front 0)))
+          (library
+            (image CAP (pin P 1 -500 0) (pin P 2 500 0))
+            (padstack P (shape (rect top -300 -300 300 300)) (attach off))
+            (padstack V (shape (circle top 600)) (shape (circle bottom 600)) (attach off)))
+          (network
+            (net GND (pins C1-1))
+            (net VCC (pins C1-2)))
+          (wiring
+            (via V 3900 5000 (net VCC) (type fix))))
+        """;
+    RoutingJob job = new RoutingJob();
+    job.routerSettings = new DefaultSettings().getSettings();
+    job.routerSettings.autorouter.viaInPad = false;
+    job.routerSettings.autorouter.viaTouchingPad = false;
+    HeadlessBoardManager manager = new HeadlessBoardManager(job);
+    manager.loadFromSpecctraDsn(
+        new ByteArrayInputStream(dsn.getBytes(StandardCharsets.UTF_8)), null, null);
+    RoutingBoard board = manager.getRoutingBoard();
+    var violations = new DesignRulesChecker(board, null).getAllClearanceViolations();
+    assertEquals(1, violations.size());
+    assertEquals(
+        ClearanceViolation.Category.FIXED_ROUTE, violations.iterator().next().getCategory());
+  }
 }
