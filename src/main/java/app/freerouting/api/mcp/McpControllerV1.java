@@ -1,7 +1,7 @@
 package app.freerouting.api.mcp;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.model.ActorType;
 import app.freerouting.analytics.model.PipelineType;
 import app.freerouting.api.BaseController;
@@ -209,7 +209,7 @@ public class McpControllerV1 extends BaseController {
       FRLogger.error("MCP RPC execution failed", e);
       response = error(id, -32603, "Internal error");
       FRLogger.trace("[mcp][cid=" + correlationId + "] response (error)=" + response.toString());
-      FRAnalytics.recordStructuredError(
+      FRTelemetry.recordStructuredError(
           "MCP", "INTERNAL_RPC_ERROR", e.getMessage(), e, correlationId);
     }
 
@@ -229,7 +229,7 @@ public class McpControllerV1 extends BaseController {
       apiMethodTag = "POST v1/mcp (tool: " + params.get("name").getAsString() + ")";
     }
 
-    FRAnalytics.apiEndpointCalled(apiMethodTag, requestBody, response.toString(), userId);
+    FRTelemetry.apiEndpointCalled(apiMethodTag, requestBody, response.toString(), userId);
 
     if (isNotification) {
       return Response.noContent().header(CorrelationIdFilter.HEADER_NAME, correlationId).build();
@@ -279,7 +279,7 @@ public class McpControllerV1 extends BaseController {
         String version =
             clientInfo.has("version") ? clientInfo.get("version").getAsString() : "1.0";
         detectedClientInfo = name + "/" + version;
-        FRAnalytics.setExecutionContext(PipelineType.MCP, ActorType.AGENT, name, version);
+        FRTelemetry.setExecutionContext(PipelineType.MCP, ActorType.AGENT, name, version);
       } catch (Exception e) {
         FRLogger.warn("Failed to parse clientInfo from initialize params: " + e.getMessage());
       }
@@ -327,7 +327,7 @@ public class McpControllerV1 extends BaseController {
     OpenApiMcpToolRegistry.ToolOperation tool = registry.get(toolName);
 
     if (tool == null) {
-      FRAnalytics.recordStructuredError(
+      FRTelemetry.recordStructuredError(
           "MCP", "UNKNOWN_TOOL", "Unknown tool: " + toolName, null, correlationId);
       return error(id, -32601, "Unknown tool: " + toolName);
     }
@@ -340,7 +340,7 @@ public class McpControllerV1 extends BaseController {
     try {
       response = invokeTool(tool, arguments, correlationId);
     } catch (IllegalArgumentException ex) {
-      FRAnalytics.recordStructuredError(
+      FRTelemetry.recordStructuredError(
           "MCP", "INVALID_TOOL_ARGUMENTS", ex.getMessage(), ex, correlationId);
       return error(id, -32602, ex.getMessage());
     }
@@ -373,7 +373,7 @@ public class McpControllerV1 extends BaseController {
     result.addProperty("isError", isError);
 
     if (isError) {
-      FRAnalytics.recordStructuredError(
+      FRTelemetry.recordStructuredError(
           "MCP",
           "TOOL_EXECUTION_FAILED",
           "Tool '" + toolName + "' returned HTTP " + response.statusCode(),

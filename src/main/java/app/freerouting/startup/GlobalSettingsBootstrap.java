@@ -92,40 +92,21 @@ public final class GlobalSettingsBootstrap {
       globalSettings.logging.file.location = fileLoggingLocation;
     }
 
-    if ((globalSettings == null)
-        || !GlobalSettings.getReleaseSafeVersion().equals(globalSettings.version)) {
-      String userId =
-          globalSettings == null
-              ? UUID.randomUUID().toString()
-              : globalSettings.userProfileSettings.userId;
-
+    boolean shouldSaveSettings = false;
+    if (globalSettings == null) {
       globalSettings = new GlobalSettings();
-      globalSettings.userProfileSettings.userId = userId;
+      globalSettings.userProfileSettings.userId = UUID.randomUUID().toString();
       globalSettings.version = GlobalSettings.getReleaseSafeVersion();
       globalSettings.logging.file.location = fileLoggingLocation;
-
-      try {
-        GlobalSettings.saveAsJson(globalSettings);
-        FRLogger.debug(
-            "Default settings saved to '" + GlobalSettings.getConfigurationFilePath() + "'.");
-      } catch (AccessDeniedException e) {
-        FRLogger.warn(
-            "Cannot write freerouting.json to '"
-                + GlobalSettings.getConfigurationFilePath()
-                + "': "
-                + e.getReason()
-                + ". The directory and/or file may have incorrect permissions. "
-                + "Check that the process has write access. "
-                + "In Docker deployments, verify the volume mount configuration. "
-                + "Settings won't be persisted across restarts.");
-      } catch (IOException e) {
-        FRLogger.warn(
-            "Failed to save freerouting.json to '"
-                + GlobalSettings.getConfigurationFilePath()
-                + "': "
-                + e.getMessage()
-                + ". Settings won't be persisted across restarts.");
+      shouldSaveSettings = true;
+    } else if (!GlobalSettings.getReleaseSafeVersion().equals(globalSettings.version)) {
+      if (globalSettings.userProfileSettings.userId == null
+          || globalSettings.userProfileSettings.userId.isBlank()) {
+        globalSettings.userProfileSettings.userId = UUID.randomUUID().toString();
       }
+      globalSettings.version = GlobalSettings.getReleaseSafeVersion();
+      globalSettings.logging.file.location = fileLoggingLocation;
+      shouldSaveSettings = true;
     }
 
     globalSettings.applyNonRouterEnvironmentVariables();
@@ -169,6 +150,32 @@ public final class GlobalSettingsBootstrap {
 
     globalSettings.applyCommandLineArguments(args);
     GlobalSettings.setCurrent(globalSettings);
+
+    if (shouldSaveSettings
+        && !globalSettings.showHelpOption
+        && !globalSettings.featureFlags.offlineMode) {
+      try {
+        GlobalSettings.saveAsJson(globalSettings);
+        FRLogger.debug("Settings saved to '" + GlobalSettings.getConfigurationFilePath() + "'.");
+      } catch (AccessDeniedException e) {
+        FRLogger.warn(
+            "Cannot write freerouting.json to '"
+                + GlobalSettings.getConfigurationFilePath()
+                + "': "
+                + e.getReason()
+                + ". The directory and/or file may have incorrect permissions. "
+                + "Check that the process has write access. "
+                + "In Docker deployments, verify the volume mount configuration. "
+                + "Settings won't be persisted across restarts.");
+      } catch (IOException e) {
+        FRLogger.warn(
+            "Failed to save freerouting.json to '"
+                + GlobalSettings.getConfigurationFilePath()
+                + "': "
+                + e.getMessage()
+                + ". Settings won't be persisted across restarts.");
+      }
+    }
 
     return globalSettings;
   }

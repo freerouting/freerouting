@@ -28,6 +28,6 @@ class FreeroutingAnalyticsClientTest {
 
   @Test
   void testFRAnalyticsFlush() {
-    assertDoesNotThrow(() -> FRAnalytics.flush(100));
+    assertDoesNotThrow(() -> FRTelemetry.flush(100));
   }
 }

@@ -1,6 +1,6 @@
 package app.freerouting.cli;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.model.JobLifecycleStatus;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
@@ -325,7 +325,7 @@ public final class CliRunner {
         String inputBasename =
             java.nio.file.Path.of(globalSettings.initialInputFile).getFileName().toString();
 
-        FRAnalytics.recordBatchJobSummary(
+        FRTelemetry.recordBatchJobSummary(
             routingJob.id.toString(),
             sessionId.toString(),
             inputBasename,
@@ -342,7 +342,7 @@ public final class CliRunner {
             routingJob.resourceUsage.peakMemoryUsed,
             routingJob.getDetectedHost(),
             null);
-        FRAnalytics.flush(1500);
+        FRTelemetry.flush(1500);
       } catch (Throwable ex) {
         FRLogger.warn("Failed to record batch job summary: " + ex.getMessage());
       }

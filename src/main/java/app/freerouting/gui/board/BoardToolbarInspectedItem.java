@@ -1,6 +1,6 @@
 package app.freerouting.gui.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
 import app.freerouting.gui.support.GuiTextManager;
@@ -112,7 +112,7 @@ public class BoardToolbarInspectedItem extends JToolBar {
     if (actionListener != null) {
       button.addActionListener(_ -> actionListener.accept(locator));
     }
-    button.addActionListener(_ -> FRAnalytics.buttonClicked(analyticsId, button.getText()));
+    button.addActionListener(_ -> FRTelemetry.buttonClicked(analyticsId, button.getText()));
     this.add(button);
   }
 

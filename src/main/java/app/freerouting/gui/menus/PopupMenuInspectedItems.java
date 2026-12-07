@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
 import app.freerouting.gui.board.BoardFrame;
@@ -151,7 +151,7 @@ public class PopupMenuInspectedItems extends PopupMenuDisplay {
     A11y.tag(item, locator);
     A11y.describe(item, item.getToolTipText(), item.getToolTipText());
     item.addActionListener(_ -> action.run());
-    item.addActionListener(_ -> FRAnalytics.buttonClicked(analyticsId, item.getText()));
+    item.addActionListener(_ -> FRTelemetry.buttonClicked(analyticsId, item.getText()));
     this.add(item, index);
   }
 }

@@ -1134,10 +1134,6 @@ public class GlobalSettings implements Serializable {
         } else if (args[i].startsWith("-dl")) {
           CliDeprecationWarnings.warnDeprecatedFlag("-dl", "--logging.file.enabled=false");
           logging.file.enabled = false;
-        } else if (args[i].startsWith("-da")) {
-          CliDeprecationWarnings.warnDeprecatedFlag(
-              "-da", "--usage_and_diagnostic_data.disable_analytics=true");
-          usageAndDiagnosticData.disableAnalytics = true;
         } else if (args[i].startsWith("-host")) {
           if (args.length > i + 1 && !args[i + 1].startsWith("-")) {
             runtimeEnvironment.host = args[i + 1].trim();

@@ -1,6 +1,6 @@
 package app.freerouting.gui.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.windows.board.WindowMessage;
 import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
@@ -96,11 +96,11 @@ public class BoardFrameFileActions {
                   "Loading the board failed, because the selected file format is not supported.");
         }
         if (inputFormat == FileFormat.DSN) {
-          FRAnalytics.buttonClicked("fileio_loaddsn", boardFrame.routingJob.getInputFileDetails());
+          FRTelemetry.buttonClicked("fileio_loaddsn", boardFrame.routingJob.getInputFileDetails());
         } else if (inputFormat == FileFormat.KICAD_DESIGN_JSON) {
-          FRAnalytics.buttonClicked("fileio_loadjson", boardFrame.routingJob.getInputFileDetails());
+          FRTelemetry.buttonClicked("fileio_loadjson", boardFrame.routingJob.getInputFileDetails());
         } else if (inputFormat == FileFormat.FRB) {
-          FRAnalytics.buttonClicked("fileio_loadfrb", boardFrame.routingJob.getInputFileDetails());
+          FRTelemetry.buttonClicked("fileio_loadfrb", boardFrame.routingJob.getInputFileDetails());
         }
       }
     } catch (Exception e) {
@@ -130,14 +130,14 @@ public class BoardFrameFileActions {
               boardFrame.routingJob.input.getFilename(),
               boardFrame.boardPanel.boardHandling);
         }
-        FRAnalytics.fileSaved("SES", boardFrame.routingJob.getOutputFileDetails());
-        FRAnalytics.buttonClicked("fileio_saveses", boardFrame.routingJob.getOutputFileDetails());
+        FRTelemetry.fileSaved("SES", boardFrame.routingJob.getOutputFileDetails());
+        FRTelemetry.buttonClicked("fileio_saveses", boardFrame.routingJob.getOutputFileDetails());
       }
       case KICAD_SESSION_JSON -> {
         boardFrame.saveAsKiCadJson(
             boardFrame.routingJob.output.getFile(), boardFrame.routingJob.input.getFilename());
-        FRAnalytics.fileSaved("KICAD_SESSION_JSON", boardFrame.routingJob.getOutputFileDetails());
-        FRAnalytics.buttonClicked(
+        FRTelemetry.fileSaved("KICAD_SESSION_JSON", boardFrame.routingJob.getOutputFileDetails());
+        FRTelemetry.buttonClicked(
             "fileio_savekicadjson", boardFrame.routingJob.getOutputFileDetails());
       }
       case DSN -> {
@@ -145,19 +145,19 @@ public class BoardFrameFileActions {
             boardFrame.routingJob.output.getFile(),
             boardFrame.routingJob.input.getFilename(),
             false);
-        FRAnalytics.fileSaved("DSN", boardFrame.routingJob.getOutputFileDetails());
-        FRAnalytics.buttonClicked("fileio_savedsn", boardFrame.routingJob.getOutputFileDetails());
+        FRTelemetry.fileSaved("DSN", boardFrame.routingJob.getOutputFileDetails());
+        FRTelemetry.buttonClicked("fileio_savedsn", boardFrame.routingJob.getOutputFileDetails());
       }
       case FRB -> {
         boardFrame.saveAsBinary(boardFrame.routingJob.output.getFile());
-        FRAnalytics.fileSaved("FRB", boardFrame.routingJob.getOutputFileDetails());
-        FRAnalytics.buttonClicked("fileio_savefrb", boardFrame.routingJob.getOutputFileDetails());
+        FRTelemetry.fileSaved("FRB", boardFrame.routingJob.getOutputFileDetails());
+        FRTelemetry.buttonClicked("fileio_savefrb", boardFrame.routingJob.getOutputFileDetails());
       }
       case SCR -> {
         boardFrame.saveAsFusionScriptScr(
             boardFrame.routingJob.getFusionScriptFile(), boardFrame.routingJob.input.getFilename());
-        FRAnalytics.fileSaved("SCR", boardFrame.routingJob.input.getFilename());
-        FRAnalytics.buttonClicked("fileio_savescr", "");
+        FRTelemetry.fileSaved("SCR", boardFrame.routingJob.input.getFilename());
+        FRTelemetry.buttonClicked("fileio_savescr", "");
       }
       default ->
           FRLogger.warn(
