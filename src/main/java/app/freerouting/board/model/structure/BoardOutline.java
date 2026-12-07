@@ -168,8 +168,10 @@ public class BoardOutline extends Item implements Serializable {
    * The gap is 0 if a pin touches or crosses the outline. Returns {@link Double#POSITIVE_INFINITY}
    * if the board has no pins.
    *
-   * <p>Pad corners are sampled, so the result is exact for polygonal pads and conservative (never
-   * larger than the true gap) for round pads, which are represented by their bounding box.
+   * <p>A round pad is measured by its circle. Other pads are measured at their corners, which is
+   * exact for polygonal pads. The corners of a round pad's bounding box would make its gap far too
+   * small next to an oblique edge, and the default copper-to-edge clearance, capped by this gap,
+   * would then let all copper of the board come that close to the outline.
    */
   public double minimumPinGap() {
     double result = Double.POSITIVE_INFINITY;
@@ -182,13 +184,27 @@ public class BoardOutline extends Item implements Serializable {
         if (shape == null) {
           continue;
         }
-        result = Math.min(result, cornerGap(shape));
+        result = Math.min(result, shapeGap(shape));
         if (result <= 0) {
           return 0;
         }
       }
     }
     return result;
+  }
+
+  /**
+   * Returns the largest clearance, in board units, that the outline can get without any pin
+   * violating it: the smallest gap of {@link #minimumPinGap} less the half width of the outline
+   * lines, since the clearance checks measure from the edge of those lines and not from their
+   * centre. Returns {@link Double#POSITIVE_INFINITY} if the board has no pins.
+   */
+  public double maximumPinClearance() {
+    double gap = minimumPinGap();
+    if (Double.isInfinite(gap)) {
+      return gap;
+    }
+    return Math.max(0.0, gap - HALF_WIDTH);
   }
 
   /**
