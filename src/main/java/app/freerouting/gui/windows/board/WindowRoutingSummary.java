@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
 import app.freerouting.gui.board.BoardFrame;
@@ -186,7 +186,7 @@ public final class WindowRoutingSummary {
     sponsorButton.setPreferredSize(new Dimension(200, sponsorButton.getPreferredSize().height + 4));
     sponsorButton.addActionListener(
         _ -> {
-          FRAnalytics.buttonClicked("routing_summary_sponsor_button", sponsorButton.getText());
+          FRTelemetry.buttonClicked("routing_summary_sponsor_button", sponsorButton.getText());
           try {
             Desktop.getDesktop().browse(new URI("https://www.freerouting.app/donate.html"));
           } catch (Exception ex) {

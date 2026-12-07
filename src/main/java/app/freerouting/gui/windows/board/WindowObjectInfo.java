@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.actions.ItemInfoPrinter;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
@@ -321,7 +321,7 @@ public final class WindowObjectInfo extends BoardTemporarySubWindow implements I
 
     objectInfoButton.addActionListener(new InfoButtonListener(windowTitle, objects));
     objectInfoButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("objectInfoButton", objectInfoButton.getText()));
+        _ -> FRTelemetry.buttonClicked("objectInfoButton", objectInfoButton.getText()));
 
     // Add style for inserting the button  to the document.
     StyledDocument document = this.textPane.getStyledDocument();

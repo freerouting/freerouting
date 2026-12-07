@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.state.CoordinateTransform;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardSavableSubWindow;
@@ -77,7 +77,7 @@ public abstract class WindowObjectList extends BoardSavableSubWindow {
       infoComponentsShowButton.addActionListener(showListener);
       infoComponentsShowButton.addActionListener(
           _ ->
-              FRAnalytics.buttonClicked(
+              FRTelemetry.buttonClicked(
                   "infoComponentsShowButton", infoComponentsShowButton.getText()));
       northButtonPanel.add(infoComponentsShowButton);
     }
@@ -89,7 +89,7 @@ public abstract class WindowObjectList extends BoardSavableSubWindow {
       infoComponentsInstanceButton.addActionListener(instanceListener);
       infoComponentsInstanceButton.addActionListener(
           _ ->
-              FRAnalytics.buttonClicked(
+              FRTelemetry.buttonClicked(
                   "infoComponentsInstanceButton", infoComponentsInstanceButton.getText()));
       northButtonPanel.add(infoComponentsInstanceButton);
     }
@@ -103,7 +103,7 @@ public abstract class WindowObjectList extends BoardSavableSubWindow {
       infoComponentsInvertButton.addActionListener(new InvertListener());
       infoComponentsInvertButton.addActionListener(
           _ ->
-              FRAnalytics.buttonClicked(
+              FRTelemetry.buttonClicked(
                   "infoComponentsInvertButton", infoComponentsInvertButton.getText()));
       southButtonPanel.add(infoComponentsInvertButton);
     }
@@ -115,7 +115,7 @@ public abstract class WindowObjectList extends BoardSavableSubWindow {
       infoComponentsRecalculateButton.addActionListener(recalculateListener);
       infoComponentsRecalculateButton.addActionListener(
           _ ->
-              FRAnalytics.buttonClicked(
+              FRTelemetry.buttonClicked(
                   "infoComponentsRecalculateButton", infoComponentsRecalculateButton.getText()));
       southButtonPanel.add(infoComponentsRecalculateButton);
     }

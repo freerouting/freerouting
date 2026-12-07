@@ -69,7 +69,7 @@
     </nav>
 
     <h1>Privacy Policy &amp; Cookie Notice</h1>
-    <p><em>Last updated: August 31, 2026</em></p>
+    <p><em>Last updated: December 7, 2026</em></p>
 
     <div class="legal-highlight-box">
         <p>
@@ -152,6 +152,16 @@
     </p>
     <p><strong>Legal basis:</strong> Art. 6(1)(b) GDPR (Pre-contractual communication) or Art. 6(1)(f) GDPR (Legitimate interest in responding to user inquiries).</p>
 
+    <h3>E. Application, CLI &amp; API Telemetry</h3>
+    <p>
+        When you run the Freerouting desktop application or CLI, telemetry is sent to <code>https://api.freerouting.app/v1/telemetry</code> (or <code>/v1/analytics</code>) and stored in <strong>Google BigQuery</strong>:
+    </p>
+    <ul>
+        <li><strong>Basic Telemetry (Anonymous, Default: On):</strong> Collects stateless technical and aggregate routing metrics (application version, OS, Java version, execution mode, CAD host name, layer/component/net counts, pass counts, runtime, completion status, and exception class names). It does <strong>not</strong> include a persistent profile ID, email address, command-line arguments, local file paths, or project filenames. You can disable it anytime via <code>--usage_and_diagnostic_data.basic_telemetry=false</code>.</li>
+        <li><strong>Extended Telemetry (Pseudonymous, Default: Off / Opt-In):</strong> Only when you explicitly opt in (via User Settings or <code>--usage_and_diagnostic_data.extended_telemetry=true</code>), events include your persistent profile ID (UUID) and optional email address (if provided) to support multi-session diagnostics and contact preferences. <strong>Legal basis:</strong> Art. 6(1)(a) GDPR (Explicit user consent, revocable at any time).</li>
+        <li><strong>Offline Mode:</strong> Passing <code>--feature_flags.offline_mode=true</code> (or setting <code>feature_flags.offline_mode: true</code> in <code>freerouting.json</code>) disables all telemetry and version checks, ensuring zero outbound network connections.</li>
+    </ul>
+
     <h2>3. Cookies &amp; Tracking Technologies</h2>
     <p>
         Cookies are small text files stored on your device. We categorize cookies into two classes:
@@ -193,6 +203,7 @@
         <li><strong>Accounting &amp; Tax Records:</strong> Under the Estonian Accounting Act, accounting records and donation transaction receipts must be retained for <strong>7 years</strong>.</li>
         <li><strong>Server Logs:</strong> Technical log files are deleted or anonymized automatically within 30 to 90 days.</li>
         <li><strong>Analytics Data:</strong> Retained in Google Analytics according to the standard retention window (14 months) before automatic expiration.</li>
+        <li><strong>Application &amp; API Telemetry:</strong> Purged after <strong>365 days</strong> via our BigQuery retention cleanup process (<code>scripts/stats/cleanup_old_telemetry.py</code>).</li>
     </ul>
 
     <h2>5. Third-Party Service Providers (Data Processors)</h2>
@@ -201,7 +212,7 @@
     </p>
     <ul>
         <li><strong>Stripe Payments Europe Ltd.</strong> (Ireland) &amp; <strong>Stripe, Inc.</strong> (USA) &mdash; Payment facilitation. Data transfers to the USA are safeguarded under the EU-U.S. Data Privacy Framework and Standard Contractual Clauses (SCCs).</li>
-        <li><strong>Google Ireland Ltd.</strong> &amp; <strong>Google LLC</strong> &mdash; Web analytics (conditional on consent).</li>
+        <li><strong>Google Ireland Ltd.</strong> &amp; <strong>Google LLC</strong> &mdash; Web analytics (conditional on consent) and Google Cloud / BigQuery storage for application and API telemetry (EU-U.S. Data Privacy Framework and SCCs).</li>
         <li><strong>GitHub, Inc.</strong> &mdash; Code hosting, community issues, and GitHub Sponsors.</li>
     </ul>
 

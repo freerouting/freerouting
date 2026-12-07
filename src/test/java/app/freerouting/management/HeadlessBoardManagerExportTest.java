@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import app.freerouting.settings.GlobalSettings;
@@ -27,7 +27,7 @@ class HeadlessBoardManagerExportTest {
   @BeforeEach
   void setUp() throws Exception {
     GlobalSettings.setCurrent(new GlobalSettings());
-    FRAnalytics.setEnabled(false);
+    FRTelemetry.setEnabled(false);
     manager = new HeadlessBoardManager(new RoutingJob());
     manager.replaceRoutingBoard(DsnTestFixtures.loadBoard("Issue026-J2_reference.dsn"));
     manager.originalBoardChecksum = UNSAVED;

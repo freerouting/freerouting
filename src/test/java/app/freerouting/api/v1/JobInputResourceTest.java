@@ -85,14 +85,26 @@ class JobInputResourceTest {
   }
 
   @Test
-  void uploadInputRejectsMalformedJson() {
+  void uploadInputRejectsWrongFieldType() {
     Response response = resource.uploadInput(jobId, "{\"data\":{}}");
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
   }
 
   @Test
-  void uploadRulesRejectsMalformedJson() {
+  void uploadInputRejectsMalformedJson() {
+    Response response = resource.uploadInput(jobId, "{");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadRulesRejectsWrongTopLevelType() {
     Response response = resource.uploadRules(jobId, "[1,2]");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadRulesRejectsMalformedJson() {
+    Response response = resource.uploadRules(jobId, "{");
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
   }
 }
