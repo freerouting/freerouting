@@ -1,0 +1,102 @@
+(pcb "Buried-via-4layer.dsn"
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+    (host_cad "KiCad's Pcbnew")
+    (host_version "10.0.8")
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer F.Cu
+      (type signal)
+      (property
+        (index 0)
+      )
+    )
+    (layer In1.Cu
+      (type signal)
+      (property
+        (index 1)
+      )
+    )
+    (layer In2.Cu
+      (type signal)
+      (property
+        (index 2)
+      )
+    )
+    (layer B.Cu
+      (type signal)
+      (property
+        (index 3)
+      )
+    )
+    (boundary
+      (path pcb 0  0 0  20000 0  20000 -10000  0 -10000  0 0)
+    )
+    (via_keepout
+      (rect F.Cu 0 -10000 20000 0)
+    )
+    (via_keepout
+      (rect B.Cu 0 -10000 20000 0)
+    )
+    (via "Via[0-3]_600:300_um" "Via[1-2]_400:200_um")
+    (rule
+      (width 200)
+      (clearance 200)
+    )
+  )
+  (placement
+    (component "PIN_IN1"
+      (place P1 4000 -5000 front 0 (PN P1))
+    )
+    (component "PIN_IN2"
+      (place P2 16000 -5000 front 0 (PN P2))
+    )
+  )
+  (library
+    (image "PIN_IN1"
+      (pin "PadIn1" 1 0 0)
+    )
+    (image "PIN_IN2"
+      (pin "PadIn2" 1 0 0)
+    )
+    (padstack "PadIn1"
+      (shape (circle In1.Cu 1000))
+      (attach off)
+    )
+    (padstack "PadIn2"
+      (shape (circle In2.Cu 1000))
+      (attach off)
+    )
+    (padstack "Via[0-3]_600:300_um"
+      (shape (circle F.Cu 600))
+      (shape (circle In1.Cu 600))
+      (shape (circle In2.Cu 600))
+      (shape (circle B.Cu 600))
+      (attach off)
+    )
+    (padstack "Via[1-2]_400:200_um"
+      (shape (circle In1.Cu 400))
+      (shape (circle In2.Cu 400))
+      (attach off)
+    )
+  )
+  (network
+    (net "SIG1"
+      (pins P1-1 P2-1)
+    )
+    (class kicad_default "SIG1"
+      (circuit
+        (use_via "Via[0-3]_600:300_um" "Via[1-2]_400:200_um")
+      )
+      (rule
+        (width 200)
+        (clearance 200)
+      )
+    )
+  )
+  (wiring
+  )
+)

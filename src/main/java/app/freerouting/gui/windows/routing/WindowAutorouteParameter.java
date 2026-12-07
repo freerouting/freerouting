@@ -43,6 +43,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JCheckBox[] settingsAutorouterLayerActiveArr;
   private final List<JComboBox<String>> settingsAutorouterComboBoxArr;
   private final JCheckBox settingsAutorouterViasAllowed;
+  private final JLabel buriedViasAllowedLabel;
+  private final JCheckBox settingsAutorouterBuriedViasAllowed;
   private final JCheckBox settingsAutorouterFanoutButton;
   private final JCheckBox settingsAutorouterAutoroutePassButton;
   private final JCheckBox settingsAutorouterOptimizationButton;
@@ -50,6 +52,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final String vertical;
   private final JFormattedTextField viaCostField;
   private final JFormattedTextField planeViaCostField;
+  private final JLabel buriedViaCostLabel;
+  private final JFormattedTextField buriedViaCostField;
   private final JFormattedTextField startRipupCosts;
   private final JFormattedTextField maxPassesField;
   private final JLabel optimizerMaxPassesLabel;
@@ -188,6 +192,20 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     gridbag.setConstraints(settingsAutorouterViasAllowed, gridbagConstraints);
     mainPanel.add(settingsAutorouterViasAllowed);
 
+    gridbagConstraints.gridwidth = 2;
+    this.buriedViasAllowedLabel = new JLabel();
+    tm.setText(buriedViasAllowedLabel, "buried_vias_allowed");
+    buriedViasAllowedLabel.setToolTipText(tm.getText("buried_vias_allowed_tooltip"));
+    gridbag.setConstraints(buriedViasAllowedLabel, gridbagConstraints);
+    mainPanel.add(buriedViasAllowedLabel);
+
+    this.settingsAutorouterBuriedViasAllowed = new JCheckBox();
+    settingsAutorouterBuriedViasAllowed.setToolTipText(tm.getText("buried_vias_allowed_tooltip"));
+    settingsAutorouterBuriedViasAllowed.addActionListener(new BuriedViasAllowedListener());
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    gridbag.setConstraints(settingsAutorouterBuriedViasAllowed, gridbagConstraints);
+    mainPanel.add(settingsAutorouterBuriedViasAllowed);
+
     separator = new JLabel("––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––  ");
 
     gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
@@ -287,6 +305,24 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     planeViaCostField.setToolTipText(tm.getText("plane_via_costs_tooltip"));
     gridbag.setConstraints(planeViaCostField, gridbagConstraints);
     mainPanel.add(planeViaCostField);
+
+    this.buriedViaCostField = new JFormattedTextField(numberFormat);
+    this.buriedViaCostField.setHorizontalAlignment(javax.swing.JTextField.RIGHT);
+    this.buriedViaCostField.setColumns(3);
+    this.buriedViaCostField.addKeyListener(
+        new WindowAutorouteParameter.BuriedViaCostFieldKeyListener());
+    this.buriedViaCostField.addFocusListener(
+        new WindowAutorouteParameter.BuriedViaCostFieldFocusListener());
+
+    gridbagConstraints.gridwidth = 2;
+    this.buriedViaCostLabel = new JLabel();
+    tm.setText(buriedViaCostLabel, "buried_via_costs");
+    gridbag.setConstraints(buriedViaCostLabel, gridbagConstraints);
+    mainPanel.add(buriedViaCostLabel);
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    buriedViaCostField.setToolTipText(tm.getText("buried_via_costs_tooltip"));
+    gridbag.setConstraints(buriedViaCostField, gridbagConstraints);
+    mainPanel.add(buriedViaCostField);
 
     // add label and number field for the start ripup costs.
 
@@ -699,6 +735,21 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         case "viasAllowed" -> {
           if (newValue instanceof Boolean bool) {
             settingsAutorouterViasAllowed.setSelected(bool);
+            updateBuriedViaControlsState(bool);
+          }
+        }
+        case "autorouter.buriedViasAllowed" -> {
+          if (newValue instanceof Boolean bool) {
+            boolean hasFourLayers =
+                boardHandling != null
+                    && boardHandling.getRoutingBoard() != null
+                    && boardHandling.getRoutingBoard().getLayerCount() >= 4;
+            settingsAutorouterBuriedViasAllowed.setSelected(bool && hasFourLayers);
+          }
+        }
+        case "scoring.buriedViaCosts" -> {
+          if (newValue != null) {
+            buriedViaCostField.setValue(newValue);
           }
         }
         case "fanout.enabled" -> {
@@ -737,6 +788,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     final LayerStructure layerStructure = this.boardHandling.getRoutingBoard().layerStructure;
 
     this.settingsAutorouterViasAllowed.setSelected(settings.getViasAllowed());
+    updateBuriedViaControlsState(settings.getViasAllowed());
     this.settingsAutorouterFanoutButton.setSelected(settings.getRunFanout());
     this.settingsAutorouterAutoroutePassButton.setSelected(settings.getRunRouter());
     this.settingsAutorouterOptimizationButton.setSelected(settings.getRunOptimizer());
@@ -756,6 +808,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
 
     this.viaCostField.setValue(settings.getViaCosts());
     this.planeViaCostField.setValue(settings.getPlaneViaCosts());
+    this.buriedViaCostField.setValue(settings.getBuriedViaCosts());
     this.startRipupCosts.setValue(settings.getStartRipupCosts());
     this.maxPassesField.setValue(
         settings.autorouter.maxPasses == null || settings.autorouter.maxPasses == Integer.MAX_VALUE
@@ -1018,6 +1071,55 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         applyViasAllowedSelection(
             boardHandling.getCurrentRoutingJob().routerSettings,
             settingsAutorouterViasAllowed.isSelected());
+        updateBuriedViaControlsState(settingsAutorouterViasAllowed.isSelected());
+        syncSettingsToWorkspace();
+      } finally {
+        isUpdatingFromSettings = false;
+      }
+    }
+  }
+
+  private void updateBuriedViaControlsState(boolean viasAllowed) {
+    boolean hasFourLayers =
+        boardHandling != null
+            && boardHandling.getRoutingBoard() != null
+            && boardHandling.getRoutingBoard().getLayerCount() >= 4;
+    boolean enabled = viasAllowed && hasFourLayers;
+    settingsAutorouterBuriedViasAllowed.setEnabled(enabled);
+    buriedViasAllowedLabel.setEnabled(enabled);
+    buriedViaCostField.setEnabled(enabled);
+    buriedViaCostLabel.setEnabled(enabled);
+    if (!hasFourLayers) {
+      settingsAutorouterBuriedViasAllowed.setSelected(false);
+    } else if (boardHandling.getCurrentRoutingJob() != null
+        && boardHandling.getCurrentRoutingJob().routerSettings != null) {
+      settingsAutorouterBuriedViasAllowed.setSelected(
+          boardHandling.getCurrentRoutingJob().routerSettings.getBuriedViasAllowed());
+    }
+    String checkboxTooltip =
+        hasFourLayers
+            ? tm.getText("buried_vias_allowed_tooltip")
+            : tm.getText("buried_vias_layer_count_tooltip");
+    String costTooltip =
+        hasFourLayers
+            ? tm.getText("buried_via_costs_tooltip")
+            : tm.getText("buried_vias_layer_count_tooltip");
+    settingsAutorouterBuriedViasAllowed.setToolTipText(checkboxTooltip);
+    buriedViasAllowedLabel.setToolTipText(checkboxTooltip);
+    buriedViaCostField.setToolTipText(costTooltip);
+    buriedViaCostLabel.setToolTipText(costTooltip);
+  }
+
+  private class BuriedViasAllowedListener implements ActionListener {
+
+    @Override
+    public void actionPerformed(ActionEvent evt) {
+      isUpdatingFromSettings = true;
+      try {
+        boardHandling
+            .getCurrentRoutingJob()
+            .routerSettings
+            .setBuriedViasAllowed(settingsAutorouterBuriedViasAllowed.isSelected());
         syncSettingsToWorkspace();
       } finally {
         isUpdatingFromSettings = false;
@@ -1181,6 +1283,50 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         boardHandling.getCurrentRoutingJob().routerSettings.setPlaneViaCosts(inputValue);
         planeViaCostField.setValue(inputValue);
         planeViaCostInputCompleted = true;
+        syncSettingsToWorkspace();
+      }
+    }
+
+    @Override
+    public void focusGained(FocusEvent evt) {}
+  }
+
+  private boolean buriedViaCostInputCompleted = true;
+
+  private class BuriedViaCostFieldKeyListener extends KeyAdapter {
+
+    @Override
+    public void keyTyped(KeyEvent evt) {
+      if (evt.getKeyChar() == '\n') {
+        int oldValue = boardHandling.getCurrentRoutingJob().routerSettings.getBuriedViaCosts();
+        Object input = buriedViaCostField.getValue();
+        int inputValue = normalizeIntInput(input, oldValue, 1, Integer.MAX_VALUE);
+        boardHandling.getCurrentRoutingJob().routerSettings.setBuriedViaCosts(inputValue);
+        buriedViaCostField.setValue(inputValue);
+        buriedViaCostInputCompleted = true;
+        syncSettingsToWorkspace();
+      } else {
+        buriedViaCostInputCompleted = false;
+      }
+    }
+  }
+
+  private class BuriedViaCostFieldFocusListener implements FocusListener {
+
+    @Override
+    public void focusLost(FocusEvent evt) {
+      if (!buriedViaCostInputCompleted) {
+        int oldValue = boardHandling.getCurrentRoutingJob().routerSettings.getBuriedViaCosts();
+        try {
+          buriedViaCostField.commitEdit();
+        } catch (java.text.ParseException e) {
+          buriedViaCostField.setValue(oldValue);
+        }
+        Object input = buriedViaCostField.getValue();
+        int inputValue = normalizeIntInput(input, oldValue, 1, Integer.MAX_VALUE);
+        boardHandling.getCurrentRoutingJob().routerSettings.setBuriedViaCosts(inputValue);
+        buriedViaCostField.setValue(inputValue);
+        buriedViaCostInputCompleted = true;
         syncSettingsToWorkspace();
       }
     }

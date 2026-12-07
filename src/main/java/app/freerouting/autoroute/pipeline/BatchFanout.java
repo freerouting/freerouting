@@ -143,7 +143,13 @@ public final class BatchFanout {
     if (viaRule == null || viaRule.viaCount() == 0) {
       return true;
     }
-    var viaShape = viaRule.getVia(0).getPadstack().getShape(pin.firstLayer());
+    var candidates =
+        app.freerouting.autoroute.path.ViaSelectionPolicy.orderedCandidates(
+            viaRule, pin.firstLayer(), pin.firstLayer(), true, null, null, null);
+    if (candidates.isEmpty()) {
+      return true;
+    }
+    var viaShape = candidates.get(0).getPadstack().getShape(pin.firstLayer());
     if (viaShape == null) {
       return true;
     }

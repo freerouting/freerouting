@@ -39,18 +39,21 @@ public final class KiCadProject {
   private final Double minConnectionWidthUm;
   private final Double copperEdgeClearanceUm;
   private final Double holeClearanceUm;
+  private final Boolean allowBlindBuriedVias;
 
   private KiCadProject(
       String sourceName,
       Double minTrackWidthUm,
       Double minConnectionWidthUm,
       Double copperEdgeClearanceUm,
-      Double holeClearanceUm) {
+      Double holeClearanceUm,
+      Boolean allowBlindBuriedVias) {
     this.sourceName = sourceName;
     this.minTrackWidthUm = minTrackWidthUm;
     this.minConnectionWidthUm = minConnectionWidthUm;
     this.copperEdgeClearanceUm = copperEdgeClearanceUm;
     this.holeClearanceUm = holeClearanceUm;
+    this.allowBlindBuriedVias = allowBlindBuriedVias;
   }
 
   /** The file name, for messages. */
@@ -100,7 +103,15 @@ public final class KiCadProject {
    * @param minTrackWidthUm the minimum track width of the board in micrometres, or null
    */
   public static KiCadProject fromBoardSetup(String sourceName, Double minTrackWidthUm) {
-    return new KiCadProject(sourceName, minTrackWidthUm, null, null, null);
+    return new KiCadProject(sourceName, minTrackWidthUm, null, null, null, null);
+  }
+
+  /**
+   * Whether blind and buried vias are allowed in the KiCad project ({@code
+   * board.design_settings.rules.allow_blind_buried_vias}), or null if unset.
+   */
+  public Boolean allowBlindBuriedVias() {
+    return allowBlindBuriedVias;
   }
 
   /**
@@ -148,7 +159,15 @@ public final class KiCadProject {
         positiveUm(member(rules, "min_track_width")),
         positiveUm(member(rules, "min_connection")),
         nonNegativeUm(member(rules, "min_copper_edge_clearance")),
-        nonNegativeUm(member(rules, "min_hole_clearance")));
+        nonNegativeUm(member(rules, "min_hole_clearance")),
+        optionalBoolean(member(rules, "allow_blind_buried_vias")));
+  }
+
+  private static Boolean optionalBoolean(JsonElement value) {
+    if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+      return null;
+    }
+    return value.getAsBoolean();
   }
 
   /** A length in millimetres as micrometres, or null if it is not a number of at least 0. */

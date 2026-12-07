@@ -3,12 +3,14 @@ package app.freerouting.autoroute.drill;
 import app.freerouting.autoroute.AutorouteDiagnostic;
 import app.freerouting.autoroute.expansion.CompleteExpansionRoom;
 import app.freerouting.autoroute.expansion.ExpandableObject;
+import app.freerouting.autoroute.maze.AutorouteControl;
 import app.freerouting.autoroute.maze.AutorouteEngine;
 import app.freerouting.autoroute.maze.MazeSearchElement;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.searchtree.ShapeSearchTree;
+import app.freerouting.core.library.Padstack;
 import app.freerouting.datastructures.ShapeTree.TreeEntry;
 import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.geometry.planar.IntBox;
@@ -16,7 +18,9 @@ import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.PolylineArea;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.rules.Net;
+import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.LinkedList;
@@ -37,6 +41,7 @@ public class DrillPage implements ExpandableObject {
 
   private boolean attachSmdCached;
   private boolean centreOfGravityCandidateCached;
+  private AutorouteControl.ViaSpan[] cachedActiveDrillSpans;
 
   /** Creates a new instance of DrillPage. */
   public DrillPage(IntBox shape, RoutingBoard board) {
@@ -72,7 +77,12 @@ public class DrillPage implements ExpandableObject {
    * the nearest drill, chaining the pads instead of dropping each into its plane.
    */
   private void addPlanePinCandidates(
-      AutorouteEngine autorouteEngine, TileShape drillShape, Collection<Pin> planePins, Net net) {
+      AutorouteEngine autorouteEngine,
+      TileShape drillShape,
+      Collection<Pin> planePins,
+      Net net,
+      int spanFrom,
+      int spanTo) {
     if (planePins.isEmpty() || net.getNetClass() == null) {
       return;
     }
@@ -80,30 +90,64 @@ public class DrillPage implements ExpandableObject {
     if (viaRule == null || viaRule.viaCount() == 0) {
       return;
     }
-    ConvexShape viaShape = viaRule.getVia(0).getPadstack().getShape(0);
-    if (viaShape == null) {
-      return;
-    }
-    ConvexShape shrunk = drillShape.shrink(0.5 * viaShape.maxWidth());
-    if (!(shrunk instanceof TileShape inner) || inner.isEmpty()) {
-      return;
-    }
     for (Pin pin : planePins) {
+      int pinLayer = pin.firstLayer();
+      if (pinLayer < spanFrom || pinLayer > spanTo) {
+        continue;
+      }
+      ConvexShape viaShape = findViaShapeForLayer(viaRule, spanFrom, spanTo, pinLayer);
+      if (viaShape == null) {
+        continue;
+      }
+      ConvexShape shrunk = drillShape.shrink(0.5 * viaShape.maxWidth());
+      if (!(shrunk instanceof TileShape inner) || inner.isEmpty()) {
+        continue;
+      }
       Point location = inner.nearestPointApprox(pin.getCenter().toFloat()).round();
       if (!drillShape.contains(location)) {
         continue;
       }
-      ExpansionDrill drill =
-          new ExpansionDrill(drillShape, location, 0, this.board.getLayerCount() - 1);
+      ExpansionDrill drill = new ExpansionDrill(drillShape, location, spanFrom, spanTo);
       if (drill.calculateExpansionRooms(autorouteEngine)) {
         this.drills.add(drill);
       }
     }
   }
 
+  private static ConvexShape findViaShapeForLayer(
+      ViaRule viaRule, int spanFrom, int spanTo, int layer) {
+    for (int i = 0; i < viaRule.viaCount(); i++) {
+      ViaInfo viaInfo = viaRule.getVia(i);
+      if (viaInfo == null || viaInfo.getPadstack() == null) {
+        continue;
+      }
+      Padstack padstack = viaInfo.getPadstack();
+      if (padstack.fromLayer() == spanFrom && padstack.toLayer() == spanTo) {
+        ConvexShape shape = padstack.getShape(layer);
+        if (shape != null) {
+          return shape;
+        }
+      }
+    }
+    for (int i = 0; i < viaRule.viaCount(); i++) {
+      ViaInfo viaInfo = viaRule.getVia(i);
+      if (viaInfo == null || viaInfo.getPadstack() == null) {
+        continue;
+      }
+      Padstack padstack = viaInfo.getPadstack();
+      if (padstack.fromLayer() <= layer && padstack.toLayer() >= layer) {
+        ConvexShape shape = padstack.getShape(layer);
+        if (shape != null) {
+          return shape;
+        }
+      }
+    }
+    return null;
+  }
+
   /** Returns the drills on this page. If attachSmd, drilling to smd pins is allowed. */
   public Collection<ExpansionDrill> getDrills(AutorouteEngine autorouteEngine, boolean attachSmd) {
-    return getDrills(autorouteEngine, attachSmd, true);
+    return getDrills(autorouteEngine, attachSmd, true, null);
   }
 
   /**
@@ -113,107 +157,181 @@ public class DrillPage implements ExpandableObject {
    */
   public Collection<ExpansionDrill> getDrills(
       AutorouteEngine autorouteEngine, boolean attachSmd, boolean centreOfGravityCandidate) {
+    return getDrills(autorouteEngine, attachSmd, centreOfGravityCandidate, null);
+  }
+
+  /**
+   * Returns the drills on this page, bucketed by {@code ctrl.activeDrillSpans} when partial-span
+   * (buried or blind) vias are enabled, or executing the zero-overhead full-board fast path when
+   * only full-span vias are active.
+   */
+  public Collection<ExpansionDrill> getDrills(
+      AutorouteEngine autorouteEngine,
+      boolean attachSmd,
+      boolean centreOfGravityCandidate,
+      AutorouteControl ctrl) {
+    AutorouteControl.ViaSpan[] activeSpans = ctrl != null ? ctrl.activeDrillSpans : null;
     if (this.drills == null
         || autorouteEngine.getNetNumber() != this.netNumber
         || this.attachSmdCached != attachSmd
-        || this.centreOfGravityCandidateCached != centreOfGravityCandidate) {
+        || this.centreOfGravityCandidateCached != centreOfGravityCandidate
+        || !Arrays.equals(this.cachedActiveDrillSpans, activeSpans)) {
       this.netNumber = autorouteEngine.getNetNumber();
       this.attachSmdCached = attachSmd;
       this.centreOfGravityCandidateCached = centreOfGravityCandidate;
+      this.cachedActiveDrillSpans = activeSpans != null ? activeSpans.clone() : null;
       this.drills = new LinkedList<>();
+      if (activeSpans != null && activeSpans.length == 0) {
+        return this.drills;
+      }
+
+      int fullFrom = 0;
+      int fullTo = this.board.getLayerCount() - 1;
+      boolean singleFullSpanFastPath =
+          activeSpans == null
+              || (activeSpans.length == 1
+                  && activeSpans[0].fromLayer() == fullFrom
+                  && activeSpans[0].toLayer() == fullTo);
+
       ShapeSearchTree searchTree = autorouteEngine.autorouteSearchTree;
       Collection<TreeEntry> overlaps = new LinkedList<>();
       searchTree.overlappingTreeEntries(this.shape, -1, overlaps);
-      Collection<TileShape> cutoutShapes = new LinkedList<>();
-      // drills on top of existing vias are used in the ripup algorithm
-      TileShape prevObstacleShape = IntBox.EMPTY;
       Net net = this.board.rules.nets.get(this.netNumber);
       boolean planeNet = net != null && net.containsPlane();
       Collection<Pin> planePins = new LinkedList<>();
       for (TreeEntry currentEntry : overlaps) {
-        if (!(currentEntry.object instanceof Item currentItem)) {
-          continue;
-        }
         if (planeNet
-            && currentItem instanceof Pin planePin
+            && currentEntry.object instanceof Pin planePin
             && planePin.firstLayer() == planePin.lastLayer()
             && planePin.containsNet(this.netNumber)
             && !planePins.contains(planePin)) {
           planePins.add(planePin);
         }
-        if (currentItem.isDrillable(this.netNumber)) {
-          continue;
-        }
-        if (currentItem instanceof Pin pin) {
-          if (attachSmd
-              && pin.drillAllowed()
-              && pin.containsNet(this.netNumber)
-              && !pin.isPlaneEscapeObstacle()) {
-            continue;
-          }
-        }
-        TileShape currentObstacleShape =
-            currentItem.getTreeShape(searchTree, currentEntry.shapeIndexInObject);
-        if (!prevObstacleShape.contains(currentObstacleShape)) {
-          // Checked to avoid multiple cutout for example for vias with the same shape on all
-          // layers.
-          TileShape currentCutoutShape = currentObstacleShape.intersection(this.shape);
-          if (currentCutoutShape.dimension() == 2) {
-            cutoutShapes.add(currentCutoutShape);
-          }
-        }
-        prevObstacleShape = currentObstacleShape;
-      }
-      TileShape[] holes = new TileShape[cutoutShapes.size()];
-      Iterator<TileShape> it = cutoutShapes.iterator();
-      for (int i = 0; i < holes.length; i++) {
-        holes[i] = it.next();
-      }
-      PolylineArea shapeWithHoles = new PolylineArea(this.shape, holes);
-      TileShape[] drillShapes = shapeWithHoles.splitToConvex(autorouteEngine.stoppableThread);
-      if (drillShapes == null) {
-        return this.drills;
       }
 
-      // Use the center points of these drill shapes to try making a via.
-      int drillFirstLayer = 0;
-      int drillLastLayer = this.board.getLayerCount() - 1;
-      for (int i = 0; i < drillShapes.length; i++) {
-        TileShape currentDrillShape = drillShapes[i];
-        Point pinCenter = null;
-        if (attachSmd) {
-          pinCenter =
-              calcPinCenterInDrill(currentDrillShape, drillFirstLayer, autorouteEngine.board);
-          if (pinCenter == null) {
-            pinCenter =
-                calcPinCenterInDrill(currentDrillShape, drillLastLayer, autorouteEngine.board);
+      if (singleFullSpanFastPath) {
+        buildDrillsForSpan(
+            autorouteEngine,
+            searchTree,
+            overlaps,
+            planePins,
+            net,
+            attachSmd,
+            centreOfGravityCandidate,
+            fullFrom,
+            fullTo,
+            false);
+      } else {
+        for (AutorouteControl.ViaSpan span : activeSpans) {
+          if (autorouteEngine.stoppableThread != null
+              && autorouteEngine.stoppableThread.isStopRequested()) {
+            return this.drills;
           }
-        }
-        Point currentDrillLocation = pinCenter;
-        if (currentDrillLocation == null) {
-          currentDrillLocation = currentDrillShape.centreOfGravity().round();
-        }
-        ExpansionDrill newDrill =
-            new ExpansionDrill(
-                currentDrillShape, currentDrillLocation, drillFirstLayer, drillLastLayer);
-        if (newDrill.calculateExpansionRooms(autorouteEngine)) {
-          this.drills.add(newDrill);
-        }
-        addPlanePinCandidates(autorouteEngine, currentDrillShape, planePins, net);
-        if (centreOfGravityCandidate && pinCenter != null) {
-          Point centreOfGravity = currentDrillShape.centreOfGravity().round();
-          if (!centreOfGravity.equals(pinCenter)) {
-            ExpansionDrill cogDrill =
-                new ExpansionDrill(
-                    currentDrillShape, centreOfGravity, drillFirstLayer, drillLastLayer);
-            if (cogDrill.calculateExpansionRooms(autorouteEngine)) {
-              this.drills.add(cogDrill);
-            }
-          }
+          buildDrillsForSpan(
+              autorouteEngine,
+              searchTree,
+              overlaps,
+              planePins,
+              net,
+              attachSmd,
+              centreOfGravityCandidate,
+              span.fromLayer(),
+              span.toLayer(),
+              true);
         }
       }
     }
     return this.drills;
+  }
+
+  private void buildDrillsForSpan(
+      AutorouteEngine autorouteEngine,
+      ShapeSearchTree searchTree,
+      Collection<TreeEntry> overlaps,
+      Collection<Pin> planePins,
+      Net net,
+      boolean attachSmd,
+      boolean centreOfGravityCandidate,
+      int spanFrom,
+      int spanTo,
+      boolean filterBySpan) {
+    Collection<TileShape> cutoutShapes = new LinkedList<>();
+    // drills on top of existing vias are used in the ripup algorithm
+    TileShape prevObstacleShape = IntBox.EMPTY;
+    for (TreeEntry currentEntry : overlaps) {
+      if (!(currentEntry.object instanceof Item currentItem)) {
+        continue;
+      }
+      if (filterBySpan) {
+        int entryLayer = currentItem.shapeLayer(currentEntry.shapeIndexInObject);
+        if (entryLayer < spanFrom || entryLayer > spanTo) {
+          continue;
+        }
+      }
+      if (currentItem.isDrillable(this.netNumber)) {
+        continue;
+      }
+      if (currentItem instanceof Pin pin) {
+        if (attachSmd
+            && pin.drillAllowed()
+            && pin.containsNet(this.netNumber)
+            && !pin.isPlaneEscapeObstacle()) {
+          continue;
+        }
+      }
+      TileShape currentObstacleShape =
+          currentItem.getTreeShape(searchTree, currentEntry.shapeIndexInObject);
+      if (!prevObstacleShape.contains(currentObstacleShape)) {
+        // Checked to avoid multiple cutout for example for vias with the same shape on all
+        // layers.
+        TileShape currentCutoutShape = currentObstacleShape.intersection(this.shape);
+        if (currentCutoutShape.dimension() == 2) {
+          cutoutShapes.add(currentCutoutShape);
+        }
+      }
+      prevObstacleShape = currentObstacleShape;
+    }
+    TileShape[] holes = new TileShape[cutoutShapes.size()];
+    Iterator<TileShape> it = cutoutShapes.iterator();
+    for (int i = 0; i < holes.length; i++) {
+      holes[i] = it.next();
+    }
+    PolylineArea shapeWithHoles = new PolylineArea(this.shape, holes);
+    TileShape[] drillShapes = shapeWithHoles.splitToConvex(autorouteEngine.stoppableThread);
+    if (drillShapes == null) {
+      return;
+    }
+
+    // Use the center points of these drill shapes to try making a via.
+    for (TileShape currentDrillShape : drillShapes) {
+      Point pinCenter = null;
+      if (attachSmd) {
+        pinCenter = calcPinCenterInDrill(currentDrillShape, spanFrom, autorouteEngine.board);
+        if (pinCenter == null) {
+          pinCenter = calcPinCenterInDrill(currentDrillShape, spanTo, autorouteEngine.board);
+        }
+      }
+      Point currentDrillLocation = pinCenter;
+      if (currentDrillLocation == null) {
+        currentDrillLocation = currentDrillShape.centreOfGravity().round();
+      }
+      ExpansionDrill newDrill =
+          new ExpansionDrill(currentDrillShape, currentDrillLocation, spanFrom, spanTo);
+      if (newDrill.calculateExpansionRooms(autorouteEngine)) {
+        this.drills.add(newDrill);
+      }
+      addPlanePinCandidates(autorouteEngine, currentDrillShape, planePins, net, spanFrom, spanTo);
+      if (centreOfGravityCandidate && pinCenter != null) {
+        Point centreOfGravity = currentDrillShape.centreOfGravity().round();
+        if (!centreOfGravity.equals(pinCenter)) {
+          ExpansionDrill cogDrill =
+              new ExpansionDrill(currentDrillShape, centreOfGravity, spanFrom, spanTo);
+          if (cogDrill.calculateExpansionRooms(autorouteEngine)) {
+            this.drills.add(cogDrill);
+          }
+        }
+      }
+    }
   }
 
   @Override

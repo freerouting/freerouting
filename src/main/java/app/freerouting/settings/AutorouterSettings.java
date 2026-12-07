@@ -197,6 +197,21 @@ public class AutorouterSettings implements Serializable, Cloneable {
   @Schema(description = "Pre-place straight exit stubs for fine-pitch pins with exact clearance")
   public Boolean exitStubs;
 
+  /** Whether buried vias (spanning only inner layers) may be placed during routing. */
+  @SerializedName("buried_vias_allowed")
+  @Schema(description = "Whether buried vias spanning only inner layers may be placed")
+  public Boolean buriedViasAllowed;
+
+  /**
+   * Whether standard inner-signal-layer buried via padstacks should be synthesized automatically on
+   * 4+ layer boards that define no buried vias.
+   */
+  @SerializedName("auto_generate_buried_vias")
+  @Schema(
+      description =
+          "Synthesize default inner-signal buried vias on 4+ layer boards if none are defined")
+  public Boolean autoGenerateBuriedVias;
+
   @Override
   public AutorouterSettings clone() {
     try {

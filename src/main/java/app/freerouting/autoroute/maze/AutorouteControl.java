@@ -12,12 +12,14 @@ import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaKind;
 import app.freerouting.rules.ViaRule;
 import app.freerouting.settings.RouterSettings;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** Structure for controlling the autoroute algorithm. */
 public class AutorouteControl {
@@ -61,6 +63,21 @@ public class AutorouteControl {
 
   /** True, if layer change by inserting of vias is allowed. */
   public boolean viasAllowed;
+
+  /** True, if buried vias (spanning only inner layers) may be placed during routing. */
+  public final boolean buriedViasAllowed;
+
+  /** Deduplicated active drill spans for the current net's enabled via masks. */
+  public ViaSpan[] activeDrillSpans = new ViaSpan[0];
+
+  /** True on layer {@code l} when at least one enabled via mask covers {@code l}. */
+  public final boolean[] layerReachableByAnyVia;
+
+  /** Cached per-layer plane membership for the active net. */
+  public boolean[] activeNetPlaneLayers;
+
+  /** Cached SMD cost factor for the active net. */
+  public double activeSmdCostFactor = 1.0;
 
   /** True, if vias may drill to the pad of SMD pins. */
   public boolean attachSmdAllowed;
@@ -194,17 +211,20 @@ public class AutorouteControl {
     compensatedTraceHalfWidth = new int[layerCount];
     traceClearanceOffset = new int[layerCount];
     layerActive = new boolean[layerCount];
-    viasAllowed = settings.getViasAllowed();
+    layerReachableByAnyVia = new boolean[layerCount];
+    activeNetPlaneLayers = new boolean[layerCount];
+    viasAllowed = settings == null || settings.getViasAllowed();
+    buriedViasAllowed = (settings == null || settings.getBuriedViasAllowed()) && layerCount >= 4;
     viaRadii = new double[layerCount];
     addViaCosts = new ViaCost[layerCount];
     this.bendCosts = new double[layerCount];
     for (int i = 0; i < layerCount; i++) {
-      this.bendCosts[i] = settings.getBendCost(i);
+      this.bendCosts[i] = settings != null ? settings.getBendCost(i) : 0.0;
     }
 
     for (int i = 0; i < layerCount; i++) {
       addViaCosts[i] = new ViaCost(layerCount);
-      boolean activeSetting = settings.getLayerActive(i);
+      boolean activeSetting = settings == null || settings.getLayerActive(i);
       if (!board.layerStructure.layers[i].isSignal && activeSetting) {
         FRLogger.warn(
             "Layer '"
@@ -221,7 +241,7 @@ public class AutorouteControl {
     fanoutStartPinCenter = null;
     fanoutStartPinLayer = -1;
     removeUnconnectedVias = true;
-    withNeckdown = settings.getAutomaticNeckdown();
+    withNeckdown = settings != null && settings.getAutomaticNeckdown();
     tidyRegionWidth = Integer.MAX_VALUE;
     pullTightAccuracy = 500;
     maxShoveTraceRecursionDepth = 20;
@@ -247,6 +267,80 @@ public class AutorouteControl {
    * flag, or with {@code viaInPad} / {@code viaTouchingPad} the forced {@code attachSmdAllowed} as
    * well.
    */
+  /** Returns true if {@code mask} is enabled under current via/buried-via policies. */
+  public boolean isViaMaskEnabled(ViaMask mask) {
+    if (mask == null || !this.viasAllowed) {
+      return false;
+    }
+    if (mask.fromLayer < 0 || mask.toLayer >= this.layerCount) {
+      return false;
+    }
+    return mask.kind != ViaKind.BURIED || this.buriedViasAllowed;
+  }
+
+  /** Returns true if {@code padstack} is allowed under current buried-via policies. */
+  public boolean isViaPadstackAllowed(Padstack padstack) {
+    if (padstack == null) {
+      return false;
+    }
+    return ViaKind.classify(padstack) != ViaKind.BURIED || this.buriedViasAllowed;
+  }
+
+  /**
+   * Returns the smallest non-zero radius among enabled {@link ViaMask}s matching {@code [fromLayer,
+   * toLayer]} on {@code layer}, falling back to {@code viaRadii[layer]}.
+   */
+  public double minRadiusOnLayerForSpan(int fromLayer, int toLayer, int layer) {
+    if (this.viaInfos == null || layer < 0 || layer >= this.layerCount) {
+      return 0.0;
+    }
+    double best = Double.MAX_VALUE;
+    for (ViaMask mask : this.viaInfos) {
+      if (isViaMaskEnabled(mask)
+          && mask.fromLayer == fromLayer
+          && mask.toLayer == toLayer
+          && layer >= mask.fromLayer
+          && layer <= mask.toLayer) {
+        double r = mask.layerRadii[layer];
+        if (r > 0.0 && r < best) {
+          best = r;
+        }
+      }
+    }
+    return best < Double.MAX_VALUE
+        ? Math.max(best, this.traceHalfWidth[layer])
+        : this.viaRadii[layer];
+  }
+
+  /** Computes the non-negative surcharge above {@link #minNormalViaCost} for {@code mask}. */
+  public int maskSurcharge(ViaMask mask, int fromLayer, int toLayer) {
+    boolean touchesPlane =
+        activeNetPlaneLayers != null
+            && (activeNetPlaneLayers[fromLayer] || activeNetPlaneLayers[toLayer]);
+    int unitCost = touchesPlane ? mask.planeCost : mask.normalCost;
+    double totalCost = unitCost * Math.max(maskBaseRadius(mask), 1.0) * activeSmdCostFactor;
+    return Math.max(0, (int) Math.round(totalCost - minNormalViaCost));
+  }
+
+  /** Returns the routing cost for {@code viaInfo} between {@code fromLayer} and {@code toLayer}. */
+  public int viaCostForInfo(ViaInfo viaInfo, int fromLayer, int toLayer) {
+    if (viaInfo == null || viaInfos == null) {
+      return Integer.MAX_VALUE;
+    }
+    boolean touchesPlane =
+        activeNetPlaneLayers != null
+            && (activeNetPlaneLayers[fromLayer] || activeNetPlaneLayers[toLayer]);
+    for (ViaMask mask : viaInfos) {
+      if (viaRule != null && viaRule.getVia(mask.viaRuleIndex) == viaInfo) {
+        return touchesPlane ? mask.planeCost : mask.normalCost;
+      }
+    }
+    return viaInfo.getPadstack() != null
+            && ViaKind.classify(viaInfo.getPadstack()) == ViaKind.BURIED
+        ? (settings != null ? settings.getBuriedViaCosts() : 75)
+        : (settings != null ? settings.getViaCosts() : 50);
+  }
+
   public boolean viaAttachAllowed(ViaInfo viaInfo) {
     return viaInfo.attachSmdAllowed() || ((viaInPad || viaTouchingPad) && this.attachSmdAllowed);
   }
@@ -357,27 +451,70 @@ public class AutorouteControl {
     } else {
       this.viaClearanceClass = 1;
     }
+    Arrays.fill(this.viaRadii, 0.0);
+    this.maxViaRadius = 0.0;
+    Arrays.fill(this.layerReachableByAnyVia, false);
+
+    int settingsViaCosts = settings != null ? settings.getViaCosts() : viaCosts;
+    int settingsPlaneCosts = settings != null ? settings.getPlaneViaCosts() : viaCosts;
+    int settingsBuriedCosts = settings != null ? settings.getBuriedViaCosts() : viaCosts;
+    int signalCost = viaCosts;
+    int planeCost = settingsPlaneCosts;
+    int buriedSignalCost = settingsBuriedCosts;
+    if (settings != null && viaCosts != settingsViaCosts && settingsViaCosts > 0) {
+      if (viaCosts <= 0) {
+        buriedSignalCost = Math.max(0, viaCosts);
+      } else {
+        double scale = (double) viaCosts / settingsViaCosts;
+        buriedSignalCost = Math.max(1, (int) Math.round(settingsBuriedCosts * scale));
+      }
+    }
+    int buriedPlaneCost =
+        Math.max(planeCost, buriedSignalCost - Math.max(0, signalCost - planeCost));
+
     this.viaInfos = new ViaMask[viaRule.viaCount()];
     this.attachSmdAllowed = false;
     for (int i = 0; i < viaRule.viaCount(); i++) {
       ViaInfo currentVia = viaRule.getVia(i);
-      if (currentVia.attachSmdAllowed()) {
-        this.attachSmdAllowed = true;
-      }
       Padstack currentViaPadstack = currentVia.getPadstack();
       int fromLayer = currentViaPadstack.fromLayer();
       int toLayer = currentViaPadstack.toLayer();
+      ViaKind kind = ViaKind.classify(fromLayer, toLayer, this.layerCount);
+      boolean enabled =
+          this.viasAllowed
+              && fromLayer >= 0
+              && toLayer < this.layerCount
+              && (kind != ViaKind.BURIED || this.buriedViasAllowed);
+      if (enabled && currentVia.attachSmdAllowed()) {
+        this.attachSmdAllowed = true;
+      }
+      double[] layerRadii = new double[this.layerCount];
+      double maskMaxRadius = 0.0;
       for (int j = fromLayer; j <= toLayer; j++) {
         ConvexShape currentShape = currentViaPadstack.getShape(j);
-        double currentRadius;
-        if (currentShape != null) {
-          currentRadius = 0.5 * currentShape.maxWidth();
-        } else {
-          currentRadius = 0;
+        double currentRadius = currentShape != null ? 0.5 * currentShape.maxWidth() : 0.0;
+        if (j >= 0 && j < this.layerCount) {
+          layerRadii[j] = currentRadius;
+          maskMaxRadius = Math.max(maskMaxRadius, currentRadius);
+          if (enabled) {
+            this.viaRadii[j] = Math.max(this.viaRadii[j], currentRadius);
+            this.layerReachableByAnyVia[j] = true;
+          }
         }
-        this.viaRadii[j] = Math.max(this.viaRadii[j], currentRadius);
       }
-      viaInfos[i] = new ViaMask(fromLayer, toLayer, currentVia.attachSmdAllowed());
+      int maskNormalCost = kind == ViaKind.BURIED ? buriedSignalCost : signalCost;
+      int maskPlaneCost = kind == ViaKind.BURIED ? buriedPlaneCost : planeCost;
+      viaInfos[i] =
+          new ViaMask(
+              i,
+              fromLayer,
+              toLayer,
+              currentVia.attachSmdAllowed(),
+              kind,
+              maskMaxRadius,
+              layerRadii,
+              maskNormalCost,
+              maskPlaneCost);
     }
 
     boolean pureSmdNet = isPureSmdNet(board, netNumber);
@@ -389,7 +526,7 @@ public class AutorouteControl {
       // for same-net fanout/escape; cross-net DRC remains governed by the padstack's attach flag.
       this.attachSmdAllowed = true;
       for (int i = 0; i < this.viaInfos.length; i++) {
-        this.viaInfos[i] = new ViaMask(this.viaInfos[i].fromLayer, this.viaInfos[i].toLayer, true);
+        this.viaInfos[i] = this.viaInfos[i].withAttachSmdAllowed(true);
       }
     }
 
@@ -397,41 +534,76 @@ public class AutorouteControl {
       this.viaRadii[j] = Math.max(this.viaRadii[j], traceHalfWidth[j]);
       this.maxViaRadius = Math.max(this.maxViaRadius, this.viaRadii[j]);
     }
-    double viaCostFactor = this.maxViaRadius;
-    viaCostFactor = Math.max(viaCostFactor, 1);
+
+    TreeSet<ViaSpan> spanSet = new TreeSet<>();
+    for (ViaMask mask : this.viaInfos) {
+      if (isViaMaskEnabled(mask)) {
+        spanSet.add(new ViaSpan(mask.fromLayer, mask.toLayer));
+      }
+    }
+    this.activeDrillSpans = spanSet.toArray(new ViaSpan[0]);
+
+    double smdFactor = 1.0;
     if (pureSmdNet) {
       // Pure SMD boards need a much cheaper via escape to avoid exhausting the local pad channel
       // before the search commits to a layer change.
-      double factor =
+      smdFactor =
           this.settings != null
                   && this.settings.autorouter != null
                   && this.settings.autorouter.smdNetViaCostFactor != null
               ? this.settings.autorouter.smdNetViaCostFactor
               : 0.1;
-      viaCostFactor *= factor;
     }
-    minNormalViaCost = viaCosts * viaCostFactor;
-    minCheapViaCost = 0.8 * minNormalViaCost;
-    applySignalLayerViaSurcharge(board, viaCosts, netNumber, viaCostFactor);
-  }
+    this.activeSmdCostFactor = smdFactor;
 
-  /**
-   * Distinguishes the two kinds of vias of a plane net. A via that drops from a signal layer into a
-   * plane of the net costs {@code settings.getPlaneViaCosts()}, while a via between two signal
-   * layers costs {@code settings.getViaCosts()}. The base via cost is set to the cheaper of the two
-   * so that the destination distance stays an admissible lower bound, and the difference is charged
-   * through {@link #addViaCosts} on the more expensive layer pairs.
-   */
-  private void applySignalLayerViaSurcharge(
-      RoutingBoard board, int viaCosts, int netNumber, double viaCostFactor) {
-    for (int i = 0; i < layerCount; i++) {
-      Arrays.fill(addViaCosts[i].toLayer, 0);
+    this.activeNetPlaneLayers = detectPlaneLayers(board, netNumber);
+    boolean anyPlane = false;
+    for (boolean isPlane : this.activeNetPlaneLayers) {
+      if (isPlane) {
+        anyPlane = true;
+        break;
+      }
     }
-    if (settings == null || netNumber <= 0) {
+
+    double minMaskCost = Double.MAX_VALUE;
+    for (ViaMask mask : this.viaInfos) {
+      if (!isViaMaskEnabled(mask)) {
+        continue;
+      }
+      double maskFactor = Math.max(maskBaseRadius(mask), 1.0) * smdFactor;
+      int cheapestUnitCost = anyPlane ? Math.min(mask.normalCost, mask.planeCost) : mask.normalCost;
+      minMaskCost = Math.min(minMaskCost, cheapestUnitCost * maskFactor);
+    }
+
+    if (minMaskCost == Double.MAX_VALUE) {
+      minNormalViaCost = 0.0;
+      minCheapViaCost = 0.0;
+      for (int i = 0; i < layerCount; i++) {
+        Arrays.fill(addViaCosts[i].toLayer, 0);
+      }
       return;
     }
+
+    minNormalViaCost = minMaskCost;
+    minCheapViaCost = 0.8 * minNormalViaCost;
+    applySignalLayerViaSurcharge(this.activeNetPlaneLayers, anyPlane, smdFactor);
+  }
+
+  private double maskBaseRadius(ViaMask mask) {
+    double radius = mask.maxRadius;
+    for (int j = mask.fromLayer; j <= mask.toLayer; j++) {
+      if (j >= 0 && j < this.layerCount) {
+        radius = Math.max(radius, this.traceHalfWidth[j]);
+      }
+    }
+    return radius;
+  }
+
+  private boolean[] detectPlaneLayers(RoutingBoard board, int netNumber) {
     boolean[] planeLayer = new boolean[layerCount];
-    boolean anyPlane = false;
+    if (settings == null || netNumber <= 0) {
+      return planeLayer;
+    }
     for (ConductionArea area : board.getConductionAreas()) {
       int layer = area.getLayer();
       if (layer >= 0
@@ -439,31 +611,50 @@ public class AutorouteControl {
           && !board.layerStructure.layers[layer].isSignal
           && area.containsNet(netNumber)) {
         planeLayer[layer] = true;
-        anyPlane = true;
       }
     }
-    if (!anyPlane) {
-      return;
+    return planeLayer;
+  }
+
+  /**
+   * Populates {@link #addViaCosts} with non-negative surcharges above {@link #minNormalViaCost} so
+   * destination distance remains strictly admissible across mixed via types and plane layers.
+   */
+  private void applySignalLayerViaSurcharge(
+      boolean[] planeLayer, boolean anyPlane, double smdFactor) {
+    for (int i = 0; i < layerCount; i++) {
+      Arrays.fill(addViaCosts[i].toLayer, 0);
     }
-    Net net =
-        board.rules != null && board.rules.nets != null ? board.rules.nets.get(netNumber) : null;
-    boolean routedFirst = net != null && net.isRoutedFirst();
-    int signalCost = routedFirst ? settings.getPriorityViaCosts() : settings.getViaCosts();
-    int planeCost = settings.getPlaneViaCosts();
-    int baseCost = Math.min(signalCost, planeCost);
-    minNormalViaCost = baseCost * viaCostFactor;
-    minCheapViaCost = 0.8 * minNormalViaCost;
-
-    int signalSurcharge = (int) Math.round((signalCost - baseCost) * viaCostFactor);
-    int planeSurcharge = (int) Math.round((planeCost - baseCost) * viaCostFactor);
-
     for (int i = 0; i < layerCount; i++) {
       for (int j = 0; j < layerCount; j++) {
-        if (i != j) {
-          boolean touchesPlane = planeLayer[i] || planeLayer[j];
-          addViaCosts[i].toLayer[j] = touchesPlane ? planeSurcharge : signalSurcharge;
+        if (i == j) {
+          continue;
+        }
+        int low = Math.min(i, j);
+        int high = Math.max(i, j);
+        boolean touchesPlane = anyPlane && (planeLayer[i] || planeLayer[j]);
+        double bestPairCost = Double.MAX_VALUE;
+        for (ViaMask mask : this.viaInfos) {
+          if (isViaMaskEnabled(mask) && mask.fromLayer <= low && mask.toLayer >= high) {
+            double factor = Math.max(maskBaseRadius(mask), 1.0) * smdFactor;
+            int unitCost = touchesPlane ? mask.planeCost : mask.normalCost;
+            bestPairCost = Math.min(bestPairCost, unitCost * factor);
+          }
+        }
+        if (bestPairCost < Double.MAX_VALUE) {
+          addViaCosts[i].toLayer[j] =
+              Math.max(0, (int) Math.round(bestPairCost - minNormalViaCost));
         }
       }
+    }
+  }
+
+  /** Layer span {@code [fromLayer, toLayer]} sorted deterministically. */
+  public record ViaSpan(int fromLayer, int toLayer) implements Comparable<ViaSpan> {
+    @Override
+    public int compareTo(ViaSpan other) {
+      int cmp = Integer.compare(this.fromLayer, other.fromLayer);
+      return cmp != 0 ? cmp : Integer.compare(this.toLayer, other.toLayer);
     }
   }
 
@@ -482,14 +673,48 @@ public class AutorouteControl {
 
   static class ViaMask {
 
+    final int viaRuleIndex;
     final int fromLayer;
     final int toLayer;
     final boolean attachSmdAllowed;
+    final ViaKind kind;
+    final double maxRadius;
+    final double[] layerRadii;
+    final int normalCost;
+    final int planeCost;
 
-    ViaMask(int fromLayer, int toLayer, boolean attachSmdAllowed) {
+    ViaMask(
+        int viaRuleIndex,
+        int fromLayer,
+        int toLayer,
+        boolean attachSmdAllowed,
+        ViaKind kind,
+        double maxRadius,
+        double[] layerRadii,
+        int normalCost,
+        int planeCost) {
+      this.viaRuleIndex = viaRuleIndex;
       this.fromLayer = fromLayer;
       this.toLayer = toLayer;
       this.attachSmdAllowed = attachSmdAllowed;
+      this.kind = kind;
+      this.maxRadius = maxRadius;
+      this.layerRadii = layerRadii;
+      this.normalCost = normalCost;
+      this.planeCost = planeCost;
+    }
+
+    ViaMask withAttachSmdAllowed(boolean attach) {
+      return new ViaMask(
+          this.viaRuleIndex,
+          this.fromLayer,
+          this.toLayer,
+          attach,
+          this.kind,
+          this.maxRadius,
+          this.layerRadii,
+          this.normalCost,
+          this.planeCost);
     }
   }
 

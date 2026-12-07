@@ -23,6 +23,7 @@ import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.Net;
+import app.freerouting.rules.ViaKind;
 import app.freerouting.settings.OptimizerScoreSettings;
 import app.freerouting.settings.RouterScoreSettings;
 import app.freerouting.settings.RouterSettings;
@@ -113,6 +114,15 @@ public class BoardStatistics implements Serializable {
     this(board, null, true);
   }
 
+  public BoardStatistics(BasicBoard board, boolean buriedViasAllowed) {
+    this(
+        board,
+        board != null && board.communication != null ? board.communication.unit : Unit.MIL,
+        true,
+        true,
+        buriedViasAllowed);
+  }
+
   /**
    * Creates a new BoardFileStatistics object from a RoutingBoard object and defines the preferred
    * unit for the statistics.
@@ -137,6 +147,15 @@ public class BoardStatistics implements Serializable {
    */
   public BoardStatistics(
       BasicBoard board, Unit unit, boolean includeClearanceViolations, boolean includeConnections) {
+    this(board, unit, includeClearanceViolations, includeConnections, true);
+  }
+
+  public BoardStatistics(
+      BasicBoard board,
+      Unit unit,
+      boolean includeClearanceViolations,
+      boolean includeConnections,
+      boolean buriedViasAllowed) {
     if (board != null && includeClearanceViolations) {
       board.awaitPostLoad();
     }
@@ -246,7 +265,7 @@ public class BoardStatistics implements Serializable {
     // D is the scoring size scale, not an ETA. It equals C so via/bend/DRC
     // penalties stay comparable across small and large boards.
     this.difficulty.difficultyD = (float) this.difficulty.complexityC;
-    this.bounds = BoardStatisticsBoundsCalculator.calculate(board);
+    this.bounds = BoardStatisticsBoundsCalculator.calculate(board, buriedViasAllowed);
     this.traces.totalLengthMm = (float) (this.traces.totalLength * boardUnitToMmFactor);
     if (this.traces.totalCount > 0) {
       this.traces.averageLength = this.traces.totalLength / this.traces.totalCount;
@@ -373,12 +392,10 @@ public class BoardStatistics implements Serializable {
     this.vias.blindCount = 0;
     this.vias.buriedCount = 0;
     for (Via via : board.getVias()) {
-      if ((via.firstLayer() == 0) && (via.lastLayer() == this.layers.totalCount - 1)) {
-        this.vias.throughHoleCount++;
-      } else if ((via.firstLayer() == 0) || (via.lastLayer() == this.layers.totalCount - 1)) {
-        this.vias.blindCount++;
-      } else {
-        this.vias.buriedCount++;
+      switch (ViaKind.classify(via.firstLayer(), via.lastLayer(), this.layers.totalCount)) {
+        case THROUGH_HOLE -> this.vias.throughHoleCount++;
+        case BLIND -> this.vias.blindCount++;
+        case BURIED -> this.vias.buriedCount++;
       }
     }
 
@@ -782,10 +799,16 @@ public class BoardStatistics implements Serializable {
     // and would make the score collapse to 0 for high-resolution KiCad exports.
     float traceLengthForCost =
         this.traces.totalLengthMm != null ? this.traces.totalLengthMm : this.traces.totalLength;
+    int buriedCount = this.vias.buriedCount != null ? this.vias.buriedCount : 0;
+    float buriedViaDifferential =
+        (scoringSettings.buriedViaCosts != null && buriedCount > 0)
+            ? buriedCount * (scoringSettings.buriedViaCosts - scoringSettings.viaCosts)
+            : 0f;
     float costs =
         (float)
             (traceLengthForCost * scoringSettings.defaultPreferredDirectionTraceCost
-                + this.vias.totalCount * scoringSettings.viaCosts);
+                + this.vias.totalCount * scoringSettings.viaCosts
+                + buriedViaDifferential);
 
     return maximumScore - penalties - costs;
   }

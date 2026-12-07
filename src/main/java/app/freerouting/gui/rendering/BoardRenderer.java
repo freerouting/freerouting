@@ -401,7 +401,11 @@ public final class BoardRenderer {
       }
     }
 
-    if (isLastPhysicalLayer) {
+    boolean isBuriedVia =
+        drillItem instanceof Via via
+            && app.freerouting.rules.ViaKind.classify(fromLayer, toLayer, via.board.getLayerCount())
+                == app.freerouting.rules.ViaKind.BURIED;
+    if (isLastPhysicalLayer || isBuriedVia) {
       Padstack padstack = drillItem.getPadstack();
       if (padstack != null && padstack.getDrillRadius() > 0) {
         java.awt.Color drillColor = graphicsContext.otherColorTable.getDrillHoleColor();

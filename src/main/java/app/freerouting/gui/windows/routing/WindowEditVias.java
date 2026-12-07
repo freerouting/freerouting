@@ -137,7 +137,8 @@ public class WindowEditVias extends BoardSavableSubWindow {
     NAME,
     PADSTACK,
     CLEARANCE_CLASS,
-    ATTACH_SMD
+    ATTACH_SMD,
+    SPAN
   }
 
   private class AddViaListener implements ActionListener {
@@ -234,7 +235,22 @@ public class WindowEditVias extends BoardSavableSubWindow {
         this.data[i][ColumnName.CLEARANCE_CLASS.ordinal()] =
             boardRules.clearanceMatrix.getName(currentVia.getClearanceClassIndex());
         this.data[i][ColumnName.ATTACH_SMD.ordinal()] = currentVia.attachSmdAllowed();
+        this.data[i][ColumnName.SPAN.ordinal()] = formatViaSpan(currentVia.getPadstack());
       }
+    }
+
+    private static String formatViaSpan(Padstack padstack) {
+      if (padstack == null) {
+        return "";
+      }
+      app.freerouting.rules.ViaKind kind = app.freerouting.rules.ViaKind.classify(padstack);
+      String kindLabel =
+          switch (kind) {
+            case THROUGH_HOLE -> "Through";
+            case BLIND -> "Blind";
+            case BURIED -> "Buried";
+          };
+      return "L" + padstack.fromLayer() + "-L" + padstack.toLayer() + " (" + kindLabel + ")";
     }
 
     @Override
@@ -316,7 +332,7 @@ public class WindowEditVias extends BoardSavableSubWindow {
 
     @Override
     public boolean isCellEditable(int row, int col) {
-      return true;
+      return col != ColumnName.SPAN.ordinal();
     }
 
     @Override

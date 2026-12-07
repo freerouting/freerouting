@@ -285,7 +285,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
     useIncreasedRipupCosts = true;
 
     // Capture initial board state for baseline and session summary
-    BoardStatistics initialStats = board.getStatistics();
+    BoardStatistics initialStats = board.getStatistics(job.routerSettings);
     float initialRouterScore = initialStats.getRouterScore(job.routerSettings);
     float initialOptimizerScore = initialStats.getOptimizerRank(job.routerSettings);
     RoutingResultManifest.PhaseDetail phase = job.resultPhaseMetrics.optimizer;
@@ -304,7 +304,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
       float bypassAllocStart = AutorouteRuntimeMetrics.currentThreadAllocatedMb();
       // The guards look at vias and trace length; the steps of a bundle cost neither.
       if (slideSteps()) {
-        initialStats = board.getStatistics();
+        initialStats = board.getStatistics(job.routerSettings);
       }
       float bypassCpuEnd = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
       float bypassAllocEnd = AutorouteRuntimeMetrics.currentThreadAllocatedMb();
@@ -414,7 +414,8 @@ public final class BatchOptimizer extends NamedAlgorithm {
       }
       ++currentPass;
 
-      float scoreBeforePass = board.getStatistics().getOptimizerRank(job.routerSettings);
+      float scoreBeforePass =
+          board.getStatistics(job.routerSettings).getOptimizerRank(job.routerSettings);
 
       String currentBoardHash = this.board.getHash();
       this.fireTaskStateChangedEvent(
@@ -428,7 +429,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
         break;
       }
 
-      BoardStatistics passStats = board.getStatistics();
+      BoardStatistics passStats = board.getStatistics(job.routerSettings);
       float scoreAfterPass = passStats.getOptimizerRank(job.routerSettings);
       String rejectionReason =
           optimizerCandidateRejectionReason(

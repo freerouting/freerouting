@@ -930,6 +930,38 @@ public class RouterSettings implements Serializable, Cloneable {
     return viasAllowed != null ? viasAllowed : true;
   }
 
+  /** Returns whether buried vias (spanning only inner layers) may be placed. */
+  public boolean getBuriedViasAllowed() {
+    return autorouter != null && autorouter.buriedViasAllowed != null
+        ? autorouter.buriedViasAllowed
+        : true;
+  }
+
+  /** Sets whether buried vias (spanning only inner layers) may be placed. */
+  public void setBuriedViasAllowed(Boolean value) {
+    Boolean oldValue = autorouter != null ? autorouter.buriedViasAllowed : null;
+    autorouter().buriedViasAllowed = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autorouter.buriedViasAllowed", oldValue, value);
+    }
+  }
+
+  /** Returns whether default inner-signal buried vias should be synthesized automatically. */
+  public boolean getAutoGenerateBuriedVias() {
+    return autorouter != null && autorouter.autoGenerateBuriedVias != null
+        ? autorouter.autoGenerateBuriedVias
+        : false;
+  }
+
+  /** Sets whether default inner-signal buried vias should be synthesized automatically. */
+  public void setAutoGenerateBuriedVias(Boolean value) {
+    Boolean oldValue = autorouter != null ? autorouter.autoGenerateBuriedVias : null;
+    autorouter().autoGenerateBuriedVias = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autorouter.autoGenerateBuriedVias", oldValue, value);
+    }
+  }
+
   /** Returns the cost assigned to regular vias. */
   public int getViaCosts() {
     return scoring != null && scoring.viaCosts != null ? scoring.viaCosts : 1;
@@ -941,6 +973,26 @@ public class RouterSettings implements Serializable, Cloneable {
       scoring = new RoutingCostSettings();
     }
     scoring.viaCosts = Math.max(value, 1);
+  }
+
+  /** Returns the cost assigned to buried vias, falling back to {@link #getViaCosts()}. */
+  public int getBuriedViaCosts() {
+    return scoring != null && scoring.buriedViaCosts != null
+        ? scoring.buriedViaCosts
+        : getViaCosts();
+  }
+
+  /** Sets the cost assigned to buried vias. */
+  public void setBuriedViaCosts(int value) {
+    if (scoring == null) {
+      scoring = new RoutingCostSettings();
+    }
+    Integer oldValue = scoring.buriedViaCosts;
+    int clamped = Math.max(value, 1);
+    scoring.buriedViaCosts = clamped;
+    if (pcs != null) {
+      pcs.firePropertyChange("scoring.buriedViaCosts", oldValue, Integer.valueOf(clamped));
+    }
   }
 
   /** Returns the cost assigned to vias connecting to a plane. */
@@ -1314,6 +1366,14 @@ public class RouterSettings implements Serializable, Cloneable {
           "optimizer.patience", null, this.optimizer != null ? this.optimizer.patience : null);
       pcs.firePropertyChange(
           "fanout.enabled", null, this.fanout != null ? this.fanout.enabled : null);
+      pcs.firePropertyChange(
+          "autorouter.buriedViasAllowed",
+          null,
+          this.autorouter != null ? this.autorouter.buriedViasAllowed : null);
+      pcs.firePropertyChange(
+          "scoring.buriedViaCosts",
+          null,
+          this.scoring != null ? this.scoring.buriedViaCosts : null);
     }
 
     return changedCount;
@@ -1443,6 +1503,19 @@ public class RouterSettings implements Serializable, Cloneable {
           this.validationWarnings.add(warning);
         }
       }
+    }
+
+    if (board != null
+        && board.getLayerCount() < 4
+        && this.autorouter != null
+        && Boolean.TRUE.equals(this.autorouter.autoGenerateBuriedVias)) {
+      String warning =
+          "Buried vias are not supported on "
+              + board.getLayerCount()
+              + "-layer boards (at least 4 layers are required); "
+              + "ignoring auto_generate_buried_vias";
+      FRLogger.warn(warning);
+      this.validationWarnings.add(warning);
     }
   }
 

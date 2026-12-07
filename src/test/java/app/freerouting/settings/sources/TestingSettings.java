@@ -57,6 +57,16 @@ public class TestingSettings implements SettingsSource {
     this.settings.setPlaneViaCosts(planeViaCosts);
   }
 
+  /** Sets whether buried vias (spanning only inner layers) may be placed. */
+  public void setBuriedViasAllowed(boolean allowed) {
+    this.settings.setBuriedViasAllowed(allowed);
+  }
+
+  /** Sets the cost of a buried via. */
+  public void setBuriedViaCosts(int buriedViaCosts) {
+    this.settings.setBuriedViaCosts(buriedViaCosts);
+  }
+
   /**
    * Drops each plane pad into its plane through its own via (router.autorouter.plane_as_priority).
    */

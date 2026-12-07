@@ -6,13 +6,18 @@ import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.Unit;
+import app.freerouting.core.library.Padstack;
 import app.freerouting.geometry.planar.Circle;
+import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.CornerStyle;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetMeanderConstraint;
+import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaRule;
 import app.freerouting.settings.AutorouterSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import java.util.ArrayList;
@@ -59,6 +64,7 @@ public final class BoardSettingsApplier {
     applyPlaneAsObstacleOverride(board, routingJob);
     applyClearanceToleranceOverride(board, routingJob);
     applyMeanderSettingsOverride(board, routingJob);
+    applyBuriedViaSynthesis(board, routingJob);
   }
 
   /** Applies {@code router.hole_to_hole_um} to board rules. */
@@ -567,6 +573,142 @@ public final class BoardSettingsApplier {
               + type
               + ": "
               + constraint);
+    }
+  }
+
+  /**
+   * Synthesizes default inner-signal-layer buried via padstacks and {@link ViaInfo} rules on 4+
+   * layer boards when both {@code buried_vias_allowed} and {@code auto_generate_buried_vias} are
+   * enabled and a {@link ViaRule} does not already define any buried via.
+   */
+  public static void applyBuriedViaSynthesis(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null
+        || board.rules == null
+        || board.library == null
+        || board.library.padstacks == null
+        || routingJob == null
+        || routingJob.routerSettings == null) {
+      return;
+    }
+    if (!routingJob.routerSettings.getBuriedViasAllowed()
+        || !routingJob.routerSettings.getAutoGenerateBuriedVias()) {
+      return;
+    }
+    int layerCount = board.getLayerCount();
+    if (layerCount < 4) {
+      return;
+    }
+    List<Integer> innerSignalLayers = new ArrayList<>();
+    for (int l = 1; l < layerCount - 1; l++) {
+      if (board.layerStructure.layers[l].isSignal) {
+        innerSignalLayers.add(l);
+      }
+    }
+    if (innerSignalLayers.size() < 2) {
+      return;
+    }
+
+    for (ViaRule rule : board.rules.viaRules) {
+      if (rule == null || hasBuriedVia(rule)) {
+        continue;
+      }
+      ViaInfo template = findTemplateVia(rule, board);
+      if (template == null) {
+        continue;
+      }
+      Padstack templatePadstack = template.getPadstack();
+      ConvexShape templateShape = templatePadstack.getShape(templatePadstack.fromLayer());
+      if (templateShape == null) {
+        continue;
+      }
+      for (int i = 0; i < innerSignalLayers.size() - 1; i++) {
+        appendSynthesizedBuriedVia(
+            board,
+            rule,
+            template,
+            templateShape,
+            innerSignalLayers.get(i),
+            innerSignalLayers.get(i + 1));
+      }
+      if (innerSignalLayers.size() > 2) {
+        appendSynthesizedBuriedVia(
+            board,
+            rule,
+            template,
+            templateShape,
+            innerSignalLayers.get(0),
+            innerSignalLayers.get(innerSignalLayers.size() - 1));
+      }
+    }
+  }
+
+  private static boolean hasBuriedVia(ViaRule rule) {
+    for (int i = 0; i < rule.viaCount(); i++) {
+      ViaInfo via = rule.getVia(i);
+      if (via != null
+          && via.getPadstack() != null
+          && ViaKind.classify(via.getPadstack()) == ViaKind.BURIED) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static ViaInfo findTemplateVia(ViaRule rule, RoutingBoard board) {
+    for (int i = 0; i < rule.viaCount(); i++) {
+      ViaInfo via = rule.getVia(i);
+      if (via != null
+          && via.getPadstack() != null
+          && via.getPadstack().getShape(via.getPadstack().fromLayer()) != null) {
+        return via;
+      }
+    }
+    for (int i = 0; i < board.rules.viaInfos.count(); i++) {
+      ViaInfo via = board.rules.viaInfos.get(i);
+      if (via != null
+          && via.getPadstack() != null
+          && via.getPadstack().getShape(via.getPadstack().fromLayer()) != null) {
+        return via;
+      }
+    }
+    return null;
+  }
+
+  private static void appendSynthesizedBuriedVia(
+      RoutingBoard board,
+      ViaRule rule,
+      ViaInfo template,
+      ConvexShape templateShape,
+      int fromLayer,
+      int toLayer) {
+    Padstack templatePadstack = template.getPadstack();
+    String name = "buried_" + templatePadstack.name + "_L" + fromLayer + "_L" + toLayer;
+    Padstack buriedPadstack = board.library.padstacks.get(name);
+    if (buriedPadstack == null) {
+      ConvexShape[] shapes = new ConvexShape[board.getLayerCount()];
+      for (int l = fromLayer; l <= toLayer; l++) {
+        shapes[l] = templateShape;
+      }
+      buriedPadstack =
+          board.library.padstacks.add(
+              name, shapes, templatePadstack.attachAllowed, templatePadstack.placedAbsolute);
+      buriedPadstack.explicitDrillRadius = templatePadstack.explicitDrillRadius;
+      board.library.addViaPadstack(buriedPadstack);
+    }
+
+    ViaInfo viaInfo = board.rules.viaInfos.get(name);
+    if (viaInfo == null) {
+      viaInfo =
+          new ViaInfo(
+              name,
+              buriedPadstack,
+              template.getClearanceClassIndex(),
+              template.attachSmdAllowed(),
+              board.rules);
+      board.rules.viaInfos.add(viaInfo);
+    }
+    if (!rule.contains(viaInfo)) {
+      rule.appendVia(viaInfo);
     }
   }
 }
