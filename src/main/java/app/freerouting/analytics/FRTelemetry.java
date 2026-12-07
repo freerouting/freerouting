@@ -285,9 +285,7 @@ public final class FRTelemetry {
   }
 
   private static boolean isExtendedTelemetryEnabled() {
-    return globalSettings != null
-        && globalSettings.usageAndDiagnosticData != null
-        && globalSettings.usageAndDiagnosticData.extendedTelemetry;
+    return globalSettings != null && globalSettings.usageAndDiagnosticData.extendedTelemetry;
   }
 
   private static void trackAnonymousAction(
@@ -574,7 +572,7 @@ public final class FRTelemetry {
     sessionCount++;
 
     Map<String, String> properties = new HashMap<>();
-    if (globalSettings != null && globalSettings.routerSettings != null) {
+    if (globalSettings != null) {
       properties.put("settings", GsonProvider.GSON.toJson(globalSettings.routerSettings));
     }
     properties.put("session_count", String.valueOf(sessionCount));
@@ -628,7 +626,7 @@ public final class FRTelemetry {
     routeOptimizerStartedAt = Instant.now().getEpochSecond();
 
     Map<String, String> properties = new HashMap<>();
-    if (globalSettings != null && globalSettings.routerSettings != null) {
+    if (globalSettings != null) {
       properties.put("settings", GsonProvider.GSON.toJson(globalSettings.routerSettings));
     }
     properties.put("session_count", String.valueOf(sessionCount));
@@ -642,7 +640,7 @@ public final class FRTelemetry {
     totalRouteOptimizerRuntime += routeOptimizerRuntime;
 
     Map<String, String> properties = new HashMap<>();
-    if (globalSettings != null && globalSettings.routerSettings != null) {
+    if (globalSettings != null) {
       properties.put("settings", GsonProvider.GSON.toJson(globalSettings.routerSettings));
     }
     properties.put("session_count", String.valueOf(sessionCount));
