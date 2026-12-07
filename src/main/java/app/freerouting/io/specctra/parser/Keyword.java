@@ -92,6 +92,7 @@ public class Keyword {
   public static final Keyword POSITION = new Keyword("position");
   public static final Keyword POSTROUTE = new Keyword("postroute");
   public static final Keyword POWER = new Keyword("power");
+  public static final Keyword PROPERTY = new Keyword("property");
   public static final Keyword PULL_TIGHT = new Keyword("pull_tight");
   public static final Keyword RADIUS = new Keyword("radius");
   public static final Keyword RECTANGLE = new Keyword("rectangle");
@@ -129,6 +130,7 @@ public class Keyword {
   public static final Keyword WIRE_KEEPOUT = new Keyword("wire_keepout");
   public static final ScopeKeyword WIRING_SCOPE = new Wiring();
   public static final Keyword WRITE_RESOLUTION = new Keyword("write_resolution");
+  public static final Keyword Z_MM = new Keyword("z_mm");
   private final String name;
 
   /** Prevents creating more instances. */

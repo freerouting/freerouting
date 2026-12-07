@@ -342,6 +342,7 @@ public class Structure extends ScopeKeyword {
     try {
       boolean layerOk = true;
       boolean isSignal = true;
+      Double zMm = null;
 
       String layerString = scanner.nextString();
 
@@ -403,6 +404,11 @@ public class Structure extends ScopeKeyword {
                       + "'");
             }
           }
+        } else if (Keyword.matches(nextToken, Keyword.PROPERTY)) {
+          Double parsedZ = readLayerPropertyScope(scanner);
+          if (parsedZ != null) {
+            zMm = parsedZ;
+          }
         } else {
           skipScope(scanner);
         }
@@ -410,7 +416,7 @@ public class Structure extends ScopeKeyword {
       }
       if (layerOk) {
         final Layer currentLayer =
-            new Layer(layerString, boardConstructionInfo.foundLayerCount, isSignal, netNames);
+            new Layer(layerString, boardConstructionInfo.foundLayerCount, isSignal, netNames, zMm);
         boardConstructionInfo.layerInfo.add(currentLayer);
         ++boardConstructionInfo.foundLayerCount;
       }
@@ -419,6 +425,58 @@ public class Structure extends ScopeKeyword {
       return false;
     }
     return true;
+  }
+
+  private static Double readLayerPropertyScope(IJFlexScanner scanner) throws IOException {
+    Double zMm = null;
+    Object nextToken = scanner.nextToken();
+    while (nextToken != Keyword.CLOSED_BRACKET) {
+      if (nextToken == null) {
+        return zMm;
+      }
+      if (nextToken == Keyword.OPEN_BRACKET) {
+        Object propToken = scanner.nextToken();
+        if (Keyword.matches(propToken, Keyword.Z_MM)) {
+          Object valueToken = scanner.nextToken();
+          if (valueToken == Keyword.CLOSED_BRACKET) {
+            FRLogger.warn(
+                "Structure.readLayerPropertyScope: missing z_mm value at '"
+                    + scanner.getScopeIdentifier()
+                    + "'");
+          } else {
+            Double parsed = Circuit.parseDouble(valueToken);
+            if (parsed != null && Double.isFinite(parsed)) {
+              zMm = parsed;
+            } else {
+              FRLogger.warn(
+                  "Structure.readLayerPropertyScope: invalid z_mm value '"
+                      + valueToken
+                      + "' at '"
+                      + scanner.getScopeIdentifier()
+                      + "'");
+            }
+            if (valueToken == Keyword.OPEN_BRACKET) {
+              skipScope(scanner);
+            }
+            Object closeToken = scanner.nextToken();
+            if (closeToken != Keyword.CLOSED_BRACKET) {
+              FRLogger.warn(
+                  "Structure.readLayerPropertyScope: ) expected at '"
+                      + scanner.getScopeIdentifier()
+                      + "'");
+              if (closeToken == Keyword.OPEN_BRACKET) {
+                skipScope(scanner);
+              }
+              skipScope(scanner);
+            }
+          }
+        } else if (propToken != Keyword.CLOSED_BRACKET) {
+          skipScope(scanner);
+        }
+      }
+      nextToken = scanner.nextToken();
+    }
+    return zMm;
   }
 
   static Collection<String> readViaPadstacks(IJFlexScanner scanner) {
@@ -1245,7 +1303,8 @@ public class Structure extends ScopeKeyword {
                 + " net(s) "
                 + wireNets
                 + " in the wiring. It stays a plane layer.");
-        updatedLayers.add(new Layer(currentLayer.name, currentLayer.no, false, wireNets));
+        updatedLayers.add(
+            new Layer(currentLayer.name, currentLayer.no, false, wireNets, currentLayer.zMm));
         changed = true;
       } else {
         String message =
@@ -1259,7 +1318,8 @@ public class Structure extends ScopeKeyword {
           FRLogger.debug(message);
         }
         updatedLayers.add(
-            new Layer(currentLayer.name, currentLayer.no, true, currentLayer.netNames));
+            new Layer(
+                currentLayer.name, currentLayer.no, true, currentLayer.netNames, currentLayer.zMm));
         changed = true;
       }
     }
@@ -1312,7 +1372,8 @@ public class Structure extends ScopeKeyword {
         return false;
       }
       boardLayerArr[i] =
-          new app.freerouting.board.model.structure.Layer(currentLayer.name, currentLayer.isSignal);
+          new app.freerouting.board.model.structure.Layer(
+              currentLayer.name, currentLayer.isSignal, currentLayer.zMm);
     }
     final app.freerouting.board.model.structure.LayerStructure boardLayerStructure =
         new app.freerouting.board.model.structure.LayerStructure(boardLayerArr);

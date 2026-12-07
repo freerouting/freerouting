@@ -1100,17 +1100,33 @@ public abstract class Item
    * #setFixedState} does not split: its callers that unfix copper remove it.
    */
   public void unfix() {
-    if (fixedState != null && !fixedState.isFix()) {
-      FixedState oldState = fixedState;
-      List<Point> junctions =
-          oldState.isPreservedRoute() && this instanceof Trace trace && isOnTheBoard()
-              ? trace.interiorJunctions()
-              : null;
-      fixedState = FixedState.UNFIXED;
-      noteIfPreservedChanged(oldState);
-      if (junctions != null && !junctions.isEmpty()) {
-        ((Trace) this).splitAt(junctions);
-      }
+    unfix(false);
+  }
+
+  /**
+   * Unfixes the item on explicit user request, including {@link FixedState#INPUT_FIXED} items,
+   * while still leaving {@link FixedState#SYSTEM_FIXED} items locked.
+   */
+  public void unfixByUser() {
+    unfix(true);
+  }
+
+  private void unfix(boolean includeInputFixed) {
+    if (fixedState == null || fixedState == FixedState.SYSTEM_FIXED) {
+      return;
+    }
+    if (!includeInputFixed && fixedState == FixedState.INPUT_FIXED) {
+      return;
+    }
+    FixedState oldState = fixedState;
+    List<Point> junctions =
+        oldState.isPreservedRoute() && this instanceof Trace trace && isOnTheBoard()
+            ? trace.interiorJunctions()
+            : null;
+    fixedState = FixedState.UNFIXED;
+    noteIfPreservedChanged(oldState);
+    if (junctions != null && !junctions.isEmpty()) {
+      ((Trace) this).splitAt(junctions);
     }
   }
 

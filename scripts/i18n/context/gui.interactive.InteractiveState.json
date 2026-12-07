@@ -430,9 +430,7 @@
   },
   "in_inspect_item_mode": {
     "bundle_desc": "GUI (graphical user interface)",
-    "code_references": [
-      "app.freerouting.gui.interactive.InspectedItemState"
-    ],
+    "code_references": [],
     "english_hash": "368e64fe00b599f1e65a9e8eb3279249d01bfd0b32c885e96631158aa9ae3e40",
     "grammatical_role": "noun_phrase",
     "has_placeholders": false,
@@ -449,9 +447,7 @@
   },
   "in_inspect_menu": {
     "bundle_desc": "GUI (graphical user interface)",
-    "code_references": [
-      "app.freerouting.gui.interactive.InspectMenuState"
-    ],
+    "code_references": [],
     "english_hash": "25e1eeb16aa97c186ffe85e25d2f341f469356cbfadaa723f4a0fd2beba70e73",
     "grammatical_role": "noun_phrase",
     "has_placeholders": false,
@@ -468,9 +464,7 @@
   },
   "in_inspect_mode": {
     "bundle_desc": "GUI (graphical user interface)",
-    "code_references": [
-      "app.freerouting.gui.interactive.MenuState"
-    ],
+    "code_references": [],
     "english_hash": "c6092f02a051798b170d14bbf4cdc5d5d852445ec390fb6b82527418344754bc",
     "grammatical_role": "noun_phrase",
     "has_placeholders": false,

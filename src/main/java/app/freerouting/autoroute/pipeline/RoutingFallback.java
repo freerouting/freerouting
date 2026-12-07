@@ -101,7 +101,8 @@ public final class RoutingFallback {
   /**
    * Strategies that can change this job. Fanout strategies need fanout and at least one SMD pin.
    * Neck strategies apply only while neck-down is on, and the fine neck only while the neck is
-   * wider than 100 um.
+   * wider than 100 um. The automatic neck applies only while no neck width is set and automatic
+   * neckdown is enabled.
    */
   public static List<Strategy> applicable(
       List<Strategy> strategies, RouterSettings settings, boolean fanoutRuns) {
@@ -120,7 +121,10 @@ public final class RoutingFallback {
       if ("continue-no-neck".equals(strategy.name) && !necking) {
         continue;
       }
-      if ("continue-auto-neck".equals(strategy.name) && necking) {
+      // The automatic neck narrows traces nobody asked to narrow: it stays off when the user
+      // disabled automatic neckdown.
+      if ("continue-auto-neck".equals(strategy.name)
+          && (necking || !settings.getAutomaticNeckdown())) {
         continue;
       }
       result.add(strategy);
