@@ -1162,6 +1162,10 @@ public final class BatchOptimizer extends NamedAlgorithm {
       }
     }
 
+    // Read before the rip: the router of the reroute finds the necked nets on the board, where the
+    // ripped traces are gone.
+    Set<Integer> rippedNeckedNets = new TreeSet<>();
+    BatchAutorouter.addNeckedNets(routingBoard, rippedConnections, rippedNeckedNets);
     routingBoard.removeItems(rippedConnections);
     for (int i = 0; i < item.netCount(); i++) {
       routingBoard.combineTraces(item.getNetNumber(i));
@@ -1188,7 +1192,8 @@ public final class BatchOptimizer extends NamedAlgorithm {
         withPreferredDirections,
         routingBoard,
         job.routerSettings,
-        netsLeftUnrouted);
+        netsLeftUnrouted,
+        rippedNeckedNets);
 
     BoardStatistics.OptimizerMetrics metricsAfter =
         BoardStatistics.OptimizerMetrics.of(routingBoard);
