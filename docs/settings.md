@@ -70,7 +70,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "other_menu": false,
     "snapshots": false,
     "file_load_dialog_at_startup": false,
-    "save_jobs": false
+    "save_jobs": false,
+    "load_adjacent_files": false
   },
   "api_server": {
     "enabled": false,
@@ -356,6 +357,7 @@ Configures the SMD-pin fanout pre-pass stage.
 - **`other_menu`**: Enables or disables the "Other" menu in the GUI.
 - **`save_jobs`**: Enables or disables saving routing jobs to disk.
 - **`offline_mode`**: When `true`, guarantees zero outbound network requests (disables all telemetry, skips update checks, and leaves `freerouting.json` untouched on CLI runs). Default is `false`.
+- **`load_adjacent_files`**: Loads the KiCad files named like a DSN design and lying next to it (`<boardname>.kicad_pro`, `<boardname>.kicad_dru`, `<boardname>.kicad_pcb`) when they are not given with `-de`, with one `INFO` line per file. Off by default: the inputs stay explicit, and a warning names the adjacent files with the `-de` argument that loads them. In the GUI, the files found next to an opened DSN design are offered in a confirmation dialog; with the flag on, they are loaded without asking. It applies to the command line and the GUI only: the API and the MCP server always route the files they are given, and nothing else. Set it with `--feature_flags.load_adjacent_files=true` or `FREEROUTING__FEATURE_FLAGS__LOAD_ADJACENT_FILES=true`.
 
 #### **`api_server` Section**
 

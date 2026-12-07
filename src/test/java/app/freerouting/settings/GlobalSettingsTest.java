@@ -171,4 +171,25 @@ class GlobalSettingsTest {
         FRLogger.getLogEntries().getErrorCount(),
         "Should apply non-router settings without errors");
   }
+
+  @Test
+  void loadAdjacentFilesIsSetFromTheCommandLineTheEnvironmentAndTheJsonFile() {
+    GlobalSettings cli = new GlobalSettings();
+    cli.applyCommandLineArguments(new String[] {"--feature_flags.load_adjacent_files=true"});
+    assertTrue(cli.featureFlags.loadAdjacentFiles);
+
+    GlobalSettings environment = new GlobalSettings();
+    environment.applyNonRouterEnvironmentVariables(
+        Map.of("FREEROUTING__FEATURE_FLAGS__LOAD_ADJACENT_FILES", "true"));
+    assertTrue(environment.featureFlags.loadAdjacentFiles);
+
+    GlobalSettings json =
+        app.freerouting.util.gson.GsonProvider.GSON.fromJson(
+            "{\"feature_flags\": {\"load_adjacent_files\": true}}", GlobalSettings.class);
+    assertTrue(json.featureFlags.loadAdjacentFiles);
+
+    assertFalse(new GlobalSettings().featureFlags.loadAdjacentFiles, "off by default");
+    assertEquals(0, FRLogger.getLogEntries().getWarningCount());
+    assertEquals(0, FRLogger.getLogEntries().getErrorCount());
+  }
 }

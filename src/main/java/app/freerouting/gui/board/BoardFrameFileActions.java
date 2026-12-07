@@ -76,6 +76,10 @@ public class BoardFrameFileActions {
           });
 
       if (boardFrame.boardPanel != null && boardFrame.boardPanel.boardHandling != null) {
+        if (inputFormat == FileFormat.DSN || inputFormat == FileFormat.KICAD_DESIGN_JSON) {
+          boardFrame.prepareKiCadFilesOfOpenedDesign(
+              boardFrame.routingJob.input.getFile(), globalSettings);
+        }
         switch (inputFormat) {
           case DSN ->
               boardFrame.loadFromBytesAsync(fileContent, FileFormat.DSN, boardFrame.routingJob);

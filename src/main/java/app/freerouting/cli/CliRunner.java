@@ -134,9 +134,9 @@ public final class CliRunner {
       }
     }
 
-    // KiCad files named like the design that lie next to it are not loaded unless given with -de:
-    // say so, with the -de argument that would load them.
-    globalSettings.warnAboutAdjacentKiCadFiles();
+    // KiCad files named like the design that lie next to it are not loaded unless given with -de
+    // or enabled with feature_flags.load_adjacent_files: load them, or say how to.
+    globalSettings.loadOrWarnAboutAdjacentKiCadFiles();
 
     byte[] kicadDruBytes = readOptionalSidecar(globalSettings.initialKiCadDesignRulesFile);
     if (globalSettings.initialKiCadDesignRulesFile != null && kicadDruBytes == null) {
