@@ -141,7 +141,7 @@ Installers are available for Windows x64, Linux x64, and macOS. For other system
 
    - Choose your operating system and architecture.
    - Select `JRE` as the package type.
-   - Choose version `25`.
+   - Choose version `25` (`25.0.5.1+2` or newer).
 
 3. **Run Freerouting**:
 
