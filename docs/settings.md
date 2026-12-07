@@ -146,7 +146,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     - **`max_items`**: Maximum items attempted in the autorouter stage.
     - **`item_order_seed`**: Optional extra seed for signal-item permutations after the first
       autorouter pass, for example `--router.autorouter.item_order_seed=42`. The first pass
-      retains its existing ordering policy.
+      retains its existing ordering policy. The permutation starts from the items in id order, which
+      does not depend on the order of the nets in the design file.
     - **`save_intermediate_stages`**: Save board snapshots between passes.
     - **`ignore_net_classes`**: Net class names the autorouter should skip. KiCad's default class may be given as `kicad_default` or `Default`; a composite KiCad name such as `PWR,Default` may be written as is on the command line.
     - **`priority_net_classes`**: Net classes routed first: in every pass their connections are
