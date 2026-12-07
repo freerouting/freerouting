@@ -28030,5 +28030,1085 @@
     "score": 1000.0,
     "unrouted": 0,
     "cpu_time": 1444.33
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:40:43.391881+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 0.5
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:41:28.470739+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.03
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:41:28.520430+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.44
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:41:29.182550+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 5.47
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:42:06.917823+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 12.03
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:42:16.427749+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.83
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:42:33.396587+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.36
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:42:34.787118+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.3
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:43:03.138671+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.34
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:43:40.075017+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.84
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:43:59.817267+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.98
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:44:16.123120+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 10.55
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:44:20.241084+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.61
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:44:33.009176+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 0.97
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:44:47.819956+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.5
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:45:12.210142+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 58.84
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:45:17.925749+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 5.02
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:45:46.080495+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.7
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:46:20.105863+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 51.13
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:46:28.546268+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.5
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:47:30.156894+00:00",
+    "score": 971.01,
+    "unrouted": 2,
+    "cpu_time": 61.42
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:47:37.911106+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.31
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:47:52.035501+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 15.27
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:48:07.334210+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.47
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:48:08.714397+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 46.72
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:48:18.264256+00:00",
+    "score": 990.54,
+    "unrouted": 1,
+    "cpu_time": 63.52
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:48:22.331986+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.38
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:48:30.029791+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 75.05
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:48:58.592313+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 5.83
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:49:28.565497+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 7.39
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:49:58.258825+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 65.19
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:51:08.057904+00:00",
+    "score": 985.66,
+    "unrouted": 1,
+    "cpu_time": 90.34
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:51:24.229511+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 60.31
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:51:28.196060+00:00",
+    "score": 955.56,
+    "unrouted": 2,
+    "cpu_time": 54.2
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:51:39.976319+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 31.55
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:51:52.526038+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 8.16
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:51:53.169197+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.34
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:51:57.765903+00:00",
+    "score": 999.2,
+    "unrouted": 0,
+    "cpu_time": 2.14
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:52:10.525487+00:00",
+    "score": 899.37,
+    "unrouted": 4,
+    "cpu_time": 34.81
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:52:14.191642+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 25.13
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:52:24.262595+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 7.0
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:53:16.941212+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 28.36
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:54:33.735482+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 59.77
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:55:24.242399+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 228.25
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-exp-skip-perm",
+    "date": "2026-12-01T14:59:53.759020+00:00",
+    "score": 333.33,
+    "unrouted": 79,
+    "cpu_time": 429.72
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:10:28.653434+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 0.52
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:10:54.048748+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.34
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:11:14.141158+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 5.3
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:11:15.908749+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.34
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:11:46.123997+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.7
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:11:50.416442+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 11.11
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:11:58.579545+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.14
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:12:08.803660+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.33
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:12:17.824087+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.19
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:12:21.594977+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 11.09
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:12:54.002108+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.41
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:13:03.962130+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.53
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:13:13.292218+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.7
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:13:22.921803+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 0.92
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:13:36.509899+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.61
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:14:07.595310+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 5.06
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:14:25.693134+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 59.42
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:14:51.662912+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.5
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:15:15.716443+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 50.92
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:15:24.795838+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.36
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:16:24.603092+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 17.3
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:16:31.599157+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.11
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:16:46.247020+00:00",
+    "score": 971.01,
+    "unrouted": 2,
+    "cpu_time": 60.19
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:17:02.783563+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.45
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:17:11.575578+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 46.39
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:17:20.412710+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 74.78
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:17:21.326391+00:00",
+    "score": 990.54,
+    "unrouted": 1,
+    "cpu_time": 63.02
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:17:24.250533+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.69
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:18:00.501464+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 5.47
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:18:35.851468+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 6.97
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:19:04.643235+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 64.33
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:20:24.919069+00:00",
+    "score": 985.66,
+    "unrouted": 1,
+    "cpu_time": 89.09
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:20:34.022828+00:00",
+    "score": 955.56,
+    "unrouted": 2,
+    "cpu_time": 53.94
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:20:34.431831+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 60.53
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:20:54.759683+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 30.33
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:21:06.241556+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 7.45
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:21:10.171838+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.05
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:21:13.010745+00:00",
+    "score": 999.2,
+    "unrouted": 0,
+    "cpu_time": 2.02
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:21:28.225329+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 26.22
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:21:30.667487+00:00",
+    "score": 899.37,
+    "unrouted": 4,
+    "cpu_time": 36.17
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:21:43.349008+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 7.33
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:22:41.801188+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 27.81
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:23:35.790973+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 60.28
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:24:26.318226+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 239.84
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC1",
+    "date": "2026-12-01T13:29:20.117436+00:00",
+    "score": 333.33,
+    "unrouted": 79,
+    "cpu_time": 460.63
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:09:54.055169+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 0.44
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:09:55.887481+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.27
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:10:02.008606+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 5.08
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:10:06.304098+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.23
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:10:22.923882+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.73
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:10:53.349319+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.72
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:10:54.730620+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 9.92
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:11:07.148159+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.23
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:11:09.753068+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.19
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:11:31.041778+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.77
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:11:33.582917+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.09
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:11:42.089392+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 10.06
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:11:52.994856+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.77
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:11:59.099312+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 0.88
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:12:13.529217+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 56.17
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:12:19.583179+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.58
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:12:42.528419+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 4.8
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:13:00.906622+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.64
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:13:08.905875+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 45.7
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:13:20.927120+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.64
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:14:34.096141+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 14.08
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:14:42.486458+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.12
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:14:44.722877+00:00",
+    "score": 971.01,
+    "unrouted": 2,
+    "cpu_time": 62.13
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:14:45.128584+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 65.36
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:15:02.416495+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 1.64
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:15:15.232678+00:00",
+    "score": 990.54,
+    "unrouted": 1,
+    "cpu_time": 60.31
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:15:15.722660+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.53
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:15:35.091310+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 6.09
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:16:02.606984+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 41.81
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:16:13.452278+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 7.19
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:17:06.437181+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 81.88
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:18:04.811523+00:00",
+    "score": 985.66,
+    "unrouted": 1,
+    "cpu_time": 88.84
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:18:08.344842+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 63.02
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:18:35.655195+00:00",
+    "score": 955.56,
+    "unrouted": 2,
+    "cpu_time": 51.7
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:18:36.603681+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 2.16
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:18:57.365651+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 4.75
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:18:59.461403+00:00",
+    "score": 999.2,
+    "unrouted": 0,
+    "cpu_time": 2.08
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:19:06.049016+00:00",
+    "score": 899.37,
+    "unrouted": 4,
+    "cpu_time": 35.02
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:19:14.532505+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 26.11
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:19:17.073864+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 28.5
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:19:30.137406+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 7.25
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:20:31.280395+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 25.52
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:21:21.721659+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 59.0
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:27:05.706762+00:00",
+    "score": 333.33,
+    "unrouted": 79,
+    "cpu_time": 461.22
+  },
+  {
+    "fixture": "unrouted.dsn",
+    "version": "2.6.1-RC2",
+    "date": "2026-12-01T19:41:32.755591+00:00",
+    "score": 1000.0,
+    "unrouted": 0,
+    "cpu_time": 107.94
   }
 ]
