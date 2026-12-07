@@ -12,11 +12,16 @@ import app.freerouting.analytics.model.JobLifecycleStatus;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.startup.AnalyticsBootstrap;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class FRTelemetryPrivacyAndOfflineTest {
 
@@ -180,5 +185,82 @@ class FRTelemetryPrivacyAndOfflineTest {
     Field f = FRTelemetry.class.getDeclaredField("analytics");
     f.setAccessible(true);
     assertNull(f.get(null), "Offline mode must not instantiate an analytics client");
+  }
+
+  @Test
+  void extendedOnlyInitializesAnalyticsClient() throws Exception {
+    setAnalyticsClient(null);
+    GlobalSettings gs = new GlobalSettings();
+    gs.featureFlags.offlineMode = false;
+    gs.usageAndDiagnosticData.basicTelemetry = false;
+    gs.usageAndDiagnosticData.extendedTelemetry = true;
+
+    AnalyticsBootstrap.initialize(gs, new String[0], false, 0, 0, 0);
+
+    Field f = FRTelemetry.class.getDeclaredField("analytics");
+    f.setAccessible(true);
+    assertNotNull(f.get(null), "Extended-only telemetry must initialize analytics client");
+  }
+
+  @Test
+  void basicModeFiltersApiIdentitiesBodiesButtonTextAndErrorMessages() throws Exception {
+    RecordingAnalyticsClient recorder = new RecordingAnalyticsClient();
+    setAnalyticsClient(recorder);
+
+    GlobalSettings gs = new GlobalSettings();
+    gs.usageAndDiagnosticData.basicTelemetry = true;
+    gs.usageAndDiagnosticData.extendedTelemetry = false;
+    gs.usageAndDiagnosticData.trackButtonClicked = true;
+    FRTelemetry.setGlobalSettings(gs);
+
+    FRTelemetry.buttonClicked("fileio_savedsn", "/home/alice/secret.dsn");
+    FRTelemetry.apiEndpointCalled(
+        "POST v1/jobs", "{\"secret\":\"req\"}", "{\"secret\":\"resp\"}", UUID.randomUUID());
+    FRTelemetry.recordStructuredError(
+        "PARSER",
+        "SYNTAX",
+        "Failed on /home/alice/secret.dsn",
+        new IllegalArgumentException("/home/alice/secret.dsn"),
+        "corr-1");
+
+    assertEquals(3, recorder.tracks.size());
+
+    assertNull(recorder.tracks.get(0).properties().get("button_text"));
+
+    RecordingAnalyticsClient.TrackCall apiCall = recorder.tracks.get(1);
+    assertNull(apiCall.anonymousId());
+    assertNull(apiCall.properties().get("user_id"));
+    assertNull(apiCall.properties().get("api_request"));
+    assertNull(apiCall.properties().get("api_response"));
+
+    RecordingAnalyticsClient.TrackCall errCall = recorder.tracks.get(2);
+    assertNull(errCall.properties().get("error_message"));
+    assertEquals("java.lang.IllegalArgumentException", errCall.properties().get("exception_class"));
+  }
+
+  @Test
+  void legacyOptOutFlagsMigrateToBasicTelemetryFalse(@TempDir Path tempDir) throws Exception {
+    Path originalUserDataPath = GlobalSettings.getUserDataPath();
+    try {
+      GlobalSettings.setUserDataPath(tempDir);
+      Path configFile = tempDir.resolve("freerouting.json");
+      Files.writeString(
+          configFile,
+          """
+          {
+            "version": "2.5.0",
+            "usage_and_diagnostic_data": {
+              "disable_analytics": true
+            }
+          }
+          """,
+          StandardCharsets.UTF_8);
+
+      GlobalSettings loaded = GlobalSettings.loadWithMigration(false, null);
+      assertNotNull(loaded);
+      assertFalse(loaded.usageAndDiagnosticData.basicTelemetry);
+    } finally {
+      GlobalSettings.setUserDataPath(originalUserDataPath);
+    }
   }
 }

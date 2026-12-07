@@ -36,7 +36,10 @@ public final class AnalyticsBootstrap {
     FRTelemetry.setGlobalSettings(globalSettings);
 
     boolean isOffline = globalSettings.featureFlags.offlineMode;
-    boolean allowTelemetry = !isOffline && globalSettings.usageAndDiagnosticData.basicTelemetry;
+    boolean allowTelemetry =
+        !isOffline
+            && (globalSettings.usageAndDiagnosticData.basicTelemetry
+                || globalSettings.usageAndDiagnosticData.extendedTelemetry);
 
     if (!allowTelemetry) {
       FRLogger.debug(

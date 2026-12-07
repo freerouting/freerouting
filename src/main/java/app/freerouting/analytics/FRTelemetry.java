@@ -299,15 +299,13 @@ public final class FRTelemetry {
     }
 
     try {
-      boolean includeIdentity =
-          anonymousId != null
-              && (!Objects.equals(anonymousId, permanentUserId) || isExtendedTelemetryEnabled());
+      boolean extended = isExtendedTelemetryEnabled();
 
       Properties p = new Properties();
       p.put("current_time_utc", Instant.now().toString());
-      if (includeIdentity) {
-        p.put("user_id", permanentUserId);
-        if (isExtendedTelemetryEnabled()) {
+      if (extended && anonymousId != null) {
+        p.put("user_id", anonymousId);
+        if (permanentUserEmail != null && !permanentUserEmail.isBlank()) {
           p.put("user_email", permanentUserEmail);
         }
       }
@@ -324,14 +322,29 @@ public final class FRTelemetry {
         p.put("session_id", sessionId);
       }
       if (properties != null) {
-        p.putAll(properties);
+        for (Map.Entry<String, String> entry : properties.entrySet()) {
+          String key = entry.getKey();
+          if (!extended && isRestrictedBasicProperty(key)) {
+            continue;
+          }
+          p.put(key, entry.getValue());
+        }
       }
 
-      String effectiveAnonymousId = includeIdentity ? anonymousId : null;
+      String effectiveAnonymousId = extended ? anonymousId : null;
       analytics.track(null, effectiveAnonymousId, action, p);
     } catch (Exception e) {
       FRLogger.error("Exception in FRTelemetry.trackAnonymousAction: " + e.getMessage(), e);
     }
+  }
+
+  private static boolean isRestrictedBasicProperty(String key) {
+    return "user_id".equals(key)
+        || "user_email".equals(key)
+        || "profile_id".equals(key)
+        || "profile_email".equals(key)
+        || "api_request".equals(key)
+        || "api_response".equals(key);
   }
 
   private static boolean isEventTrackingEnabled(String action) {
@@ -441,7 +454,6 @@ public final class FRTelemetry {
 
     Properties p = new Properties();
     p.put("button_name", buttonClassName);
-    p.put("button_text", buttonText);
     trackAnonymousAction(permanentUserId, "Button Clicked", p);
   }
 
@@ -704,17 +716,28 @@ public final class FRTelemetry {
    * @param e the exception
    */
   public static void exceptionThrown(String localizedMessage, Throwable e) {
-    StringBuilder sb = new StringBuilder();
-    for (StackTraceElement ste : e.getStackTrace()) {
-      sb.append(ste.toString());
-      sb.append("\n");
+    Map<String, String> properties = new HashMap<>();
+    if (e != null) {
+      properties.put("exception_details", e.getClass().getName());
+      properties.put("exception_stacktrace", formatSanitizedStackTrace(e));
     }
 
-    Map<String, String> properties = new HashMap<>();
-    properties.put("exception_details", e.getClass().getName());
-    properties.put("exception_stacktrace", sb.toString());
-
     trackAnonymousAction(permanentUserId, "Exception Thrown", properties);
+  }
+
+  private static String formatSanitizedStackTrace(Throwable e) {
+    StringBuilder sb = new StringBuilder();
+    for (StackTraceElement ste : e.getStackTrace()) {
+      if (ste.getClassName().startsWith("app.freerouting.")) {
+        sb.append(ste.getClassName())
+            .append('.')
+            .append(ste.getMethodName())
+            .append(':')
+            .append(ste.getLineNumber())
+            .append('\n');
+      }
+    }
+    return sb.toString();
   }
 
   /**
@@ -1124,15 +1147,9 @@ public final class FRTelemetry {
     Map<String, String> properties = new HashMap<>();
     properties.put("error_category", category != null ? category : "SYSTEM");
     properties.put("error_code", errorCode != null ? errorCode : "UNKNOWN_ERROR");
-    properties.put(
-        "error_message", message != null ? message : (ex != null ? ex.getMessage() : ""));
     if (ex != null) {
       properties.put("exception_class", ex.getClass().getName());
-      StringBuilder sb = new StringBuilder();
-      for (StackTraceElement ste : ex.getStackTrace()) {
-        sb.append(ste.toString()).append("\n");
-      }
-      properties.put("exception_stacktrace", sb.toString());
+      properties.put("exception_stacktrace", formatSanitizedStackTrace(ex));
     }
     if (correlationId != null && !correlationId.isBlank()) {
       properties.put("correlation_id", correlationId);

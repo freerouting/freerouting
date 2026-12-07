@@ -203,7 +203,7 @@
         <li><strong>Accounting &amp; Tax Records:</strong> Under the Estonian Accounting Act, accounting records and donation transaction receipts must be retained for <strong>7 years</strong>.</li>
         <li><strong>Server Logs:</strong> Technical log files are deleted or anonymized automatically within 30 to 90 days.</li>
         <li><strong>Analytics Data:</strong> Retained in Google Analytics according to the standard retention window (14 months) before automatic expiration.</li>
-        <li><strong>Application &amp; API Telemetry:</strong> Automatically deleted from Google BigQuery after <strong>365 days</strong>.</li>
+        <li><strong>Application &amp; API Telemetry:</strong> Purged after <strong>365 days</strong> via our BigQuery retention cleanup process (<code>scripts/stats/cleanup_old_telemetry.py</code>).</li>
     </ul>
 
     <h2>5. Third-Party Service Providers (Data Processors)</h2>

@@ -517,6 +517,15 @@ public class McpControllerV1 extends BaseController {
           "mcp_server.target_api_base_url must specify a valid host.");
     }
     String hostLower = host.toLowerCase(Locale.ROOT);
+    if (Freerouting.globalSettings != null
+        && Freerouting.globalSettings.featureFlags.offlineMode
+        && !"127.0.0.1".equals(hostLower)
+        && !"localhost".equals(hostLower)
+        && !"::1".equals(hostLower)
+        && !"[::1]".equals(hostLower)) {
+      throw new IllegalArgumentException(
+          "Remote mcp_server.target_api_base_url is disabled in offline_mode.");
+    }
     if ("169.254.169.254".equals(hostLower)
         || "metadata.google.internal".equals(hostLower)
         || "instance-data".equals(hostLower)) {

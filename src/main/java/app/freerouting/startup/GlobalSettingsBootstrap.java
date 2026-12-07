@@ -10,6 +10,7 @@ import java.nio.file.NoSuchFileException;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Loads or initialises GlobalSettings, binds environment variables, records runtime environment
@@ -43,9 +44,10 @@ public final class GlobalSettingsBootstrap {
   public static GlobalSettings initialize(
       String[] args, String fileLoggingLocation, boolean deferCpuCalibration) {
     GlobalSettings globalSettings = null;
+    AtomicBoolean versionMigrationPending = new AtomicBoolean(false);
 
     try {
-      globalSettings = GlobalSettings.load();
+      globalSettings = GlobalSettings.loadWithMigration(false, versionMigrationPending);
       FRLogger.debug("Settings loaded from '" + GlobalSettings.getConfigurationFilePath() + "'.");
     } catch (NoSuchFileException _) {
       FRLogger.debug(
@@ -92,7 +94,7 @@ public final class GlobalSettingsBootstrap {
       globalSettings.logging.file.location = fileLoggingLocation;
     }
 
-    boolean shouldSaveSettings = false;
+    boolean shouldSaveSettings = versionMigrationPending.get();
     if (globalSettings == null) {
       globalSettings = new GlobalSettings();
       globalSettings.userProfileSettings.userId = UUID.randomUUID().toString();

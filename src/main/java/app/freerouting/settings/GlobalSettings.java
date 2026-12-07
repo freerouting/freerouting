@@ -11,13 +11,16 @@ import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.util.ReflectionUtil;
 import app.freerouting.util.gson.GsonProvider;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
 import java.io.IOException;
-import java.io.Reader;
 import java.io.Serializable;
 import java.io.Writer;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -442,13 +446,32 @@ public class GlobalSettings implements Serializable {
    * regardless of how the caller handles the return value.
    */
   public static GlobalSettings load() throws IOException {
+    return loadWithMigration(true, null);
+  }
+
+  /**
+   * Loads settings from {@code freerouting.json}, optionally deferring version-migration writes.
+   *
+   * @param saveOnVersionChange whether to immediately re-save when {@code version} differs
+   * @param outSaveNeeded optional flag set to {@code true} when {@code version} differed
+   * @return loaded and migrated {@link GlobalSettings}, or {@code null} if corrupt
+   * @throws IOException if reading fails
+   */
+  public static GlobalSettings loadWithMigration(
+      boolean saveOnVersionChange, AtomicBoolean outSaveNeeded) throws IOException {
     if (!Files.exists(configurationFilePath)
         && userDataPath.equals(AppPaths.getDefaultUserDataPath())) {
       AppPaths.migrateLegacyDirectory(AppPaths.getLegacyTempDirectory(), userDataPath);
     }
     GlobalSettings loadedSettings = null;
-    try (Reader reader = Files.newBufferedReader(configurationFilePath)) {
-      loadedSettings = GsonProvider.GSON.fromJson(reader, GlobalSettings.class);
+    JsonObject rawJson = null;
+    try {
+      String jsonContent = Files.readString(configurationFilePath, StandardCharsets.UTF_8);
+      JsonElement parsed = JsonParser.parseString(jsonContent);
+      if (parsed != null && parsed.isJsonObject()) {
+        rawJson = parsed.getAsJsonObject();
+      }
+      loadedSettings = GsonProvider.GSON.fromJson(jsonContent, GlobalSettings.class);
     } catch (com.google.gson.JsonSyntaxException | com.google.gson.JsonIOException e) {
       // The file exists but is corrupt or cannot be parsed — log an actionable WARN
       // and fall through with loadedSettings == null so the caller starts fresh.
@@ -517,20 +540,45 @@ public class GlobalSettings implements Serializable {
       // on disk.  Using the release-safe version (no -SNAPSHOT) means SNAPSHOT
       // rebuilds of the same release never trigger a spurious re-save / migration.
       boolean isSaveNeeded = !currentVersion.equals(fileVersion);
+      if (outSaveNeeded != null) {
+        outSaveNeeded.set(isSaveNeeded);
+      }
 
       // Apply all the loaded settings to the result if they are not null
       ReflectionUtil.copyFields(loadedSettings, defaultSettings);
+      migrateLegacyTelemetryOptOut(rawJson, defaultSettings);
       defaultSettings.version = currentVersion;
 
-      if (isSaveNeeded) {
-        // TODO: insert per-version migration steps here when needed, e.g.:
-        //   migrateSettings(fileVersion, currentVersion, defaultSettings);
+      if (isSaveNeeded && saveOnVersionChange) {
         saveAsJson(defaultSettings);
       }
       loadedSettings = defaultSettings;
     }
 
     return loadedSettings;
+  }
+
+  private static void migrateLegacyTelemetryOptOut(JsonObject rawJson, GlobalSettings target) {
+    if (rawJson == null || target == null) {
+      return;
+    }
+    if (rawJson.has("usage_and_diagnostic_data")
+        && rawJson.get("usage_and_diagnostic_data").isJsonObject()) {
+      JsonObject usageObj = rawJson.getAsJsonObject("usage_and_diagnostic_data");
+      if (usageObj.has("disable_analytics")
+          && usageObj.get("disable_analytics").isJsonPrimitive()
+          && usageObj.get("disable_analytics").getAsBoolean()) {
+        target.usageAndDiagnosticData.basicTelemetry = false;
+      }
+    }
+    if (rawJson.has("user_profile") && rawJson.get("user_profile").isJsonObject()) {
+      JsonObject profileObj = rawJson.getAsJsonObject("user_profile");
+      if (profileObj.has("allow_telemetry")
+          && profileObj.get("allow_telemetry").isJsonPrimitive()
+          && !profileObj.get("allow_telemetry").getAsBoolean()) {
+        target.usageAndDiagnosticData.basicTelemetry = false;
+      }
+    }
   }
 
   /**
