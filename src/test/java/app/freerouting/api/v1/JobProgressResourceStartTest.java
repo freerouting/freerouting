@@ -11,9 +11,11 @@ import app.freerouting.core.Session;
 import app.freerouting.management.jobs.RoutingJobScheduler;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.GlobalSettings;
+import app.freerouting.util.gson.GsonProvider;
 import jakarta.ws.rs.core.Response;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +39,13 @@ class JobProgressResourceStartTest {
     resource.setUserIdOverride(userId);
   }
 
+  @AfterEach
+  void tearDown() {
+    if (job != null) {
+      RoutingJobScheduler.getInstance().cancelJob(job);
+    }
+  }
+
   @Test
   void startWithoutInputIsRejected() {
     Response response = resource.startJob(job.id.toString());
@@ -57,13 +66,25 @@ class JobProgressResourceStartTest {
   }
 
   @Test
+  void startWithUnsupportedRecognizedFormatIsRejected() {
+    assertTrue(job.setInput("(session test)".getBytes(StandardCharsets.UTF_8)));
+
+    Response response = resource.startJob(job.id.toString());
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    assertTrue(response.getEntity().toString().contains("no valid input"));
+    assertEquals(RoutingJobState.QUEUED, job.state);
+  }
+
+  @Test
   void startWithInputIsAccepted() {
     assertTrue(job.setInput("(pcb test)".getBytes(StandardCharsets.UTF_8)));
 
     Response response = resource.startJob(job.id.toString());
 
     assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
-    assertEquals(RoutingJobState.READY_TO_START, job.state);
-    RoutingJobScheduler.getInstance().cancelJob(job);
+    RoutingJob returnedJob =
+        GsonProvider.GSON.fromJson(response.getEntity().toString(), RoutingJob.class);
+    assertEquals(RoutingJobState.READY_TO_START, returnedJob.state);
   }
 }

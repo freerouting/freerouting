@@ -232,8 +232,12 @@ public class JobProgressResource extends BaseController {
           .build();
     }
 
-    // Without a valid input board the scheduler would only mark the job INVALID
-    if (job.input == null || job.input.format == FileFormat.UNKNOWN) {
+    // Without a supported input board (DSN or KiCad JSON) the scheduler would only mark the job
+    // INVALID
+    if (job.input == null
+        || job.input.getData() == null
+        || (job.input.format != FileFormat.DSN
+            && job.input.format != FileFormat.KICAD_DESIGN_JSON)) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity(
               "{\"error\":\"The job has no valid input. Upload the board (POST"
