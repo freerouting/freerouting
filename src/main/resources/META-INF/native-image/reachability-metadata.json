@@ -1368,6 +1368,9 @@
           "name": "multiThreading"
         },
         {
+          "name": "offlineMode"
+        },
+        {
           "name": "otherMenu"
         },
         {
@@ -2074,10 +2077,13 @@
       "type": "app.freerouting.settings.UsageAndDiagnosticDataSettings",
       "fields": [
         {
+          "name": "basicTelemetry"
+        },
+        {
           "name": "bigqueryServiceAccountKey"
         },
         {
-          "name": "disableAnalytics"
+          "name": "extendedTelemetry"
         },
         {
           "name": "loggerKey"
@@ -2102,9 +2108,6 @@
       "fields": [
         {
           "name": "isContactAllowed"
-        },
-        {
-          "name": "isTelemetryAllowed"
         },
         {
           "name": "userEmail"

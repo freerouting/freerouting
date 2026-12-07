@@ -2,7 +2,7 @@ package app.freerouting.api.v1;
 
 import static app.freerouting.util.gson.GsonProvider.GSON;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.BaseController;
 import app.freerouting.api.dto.BoardFilePayload;
 import app.freerouting.board.actions.ItemIdGenerator;
@@ -175,7 +175,7 @@ public class JobOutputResource extends BaseController {
     result.dataBase64 = Base64.getEncoder().encodeToString(result.getData().readAllBytes());
 
     var response = GSON.toJson(result);
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "GET v1/jobs/" + jobId + "/output",
         "",
         response.replace(result.dataBase64, TextManager.shortenString(result.dataBase64, 4)),
@@ -288,7 +288,7 @@ public class JobOutputResource extends BaseController {
       if (job.board != null) {
         try {
           String jsonStr = app.freerouting.io.kicad.KiCadJsonWriter.write(job.board, job.name);
-          FRAnalytics.apiEndpointCalled(
+          FRTelemetry.apiEndpointCalled(
               "GET v1/jobs/" + jobId + "/output/json", "", "json-generated-from-board", userId);
           if (isInProgress) {
             return Response.accepted(jsonStr).build();
@@ -319,7 +319,7 @@ public class JobOutputResource extends BaseController {
     try {
       byte[] outputBytes = outputData.readAllBytes();
       String jsonOutput = new String(outputBytes, java.nio.charset.StandardCharsets.UTF_8);
-      FRAnalytics.apiEndpointCalled(
+      FRTelemetry.apiEndpointCalled(
           "GET v1/jobs/" + jobId + "/output/json",
           "",
           TextManager.shortenString(jsonOutput, 200),
@@ -389,7 +389,7 @@ public class JobOutputResource extends BaseController {
     JobOutputStream.startSes(job, eventSink, sse);
 
     // Log the API call
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "GET v1/jobs/" + jobId + "/output/stream", "", "stream-started", userId);
   }
 
@@ -442,7 +442,7 @@ public class JobOutputResource extends BaseController {
 
     JobOutputStream.startJson(job, eventSink, sse);
 
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "GET v1/jobs/" + jobId + "/output/json/stream", "", "json-stream-started", userId);
   }
 
@@ -548,7 +548,7 @@ public class JobOutputResource extends BaseController {
     }
 
     // Log the API call
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "GET v1/jobs/" + jobId + "/drc", "", "drc-report-generated", userId);
 
     return Response.ok(drcReportJson).build();
@@ -629,7 +629,7 @@ public class JobOutputResource extends BaseController {
     var summary = drcChecker.generateSummary();
     String summaryJson = GSON.toJson(summary);
 
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "GET v1/jobs/" + jobId + "/drc/summary", "", "drc-summary-generated", userId);
 
     return Response.ok(summaryJson).build();
