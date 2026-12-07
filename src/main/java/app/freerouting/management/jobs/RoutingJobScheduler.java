@@ -18,6 +18,7 @@ import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.ApiSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.settings.sources.DsnFileSettings;
+import app.freerouting.settings.sources.KiCadProjectSettings;
 import app.freerouting.settings.sources.RulesFileSettings;
 import app.freerouting.util.TextManager;
 import app.freerouting.util.gson.GsonProvider;
@@ -101,6 +102,13 @@ public final class RoutingJobScheduler {
                                 settingsMerger.addOrReplaceSources(
                                     new DsnFileSettings(
                                         job.input.getData(), job.input.getFilename()));
+                              }
+
+                              // A .kicad_pro given with the design (API, MCP) sets defaults the
+                              // DSN does not carry, ranked as in HeadlessRoutingSession.
+                              if (job.kicadProject != null) {
+                                settingsMerger.addOrReplaceSources(
+                                    new KiCadProjectSettings(job.kicadProject));
                               }
 
                               // Rules file from job.rules, CLI initialRulesFile, or adjacent

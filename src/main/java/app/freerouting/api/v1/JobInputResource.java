@@ -13,6 +13,7 @@ import app.freerouting.management.jobs.RoutingJobScheduler;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.util.TextManager;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -570,6 +571,123 @@ public class JobInputResource extends BaseController {
     var response = GSON.toJson(job);
     FRTelemetry.apiEndpointCalled("POST v1/jobs/" + jobId + "/rules", request, response, userId);
     return Response.ok(response).build();
+  }
+
+  /**
+   * Upload a KiCad file of the design for the job: its custom design rules ({@code .kicad_dru}),
+   * its project ({@code .kicad_pro}) or its board ({@code .kicad_pcb}), as {@code -de} takes them.
+   */
+  @Operation(
+      summary = "Upload a KiCad file of the design",
+      description =
+          "Uploads a KiCad file that goes with a Specctra DSN design, as the -de command line"
+              + " argument takes it: the custom design rules (.kicad_dru), the project"
+              + " (.kicad_pro) or the board (.kicad_pcb). The 'filename' field is required, and its"
+              + " extension says which file it is. The file must be Base64-encoded. It is read"
+              + " when it is uploaded: a file that cannot be read is refused with 400, and the job"
+              + " keeps the file of the same kind it had. Uploading a file of the same kind again"
+              + " replaces it. Nothing is read from the disk of the server:"
+              + " a file that is not uploaded is not used.")
+  @RequestBody(
+      description = "Board file payload with the Base64-encoded file and its file name",
+      required = true,
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_JSON,
+              schema = @Schema(implementation = BoardFilePayload.class)))
+  @ApiResponses(
+      value = {
+        @ApiResponse(
+            responseCode = "200",
+            description = "KiCad file uploaded and read successfully",
+            content =
+                @Content(
+                    mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = RoutingJob.class))),
+        @ApiResponse(responseCode = "404", description = "Job not found"),
+        @ApiResponse(
+            responseCode = "400",
+            description =
+                "Missing or unknown file name, invalid or unreadable file, or job already started")
+      })
+  @POST
+  @Path("/{jobId}/kicad")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Consumes(MediaType.APPLICATION_JSON)
+  public Response uploadKiCadFile(
+      @Parameter(
+              description = "Unique identifier of the job",
+              example = "550e8400-e29b-41d4-a716-446655440000")
+          @PathParam("jobId")
+          String jobId,
+      String requestBody) {
+    UUID userId = authenticateUser();
+
+    var job = RoutingJobScheduler.getInstance().getJob(jobId);
+    if (job == null) {
+      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+    }
+
+    Session session = SessionManager.getInstance().getSession(job.sessionId.toString(), userId);
+    if (session == null) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The session ID '" + job.sessionId + "' is invalid.\"}")
+          .build();
+    }
+
+    if (job.state != RoutingJobState.QUEUED) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .build();
+    }
+
+    BoardFilePayload payload;
+    try {
+      payload = GSON.fromJson(requestBody, BoardFilePayload.class);
+    } catch (RuntimeException e) {
+      payload = null;
+    }
+    if (payload == null || payload.dataBase64 == null || payload.dataBase64.isEmpty()) {
+      return badRequest("The KiCad file must be base-64 encoded and put into the \"data\" field.");
+    }
+    String filename = payload.getFilename();
+    if (filename == null || filename.isBlank()) {
+      return badRequest(
+          "The \"filename\" field is required: its extension (.kicad_dru, .kicad_pro or"
+              + " .kicad_pcb) says which KiCad file this is.");
+    }
+    if (payload.dataBase64.length() > (long) MAX_INPUT_PAYLOAD_BYTES * 4 / 3 + 1024) {
+      return badRequest("The KiCad file exceeds the maximum allowed size of 100MB.");
+    }
+
+    byte[] content;
+    try {
+      content = Base64.getDecoder().decode(payload.dataBase64);
+    } catch (IllegalArgumentException e) {
+      return badRequest("Invalid base64 encoding for the KiCad file.");
+    }
+    if (content.length > MAX_INPUT_PAYLOAD_BYTES) {
+      return badRequest("The KiCad file exceeds the maximum allowed size of 100MB.");
+    }
+
+    try {
+      job.setKiCadFile(content, filename);
+    } catch (IllegalArgumentException e) {
+      return badRequest(e.getMessage());
+    }
+
+    var request =
+        GSON.toJson(payload)
+            .replace(payload.dataBase64, TextManager.shortenString(payload.dataBase64, 4));
+    var response = GSON.toJson(job);
+    FRTelemetry.apiEndpointCalled("POST v1/jobs/" + jobId + "/kicad", request, response, userId);
+    return Response.ok(response).build();
+  }
+
+  private static Response badRequest(String message) {
+    JsonObject error = new JsonObject();
+    error.addProperty("error", message);
+    return Response.status(Response.Status.BAD_REQUEST).entity(error.toString()).build();
   }
 
   /**

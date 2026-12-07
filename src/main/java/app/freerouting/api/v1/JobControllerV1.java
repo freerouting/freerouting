@@ -384,6 +384,18 @@ public class JobControllerV1 extends BaseController {
     return new JobInputResource().uploadRules(jobId, requestBody);
   }
 
+  /** Upload a KiCad file of the design (.kicad_dru, .kicad_pro or .kicad_pcb) for the job. */
+  @Path("/{jobId}/kicad")
+  public Response uploadKiCadFile(
+      @Parameter(
+              description = "Unique identifier of the job",
+              example = "550e8400-e29b-41d4-a716-446655440000")
+          @PathParam("jobId")
+          String jobId,
+      String requestBody) {
+    return new JobInputResource().uploadKiCadFile(jobId, requestBody);
+  }
+
   /**
    * Upload the input of the job in KiCad JSON format. The JSON payload is sent as the raw request
    * body (not Base64-encoded), which is more efficient for the IPC bridge workflow where the Python

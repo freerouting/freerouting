@@ -23,6 +23,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -30,6 +31,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /** Represents a job that needs to be processed by the router. */
@@ -136,6 +138,9 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    * they are inserted as obstacles once the board is loaded. Null if there is none.
    */
   public transient KiCadBoardDrawings kicadBoardDrawings;
+
+  /** Whether {@link #kicadProject} was read from a {@code .kicad_pro} given by a client. */
+  private transient boolean kicadProjectGiven;
 
   @SerializedName("initial_session")
   @Schema(description = "Details of the initial session (.ses or .json) file to import")
@@ -494,6 +499,73 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
       String reason = e instanceof NoSuchFileException ? "file not found" : e.getMessage();
       FRLogger.error("Couldn't read the KiCad board file '" + path + "': " + reason, null);
       return false;
+    }
+  }
+
+  /**
+   * Reads a KiCad file that a client gives with the design (API, MCP). The extension of {@code
+   * filename} says which one, {@code .kicad_dru}, {@code .kicad_pro} or {@code .kicad_pcb}, as with
+   * {@code -de}. The files can come in any order: a {@code .kicad_pro} always wins over the
+   * defaults that a {@code .kicad_pcb} given without one implies.
+   *
+   * @param content the content of the file
+   * @param filename the name of the file, whose extension says what it is
+   * @throws IllegalArgumentException if the name is not one of these kinds, or the file is empty or
+   *     cannot be read; the message says why
+   */
+  public void setKiCadFile(byte[] content, String filename) {
+    String name = "";
+    if (filename != null && !filename.isBlank()) {
+      try {
+        Path fileNamePath = Path.of(filename).getFileName();
+        name = fileNamePath != null ? fileNamePath.toString() : "";
+      } catch (java.nio.file.InvalidPathException e) {
+        throw new IllegalArgumentException("'" + filename + "' is not a valid KiCad file name.", e);
+      }
+    }
+    String lowerName = name.toLowerCase(Locale.ROOT);
+    boolean isRules = lowerName.endsWith(".kicad_dru");
+    boolean isProject = lowerName.endsWith(".kicad_pro");
+    boolean isBoard = lowerName.endsWith(".kicad_pcb");
+    if (!isRules && !isProject && !isBoard) {
+      throw new IllegalArgumentException(
+          "'"
+              + name
+              + "' is not a KiCad file that Freerouting reads: the file name must end with"
+              + " .kicad_dru, .kicad_pro or .kicad_pcb");
+    }
+    if (content == null || content.length == 0) {
+      throw new IllegalArgumentException("The KiCad file '" + name + "' is empty.");
+    }
+    String text = new String(content, StandardCharsets.UTF_8);
+    try {
+      if (isRules) {
+        this.kicadDesignRules = KiCadDesignRules.parse(text, name);
+        logInfo("Using the KiCad design rules of '" + name + "'.");
+      } else if (isProject) {
+        this.kicadProject = KiCadProject.parse(text, name);
+        this.kicadProjectGiven = true;
+        logInfo("Using the KiCad project '" + name + "'.");
+      } else {
+        KiCadBoardZones zones = KiCadBoardZones.parse(text, name);
+        KiCadBoardDrawings drawings = KiCadBoardDrawings.parse(text, name);
+        this.kicadBoardZones = zones;
+        this.kicadBoardDrawings = drawings;
+        logInfo(
+            "Using the "
+                + zones.zones().size()
+                + " copper zones of the KiCad board '"
+                + name
+                + "'.");
+        if (!this.kicadProjectGiven) {
+          // Without a project file, KiCad checks the board against its defaults and the minimum
+          // track width kept in the setup of the board, as loadKiCadBoardZones does.
+          this.kicadProject = KiCadProject.fromBoardSetup(name, zones.minTrackWidthUm());
+        }
+      }
+    } catch (RuntimeException e) {
+      throw new IllegalArgumentException(
+          "Couldn't read the KiCad file '" + name + "': " + e.getMessage(), e);
     }
   }
 

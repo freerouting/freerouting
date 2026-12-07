@@ -149,6 +149,7 @@ graph TD
 #### Step 3.5 (Optional): Update Settings or Rules (`update_job_settings` or `.rules` upload)
 - Call `update_job_settings` with `path.jobId` and the settings to change in `body` if you need to override default clearance classes, passes, or optimizer settings. Settings use their JSON names, for example `{"path": {"jobId": "<jobId>"}, "body": {"autorouter": {"max_passes": 2}}}`; `get_effective_settings` shows the names and the values in effect.
 - If a `.rules` file is available, it can also be submitted via the API (`POST /v1/jobs/{jobId}/rules`) to supply custom design rules, net classes, clearances, and layer routing costs.
+- If the design was exported by KiCad, its `.kicad_dru` (custom design rules), `.kicad_pro` (project) and `.kicad_pcb` (board) carry what the DSN file lacks, as with `-de` on the command line. Give each one to `upload_job_input_from_local_file`, which recognizes them by their extension, or Base64-encoded to `upload_job_kicad_file` with its `filename` (`POST /v1/jobs/{jobId}/kicad`). Files next to the design are never loaded on their own.
 
 #### Step 4: Start and Poll the Job (`start_job` & `get_job_details`)
 - **Start**: Call `start_job` with `path.jobId`: `{"path": {"jobId": "<jobId>"}}`.
