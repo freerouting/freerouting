@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.board.model.structure.Unit;
 import app.freerouting.cli.CliRunner;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import app.freerouting.settings.GlobalSettings;
@@ -161,5 +162,42 @@ class HeadlessRoutingSessionTest {
                 .kicadProjectContent("{not valid json")
                 .kicadProjectName("broken.kicad_pro")
                 .prepare());
+  }
+
+  @Test
+  void testLargerMinimumConnectionWidthConstrainsBoardMinAllowedTraceHalfWidth() throws Exception {
+    byte[] dsnBytes;
+    try (var is = DsnTestFixtures.openResource(FIXTURE)) {
+      dsnBytes = is.readAllBytes();
+    }
+
+    String kicadPro =
+        """
+        {
+          "board": {
+            "design_settings": {
+              "rules": {
+                "min_track_width": 0.15,
+                "min_connection": 0.25
+              }
+            }
+          }
+        }
+        """;
+
+    HeadlessRoutingSession session =
+        HeadlessRoutingSession.builder()
+            .designStream(new ByteArrayInputStream(dsnBytes))
+            .designName("min_connection.dsn")
+            .kicadProjectContent(kicadPro)
+            .kicadProjectName("min_connection.kicad_pro")
+            .prepare();
+
+    int expectedMinHalfWidth =
+        (int) Math.ceil(session.board().communication.physicalToBoard(250.0, Unit.UM) / 2);
+    assertEquals(
+        expectedMinHalfWidth,
+        session.board().rules.getMinAllowedTraceHalfWidth(),
+        "Board minAllowedTraceHalfWidth should reflect the larger min_connection width (250 um)");
   }
 }
