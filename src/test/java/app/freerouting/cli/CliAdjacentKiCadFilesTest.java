@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.TestFixtures;
 import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.logger.LogEntry;
@@ -29,8 +30,8 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class CliAdjacentKiCadFilesTest {
 
-  private static final Path DESIGN = Path.of("fixtures/Issue508-DAC2020_bm07-kicad10.dsn");
-  private static final Path PROJECT = Path.of("fixtures/Issue508-DAC2020_bm07-kicad10.kicad_pro");
+  private static final String DESIGN = "Issue508-DAC2020_bm07-kicad10.dsn";
+  private static final String PROJECT = "Issue508-DAC2020_bm07-kicad10.kicad_pro";
 
   @TempDir Path dir;
 
@@ -42,9 +43,9 @@ class CliAdjacentKiCadFilesTest {
   /** Copies the design, and the project if asked, into a folder of its own. */
   private Path folder(String name, boolean withProject) throws Exception {
     Path folder = Files.createDirectory(dir.resolve(name));
-    Files.copy(DESIGN, folder.resolve("board.dsn"));
+    Files.copy(TestFixtures.resolvePath(DESIGN), folder.resolve("board.dsn"));
     if (withProject) {
-      Files.copy(PROJECT, folder.resolve("board.kicad_pro"));
+      Files.copy(TestFixtures.resolvePath(PROJECT), folder.resolve("board.kicad_pro"));
     }
     return folder;
   }
