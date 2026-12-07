@@ -86,6 +86,39 @@ public class FastPlaneConnectivityGrid {
 
   private boolean[] partialCell = new boolean[0];
 
+  /**
+   * The obstacles at the resolution of {@link #fineMask}, at their exact distance, while {@link
+   * #fineMask} takes them one sample spacing closer: the sample points between the two lie in a
+   * passage narrower than the spacing, or at the edge of the fill, and are told apart by {@link
+   * #closeNarrowPassages}.
+   */
+  private long[] exactMask = new long[0];
+
+  /**
+   * The sample points that {@link #closeNarrowPassages} found no fill at, though they lie less than
+   * one spacing within the reach of an obstacle: the fill may come closer to an item than the
+   * nearest free sample point, up to the exact edge of the fill beside them ({@link
+   * #exactFillPoint}).
+   */
+  private long[] edgeMask = new long[0];
+
+  private static final int KEEPOUT_BUCKET = 32;
+
+  /**
+   * For each bucket of sample points, the obstacles of {@link #keepoutCorners} reaching into it.
+   */
+  private List<List<Integer>> buckets;
+
+  private int bucketCols;
+
+  /** The corners of each obstacle rasterized into {@link #exactMask}, and its reach. */
+  private final List<FloatPoint[]> keepoutCorners = new ArrayList<>();
+
+  private final List<Double> keepoutReaches = new ArrayList<>();
+
+  /** The box around the corners of each obstacle of {@link #keepoutCorners}. */
+  private final List<double[]> keepoutBoxes = new ArrayList<>();
+
   private int fineCols;
   private int fineRows;
   private int fineWordsPerRow;
@@ -663,13 +696,17 @@ public class FastPlaneConnectivityGrid {
             ca.fillKeepout(board.clearanceValue(clearanceClass, itemClearanceClass, layer));
 
         if (exact) {
-          double leniency = FILL_LENIENCY * ca.getFillMinWidth();
+          double leniency = pruneSlack(board);
           if (item instanceof BoardOutline outline && ca.getFillEdgeClearance() > 0) {
             // the fill keeps its own distance to the edge of the board
             rasterizeOutline(
                 outline, ca.getFillEdgeClearance() + ca.getFillMinWidth() / 2.0 - leniency);
           } else {
-            rasterizeForeignItem(item, layer, clearance - leniency);
+            double exactKeepout =
+                ca.fillKeepout(fillClearance(board, clearanceClass, itemClearanceClass, layer));
+            if (!rasterizeHoleKeepout(item, ca, leniency)) {
+              rasterizeForeignItem(item, layer, exactKeepout - leniency);
+            }
           }
         } else if (item instanceof Trace trace) {
           int radius = (int) Math.round(trace.getHalfWidth() + clearance);
@@ -824,17 +861,17 @@ public class FastPlaneConnectivityGrid {
           modes[i] == PadPlaneConnection.Mode.THERMAL
               ? pin.getPlaneConnection().gapOn(ca.getThermalGap()) + minWidth / 2.0
               : ca.fillKeepout(
-                  board.clearanceValue(ca.clearanceClassIndex(), pin.clearanceClassIndex(), layer));
-      if (!rasterizeRoundPad(pin, layer, relief - FILL_LENIENCY * minWidth)) {
-        rasterizeKeepout(padShape, relief - FILL_LENIENCY * minWidth);
-      }
+                  fillClearance(board, ca.clearanceClassIndex(), pin.clearanceClassIndex(), layer));
+      rasterizeCopper(pin, layer, relief - pruneSlack(board), padShape);
     }
 
     // The fill keeps half its minimum width inside the outline of the zone, as from any copper,
     // and follows the outline with its corners smoothed.
-    rasterizeOutsideOf(ca.getFillOutline(), minWidth / 2.0 - FILL_LENIENCY * minWidth);
+    rasterizeOutsideOf(ca.getFillOutline(), minWidth / 2.0 - pruneSlack(board));
 
+    closeNarrowPassages(minWidth, board.communication.getResolution(Unit.UM));
     foldFineMask();
+    keptSpokes.clear();
     int[] pieceOfCell = new int[cols * rows];
     int pieceCount = labelPieces(pieceOfCell).length;
     // nodes: the pieces of the fill, then the items
@@ -879,6 +916,19 @@ public class FastPlaneConnectivityGrid {
         }
         double reach = Math.min(box.width(), box.height()) / 2.0 + minWidth / 2.0;
         attachPiecesNear(drillItem.getCenter().toFloat(), reach, pieceOfCell, parent, node);
+      }
+    }
+    // A via on a spoke that the fill keeps is joined with its pad through the copper of the spoke.
+    for (int i = 0; i < items.size(); i++) {
+      if (!(items.get(i) instanceof DrillItem via)
+          || via instanceof Pin
+          || modes[i] == PadPlaneConnection.Mode.NONE) {
+        continue;
+      }
+      for (KeptSpoke kept : keptSpokes) {
+        if (drillItemTouchesSpoke(via, layer, kept)) {
+          union(parent, pieceCount + i, kept.node());
+        }
       }
     }
 
@@ -1145,7 +1195,7 @@ public class FastPlaneConnectivityGrid {
             new FloatPoint(
                 originX + col * cellSize + cellSize / 2.0,
                 originY + row * cellSize + cellSize / 2.0);
-        if (padShape.distance(centre) <= reach) {
+        if (copperDistance(pin, layer, centre, padShape) <= reach) {
           union(parent, node, piece);
           attached = true;
         }
@@ -1164,54 +1214,24 @@ public class FastPlaneConnectivityGrid {
     List<TileShape> foreignShapes = new ArrayList<>();
     List<double[]> foreignClearances = new ArrayList<>();
     collectForeignCopper(ca, board, query, foreignShapes, foreignClearances, null, null, null, -1);
-    FloatPoint[] corners = padShape.cornerApproxArr();
-    if (corners == null || corners.length < 2) {
-      return;
-    }
-    FloatPoint inside = padShape.centreOfGravity();
-    double perimeter = 0;
-    for (int i = 0; i < corners.length; i++) {
-      perimeter += corners[i].distance(corners[(i + 1) % corners.length]);
-    }
-    double step = Math.max(Math.max(minWidth / 2.0, perimeter / 64.0), 1.0);
-    for (int i = 0; i < corners.length; i++) {
-      FloatPoint from = corners[i];
-      FloatPoint to = corners[(i + 1) % corners.length];
-      double length = from.distance(to);
-      if (length <= 0) {
+    List<FloatPoint> perimeterSamples = solidPadPerimeterSamples(pin, layer, padShape, minWidth);
+    for (FloatPoint centre : perimeterSamples) {
+      // the centre of the disc must be a point of the fill: inside the outline as the fill
+      // follows it, clear of the reliefs of the net and of foreign copper
+      double fine = (double) cellSize / FINE;
+      int fineCol = (int) Math.floor((centre.x - originX) / fine);
+      int fineRow = (int) Math.floor((centre.y - originY) / fine);
+      if (fineCol < 0
+          || fineRow < 0
+          || fineCol >= fineCols
+          || fineRow >= fineRows
+          || isFineSet(fineRow, fineCol)
+          || !isFree(centre, centre, 0, foreignShapes, foreignClearances)) {
         continue;
       }
-      // the normal of the side that points away from the pad
-      double outX = -(to.y - from.y) / length;
-      double outY = (to.x - from.x) / length;
-      if (outX * (inside.x - from.x) + outY * (inside.y - from.y) > 0) {
-        outX = -outX;
-        outY = -outY;
-      }
-      int count = (int) Math.ceil(length / step);
-      for (int k = 0; k <= count; k++) {
-        double t = (double) k / count;
-        FloatPoint centre =
-            new FloatPoint(
-                from.x + t * (to.x - from.x) + outX * minWidth / 2.0,
-                from.y + t * (to.y - from.y) + outY * minWidth / 2.0);
-        // the centre of the disc must be a point of the fill: inside the outline as the fill
-        // follows it, clear of the reliefs of the net and of foreign copper
-        double fine = (double) cellSize / FINE;
-        int fineCol = (int) Math.floor((centre.x - originX) / fine);
-        int fineRow = (int) Math.floor((centre.y - originY) / fine);
-        if (fineCol < 0
-            || fineRow < 0
-            || fineCol >= fineCols
-            || fineRow >= fineRows
-            || isFineSet(fineRow, fineCol)
-            || !isFree(centre, centre, 0, foreignShapes, foreignClearances)) {
-          continue;
-        }
-        int piece = pieceOfCell[(fineRow / FINE) * cols + fineCol / FINE];
-        if (piece >= 0) {
-          union(parent, node, piece);
-        }
+      int piece = pieceOfCell[(fineRow / FINE) * cols + fineCol / FINE];
+      if (piece >= 0) {
+        union(parent, node, piece);
       }
     }
   }
@@ -1323,6 +1343,7 @@ public class FastPlaneConnectivityGrid {
       PadPlaneConnection.Spoke spoke = own[k];
       FloatPoint start = new FloatPoint(spoke.startX(), spoke.startY());
       FloatPoint end = new FloatPoint(spoke.endX(), spoke.endY());
+
       // the relief of another pad of the net leaves no fill at the end of the spoke
       int inReliefOf = -1;
       for (int other : netPads) {
@@ -1362,6 +1383,23 @@ public class FastPlaneConnectivityGrid {
         }
         continue;
       }
+      // A spoke whose far end lies in a spoke of another pad of the net, which in turn ends in it,
+      // is kept by the zone filler wherever it ends (its hit test of a spoke against the others):
+      // the two join their pads where they meet, if foreign copper leaves them that far.
+      for (int other : netPads) {
+        PadPlaneConnection.Spoke[] theirs = spokes[other];
+        if (theirs == null || modes[other] != PadPlaneConnection.Mode.THERMAL) {
+          continue;
+        }
+        PadPlaneConnection.Spoke[] theirWhole = wholeSpokes((Pin) items.get(other), theirs);
+        for (int m = 0; m < theirs.length; m++) {
+          if (isInSpoke(theirWhole[m], end.x, end.y)
+              && isInSpoke(ownWhole[k], theirWhole[m].endX(), theirWhole[m].endY())
+              && spokesMeet(spoke, theirs[m], minWidth, foreignShapes, foreignClearances)) {
+            union(parent, pieceCount + index, pieceCount + other);
+          }
+        }
+      }
       // the end first: it costs less to tell
       if (!isEndInFill(start, end, minWidth, ownShape, ownGap, foreignShapes, foreignClearances)
           || !isStripFree(
@@ -1379,9 +1417,19 @@ public class FastPlaneConnectivityGrid {
       if (ca.getArea() == null || !ca.getArea().contains(endPoint)) {
         continue;
       }
+      keptSpokes.add(
+          new KeptSpoke(
+              new FloatPoint(ownWhole[k].startX(), ownWhole[k].startY()),
+              end,
+              spoke.halfWidth(),
+              pieceCount + index));
       // the piece of the fill the end lies in; a piece too small for the grid connects nothing
       attachPiecesNear(
-          end, minWidth / 2.0 + FILL_LENIENCY * minWidth, pieceOfCell, parent, pieceCount + index);
+          end,
+          minWidth / 2.0 + SPOKE_END_LENIENCY * minWidth,
+          pieceOfCell,
+          parent,
+          pieceCount + index);
     }
   }
 
@@ -1419,7 +1467,17 @@ public class FastPlaneConnectivityGrid {
       double dy = originY + (fineRow + 0.5) * fine - point.y;
       for (int fineCol = FINE * col; fineCol < FINE * col + FINE; fineCol++) {
         double dx = originX + (fineCol + 0.5) * fine - point.x;
-        if (dx * dx + dy * dy <= limit * limit && !isFineSet(fineRow, fineCol)) {
+        if (dx * dx + dy * dy > (limit + fine) * (limit + fine)) {
+          continue;
+        }
+        if (!isFineSet(fineRow, fineCol)) {
+          if (dx * dx + dy * dy <= limit * limit) {
+            return true;
+          }
+          continue;
+        }
+        FloatPoint edge = exactFillPoint(fineRow, fineCol);
+        if (edge != null && edge.distance(point) <= limit) {
           return true;
         }
       }
@@ -1602,10 +1660,14 @@ public class FastPlaneConnectivityGrid {
     for (int fineRow = FINE * row; fineRow < FINE * row + FINE; fineRow++) {
       double y = originY + (fineRow + 0.5) * fine;
       for (int fineCol = FINE * col; fineCol < FINE * col + FINE; fineCol++) {
+        FloatPoint sample = new FloatPoint(originX + (fineCol + 0.5) * fine, y);
         if (isFineSet(fineRow, fineCol)) {
+          FloatPoint edge = exactFillPoint(fineRow, fineCol);
+          if (edge != null && pointSegmentDistance(edge, from, to) <= limit) {
+            return true;
+          }
           continue;
         }
-        FloatPoint sample = new FloatPoint(originX + (fineCol + 0.5) * fine, y);
         if (pointSegmentDistance(sample, from, to) <= limit) {
           return true;
         }
@@ -1625,6 +1687,17 @@ public class FastPlaneConnectivityGrid {
     } else {
       Arrays.fill(this.fineMask, 0, words, 0L);
     }
+    if (this.exactMask.length < words) {
+      this.exactMask = new long[words];
+      this.edgeMask = new long[words];
+    } else {
+      Arrays.fill(this.exactMask, 0, words, 0L);
+      Arrays.fill(this.edgeMask, 0, words, 0L);
+    }
+    this.buckets = null;
+    keepoutCorners.clear();
+    keepoutBoxes.clear();
+    keepoutReaches.clear();
   }
 
   /**
@@ -1648,6 +1721,7 @@ public class FastPlaneConnectivityGrid {
     }
     for (int word = 0; word < inside.length; word++) {
       fineMask[word] |= ~inside[word];
+      exactMask[word] |= ~inside[word];
     }
     if (reach <= 0) {
       return;
@@ -1696,6 +1770,498 @@ public class FastPlaneConnectivityGrid {
     mask[endWord] |= endBits;
   }
 
+  /**
+   * Decides the sample points that the obstacles leave free only when taken one sample spacing
+   * closer ({@link #exactMask}): the passages narrower than the spacing, which the samples alone
+   * cannot tell open from closed. A neck exactly as wide as the minimum width, between two rows of
+   * pads drawn on a grid, leaves a line of fill centres a fraction of a um wide; a neck a few um
+   * narrower leaves none, unless the filler joins its two sides again. Such a point stands for fill
+   * when {@link #holdsFillCentre} says so; else it is no fill, and is kept in {@link #edgeMask}.
+   */
+  private void closeNarrowPassages(double minWidth, double micron) {
+    double spacing = (double) cellSize / FINE;
+    rejoinWidth = minWidth;
+    rejoinShrink = minWidth / 2.0 - micron;
+    arcError = KICAD_MAX_ERROR_UM * micron;
+    rejoined.clear();
+    int count = keepoutCorners.size();
+    if (count == 0) {
+      return;
+    }
+    // buckets of 64 sample points per side, each with the obstacles that reach into it
+    int bucket = KEEPOUT_BUCKET;
+    bucketCols = (fineCols + bucket - 1) / bucket;
+    int bucketRows = (fineRows + bucket - 1) / bucket;
+    buckets = new ArrayList<>(bucketCols * bucketRows);
+    for (int i = 0; i < bucketCols * bucketRows; i++) {
+      buckets.add(null);
+    }
+    for (int k = 0; k < count; k++) {
+      double reach = keepoutReaches.get(k) + 2.0 * spacing;
+      double minX = Double.MAX_VALUE;
+      double minY = Double.MAX_VALUE;
+      double maxX = -Double.MAX_VALUE;
+      double maxY = -Double.MAX_VALUE;
+      for (FloatPoint corner : keepoutCorners.get(k)) {
+        minX = Math.min(minX, corner.x);
+        minY = Math.min(minY, corner.y);
+        maxX = Math.max(maxX, corner.x);
+        maxY = Math.max(maxY, corner.y);
+      }
+      int c0 = Math.max(0, (int) Math.floor((minX - reach - originX) / spacing) / bucket);
+      int c1 =
+          Math.min(bucketCols - 1, (int) Math.floor((maxX + reach - originX) / spacing) / bucket);
+      int r0 = Math.max(0, (int) Math.floor((minY - reach - originY) / spacing) / bucket);
+      int r1 =
+          Math.min(bucketRows - 1, (int) Math.floor((maxY + reach - originY) / spacing) / bucket);
+      for (int r = r0; r <= r1; r++) {
+        for (int c = c0; c <= c1; c++) {
+          List<Integer> list = buckets.get(r * bucketCols + c);
+          if (list == null) {
+            list = new ArrayList<>();
+            buckets.set(r * bucketCols + c, list);
+          }
+          list.add(k);
+        }
+      }
+    }
+    for (int row = 0; row < fineRows; row++) {
+      for (int word = 0; word < fineWordsPerRow; word++) {
+        int index = row * fineWordsPerRow + word;
+        long doubtful = exactMask[index] & ~fineMask[index];
+        while (doubtful != 0L) {
+          int bit = Long.numberOfTrailingZeros(doubtful);
+          doubtful &= doubtful - 1;
+          int col = word * 64 + bit;
+          if (col >= fineCols) {
+            continue;
+          }
+          List<Integer> near = buckets.get((row / bucket) * bucketCols + col / bucket);
+          FloatPoint point =
+              new FloatPoint(originX + (col + 0.5) * spacing, originY + (row + 0.5) * spacing);
+          if (near == null || !holdsFillCentre(point, near, spacing)) {
+            fineMask[index] |= 1L << bit;
+            edgeMask[index] |= 1L << bit;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Whether a sample point less than one spacing within the reach of an obstacle stands for fill:
+   * when a point of the fill lies within half a diagonal of it (the samples then follow any passage
+   * the fill keeps, even a line), or when it lies in a neck between two obstacles on opposite sides
+   * that the zone filler closes and joins again ({@link #rejoins}).
+   */
+  private boolean holdsFillCentre(FloatPoint point, List<Integer> near, double spacing) {
+    if (nearestFillPoint(point, near, spacing * Math.sqrt(0.5)) != null) {
+      return true;
+    }
+    int first = -1;
+    double firstMargin = Double.MAX_VALUE;
+    FloatPoint firstNearest = null;
+    FloatPoint[] nearest = new FloatPoint[near.size()];
+    double[] margins = new double[near.size()];
+    for (int i = 0; i < near.size(); i++) {
+      int k = near.get(i);
+      if (beyondBox(k, point, keepoutReaches.get(k) + spacing)) {
+        margins[i] = Double.MAX_VALUE;
+        continue;
+      }
+      nearest[i] = nearestOnConvex(keepoutCorners.get(k), point);
+      margins[i] = nearest[i].distance(point) - keepoutReaches.get(k);
+      if (margins[i] < firstMargin) {
+        firstMargin = margins[i];
+        first = i;
+        firstNearest = nearest[i];
+      }
+    }
+    if (first < 0 || firstMargin < -spacing) {
+      return false;
+    }
+    double ax = firstNearest.x - point.x;
+    double ay = firstNearest.y - point.y;
+    if (ax == 0 && ay == 0) {
+      return false;
+    }
+    double firstReach = keepoutReaches.get(near.get(first));
+    for (int i = 0; i < near.size(); i++) {
+      if (i == first || margins[i] >= spacing) {
+        continue;
+      }
+      double bx = nearest[i].x - point.x;
+      double by = nearest[i].y - point.y;
+      if (ax * bx + ay * by < 0
+          && firstNearest.distance(nearest[i]) < firstReach + keepoutReaches.get(near.get(i))
+          && rejoins(near.get(first), near.get(i))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The centre of fill nearest to the point, a point at least as far from every obstacle as its
+   * reach, if it lies no further than limit: the point itself, its projection on the edge of an
+   * obstacle it lies in, or a corner where the edges of two obstacles cross (the edge of an
+   * obstacle is the side of its polygon pushed out by its reach, or the circle of that reach around
+   * one of its corners). Null if there is none that close.
+   */
+  private FloatPoint nearestFillPoint(FloatPoint point, List<Integer> near, double limit) {
+    List<Integer> close = new ArrayList<>();
+    List<double[]> edges = new ArrayList<>();
+    boolean inside = false;
+    for (int k : near) {
+      double reach = keepoutReaches.get(k);
+      if (beyondBox(k, point, reach + limit)) {
+        continue;
+      }
+      FloatPoint[] corners = keepoutCorners.get(k);
+      FloatPoint nearest = nearestOnConvex(corners, point);
+      double distance = nearest.distance(point);
+      if (distance - reach >= limit) {
+        continue;
+      }
+      close.add(k);
+      if (distance - reach < -0.5) {
+        inside = true;
+      }
+      if (distance <= 0) {
+        continue;
+      }
+      boolean atCorner = false;
+      for (FloatPoint corner : corners) {
+        if (corner.distance(nearest) < 1.0) {
+          atCorner = true;
+          break;
+        }
+      }
+      double nx = (point.x - nearest.x) / distance;
+      double ny = (point.y - nearest.y) / distance;
+      edges.add(
+          atCorner
+              ? new double[] {0, nearest.x, nearest.y, reach}
+              : new double[] {1, nearest.x + nx * reach, nearest.y + ny * reach, -ny, nx});
+    }
+    if (!inside) {
+      return point;
+    }
+    List<FloatPoint> candidates = new ArrayList<>();
+    for (double[] edge : edges) {
+      candidates.add(projectOnEdge(edge, point));
+    }
+    for (int i = 0; i < edges.size(); i++) {
+      for (int j = i + 1; j < edges.size(); j++) {
+        edgeCrossings(edges.get(i), edges.get(j), candidates);
+      }
+    }
+    FloatPoint best = null;
+    double bestDistance = limit;
+    for (FloatPoint candidate : candidates) {
+      double distance = candidate.distance(point);
+      if (distance > bestDistance || !isFillCentre(candidate, close)) {
+        continue;
+      }
+      best = candidate;
+      bestDistance = distance;
+    }
+    return best;
+  }
+
+  /** Whether the point keeps the reach of every obstacle, to half a unit. */
+  private boolean isFillCentre(FloatPoint point, List<Integer> obstacles) {
+    for (int k : obstacles) {
+      double reach = keepoutReaches.get(k);
+      if (!beyondBox(k, point, reach)
+          && nearestOnConvex(keepoutCorners.get(k), point).distance(point) < reach - 0.5) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** The point of an edge (a circle {0, x, y, r} or a line {1, x, y, dx, dy}) nearest to p. */
+  private static FloatPoint projectOnEdge(double[] edge, FloatPoint p) {
+    if (edge[0] == 0) {
+      double dx = p.x - edge[1];
+      double dy = p.y - edge[2];
+      double length = Math.hypot(dx, dy);
+      if (length <= 0) {
+        return new FloatPoint(edge[1] + edge[3], edge[2]);
+      }
+      return new FloatPoint(edge[1] + dx / length * edge[3], edge[2] + dy / length * edge[3]);
+    }
+    double t = (p.x - edge[1]) * edge[3] + (p.y - edge[2]) * edge[4];
+    return new FloatPoint(edge[1] + t * edge[3], edge[2] + t * edge[4]);
+  }
+
+  /** Adds the points where two edges cross (see {@link #projectOnEdge}). */
+  private static void edgeCrossings(double[] a, double[] b, List<FloatPoint> result) {
+    if (a[0] == 1 && b[0] == 1) {
+      double denominator = a[3] * b[4] - a[4] * b[3];
+      if (Math.abs(denominator) < 1e-12) {
+        return;
+      }
+      double t = ((b[1] - a[1]) * b[4] - (b[2] - a[2]) * b[3]) / denominator;
+      result.add(new FloatPoint(a[1] + t * a[3], a[2] + t * a[4]));
+      return;
+    }
+    if (a[0] == 1) {
+      edgeCrossings(b, a, result);
+      return;
+    }
+    if (b[0] == 1) {
+      // circle a, line b
+      double fx = b[1] - a[1];
+      double fy = b[2] - a[2];
+      double along = fx * b[3] + fy * b[4];
+      double square = along * along - (fx * fx + fy * fy - a[3] * a[3]);
+      if (square < 0) {
+        return;
+      }
+      double root = Math.sqrt(square);
+      for (double t : new double[] {-along - root, -along + root}) {
+        result.add(new FloatPoint(b[1] + t * b[3], b[2] + t * b[4]));
+      }
+      return;
+    }
+    double dx = b[1] - a[1];
+    double dy = b[2] - a[2];
+    double d = Math.hypot(dx, dy);
+    if (d <= 0 || d > a[3] + b[3] || d < Math.abs(a[3] - b[3])) {
+      return;
+    }
+    double along = (a[3] * a[3] - b[3] * b[3] + d * d) / (2 * d);
+    double h = Math.sqrt(Math.max(0, a[3] * a[3] - along * along));
+    double mx = a[1] + dx * along / d;
+    double my = a[2] + dy * along / d;
+    result.add(new FloatPoint(mx - dy * h / d, my + dx * h / d));
+    result.add(new FloatPoint(mx + dy * h / d, my - dx * h / d));
+  }
+
+  /** A spoke that the fill keeps, from the centre of its pad, and the node of its pad. */
+  private record KeptSpoke(FloatPoint start, FloatPoint end, double halfWidth, int node) {}
+
+  private final List<KeptSpoke> keptSpokes = new ArrayList<>();
+
+  /** The maximum error of the arcs of the zone filler of KiCad, at its default. */
+  private static final double KICAD_MAX_ERROR_UM = 5.0;
+
+  private double rejoinWidth;
+  private double rejoinShrink;
+  private double arcError;
+  private final Map<Long, Boolean> rejoined = new HashMap<>();
+
+  /**
+   * Whether the zone filler of KiCad joins again the two sides of a neck between two obstacles that
+   * its shrinking by half the minimum width closes. It joins two shrunk pieces whose corners lie
+   * closer than the minimum width ({@code connect_nearby_polys}). The pieces end where the outlines
+   * of the two obstacles, grown by their reach, cross: these outlines are polygons, the arcs of
+   * which the filler cuts into sides as long as its maximum error allows, the sides of a circle
+   * centred on the axes and the diagonals. Two flat sides facing each other cross far apart, a
+   * corner in front of a side close together: the same overlap is joined or not.
+   */
+  private boolean rejoins(int a, int b) {
+    long key = a < b ? ((long) a << 32) | b : ((long) b << 32) | a;
+    Boolean known = rejoined.get(key);
+    if (known != null) {
+      return known;
+    }
+    List<FloatPoint> crossings =
+        outlineCrossings(
+            filledOutline(keepoutCorners.get(a), keepoutReaches.get(a)),
+            filledOutline(keepoutCorners.get(b), keepoutReaches.get(b)));
+    // a crossing inside a third obstacle is no end of the neck: the obstacle goes on there (the
+    // next segment of a track, the pad a track leaves)
+    double spacing = (double) cellSize / FINE;
+    crossings.removeIf(
+        crossing -> {
+          int col = (int) Math.floor((crossing.x - originX) / spacing);
+          int row = (int) Math.floor((crossing.y - originY) / spacing);
+          if (buckets == null || col < 0 || row < 0 || col >= fineCols || row >= fineRows) {
+            return false;
+          }
+          List<Integer> around =
+              buckets.get((row / KEEPOUT_BUCKET) * bucketCols + col / KEEPOUT_BUCKET);
+          if (around == null) {
+            return false;
+          }
+          for (int k : around) {
+            if (k != a
+                && k != b
+                && nearestOnConvex(keepoutCorners.get(k), crossing).distance(crossing)
+                    < keepoutReaches.get(k) - 0.5) {
+              return true;
+            }
+          }
+          return false;
+        });
+    double widest = 0;
+    for (int i = 0; i < crossings.size(); i++) {
+      for (int j = i + 1; j < crossings.size(); j++) {
+        widest = Math.max(widest, crossings.get(i).distance(crossings.get(j)));
+      }
+    }
+    boolean result = crossings.size() >= 2 && widest < rejoinWidth;
+    rejoined.put(key, result);
+    return result;
+  }
+
+  /**
+   * The outline of an obstacle grown by its reach as the zone filler of KiCad draws it, a convex
+   * polygon: around each corner, the polygon of a circle as wide as the clearance hole, with as
+   * many sides as its maximum error asks for, rounded up to a multiple of 8, its sides centred on
+   * the axes of the shape, pushed out by the shrinking of the fill.
+   */
+  private FloatPoint[] filledOutline(FloatPoint[] corners, double reach) {
+    double hole = Math.max(reach - rejoinShrink, 1.0);
+    double increment = 2.0 * Math.acos(Math.max(-1.0, 1.0 - arcError / hole));
+    increment = Math.min(Math.PI / 4.0, increment);
+    int sides = Math.max(2, (int) Math.round(2.0 * Math.PI / increment));
+    sides = (sides + 7) / 8 * 8;
+    double vertexRadius = reach / Math.cos(Math.PI / sides);
+    // the sides of the arcs are centred on the axes of the shape: the axes of the board for a
+    // circle, the direction of a track for its round ends, of a side of a pad for its corners
+    double base =
+        corners.length > 1
+            ? Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
+            : 0;
+    List<FloatPoint> points = new ArrayList<>(corners.length * sides);
+    for (FloatPoint corner : corners) {
+      for (int k = 0; k < sides; k++) {
+        double angle = base + (k + 0.5) * 2.0 * Math.PI / sides;
+        points.add(
+            new FloatPoint(
+                corner.x + vertexRadius * Math.cos(angle),
+                corner.y + vertexRadius * Math.sin(angle)));
+      }
+    }
+    return convexHull(points);
+  }
+
+  /** The convex hull of the points, counter-clockwise (monotone chain). */
+  private static FloatPoint[] convexHull(List<FloatPoint> points) {
+    List<FloatPoint> sorted = new ArrayList<>(points);
+    sorted.sort((p, q) -> p.x != q.x ? Double.compare(p.x, q.x) : Double.compare(p.y, q.y));
+    int n = sorted.size();
+    FloatPoint[] hull = new FloatPoint[2 * n];
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+      while (k >= 2 && cross(hull[k - 2], hull[k - 1], sorted.get(i)) <= 0) {
+        k--;
+      }
+      hull[k++] = sorted.get(i);
+    }
+    for (int i = n - 2, lower = k + 1; i >= 0; i--) {
+      while (k >= lower && cross(hull[k - 2], hull[k - 1], sorted.get(i)) <= 0) {
+        k--;
+      }
+      hull[k++] = sorted.get(i);
+    }
+    return Arrays.copyOf(hull, Math.max(0, k - 1));
+  }
+
+  /** The points where the outlines of two convex polygons cross. */
+  private static List<FloatPoint> outlineCrossings(FloatPoint[] first, FloatPoint[] second) {
+    List<FloatPoint> result = new ArrayList<>();
+    for (int i = 0; i < first.length; i++) {
+      FloatPoint a = first[i];
+      FloatPoint b = first[(i + 1) % first.length];
+      for (int j = 0; j < second.length; j++) {
+        FloatPoint c = second[j];
+        FloatPoint d = second[(j + 1) % second.length];
+        double denominator = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+        if (denominator == 0) {
+          continue;
+        }
+        double t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / denominator;
+        double u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / denominator;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+          result.add(new FloatPoint(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)));
+        }
+      }
+    }
+    return result;
+  }
+
+  /** Whether the point lies at least as far as the distance from the box of the obstacle. */
+  private boolean beyondBox(int k, FloatPoint p, double distance) {
+    double[] box = keepoutBoxes.get(k);
+    double dx = Math.max(0, Math.max(box[0] - p.x, p.x - box[2]));
+    double dy = Math.max(0, Math.max(box[1] - p.y, p.y - box[3]));
+    return dx * dx + dy * dy >= distance * distance;
+  }
+
+  /**
+   * The point of the convex polygon (a segment with two corners, a point with one) nearest to p.
+   */
+  private static FloatPoint nearestOnConvex(FloatPoint[] corners, FloatPoint p) {
+    if (corners.length == 1) {
+      return corners[0];
+    }
+    if (corners.length > 2) {
+      boolean inside = true;
+      double sign = 0;
+      for (int i = 0; i < corners.length && inside; i++) {
+        FloatPoint a = corners[i];
+        FloatPoint b = corners[(i + 1) % corners.length];
+        double cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        if (cross != 0) {
+          if (sign == 0) {
+            sign = Math.signum(cross);
+          } else if (Math.signum(cross) != sign) {
+            inside = false;
+          }
+        }
+      }
+      if (inside) {
+        return p;
+      }
+    }
+    FloatPoint best = corners[0];
+    double bestDistance = Double.MAX_VALUE;
+    int sides = corners.length > 2 ? corners.length : 1;
+    for (int i = 0; i < sides; i++) {
+      FloatPoint a = corners[i];
+      FloatPoint b = corners[(i + 1) % corners.length];
+      double dx = b.x - a.x;
+      double dy = b.y - a.y;
+      double lengthSquare = dx * dx + dy * dy;
+      double t = lengthSquare > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquare : 0;
+      t = Math.max(0, Math.min(1, t));
+      FloatPoint q = new FloatPoint(a.x + t * dx, a.y + t * dy);
+      double distance = q.distance(p);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = q;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * For a sample point at the edge of the fill ({@link #edgeMask}), the point of the fill next to
+   * it: the sample point moved out of the obstacle it lies in, to the exact distance of that
+   * obstacle; null if another obstacle keeps the fill from there, or if the point is not such a
+   * sample.
+   */
+  private FloatPoint exactFillPoint(int fineRow, int fineCol) {
+    if (buckets == null
+        || (edgeMask[fineRow * fineWordsPerRow + (fineCol >> 6)] & (1L << (fineCol & 63))) == 0L) {
+      return null;
+    }
+    List<Integer> near =
+        buckets.get((fineRow / KEEPOUT_BUCKET) * bucketCols + fineCol / KEEPOUT_BUCKET);
+    if (near == null) {
+      return null;
+    }
+    double spacing = (double) cellSize / FINE;
+    FloatPoint sample =
+        new FloatPoint(originX + (fineCol + 0.5) * spacing, originY + (fineRow + 0.5) * spacing);
+    return nearestFillPoint(sample, near, 2.0 * spacing);
+  }
+
   private boolean isFineSet(int row, int col) {
     return (fineMask[row * fineWordsPerRow + (col >> 6)] & (1L << (col & 63))) != 0L;
   }
@@ -1735,7 +2301,8 @@ public class FastPlaneConnectivityGrid {
       }
       return;
     }
-    if (item instanceof DrillItem drillItem && rasterizeRoundPad(drillItem, layer, distance)) {
+    if (item instanceof DrillItem drillItem) {
+      rasterizeCopper(drillItem, layer, distance, null);
       return;
     }
     for (int i = 0; i < item.tileShapeCount(); i++) {
@@ -1756,6 +2323,256 @@ public class FastPlaneConnectivityGrid {
       return true;
     }
     return false;
+  }
+
+  /**
+   * The clearance between two classes as the design states it, without the safety margin that the
+   * router adds to it ({@link app.freerouting.rules.ClearanceMatrix#clearance_safety_margin}): the
+   * zone filler keeps exactly the design clearance.
+   */
+  private static double fillClearance(BasicBoard board, int class1, int class2, int layer) {
+    if (board.rules == null || board.rules.clearanceMatrix == null) {
+      return 0;
+    }
+    return board.rules.clearanceMatrix.getValue(class1, class2, layer, false);
+  }
+
+  /**
+   * Marks the keepout of a hole without copper that KiCad exports: a circle as wide as the drill
+   * plus twice the hole clearance of the board, for a pad whose drill swallows its copper
+   * (specctra_export.cpp, {@code isRoundKeepout}). The zone filler does not flash such a hole
+   * ({@code PAD::FlashLayer}) and keeps from it only the hole clearance (zone_filler.cpp, {@code
+   * knockoutPadClearance}): the circle itself. A hole with copper is exported as a pad and keeps
+   * the clearance of the zone as any pad does. Returns false for any other item.
+   */
+  private boolean rasterizeHoleKeepout(Item item, ConductionArea ca, double slack) {
+    if (item.getClass() != ObstacleArea.class
+        || ((ObstacleArea) item).getComponentId() <= 0
+        || item.netCount() != 0
+        || !(((ObstacleArea) item).getArea() instanceof Circle circle)) {
+      return false;
+    }
+    rasterizeConvex(
+        new FloatPoint[] {circle.center.toFloat()},
+        circle.radius + ca.getFillMinWidth() / 2.0 - slack);
+    return true;
+  }
+
+  /**
+   * Marks as free of fill the sample points closer than distance to the copper of a pad or a via on
+   * the layer: a circle, an oval (a segment with round ends), its own convex shape, or else the
+   * octagon that stands for it in the search tree, or {@code fallback}.
+   */
+  private void rasterizeCopper(
+      DrillItem drillItem, int layer, double distance, TileShape fallback) {
+    if (rasterizeRoundPad(drillItem, layer, distance)) {
+      return;
+    }
+    if (drillItem instanceof Pin pin && pin.isOnLayer(layer)) {
+      app.freerouting.core.library.PadOval oval = pin.getPlacedOval(layer - pin.firstLayer());
+      if (oval != null) {
+        FloatPoint[] ends =
+            oval.start().distance(oval.end()) > 0
+                ? new FloatPoint[] {oval.start(), oval.end()}
+                : new FloatPoint[] {oval.start()};
+        rasterizeConvex(ends, oval.radius() + distance);
+        return;
+      }
+    }
+    TileShape copper = copperShape(drillItem, layer);
+    if (copper == null) {
+      copper = fallback;
+    }
+    if (copper != null) {
+      rasterizeKeepout(copper, distance);
+    }
+  }
+
+  /**
+   * The copper of a pad or a via on the layer as a convex shape: its own shape when it is one (a
+   * rectangle turned by any angle stays a rectangle), else the shape that stands for it in the
+   * search tree, an octagon around it. Null if it has none on the layer.
+   */
+  private TileShape copperShape(DrillItem drillItem, int layer) {
+    if (!drillItem.isOnLayer(layer)) {
+      return null;
+    }
+    if (drillItem.getShapeOnLayer(layer) instanceof TileShape tile && !tile.isEmpty()) {
+      return tile;
+    }
+    return drillItem.getTileShapeOnLayer(layer);
+  }
+
+  /**
+   * Distance from {@code point} to the exact copper of {@code drillItem} on {@code layer} (circle,
+   * oval, or convex shape), matching {@link #rasterizeCopper}.
+   */
+  private double copperDistance(
+      DrillItem drillItem, int layer, FloatPoint point, TileShape fallback) {
+    if (drillItem.getShapeOnLayer(layer) instanceof Circle circle) {
+      return Math.max(0.0, circle.center.toFloat().distance(point) - circle.radius);
+    }
+    if (drillItem instanceof Pin pin && pin.isOnLayer(layer)) {
+      app.freerouting.core.library.PadOval oval = pin.getPlacedOval(layer - pin.firstLayer());
+      if (oval != null) {
+        return Math.max(0.0, pointSegmentDistance(point, oval.start(), oval.end()) - oval.radius());
+      }
+    }
+    TileShape copper = copperShape(drillItem, layer);
+    if (copper == null) {
+      copper = fallback;
+    }
+    return copper != null ? copper.distance(point) : Double.MAX_VALUE;
+  }
+
+  /**
+   * Whether the copper of {@code drillItem} on {@code layer} touches {@code kept} (within {@code
+   * kept.halfWidth()} of its centre line).
+   */
+  private boolean drillItemTouchesSpoke(DrillItem drillItem, int layer, KeptSpoke kept) {
+    if (drillItem.getShapeOnLayer(layer) instanceof Circle circle) {
+      return pointSegmentDistance(circle.center.toFloat(), kept.start(), kept.end())
+          <= circle.radius + kept.halfWidth();
+    }
+    TileShape copper = copperShape(drillItem, layer);
+    if (copper != null) {
+      FloatPoint[] corners = copper.cornerApproxArr();
+      if (corners != null && corners.length > 0) {
+        return segmentPolygonDistance(kept.start(), kept.end(), corners) <= kept.halfWidth();
+      }
+    }
+    return pointSegmentDistance(drillItem.getCenter().toFloat(), kept.start(), kept.end())
+        <= kept.halfWidth();
+  }
+
+  /** Minimum distance between segment {@code (a, b)} and the convex polygon {@code corners}. */
+  private static double segmentPolygonDistance(FloatPoint a, FloatPoint b, FloatPoint[] corners) {
+    if (nearestOnConvex(corners, a).distance(a) == 0
+        || nearestOnConvex(corners, b).distance(b) == 0) {
+      return 0;
+    }
+    for (int i = 0; i < corners.length; i++) {
+      FloatPoint p = corners[i];
+      FloatPoint q = corners[(i + 1) % corners.length];
+      if (segmentsIntersect(a, b, p, q)) {
+        return 0;
+      }
+    }
+    double best =
+        Math.min(nearestOnConvex(corners, a).distance(a), nearestOnConvex(corners, b).distance(b));
+    for (FloatPoint corner : corners) {
+      best = Math.min(best, pointSegmentDistance(corner, a, b));
+    }
+    return best;
+  }
+
+  private static boolean segmentsIntersect(FloatPoint a, FloatPoint b, FloatPoint c, FloatPoint d) {
+    double abx = b.x - a.x;
+    double aby = b.y - a.y;
+    double cdx = d.x - c.x;
+    double cdy = d.y - c.y;
+    double denom = abx * cdy - aby * cdx;
+    if (Math.abs(denom) < 1e-12) {
+      return false;
+    }
+    double acx = c.x - a.x;
+    double acy = c.y - a.y;
+    double t = (acx * cdy - acy * cdx) / denom;
+    double u = (acx * aby - acy * abx) / denom;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+  }
+
+  /**
+   * Sample points at {@code minWidth / 2} outside the exact copper perimeter of a solid pad, used
+   * when no coarse grid cell near the pad was already unioned.
+   */
+  private List<FloatPoint> solidPadPerimeterSamples(
+      Pin pin, int layer, TileShape fallback, double minWidth) {
+    List<FloatPoint> samples = new ArrayList<>();
+    double offset = minWidth / 2.0;
+    if (pin.getShapeOnLayer(layer) instanceof Circle circle) {
+      sampleArc(samples, circle.center.toFloat(), circle.radius + offset, 0, 2.0 * Math.PI, 32);
+      return samples;
+    }
+    if (pin.isOnLayer(layer)) {
+      app.freerouting.core.library.PadOval oval = pin.getPlacedOval(layer - pin.firstLayer());
+      if (oval != null) {
+        double reach = oval.radius() + offset;
+        double dx = oval.end().x - oval.start().x;
+        double dy = oval.end().y - oval.start().y;
+        double length = Math.hypot(dx, dy);
+        if (length <= 0) {
+          sampleArc(samples, oval.start(), reach, 0, 2.0 * Math.PI, 32);
+          return samples;
+        }
+        double nx = -dy / length;
+        double ny = dx / length;
+        double step = Math.max(offset, 1.0);
+        int sideCount = Math.max(1, (int) Math.ceil(length / step));
+        for (int k = 0; k <= sideCount; k++) {
+          double t = (double) k / sideCount;
+          double px = oval.start().x + t * dx;
+          double py = oval.start().y + t * dy;
+          samples.add(new FloatPoint(px + nx * reach, py + ny * reach));
+          samples.add(new FloatPoint(px - nx * reach, py - ny * reach));
+        }
+        double baseAngle = Math.atan2(dy, dx);
+        sampleArc(samples, oval.end(), reach, baseAngle - Math.PI / 2.0, Math.PI, 16);
+        sampleArc(samples, oval.start(), reach, baseAngle + Math.PI / 2.0, Math.PI, 16);
+        return samples;
+      }
+    }
+    TileShape copper = copperShape(pin, layer);
+    if (copper == null) {
+      copper = fallback;
+    }
+    FloatPoint[] corners = copper != null ? copper.cornerApproxArr() : null;
+    if (corners == null || corners.length < 2) {
+      return samples;
+    }
+    FloatPoint inside = copper.centreOfGravity();
+    double perimeter = 0;
+    for (int i = 0; i < corners.length; i++) {
+      perimeter += corners[i].distance(corners[(i + 1) % corners.length]);
+    }
+    double step = Math.max(Math.max(offset, perimeter / 64.0), 1.0);
+    for (int i = 0; i < corners.length; i++) {
+      FloatPoint from = corners[i];
+      FloatPoint to = corners[(i + 1) % corners.length];
+      double length = from.distance(to);
+      if (length <= 0) {
+        continue;
+      }
+      double outX = -(to.y - from.y) / length;
+      double outY = (to.x - from.x) / length;
+      if (outX * (inside.x - from.x) + outY * (inside.y - from.y) > 0) {
+        outX = -outX;
+        outY = -outY;
+      }
+      int count = (int) Math.ceil(length / step);
+      for (int k = 0; k <= count; k++) {
+        double t = (double) k / count;
+        samples.add(
+            new FloatPoint(
+                from.x + t * (to.x - from.x) + outX * offset,
+                from.y + t * (to.y - from.y) + outY * offset));
+      }
+    }
+    return samples;
+  }
+
+  private static void sampleArc(
+      List<FloatPoint> samples,
+      FloatPoint center,
+      double radius,
+      double startAngle,
+      double sweepAngle,
+      int steps) {
+    for (int k = 0; k < steps; k++) {
+      double angle = startAngle + (sweepAngle * k) / steps;
+      samples.add(
+          new FloatPoint(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle)));
+    }
   }
 
   /** Marks as free of fill the sample points that are closer than distance to the board edge. */
@@ -1795,7 +2612,19 @@ public class FastPlaneConnectivityGrid {
    * rightmost point that the row cuts out of the surroundings of the sides.
    */
   private void rasterizeConvex(FloatPoint[] corners, double reach) {
-    rasterizeConvex(corners, reach, fineMask);
+    double spacing = (double) cellSize / FINE;
+    rasterizeConvex(corners, Math.max(0.0, reach - spacing), fineMask);
+    rasterizeConvex(corners, reach, exactMask);
+    keepoutCorners.add(corners);
+    keepoutReaches.add(reach);
+    double[] box = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+    for (FloatPoint corner : corners) {
+      box[0] = Math.min(box[0], corner.x);
+      box[1] = Math.min(box[1], corner.y);
+      box[2] = Math.max(box[2], corner.x);
+      box[3] = Math.max(box[3], corner.y);
+    }
+    keepoutBoxes.add(box);
   }
 
   /** Sets in the mask the sample points closer than reach to the convex polygon, or inside it. */
@@ -1883,6 +2712,9 @@ public class FastPlaneConnectivityGrid {
       double minWidth,
       List<TileShape> foreignShapes,
       List<double[]> foreignClearances) {
+    if (facingStripsMeet(own, their, minWidth, foreignShapes, foreignClearances)) {
+      return true;
+    }
     double[] ownOffsets = stripOffsets(own.halfWidth(), minWidth);
     double[] theirOffsets = stripOffsets(their.halfWidth(), minWidth);
     for (double ownOffset : ownOffsets) {
@@ -1923,6 +2755,50 @@ public class FastPlaneConnectivityGrid {
       }
     }
     return false;
+  }
+
+  /**
+   * Whether two spokes that face each other, on lines a little apart (pads not quite aligned), are
+   * joined by fill: their copper overlaps over a band at least as wide as the minimum width, and
+   * foreign copper leaves a strip in the middle of that band from each pad to the middle between
+   * them.
+   */
+  private static boolean facingStripsMeet(
+      PadPlaneConnection.Spoke own,
+      PadPlaneConnection.Spoke their,
+      double minWidth,
+      List<TileShape> foreignShapes,
+      List<double[]> foreignClearances) {
+    double dx = own.endX() - own.startX();
+    double dy = own.endY() - own.startY();
+    double ex = their.endX() - their.startX();
+    double ey = their.endY() - their.startY();
+    double ownLength = Math.hypot(dx, dy);
+    double theirLength = Math.hypot(ex, ey);
+    if (ownLength <= 0 || theirLength <= 0) {
+      return false;
+    }
+    double cross = (dx * ey - dy * ex) / (ownLength * theirLength);
+    double dot = (dx * ex + dy * ey) / (ownLength * theirLength);
+    if (Math.abs(cross) > 1e-6 || dot >= 0) {
+      return false;
+    }
+    // where the centre line of their spoke lies across ours
+    double across =
+        ((their.startX() - own.startX()) * -dy + (their.startY() - own.startY()) * dx) / ownLength;
+    double ownSide = own.halfWidth() - minWidth / 2.0;
+    double theirSide = their.halfWidth() - minWidth / 2.0;
+    double low = Math.max(-ownSide, across - theirSide);
+    double high = Math.min(ownSide, across + theirSide);
+    if (low > high) {
+      return false;
+    }
+    double middle = Math.max(low, Math.min(high, across / 2.0));
+    FloatPoint[] a = shifted(own, middle);
+    FloatPoint[] b = shifted(their, across - middle);
+    FloatPoint meet = new FloatPoint((a[0].x + b[0].x) / 2.0, (a[0].y + b[0].y) / 2.0);
+    return isFree(a[0], meet, 0, foreignShapes, foreignClearances)
+        && isFree(b[0], meet, 0, foreignShapes, foreignClearances);
   }
 
   /** The positions of a strip as wide as the minimum width across a spoke: middle, both sides. */
@@ -1976,13 +2852,26 @@ public class FastPlaneConnectivityGrid {
 
   /**
    * The share of the minimum width by which the zone filler of KiCad 10.0.8 is more lenient than
-   * the exact distance (clearance plus half the minimum width) when it decides whether fill is
-   * left: measured with a via in front of a spoke, moved in steps of 10 um. It also keeps a neck
-   * that is exactly as wide as the minimum width, which designs drawn on a grid are full of: the
-   * pieces of the fill are told apart with this leniency. A spoke is not: the filler cuts it
-   * exactly.
+   * the exact distance (clearance plus half the minimum width) when it decides whether the far end
+   * of a spoke lies in fill: measured with a via in front of a spoke, moved in steps of 10 um. The
+   * filler tests the end against a fill of its own, shrunk by half the minimum width and grown
+   * back. It only says whether a spoke is kept: the pieces of the fill are told apart without it
+   * ({@link #pruneSlack}). A spoke itself is cut exactly.
    */
-  private static final double FILL_LENIENCY = 0.06;
+  private static final double SPOKE_END_LENIENCY = 0.06;
+
+  /**
+   * By how much the zone filler of KiCad 10.0.8 keeps fill closer to copper than the clearance plus
+   * half the minimum width, when it removes the parts of the fill narrower than the minimum width:
+   * it shrinks the fill by half the minimum width less 1 um (zone_filler.cpp, {@code epsilon}), so
+   * that a neck exactly as wide as the minimum width is kept, and it cuts the clearance holes 0.5
+   * um wider than the clearance ({@code ExtraClearance} of the advanced configuration). That is
+   * all: a neck narrower than the minimum width less 2 um is gone, whatever the minimum width,
+   * unless the filler joins the two sides of the neck again ({@link #rejoins}).
+   */
+  private static double pruneSlack(BasicBoard board) {
+    return board.communication.getResolution(Unit.UM) * (1.0 - 0.5);
+  }
 
   /**
    * Whether foreign copper leaves a part of the spoke between two points of its centre line that
@@ -2121,11 +3010,11 @@ public class FastPlaneConnectivityGrid {
                 end.x - (end.y - start.y) / length * slide,
                 end.y + (end.x - start.x) / length * slide);
         if (padShape != null
-            && padShape.distance(centre) < gap + minWidth / 2.0 - FILL_LENIENCY * minWidth) {
+            && padShape.distance(centre) < gap + minWidth / 2.0 - SPOKE_END_LENIENCY * minWidth) {
           continue;
         }
       }
-      if (isFree(centre, centre, FILL_LENIENCY * minWidth, foreignShapes, foreignClearances)) {
+      if (isFree(centre, centre, SPOKE_END_LENIENCY * minWidth, foreignShapes, foreignClearances)) {
         return true;
       }
     }

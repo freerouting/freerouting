@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.plane.FastPlaneConnectivityGrid;
+import app.freerouting.board.actions.ItemIdGenerator;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.PadPlaneConnection;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
@@ -18,6 +20,8 @@ import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
+import app.freerouting.board.model.structure.Unit;
+import app.freerouting.board.state.BoardObserverAdaptor;
 import app.freerouting.board.state.Communication;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.StoppableThread;
@@ -27,6 +31,7 @@ import app.freerouting.core.library.Padstack;
 import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.geometry.planar.Area;
+import app.freerouting.geometry.planar.Circle;
 import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
@@ -34,6 +39,7 @@ import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.PolylineShape;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.geometry.planar.Vector;
+import app.freerouting.io.CoordinateTransform;
 import app.freerouting.io.specctra.SesWriter;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.ClearanceMatrix;
@@ -568,6 +574,260 @@ class FastPlaneConnectivityGridTest {
     assertTrue(
         gndSection.contains("(wire"),
         "SES output must contain physical bridge wires specifically in the (net GND ...) block");
+  }
+
+  private RoutingBoard createUmBoard() {
+    LayerStructure layerStructure =
+        new LayerStructure(new Layer[] {new Layer("Top", true), new Layer("Bottom", true)});
+    ClearanceMatrix clearanceMatrix = ClearanceMatrix.getDefaultInstance(layerStructure, 10);
+    BoardRules rules = new BoardRules(layerStructure, clearanceMatrix);
+    rules.createDefaultNetClass();
+    ViaRule viaRule = new ViaRule("defaultViaRule");
+    rules.viaRules.add(viaRule);
+    rules.getDefaultNetClass().setViaRule(viaRule);
+    Communication comm =
+        new Communication(
+            Unit.UM,
+            10,
+            new Communication.SpecctraParserInfo("\"", null, null, null, null, false),
+            new CoordinateTransform(10, 0, 0),
+            new ItemIdGenerator(),
+            new BoardObserverAdaptor());
+    RoutingBoard umBoard =
+        new RoutingBoard(
+            new IntBox(0, 0, 200_000, 200_000),
+            layerStructure,
+            new PolylineShape[] {TileShape.getInstance(0, 0, 200_000, 200_000)},
+            0,
+            rules,
+            comm);
+    umBoard.rules.nets.add("GND", 1, true);
+    umBoard.rules.nets.add("SIG", 1, false);
+    umBoard.library.padstacks = new app.freerouting.core.library.Padstacks(layerStructure);
+    umBoard.library.packages = new Packages(umBoard.library.padstacks);
+    ConvexShape[] shapes =
+        new ConvexShape[] {
+          TileShape.getInstance(-2_000, -2_000, 2_000, 2_000),
+          TileShape.getInstance(-2_000, -2_000, 2_000, 2_000)
+        };
+    Padstack viaPadstack = umBoard.library.padstacks.add("UmViaPadstack", shapes, true, false);
+    ViaInfo viaInfo = new ViaInfo("defaultVia", viaPadstack, 0, false, rules);
+    rules.viaInfos.add(viaInfo);
+    viaRule.appendVia(viaInfo);
+    return umBoard;
+  }
+
+  @Test
+  void testExactWidthNeckStaysConnectedWhileNarrowerNeckFractures() {
+    RoutingBoard umBoard = createUmBoard();
+    int gndNetNo = umBoard.rules.nets.get("GND", 1).netNumber;
+    Padstack viaPadstack = umBoard.library.padstacks.get("UmViaPadstack");
+    int um = 10;
+    int minWidth = 250 * um;
+    int clearance = 200 * um;
+
+    Area area = TileShape.getInstance(10_000, 10_000, 190_000, 190_000);
+    ConductionArea ca =
+        umBoard.insertConductionArea(area, 0, new int[] {gndNetNo}, 0, false, FixedState.UNFIXED);
+    ca.setFillRules(clearance, minWidth);
+    ca.setPadConnectionRules(PadPlaneConnection.Mode.SOLID, 0, 0);
+
+    Via viaLeft =
+        umBoard.insertVia(
+            viaPadstack,
+            new IntPoint(40_000, 100_000),
+            new int[] {gndNetNo},
+            0,
+            FixedState.UNFIXED,
+            true);
+    Via viaRight =
+        umBoard.insertVia(
+            viaPadstack,
+            new IntPoint(160_000, 100_000),
+            new int[] {gndNetNo},
+            0,
+            FixedState.UNFIXED,
+            true);
+
+    // Leave a neck of exact width (minWidth) between two foreign obstacles at Y = 100_000.
+    int halfGapExact = (minWidth + 2 * clearance) / 2;
+    umBoard.insertObstacle(
+        TileShape.getInstance(90_000, 100_000 + halfGapExact, 110_000, 195_000),
+        0,
+        0,
+        FixedState.UNFIXED);
+    int bottomTopY = 100_000 - halfGapExact;
+    var bottomObstacle =
+        umBoard.insertObstacle(
+            TileShape.getInstance(90_000, 5_000, 110_000, bottomTopY), 0, 0, FixedState.UNFIXED);
+
+    FastPlaneConnectivityGrid grid = new FastPlaneConnectivityGrid();
+    FastPlaneConnectivityGrid.PlaneFractureResult exactResult =
+        grid.evaluateFracture(ca, umBoard, List.of(viaLeft, viaRight));
+    assertFalse(
+        exactResult.isFractured, "A neck exactly as wide as fillMinWidth must remain connected");
+
+    // Narrow the neck by 20 um (well below minWidth - 2 um) -> must fracture into 2 islands.
+    umBoard.removeItem(bottomObstacle);
+    umBoard.insertObstacle(
+        TileShape.getInstance(90_000, 5_000, 110_000, bottomTopY + 20 * um),
+        0,
+        0,
+        FixedState.UNFIXED);
+
+    FastPlaneConnectivityGrid.PlaneFractureResult narrowResult =
+        grid.evaluateFracture(ca, umBoard, List.of(viaLeft, viaRight));
+    assertTrue(
+        narrowResult.isFractured,
+        "A neck narrower than fillMinWidth - 2 um must fracture the plane");
+    assertEquals(2, narrowResult.islandCount);
+  }
+
+  @Test
+  void testNetlessCircularObstacleUsesHoleKeepoutWhileNettedUsesFillClearance() {
+    RoutingBoard umBoard = createUmBoard();
+    int gndNetNo = umBoard.rules.nets.get("GND", 1).netNumber;
+    int sigNetNo = umBoard.rules.nets.get("SIG", 1).netNumber;
+    Padstack viaPadstack = umBoard.library.padstacks.get("UmViaPadstack");
+    int um = 10;
+    int minWidth = 250 * um;
+    int clearance = 200 * um;
+
+    Area area = TileShape.getInstance(10_000, 10_000, 190_000, 190_000);
+    ConductionArea ca =
+        umBoard.insertConductionArea(area, 0, new int[] {gndNetNo}, 0, false, FixedState.UNFIXED);
+    ca.setFillRules(clearance, minWidth);
+    ca.setPadConnectionRules(PadPlaneConnection.Mode.SOLID, 0, 0);
+
+    Via viaLeft =
+        umBoard.insertVia(
+            viaPadstack,
+            new IntPoint(40_000, 100_000),
+            new int[] {gndNetNo},
+            0,
+            FixedState.UNFIXED,
+            true);
+    Via viaRight =
+        umBoard.insertVia(
+            viaPadstack,
+            new IntPoint(160_000, 100_000),
+            new int[] {gndNetNo},
+            0,
+            FixedState.UNFIXED,
+            true);
+
+    // Block the upper and lower halves, leaving a corridor around Y = 100_000 whose clearance is
+    // open if the circular obstacle at (100_000, 100_000) is netless (no fillClearance added),
+    // but closed if it has a net (fillClearance added).
+    int circleRadius = 200 * um;
+    int corridorHalf = circleRadius + minWidth + clearance + 50 * um;
+    umBoard.insertObstacle(
+        TileShape.getInstance(90_000, 100_000 + corridorHalf, 110_000, 195_000),
+        0,
+        0,
+        FixedState.UNFIXED);
+    umBoard.insertObstacle(
+        TileShape.getInstance(90_000, 5_000, 110_000, 100_000 - corridorHalf),
+        0,
+        0,
+        FixedState.UNFIXED);
+
+    Package pkg =
+        umBoard.library.packages.add(
+            new Package.Pin[] {new Package.Pin("1", viaPadstack.id, Vector.ZERO, 0)});
+    Component comp = umBoard.components.add(new IntPoint(100_000, 100_000), 0, true, pkg);
+
+    Circle holeCircle = new Circle(IntPoint.ZERO, circleRadius);
+    var netlessObstacle =
+        umBoard.insertObstacle(holeCircle, 0, new int[0], 0, comp.id, "hole", FixedState.UNFIXED);
+
+    FastPlaneConnectivityGrid grid = new FastPlaneConnectivityGrid();
+    FastPlaneConnectivityGrid.PlaneFractureResult netlessResult =
+        grid.evaluateFracture(ca, umBoard, List.of(viaLeft, viaRight));
+    assertFalse(
+        netlessResult.isFractured,
+        "Netless component circular obstacle must not add fillClearance on top of hole keepout");
+
+    umBoard.removeItem(netlessObstacle);
+    umBoard.insertObstacle(
+        holeCircle, 0, new int[] {sigNetNo}, 0, comp.id, "copper", FixedState.UNFIXED);
+
+    FastPlaneConnectivityGrid.PlaneFractureResult nettedResult =
+        grid.evaluateFracture(ca, umBoard, List.of(viaLeft, viaRight));
+    assertTrue(
+        nettedResult.isFractured, "Netted component circular obstacle must use full fillClearance");
+  }
+
+  @Test
+  void testRectangularViaTouchesThermalSpokeAlongLongAxis() {
+    double um = board.communication.getResolution(Unit.UM);
+    int minWidth = (int) Math.round(250 * um);
+    int thermalGap = (int) Math.round(200 * um);
+    int spokeWidth = (int) Math.round(300 * um);
+
+    Area area = TileShape.getInstance(1_000_000, 1_000_000, 9_000_000, 9_000_000);
+    ConductionArea ca =
+        board.insertConductionArea(
+            area, 0, new int[] {gndNet.netNumber}, 0, false, FixedState.UNFIXED);
+    ca.setFillRules(0, minWidth);
+    ca.setPadConnectionRules(PadPlaneConnection.Mode.THERMAL, thermalGap, spokeWidth);
+
+    ConvexShape[] rectViaShapes =
+        new ConvexShape[] {
+          TileShape.getInstance(
+              (int) Math.round(-600 * um),
+              (int) Math.round(-100 * um),
+              (int) Math.round(600 * um),
+              (int) Math.round(100 * um)),
+          TileShape.getInstance(
+              (int) Math.round(-600 * um),
+              (int) Math.round(-100 * um),
+              (int) Math.round(600 * um),
+              (int) Math.round(100 * um))
+        };
+    Padstack rectViaPadstack =
+        board.library.padstacks.add("RectViaPadstack", rectViaShapes, true, false);
+
+    Package pkg =
+        board.library.packages.add(
+            new Package.Pin[] {new Package.Pin("1", defaultPadstack.id, Vector.ZERO, 0)});
+    Component comp = board.components.add(new IntPoint(5_000_000, 5_000_000), 0, true, pkg);
+    Pin pin = board.insertPin(comp.id, 0, new int[] {gndNet.netNumber}, 0, FixedState.UNFIXED);
+    pin.setPlaneConnection(
+        new PadPlaneConnection(
+            PadPlaneConnection.Mode.THERMAL,
+            false,
+            5_000_000,
+            5_000_000,
+            100_000,
+            100_000,
+            0,
+            0,
+            false,
+            thermalGap,
+            spokeWidth));
+
+    // Place a rectangular via inside the thermal relief (isolated from the plane fill) so that
+    // its long X-axis overlaps the right-pointing thermal spoke while its centre is farther than
+    // min(width, height) / 2 + spokeWidth / 2 from the spoke.
+    int viaCenterX = 5_000_000 + 100_000 + thermalGap / 2;
+    int viaCenterY = 5_000_000 + spokeWidth / 2 + (int) Math.round(150 * um);
+    Via rectVia =
+        board.insertVia(
+            rectViaPadstack,
+            new IntPoint(viaCenterX, viaCenterY),
+            new int[] {gndNet.netNumber},
+            0,
+            FixedState.UNFIXED,
+            true);
+
+    FastPlaneConnectivityGrid grid = new FastPlaneConnectivityGrid();
+    FastPlaneConnectivityGrid.PlaneFractureResult result =
+        grid.evaluateFracture(ca, board, List.of(pin, rectVia));
+    assertEquals(
+        1,
+        result.islandCount,
+        "Rectangular via overlapping a kept thermal spoke along its long axis must share the pad's island");
   }
 
   private static final class TestStoppableThread extends StoppableThread {
