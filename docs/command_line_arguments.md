@@ -181,11 +181,14 @@ Below is a comprehensive list of command-line options available in Freerouting, 
 - **`-dct [seconds]`** (Deprecated)
   Legacy shorthand for `--gui.dialog_confirmation_timeout`. A warning is logged when it is used and it will be removed in a future release.
 
-- **`--usage_and_diagnostic_data.disable_analytics=[true|false]`**
-  Disables the collection of anonymous analytics data when set to `true`.
+- **`--usage_and_diagnostic_data.basic_telemetry=[true|false]`**
+  Enables or disables anonymous basic telemetry (application version, OS, Java version, and aggregate routing metrics, without profile IDs, file paths, or filenames). Default is `true`.
 
-- **`-da`** (Deprecated)
-  Legacy shorthand for `--usage_and_diagnostic_data.disable_analytics=true`. A warning is logged when it is used and it will be removed in a future release.
+- **`--usage_and_diagnostic_data.extended_telemetry=[true|false]`**
+  Opt-in toggle for pseudonymous extended telemetry (links events to your persistent profile ID). Default is `false`.
+
+- **`--feature_flags.offline_mode=[true|false]`**
+  Enables guaranteed offline mode when set to `true`. Disables all telemetry, skips update/version checks, makes zero outbound network requests, and avoids modifying `freerouting.json`. Default is `false`.
 
 - **`--cli.progress_format=[none|ndjson]`**
   Selects the structured progress telemetry format emitted on stdout during headless CLI routing runs.

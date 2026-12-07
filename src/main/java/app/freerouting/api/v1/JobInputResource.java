@@ -2,7 +2,7 @@ package app.freerouting.api.v1;
 
 import static app.freerouting.util.gson.GsonProvider.GSON;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.BaseController;
 import app.freerouting.api.dto.BoardFilePayload;
 import app.freerouting.core.RoutingJob;
@@ -134,7 +134,7 @@ public class JobInputResource extends BaseController {
 
     // Return the job object
     var response = GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("POST v1/jobs/enqueue", request, response, userId);
+    FRTelemetry.apiEndpointCalled("POST v1/jobs/enqueue", request, response, userId);
     return Response.ok(response).build();
   }
 
@@ -221,7 +221,7 @@ public class JobInputResource extends BaseController {
 
     // Return the job object
     var response = GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "POST v1/jobs/" + jobId + "/settings", GSON.toJson(routerSettings), response, userId);
     return Response.ok(response).build();
   }
@@ -305,7 +305,7 @@ public class JobInputResource extends BaseController {
 
     effectiveSettings.populateEffectiveLayerCosts();
     var response = GSON.toJson(effectiveSettings);
-    FRAnalytics.apiEndpointCalled("GET v1/jobs/" + jobId + "/settings", null, response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/jobs/" + jobId + "/settings", null, response, userId);
     return Response.ok(response).build();
   }
 
@@ -436,7 +436,7 @@ public class JobInputResource extends BaseController {
           GSON.toJson(input)
               .replace(input.dataBase64, TextManager.shortenString(input.dataBase64, 4));
       var response = GSON.toJson(job);
-      FRAnalytics.apiEndpointCalled("POST v1/jobs/" + jobId + "/input", request, response, userId);
+      FRTelemetry.apiEndpointCalled("POST v1/jobs/" + jobId + "/input", request, response, userId);
       return Response.ok(response).build();
     }
   }
@@ -541,7 +541,7 @@ public class JobInputResource extends BaseController {
         GSON.toJson(payload)
             .replace(payload.dataBase64, TextManager.shortenString(payload.dataBase64, 4));
     var response = GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("POST v1/jobs/" + jobId + "/rules", request, response, userId);
+    FRTelemetry.apiEndpointCalled("POST v1/jobs/" + jobId + "/rules", request, response, userId);
     return Response.ok(response).build();
   }
 
@@ -753,7 +753,7 @@ public class JobInputResource extends BaseController {
 
     var request = TextManager.shortenString(jsonBody, 200);
     var response = GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "POST v1/jobs/" + jobId + "/input/json", request, response, userId);
     return Response.ok(response).build();
   }

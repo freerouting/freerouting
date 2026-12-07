@@ -2,7 +2,7 @@ package app.freerouting.api.v1;
 
 import static app.freerouting.util.gson.GsonProvider.GSON;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.BaseController;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
@@ -99,7 +99,7 @@ public class JobProgressResource extends BaseController {
 
     // Return a list of jobs in the session
     var response = GSON.toJson(result);
-    FRAnalytics.apiEndpointCalled("GET v1/jobs/list/" + sessionId, "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/jobs/list/" + sessionId, "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -166,7 +166,7 @@ public class JobProgressResource extends BaseController {
 
     String response =
         Boolean.TRUE.equals(compact) ? job.toCompactJsonObject().toString() : GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("GET v1/jobs/" + jobId, "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/jobs/" + jobId, "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -233,7 +233,7 @@ public class JobProgressResource extends BaseController {
     RoutingJobScheduler.getInstance().saveJob(job);
 
     var response = GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("PUT v1/jobs/" + jobId + "/start", "", response, userId);
+    FRTelemetry.apiEndpointCalled("PUT v1/jobs/" + jobId + "/start", "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -293,7 +293,7 @@ public class JobProgressResource extends BaseController {
     RoutingJobScheduler.getInstance().cancelJob(job);
 
     var response = GsonProvider.GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("PUT v1/jobs/" + jobId + "/cancel", "", response, userId);
+    FRTelemetry.apiEndpointCalled("PUT v1/jobs/" + jobId + "/cancel", "", response, userId);
 
     return Response.ok(response).build();
   }
@@ -348,7 +348,7 @@ public class JobProgressResource extends BaseController {
     var logs = logEntries.getEntries(null, job.id);
 
     var response = GSON.toJson(logs);
-    FRAnalytics.apiEndpointCalled("GET v1/jobs/" + jobId + "/logs", "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/jobs/" + jobId + "/logs", "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -475,7 +475,7 @@ public class JobProgressResource extends BaseController {
         TimeUnit.MILLISECONDS);
 
     // Log the API call
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "GET v1/jobs/" + jobId + "/logs/stream", "", "stream-started", userId);
   }
 }
