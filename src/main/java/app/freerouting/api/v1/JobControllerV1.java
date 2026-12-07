@@ -161,8 +161,8 @@ public class JobControllerV1 extends BaseController {
    * Transitions a job from {@code QUEUED} to {@code READY_TO_START}, signalling the routing
    * scheduler to pick it up for processing.
    *
-   * <p>The job must be in {@code QUEUED} state; attempting to start an already-running or completed
-   * job returns HTTP 400.
+   * <p>The job must be in {@code QUEUED} state and have a valid input board; starting a job without
+   * one, or an already-running or completed job, returns HTTP 400.
    */
   @Operation(
       summary = "Start routing job",
@@ -179,7 +179,9 @@ public class JobControllerV1 extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(responseCode = "400", description = "Job already started or invalid session")
+        @ApiResponse(
+            responseCode = "400",
+            description = "Job already started, no valid input uploaded, or invalid session")
       })
   @Path("/{jobId}/start")
   public Response startJob(

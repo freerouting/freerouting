@@ -113,28 +113,28 @@ For modern AI coding assistants (e.g. Cursor, Claude Desktop), Freerouting provi
 
 ```mermaid
 graph TD
-    Agent[AI Agent] -->|autoroute_board (filePath or fileContent)| Freerouting[Freerouting Engine]
+    Agent[AI Agent] -->|autoroute_board (file_path or file_content)| Freerouting[Freerouting Engine]
     Freerouting -->|1 Turn: Routed SES + DRC Diagnostics + Stats| Agent
 ```
 
 - **Tool:** `autoroute_board`
-- **Arguments:**
-  - `filePath` (or `fileContent`): Primary design file path or text.
-  - `rulesPath` (or `rulesContent`): Optional custom `.rules` file path or text.
-  - `sessionPath` (or `sessionContent`): Optional initial routing `.ses` or KiCad `.json`.
-  - `outputFormats`: List of desired output representations (`["SES", "DRC_SUMMARY"]`).
-  - `timeoutSeconds`: Routing budget limit.
+- **Arguments** (all inside `body`, for example `{"body": {"file_path": "C:/Work/board.dsn", "output_formats": ["SES", "DRC_SUMMARY"]}}`):
+  - `file_path` (or `file_content`): Primary design file path or text.
+  - `rules_path` (or `rules_content`): Optional custom `.rules` file path or text.
+  - `session_path` (or `session_content`): Optional initial routing `.ses` or KiCad `.json`.
+  - `output_formats`: List of desired output representations (`["SES", "DRC_SUMMARY"]`).
+  - `timeout_seconds`: Routing budget limit.
 - **Benefit:** Reduces conversational turn latency from 6-7 round-trips to **1 single turn**, while automatically retrieving diagnostic DRC summaries without polluting context with raw trace coordinate blobs.
 
 ---
 
 ### Step-by-Step Multi-Turn Workflow (Alternative)
 - Call `create_session` to initialize a routing session.
-- Returns a `sessionId` (e.g. `123e4567-e89b-12d3-a456-426614174000`).
+- Returns the session `id` (e.g. `123e4567-e89b-12d3-a456-426614174000`).
 
 #### Step 2: Enqueue Job (`enqueue_job`)
-- Call `enqueue_job` using the `sessionId` from Step 1.
-- Returns a `jobId`.
+- Call `enqueue_job` with the session id from Step 1 as `body.session_id`: `{"body": {"session_id": "<sessionId>"}}`.
+- Returns the job `id`; later steps call it `jobId`.
 
 #### Step 3: Upload Design File
 
@@ -144,19 +144,19 @@ graph TD
 
 ##### Option B: Manual Base64 Upload (Alternative)
 - **Encode**: It is recommended to use the local `encode_base64` tool to convert your plain-text board file (typically a `.dsn` Specctra file) into a Base64-encoded string. Prefer this over running external shell commands (like PowerShell or `base64`).
-- **Upload**: Call `upload_job_input_file` with the `jobId` and the generated Base64 string under `body.data`.
+- **Upload**: Call `upload_job_input_file` with `path.jobId` and the generated Base64 string under `body.data`.
 
 #### Step 3.5 (Optional): Update Settings or Rules (`update_job_settings` or `.rules` upload)
-- Call `update_job_settings` with the `jobId` if you need to override default clearance classes, passes, or optimizer settings.
+- Call `update_job_settings` with `path.jobId` and the settings to change in `body` if you need to override default clearance classes, passes, or optimizer settings. Settings use their JSON names, for example `{"path": {"jobId": "<jobId>"}, "body": {"autorouter": {"max_passes": 2}}}`; `get_effective_settings` shows the names and the values in effect.
 - If a `.rules` file is available, it can also be submitted via the API (`POST /v1/jobs/{jobId}/rules`) to supply custom design rules, net classes, clearances, and layer routing costs.
 - If the design was exported by KiCad, its `.kicad_dru` (custom design rules), `.kicad_pro` (project) and `.kicad_pcb` (board) carry what the DSN file lacks, as with `-de` on the command line. Give each one to `upload_job_input_from_local_file`, which recognizes them by their extension, or Base64-encoded to `upload_job_kicad_file` with its `filename` (`POST /v1/jobs/{jobId}/kicad`). Files next to the design are never loaded on their own.
 
 #### Step 4: Start and Poll the Job (`start_job` & `get_job_details`)
-- **Start**: Call `start_job` with the `jobId`.
-- **Poll**: Repeatedly call `get_job_details` to monitor the routing progress.
+- **Start**: Call `start_job` with `path.jobId`: `{"path": {"jobId": "<jobId>"}}`.
+- **Poll**: Repeatedly call `get_job_details` (also with `path.jobId`) to monitor the routing progress.
   - **Important Polling Guideline**: Call `get_job_details` with a **polling interval of 2 to 5 seconds** (e.g., sleep 3 seconds between calls). This prevents overloading the local or public server endpoints while maintaining responsive feedback.
   - **Real-Time Logs**: Alternatively, for instant, granular routing feedback, you can stream routing log events via the `stream_job_logs` endpoint.
-  - Continue polling until the job state transitions to `COMPLETED` (or `FAILED`/`CANCELLED`).
+  - Continue polling until the job `state` is `COMPLETED`, or one of the other final states: `TIMED_OUT`, `CANCELLED`, `TERMINATED` (an error) or `INVALID`.
 
 #### Step 5: Retrieve Output
 
@@ -228,13 +228,11 @@ Below are several example prompts you can use to instruct an LLM connected via t
 > 3. Call `update_job_settings` with the following parameters:
 >    ```json
 >    {
->      "jobId": "<jobId>",
->      "settings": {
->        "maxPasses": 2,
->        "jobTimeoutString": "00:05:00",
->        "optimizerSettings": {
->          "enabled": false
->        }
+>      "path": { "jobId": "<jobId>" },
+>      "body": {
+>        "autorouter": { "max_passes": 2 },
+>        "job_timeout": "00:05:00",
+>        "optimizer": { "enabled": false }
 >      }
 >    }
 >    ```
@@ -250,10 +248,10 @@ Below are several example prompts you can use to instruct an LLM connected via t
 > 3. Call `update_job_settings` with:
 >    ```json
 >    {
->      "jobId": "<jobId>",
->      "settings": {
->        "copperToEdgeClearanceUm": 400.0,
->        "maxPasses": 10
+>      "path": { "jobId": "<jobId>" },
+>      "body": {
+>        "copper_to_edge_clearance_um": 400.0,
+>        "autorouter": { "max_passes": 10 }
 >      }
 >    }
 >    ```

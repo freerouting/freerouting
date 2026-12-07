@@ -14,6 +14,7 @@ import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.util.TextManager;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -95,12 +96,23 @@ public class JobInputResource extends BaseController {
   @Consumes(MediaType.APPLICATION_JSON)
   public Response enqueueJob(String requestBody) {
     // Authenticate the user
-    UUID userId = authenticateUser();
+    final UUID userId = authenticateUser();
 
-    RoutingJob job = GSON.fromJson(requestBody, RoutingJob.class);
+    RoutingJob job;
+    try {
+      job = GSON.fromJson(requestBody, RoutingJob.class);
+    } catch (JsonParseException e) {
+      // Malformed JSON, or a session_id that is not a UUID
+      job = null;
+    }
     if (job == null) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity("{\"error\":\"The job data is invalid.\"}")
+          .build();
+    }
+    if (job.sessionId == null) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The session_id field is required.\"}")
           .build();
     }
 
@@ -205,7 +217,13 @@ public class JobInputResource extends BaseController {
           .build();
     }
 
-    RouterSettings routerSettings = GSON.fromJson(requestBody, RouterSettings.class);
+    RouterSettings routerSettings;
+    try {
+      routerSettings = GSON.fromJson(requestBody, RouterSettings.class);
+    } catch (JsonParseException e) {
+      // Malformed JSON, or a value of the wrong type
+      routerSettings = null;
+    }
     if (routerSettings == null) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity("{\"error\":\"The router settings are invalid.\"}")
@@ -380,7 +398,12 @@ public class JobInputResource extends BaseController {
           .build();
     }
 
-    BoardFilePayload input = GSON.fromJson(requestBody, BoardFilePayload.class);
+    BoardFilePayload input;
+    try {
+      input = GSON.fromJson(requestBody, BoardFilePayload.class);
+    } catch (JsonParseException e) {
+      input = null;
+    }
     if (input == null) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity("{\"error\":\"The input data is invalid.\"}")
@@ -501,7 +524,12 @@ public class JobInputResource extends BaseController {
           .build();
     }
 
-    BoardFilePayload payload = GSON.fromJson(requestBody, BoardFilePayload.class);
+    BoardFilePayload payload;
+    try {
+      payload = GSON.fromJson(requestBody, BoardFilePayload.class);
+    } catch (JsonParseException e) {
+      payload = null;
+    }
     if (payload == null || payload.dataBase64 == null || payload.dataBase64.isEmpty()) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity(

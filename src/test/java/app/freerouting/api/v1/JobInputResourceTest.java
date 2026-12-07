@@ -44,6 +44,30 @@ class JobInputResourceTest {
   }
 
   @Test
+  void enqueueRejectsMissingSessionId() {
+    Response response = resource.enqueueJob("{\"name\":\"no-session\"}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void enqueueRejectsMalformedSessionId() {
+    Response response = resource.enqueueJob("{\"session_id\":\"not-a-uuid\"}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void enqueueRejectsMalformedJson() {
+    Response response = resource.enqueueJob("{\"session_id\":");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void enqueueAcceptsKnownSessionId() {
+    Response response = resource.enqueueJob("{\"session_id\":\"" + sessionId + "\"}");
+    assertEquals(Response.Status.OK.getStatusCode(), response.getStatus());
+  }
+
+  @Test
   void uploadInputRejectsMalformedBase64() {
     String malformedPayload = "{\"data\":\"%%%not-valid-base64%%%\"}";
     Response response = resource.uploadInput(jobId, malformedPayload);
@@ -170,5 +194,41 @@ class JobInputResourceTest {
 
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
     assertNull(job().kicadDesignRules);
+  }
+
+  @Test
+  void changeSettingsRejectsWrongValueType() {
+    Response response = resource.changeSettings(jobId, "{\"hole_clearance_um\":\"abc\"}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void changeSettingsRejectsMalformedJson() {
+    Response response = resource.changeSettings(jobId, "{");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadInputRejectsWrongFieldType() {
+    Response response = resource.uploadInput(jobId, "{\"data\":{}}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadInputRejectsMalformedJson() {
+    Response response = resource.uploadInput(jobId, "{");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadRulesRejectsWrongTopLevelType() {
+    Response response = resource.uploadRules(jobId, "[1,2]");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadRulesRejectsMalformedJson() {
+    Response response = resource.uploadRules(jobId, "{");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
   }
 }

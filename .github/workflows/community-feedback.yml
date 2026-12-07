@@ -1,16 +1,16 @@
 name: 'Triage: Gemini Community Feedback'
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [master]
   issues:
     types: [closed]
 
 jobs:
   feedback:
-    # Only run for merged pull requests or closed issues
+    # Only run for pushes to master (merged PRs) or closed issues
     if: |
-      (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true) ||
+      github.event_name == 'push' ||
       (github.event_name == 'issues' && github.event.action == 'closed')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -23,7 +23,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
-          # Fetch previous commit so we can verify integrity against the pre-merge base
           fetch-depth: 2
           persist-credentials: false
 
@@ -31,16 +30,12 @@ jobs:
         id: integrity-check
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "pull_request_target" ]; then
-            # If the PR modified community-feedback.py or its workflow, skip execution
-            # to guarantee that untrusted code cannot execute with write tokens and secrets.
+          if [ "${{ github.event_name }}" = "push" ]; then
             if git diff --name-only HEAD^1 HEAD | grep -qE '^(\.github/workflows/community-feedback\.yml|scripts/triage/community-feedback\.py)'; then
-              echo "PR modified feedback automation scripts; skipping automated run to ensure security."
+              echo "Commit modified feedback automation scripts; skipping automated run to ensure security."
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # Restore the trusted copy of the script from the base commit prior to the merge
-            git checkout HEAD^1 -- scripts/triage/community-feedback.py 2>/dev/null || true
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
@@ -50,12 +45,49 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Resolve merged PR event
+        id: resolve-event
+        if: github.event_name == 'push' && steps.integrity-check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - <<'EOF'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          raw = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/commits/{sha}/pulls"],
+              text=True,
+          )
+          pulls = json.loads(raw)
+          merged_prs = [p for p in pulls if p.get("merged_at")]
+          if not merged_prs:
+              print(f"No merged PR found for commit {sha}; skipping.")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("skip=true\n")
+              sys.exit(0)
+
+          pr = merged_prs[0]
+          pr["merged"] = True
+          event_file = os.path.join(os.environ["RUNNER_TEMP"], "pr_event.json")
+          with open(event_file, "w", encoding="utf-8") as f:
+              json.dump({"action": "closed", "pull_request": pr}, f)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("skip=false\n")
+              out.write(f"event_path={event_file}\n")
+              out.write("event_name=pull_request\n")
+          EOF
+
       - name: Run community feedback
-        if: steps.integrity-check.outputs.skip != 'true'
+        if: steps.integrity-check.outputs.skip != 'true' && (github.event_name != 'push' || steps.resolve-event.outputs.skip != 'true')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GITHUB_EVENT_PATH: ${{ github.event_path }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_name == 'push' && steps.resolve-event.outputs.event_path || github.event_path }}
+          GITHUB_EVENT_NAME: ${{ github.event_name == 'push' && steps.resolve-event.outputs.event_name || github.event_name }}
         run: |
           python scripts/triage/community-feedback.py
