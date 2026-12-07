@@ -9,9 +9,9 @@ import java.util.Locale;
 
 /**
  * The summary lines of a routing job in its log: one when the auto-routing stage ends, one when the
- * job ends. The job scheduler (GUI, API) and the headless engine (CLI) both write them, so that a
- * log reads the same whichever path ran the job. Scripts and integrations read the unrouted count
- * and the final state from these lines.
+ * job ends. The job scheduler (API/queued jobs) and the headless engine (CLI) both write them, so
+ * that a log reads the same whichever path ran the job. Scripts and integrations read the unrouted
+ * count and the final state from these lines.
  */
 public final class RoutingJobSummaryLog {
 

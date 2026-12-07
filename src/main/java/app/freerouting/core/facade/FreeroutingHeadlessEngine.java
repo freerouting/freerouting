@@ -154,6 +154,8 @@ public final class FreeroutingHeadlessEngine {
     boolean preSoftCancelled = cancellationToken.isSoftCancelled();
     boolean preHardCancelled = cancellationToken.isCancelled() && !preSoftCancelled;
     if (preHardCancelled) {
+      job.state = RoutingJobState.CANCELLED;
+      RoutingJobSummaryLog.logJobFinished(job, null, Instant.now());
       return HeadlessRoutingResult.cancelled(
           job.board,
           new BoardStatistics(job.board, null, false),
@@ -161,6 +163,7 @@ public final class FreeroutingHeadlessEngine {
     }
     if (preSoftCancelled) {
       job.state = RoutingJobState.CANCELLED;
+      RoutingJobSummaryLog.logJobFinished(job, null, Instant.now());
       BoardStatistics stats = new BoardStatistics(job.board, null, false);
       int unrouted = stats.connections != null ? stats.connections.incompleteCount : 0;
       Collection<ClearanceViolation> violations =
