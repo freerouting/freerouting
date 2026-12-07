@@ -1487,13 +1487,13 @@ public class FastPlaneConnectivityGrid {
 
   /**
    * Places each trace of the net in the islands it touches, and returns the islands of each of its
-   * ends. An end on a pad or a via of the net (at its centre, or else in its box) touches the
-   * islands of that item; elsewhere, it touches the pieces of fill whose copper reaches it ({@link
-   * #piecesNear}), none in the clearance band of foreign copper. With the fill rules of the design,
-   * a trace is also in every island that its copper touches on its way ({@link #piecesAlong}). A
-   * trace whose ends touch two islands joins them, but it is not merged into one island with them:
-   * the plane joins the two ends of a trace only if they touch a common island, so that a trace
-   * that bridges a cut of the plane is not taken for a cycle with it.
+   * ends. An end on a pad or a via of the net (at its centre, or else on its copper on the layer of
+   * the area) touches the islands of that item; elsewhere, it touches the pieces of fill whose
+   * copper reaches it ({@link #piecesNear}), none in the clearance band of foreign copper. With the
+   * fill rules of the design, a trace is also in every island that its copper touches on its way
+   * ({@link #piecesAlong}). A trace whose ends touch two islands joins them, but it is not merged
+   * into one island with them: the plane joins the two ends of a trace only if they touch a common
+   * island, so that a trace that bridges a cut of the plane is not taken for a cycle with it.
    *
    * @param endIslands the islands that the copper at an end of a trace, away from pads and vias,
    *     touches
@@ -1517,7 +1517,7 @@ public class FastPlaneConnectivityGrid {
         Point end = e == 0 ? trace.firstCorner() : trace.lastCorner();
         TreeSet<Integer> touched = new TreeSet<>();
         if (end != null && ca.getArea() != null && ca.getArea().contains(end)) {
-          DrillItem drill = drillItemAt(end, islandsOfItem.keySet());
+          DrillItem drill = drillItemAt(end, ca.getLayer(), islandsOfItem.keySet());
           if (drill != null) {
             touched.addAll(islandsOfItem.get(drill));
           } else {
@@ -1557,13 +1557,13 @@ public class FastPlaneConnectivityGrid {
   }
 
   /**
-   * The pad or via of the net centred on {@code point}, or else whose box contains it, if any; the
-   * lowest id wins.
+   * The pad or via of the net centred on {@code point}, or else whose copper on the layer contains
+   * it, if any; the lowest id wins. The box of a round or oblong pad reaches beyond its copper: a
+   * trace that ends there, in the thermal gap of the pad, does not touch it.
    */
-  private static DrillItem drillItemAt(Point point, Collection<Item> items) {
+  private static DrillItem drillItemAt(Point point, int layer, Collection<Item> items) {
     DrillItem centred = null;
     DrillItem containing = null;
-    IntPoint p = toIntPoint(point);
     for (Item item : items) {
       if (!(item instanceof DrillItem drill)) {
         continue;
@@ -1572,7 +1572,7 @@ public class FastPlaneConnectivityGrid {
         if (centred == null || drill.getId() < centred.getId()) {
           centred = drill;
         }
-      } else if (drill.boundingBox().contains(p)
+      } else if (drill.containsCopper(point, layer)
           && (containing == null || drill.getId() < containing.getId())) {
         containing = drill;
       }
