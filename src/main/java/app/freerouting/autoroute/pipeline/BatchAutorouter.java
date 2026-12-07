@@ -24,6 +24,7 @@ import app.freerouting.rules.Net;
 import app.freerouting.settings.RouterSettings;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -57,6 +58,9 @@ public final class BatchAutorouter extends NamedAlgorithm {
   static final int LAST_MILE_INCOMPLETE_LIMIT = 8;
   static final int LAST_MILE_STAGNATION_PASSES = 3;
   static final int LAST_MILE_MAX_ATTEMPTS = 2;
+  // The necked retry is a last resort, like the last-mile rip-up: it starts once the passes have
+  // not improved the board for this many passes with connections still open.
+  static final int NECK_STAGNATION_PASSES = 3;
   // Progress statistics are informational only; avoid rebuilding the expensive snapshot for
   // every item while keeping the GUI reasonably current on large boards.
   static final int PROGRESS_STATISTICS_ITEM_INTERVAL = 10;
@@ -153,6 +157,14 @@ public final class BatchAutorouter extends NamedAlgorithm {
    * had necked traces when the loop started).
    */
   final Set<Integer> neckedRouteNets = new TreeSet<>();
+
+  /**
+   * Whether the necked retry may run in the pass loop. It is set once the passes stop improving the
+   * board with connections still open (see {@link #NECK_STAGNATION_PASSES}), and stays set: until
+   * then a connection that fails at its class width is left to the next pass, whose higher ripup
+   * costs resolve congestion, the usual cause of such a failure (discussion #508).
+   */
+  boolean neckingUnlocked;
 
   /**
    * Erik Gavriluk (freerouting.net): whether nets in neckedRouteNets route at neck width directly.
@@ -282,21 +294,32 @@ public final class BatchAutorouter extends NamedAlgorithm {
         settings.autorouter == null
             || settings.autorouter.startNecked == null
             || settings.autorouter.startNecked;
-    if (this.startNecked && board != null) {
-      for (Trace trace : board.getTraces()) {
-        if (trace.netCount() == 1
-            && board.rules.nets.get(trace.getNetNumber(0)) != null
-            && trace.getHalfWidth()
-                < board.rules.getTraceHalfWidth(trace.getNetNumber(0), trace.getLayer())) {
-          neckedRouteNets.add(trace.getNetNumber(0));
-        }
-      }
+    // Also read by the optimizer, which has start_necked off but necks only the nets found here.
+    if (board != null) {
+      addNeckedNets(board, board.getTraces(), neckedRouteNets);
     }
     this.connectionRouter = new AutorouteConnectionRouter(this);
     this.passRunner = new AutoroutePassRunner(this);
     this.batchLoop = new AutorouteBatchLoop(this);
     BallEscapeOrder.checkMode(
         this.settings.autorouter != null ? this.settings.autorouter.ballEscapeOrder : null);
+  }
+
+  /**
+   * Adds to {@code result} the net of every trace among {@code items} that is narrower than its net
+   * class width on its layer.
+   */
+  static void addNeckedNets(
+      RoutingBoard board, Collection<? extends Item> items, Set<Integer> result) {
+    for (Item item : items) {
+      if (item instanceof Trace trace
+          && trace.netCount() == 1
+          && board.rules.nets.get(trace.getNetNumber(0)) != null
+          && trace.getHalfWidth()
+              < board.rules.getTraceHalfWidth(trace.getNetNumber(0), trace.getLayer())) {
+        result.add(trace.getNetNumber(0));
+      }
+    }
   }
 
   static boolean isBenchmarkProfileEnabled() {
@@ -393,7 +416,8 @@ public final class BatchAutorouter extends NamedAlgorithm {
       boolean withPreferredDirections,
       RoutingBoard updatedRoutingBoard,
       RouterSettings routerSettings,
-      Set<Integer> netsLeftUnrouted) {
+      Set<Integer> netsLeftUnrouted,
+      Set<Integer> rippedNeckedNets) {
     BatchAutorouter routerInstance =
         new BatchAutorouter(
             job.thread,
@@ -407,6 +431,9 @@ public final class BatchAutorouter extends NamedAlgorithm {
     routerInstance.isOptimizerAutorouter = true;
     routerInstance.startNecked = false;
     routerInstance.netsLeftUnrouted = netsLeftUnrouted;
+    // The optimizer ripped its item before this router read the board: a net whose only necked
+    // traces were ripped is necked all the same.
+    routerInstance.neckedRouteNets.addAll(rippedNeckedNets);
 
     boolean stillUnroutedItems = true;
     int currentPassNo = 1;
