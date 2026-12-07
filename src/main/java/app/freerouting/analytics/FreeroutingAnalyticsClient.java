@@ -166,7 +166,7 @@ public class FreeroutingAnalyticsClient implements AnalyticsClient {
     payload.context.library.version = libraryVersion;
     payload.traits = traits;
 
-    sendPayloadAsync(FREEROUTING_ANALYTICS_ENDPOINT + "analytics/identify", payload);
+    sendPayloadAsync(FREEROUTING_ANALYTICS_ENDPOINT + "telemetry/identify", payload);
   }
 
   @Override
@@ -182,7 +182,7 @@ public class FreeroutingAnalyticsClient implements AnalyticsClient {
     payload.event = event;
     payload.properties = properties;
 
-    sendPayloadAsync(FREEROUTING_ANALYTICS_ENDPOINT + "analytics/track", payload);
+    sendPayloadAsync(FREEROUTING_ANALYTICS_ENDPOINT + "telemetry/track", payload);
   }
 
   @Override

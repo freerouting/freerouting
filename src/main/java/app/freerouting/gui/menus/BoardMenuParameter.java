@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.util.TextManager;
 import javax.swing.JMenu;
@@ -30,7 +30,7 @@ public final class BoardMenuParameter extends JMenu {
         _ -> parameterMenu.boardFrame.selectParameterWindow.setVisible(true));
     settingsSelectionMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsSelectionMenuitem", settingsSelectionMenuitem.getText()));
 
     parameterMenu.add(settingsSelectionMenuitem);
@@ -41,7 +41,7 @@ public final class BoardMenuParameter extends JMenu {
         _ -> parameterMenu.boardFrame.routeParameterWindow.setVisible(true));
     settingsRoutingMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingMenuitem", settingsRoutingMenuitem.getText()));
 
     parameterMenu.add(settingsRoutingMenuitem);
@@ -52,7 +52,7 @@ public final class BoardMenuParameter extends JMenu {
         _ -> parameterMenu.boardFrame.autorouteParameterWindow.setVisible(true));
     settingsAutorouterMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsAutorouterMenuitem", settingsAutorouterMenuitem.getText()));
 
     parameterMenu.add(settingsAutorouterMenuitem);
@@ -63,7 +63,7 @@ public final class BoardMenuParameter extends JMenu {
         _ -> parameterMenu.boardFrame.moveParameterWindow.setVisible(true));
     settingsControlsMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsControlsMenuitem", settingsControlsMenuitem.getText()));
 
     parameterMenu.add(settingsControlsMenuitem);
