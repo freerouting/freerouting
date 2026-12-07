@@ -29,6 +29,7 @@ public class KiCadProjectSettings implements SettingsSource {
     this.settings.copperToEdgeClearanceUm = project.copperEdgeClearanceUm();
     this.settings.holeClearanceUm = project.holeClearanceUm();
     if (project.allowBlindBuriedVias() != null) {
+      this.settings.autorouter.blindViasAllowed = project.allowBlindBuriedVias();
       this.settings.autorouter.buriedViasAllowed = project.allowBlindBuriedVias();
     }
   }

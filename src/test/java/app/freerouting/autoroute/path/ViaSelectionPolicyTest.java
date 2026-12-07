@@ -76,4 +76,46 @@ class ViaSelectionPolicyTest {
     assertEquals(List.of(blind, through), noBuried);
     assertTrue(noBuried.stream().noneMatch(v -> v == buried));
   }
+
+  @Test
+  void filtersBlindByPolicyAndLayerCount() {
+    Layer[] layers = {
+      new Layer("F.Cu", true),
+      new Layer("In1.Cu", true),
+      new Layer("In2.Cu", true),
+      new Layer("B.Cu", true)
+    };
+    LayerStructure layerStructure = new LayerStructure(layers);
+    BoardRules rules = fourLayerRules(layerStructure);
+    Padstacks padstacks = new Padstacks(layerStructure);
+    ConvexShape pad = new Circle(new IntPoint(0, 0), 250);
+
+    Padstack throughPad =
+        padstacks.add("through", new ConvexShape[] {pad, pad, pad, pad}, true, false);
+    Padstack blindPad =
+        padstacks.add("blind_top", new ConvexShape[] {pad, pad, null, null}, true, false);
+
+    ViaInfo through = new ViaInfo("through", throughPad, 1, true, rules);
+    ViaInfo blind = new ViaInfo("blind_top", blindPad, 1, true, rules);
+
+    ViaRule rule = new ViaRule("default");
+    rule.appendVia(through);
+    rule.appendVia(blind);
+
+    // blindViasAllowed == false -> blind excluded completely
+    List<ViaInfo> noBlind =
+        ViaSelectionPolicy.orderedCandidates(rule, 0, 1, false, true, 4, 0, 1, null);
+    assertEquals(List.of(through), noBlind);
+
+    // layerCount == 2 -> blind excluded regardless of flag
+    List<ViaInfo> twoLayer =
+        ViaSelectionPolicy.orderedCandidates(rule, 0, 1, true, true, 2, 0, 1, null);
+    assertEquals(List.of(through), twoLayer);
+
+    // blindViasAllowed == true on 4L with lower cost on blind -> blind ranks first
+    List<ViaInfo> blindCheaper =
+        ViaSelectionPolicy.orderedCandidates(
+            rule, 0, 1, true, true, 4, null, null, via -> via == blind ? 30 : 50);
+    assertEquals(List.of(blind, through), blindCheaper);
+  }
 }

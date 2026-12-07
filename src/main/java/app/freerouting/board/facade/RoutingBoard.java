@@ -1103,6 +1103,7 @@ public class RoutingBoard extends BasicBoard implements Serializable {
               boardDefaultViaRule,
               netViaClearance,
               this.rules,
+              ctrlSettings.blindViasAllowed,
               ctrlSettings.buriedViasAllowed);
       ctrlSettings.rebuildViaInfo(this, fanoutViaCosts, pinNetNo);
     }
@@ -1265,7 +1266,7 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       app.freerouting.rules.ViaRule boardRule,
       Integer netViaClearance,
       app.freerouting.rules.BoardRules rules) {
-    return fanoutFallbackViaRule(netRule, boardRule, netViaClearance, rules, true);
+    return fanoutFallbackViaRule(netRule, boardRule, netViaClearance, rules, true, true);
   }
 
   public static app.freerouting.rules.ViaRule fanoutFallbackViaRule(
@@ -1273,14 +1274,15 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       app.freerouting.rules.ViaRule boardRule,
       Integer netViaClearance,
       app.freerouting.rules.BoardRules rules,
+      boolean blindViasAllowed,
       boolean buriedViasAllowed) {
     app.freerouting.rules.ViaRule combined =
         new app.freerouting.rules.ViaRule(netRule.name + "_fallback");
     for (int i = 0; i < netRule.viaCount(); i++) {
       app.freerouting.rules.ViaInfo via = netRule.getVia(i);
-      if (buriedViasAllowed
-          || app.freerouting.rules.ViaKind.classify(via.getPadstack())
-              != app.freerouting.rules.ViaKind.BURIED) {
+      app.freerouting.core.library.Padstack padstack = via.getPadstack();
+      if (app.freerouting.rules.ViaKind.classify(padstack)
+          .isAllowed(blindViasAllowed, buriedViasAllowed, padstack.boardLayerCount())) {
         combined.appendVia(via);
       }
     }
@@ -1289,9 +1291,9 @@ public class RoutingBoard extends BasicBoard implements Serializable {
     }
     for (int i = 0; i < boardRule.viaCount(); i++) {
       app.freerouting.rules.ViaInfo boardVia = boardRule.getVia(i);
-      if (!buriedViasAllowed
-          && app.freerouting.rules.ViaKind.classify(boardVia.getPadstack())
-              == app.freerouting.rules.ViaKind.BURIED) {
+      app.freerouting.core.library.Padstack boardPadstack = boardVia.getPadstack();
+      if (!app.freerouting.rules.ViaKind.classify(boardPadstack)
+          .isAllowed(blindViasAllowed, buriedViasAllowed, boardPadstack.boardLayerCount())) {
         continue;
       }
       if (netViaClearance != null && netViaClearance != boardVia.getClearanceClassIndex()) {
@@ -1913,8 +1915,9 @@ public class RoutingBoard extends BasicBoard implements Serializable {
   }
 
   public BoardStatistics getStatistics(app.freerouting.settings.RouterSettings settings) {
+    boolean blindAllowed = settings == null || settings.getBlindViasAllowed();
     boolean buriedAllowed = settings == null || settings.getBuriedViasAllowed();
-    return new BoardStatistics(this, buriedAllowed);
+    return new BoardStatistics(this, blindAllowed, buriedAllowed);
   }
 
   /**

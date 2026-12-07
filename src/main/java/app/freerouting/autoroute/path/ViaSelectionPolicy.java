@@ -21,6 +21,30 @@ public final class ViaSelectionPolicy {
   private ViaSelectionPolicy() {}
 
   /**
+   * Backwards-compatible overload that enables blind vias whenever the padstack's board layer count
+   * permits them ({@code >= 3}).
+   */
+  public static List<ViaInfo> orderedCandidates(
+      ViaRule rule,
+      int fromLayer,
+      int toLayer,
+      boolean buriedViasAllowed,
+      Integer preferredFromLayer,
+      Integer preferredToLayer,
+      ToIntFunction<ViaInfo> costEvaluator) {
+    return orderedCandidates(
+        rule,
+        fromLayer,
+        toLayer,
+        true,
+        buriedViasAllowed,
+        Integer.MAX_VALUE,
+        preferredFromLayer,
+        preferredToLayer,
+        costEvaluator);
+  }
+
+  /**
    * Returns eligible {@link ViaInfo} candidates from {@code rule} covering {@code [fromLayer,
    * toLayer]}, sorted by:
    *
@@ -35,7 +59,9 @@ public final class ViaSelectionPolicy {
       ViaRule rule,
       int fromLayer,
       int toLayer,
+      boolean blindViasAllowed,
       boolean buriedViasAllowed,
+      int layerCount,
       Integer preferredFromLayer,
       Integer preferredToLayer,
       ToIntFunction<ViaInfo> costEvaluator) {
@@ -58,7 +84,10 @@ public final class ViaSelectionPolicy {
       if (padstack.fromLayer() > minLayer || padstack.toLayer() < maxLayer) {
         continue;
       }
-      if (!buriedViasAllowed && ViaKind.classify(padstack) == ViaKind.BURIED) {
+      int effectiveLayerCount =
+          layerCount == Integer.MAX_VALUE ? padstack.boardLayerCount() : layerCount;
+      if (!ViaKind.classify(padstack)
+          .isAllowed(blindViasAllowed, buriedViasAllowed, effectiveLayerCount)) {
         continue;
       }
       int spanMismatch =

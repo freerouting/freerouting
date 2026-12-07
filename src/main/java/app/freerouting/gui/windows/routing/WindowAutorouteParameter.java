@@ -43,6 +43,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JCheckBox[] settingsAutorouterLayerActiveArr;
   private final List<JComboBox<String>> settingsAutorouterComboBoxArr;
   private final JCheckBox settingsAutorouterViasAllowed;
+  private final JLabel blindViasAllowedLabel;
+  private final JCheckBox settingsAutorouterBlindViasAllowed;
   private final JLabel buriedViasAllowedLabel;
   private final JCheckBox settingsAutorouterBuriedViasAllowed;
   private final JCheckBox settingsAutorouterFanoutButton;
@@ -52,6 +54,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final String vertical;
   private final JFormattedTextField viaCostField;
   private final JFormattedTextField planeViaCostField;
+  private final JLabel blindViaCostLabel;
+  private final JFormattedTextField blindViaCostField;
   private final JLabel buriedViaCostLabel;
   private final JFormattedTextField buriedViaCostField;
   private final JFormattedTextField startRipupCosts;
@@ -193,6 +197,20 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     mainPanel.add(settingsAutorouterViasAllowed);
 
     gridbagConstraints.gridwidth = 2;
+    this.blindViasAllowedLabel = new JLabel();
+    tm.setText(blindViasAllowedLabel, "blind_vias_allowed");
+    blindViasAllowedLabel.setToolTipText(tm.getText("blind_vias_allowed_tooltip"));
+    gridbag.setConstraints(blindViasAllowedLabel, gridbagConstraints);
+    mainPanel.add(blindViasAllowedLabel);
+
+    this.settingsAutorouterBlindViasAllowed = new JCheckBox();
+    settingsAutorouterBlindViasAllowed.setToolTipText(tm.getText("blind_vias_allowed_tooltip"));
+    settingsAutorouterBlindViasAllowed.addActionListener(new BlindViasAllowedListener());
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    gridbag.setConstraints(settingsAutorouterBlindViasAllowed, gridbagConstraints);
+    mainPanel.add(settingsAutorouterBlindViasAllowed);
+
+    gridbagConstraints.gridwidth = 2;
     this.buriedViasAllowedLabel = new JLabel();
     tm.setText(buriedViasAllowedLabel, "buried_vias_allowed");
     buriedViasAllowedLabel.setToolTipText(tm.getText("buried_vias_allowed_tooltip"));
@@ -305,6 +323,24 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     planeViaCostField.setToolTipText(tm.getText("plane_via_costs_tooltip"));
     gridbag.setConstraints(planeViaCostField, gridbagConstraints);
     mainPanel.add(planeViaCostField);
+
+    this.blindViaCostField = new JFormattedTextField(numberFormat);
+    this.blindViaCostField.setHorizontalAlignment(javax.swing.JTextField.RIGHT);
+    this.blindViaCostField.setColumns(3);
+    this.blindViaCostField.addKeyListener(
+        new WindowAutorouteParameter.BlindViaCostFieldKeyListener());
+    this.blindViaCostField.addFocusListener(
+        new WindowAutorouteParameter.BlindViaCostFieldFocusListener());
+
+    gridbagConstraints.gridwidth = 2;
+    this.blindViaCostLabel = new JLabel();
+    tm.setText(blindViaCostLabel, "blind_via_costs");
+    gridbag.setConstraints(blindViaCostLabel, gridbagConstraints);
+    mainPanel.add(blindViaCostLabel);
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    blindViaCostField.setToolTipText(tm.getText("blind_via_costs_tooltip"));
+    gridbag.setConstraints(blindViaCostField, gridbagConstraints);
+    mainPanel.add(blindViaCostField);
 
     this.buriedViaCostField = new JFormattedTextField(numberFormat);
     this.buriedViaCostField.setHorizontalAlignment(javax.swing.JTextField.RIGHT);
@@ -735,7 +771,22 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         case "viasAllowed" -> {
           if (newValue instanceof Boolean bool) {
             settingsAutorouterViasAllowed.setSelected(bool);
+            updateBlindViaControlsState(bool);
             updateBuriedViaControlsState(bool);
+          }
+        }
+        case "autorouter.blindViasAllowed" -> {
+          if (newValue instanceof Boolean bool) {
+            boolean hasThreeLayers =
+                boardHandling != null
+                    && boardHandling.getRoutingBoard() != null
+                    && boardHandling.getRoutingBoard().getLayerCount() >= 3;
+            settingsAutorouterBlindViasAllowed.setSelected(bool && hasThreeLayers);
+          }
+        }
+        case "scoring.blindViaCosts" -> {
+          if (newValue != null) {
+            blindViaCostField.setValue(newValue);
           }
         }
         case "autorouter.buriedViasAllowed" -> {
@@ -788,6 +839,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     final LayerStructure layerStructure = this.boardHandling.getRoutingBoard().layerStructure;
 
     this.settingsAutorouterViasAllowed.setSelected(settings.getViasAllowed());
+    updateBlindViaControlsState(settings.getViasAllowed());
     updateBuriedViaControlsState(settings.getViasAllowed());
     this.settingsAutorouterFanoutButton.setSelected(settings.getRunFanout());
     this.settingsAutorouterAutoroutePassButton.setSelected(settings.getRunRouter());
@@ -808,6 +860,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
 
     this.viaCostField.setValue(settings.getViaCosts());
     this.planeViaCostField.setValue(settings.getPlaneViaCosts());
+    this.blindViaCostField.setValue(settings.getBlindViaCosts());
     this.buriedViaCostField.setValue(settings.getBuriedViaCosts());
     this.startRipupCosts.setValue(settings.getStartRipupCosts());
     this.maxPassesField.setValue(
@@ -1071,7 +1124,65 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         applyViasAllowedSelection(
             boardHandling.getCurrentRoutingJob().routerSettings,
             settingsAutorouterViasAllowed.isSelected());
+        updateBlindViaControlsState(settingsAutorouterViasAllowed.isSelected());
         updateBuriedViaControlsState(settingsAutorouterViasAllowed.isSelected());
+        syncSettingsToWorkspace();
+      } finally {
+        isUpdatingFromSettings = false;
+      }
+    }
+  }
+
+  private void updateBlindViaControlsState(boolean viasAllowed) {
+    boolean hasThreeLayers =
+        boardHandling != null
+            && boardHandling.getRoutingBoard() != null
+            && boardHandling.getRoutingBoard().getLayerCount() >= 3;
+    boolean enabled = viasAllowed && hasThreeLayers;
+    settingsAutorouterBlindViasAllowed.setEnabled(enabled);
+    blindViasAllowedLabel.setEnabled(enabled);
+    blindViaCostField.setEnabled(enabled);
+    blindViaCostLabel.setEnabled(enabled);
+    boolean wasUpdating = isUpdatingFromSettings;
+    isUpdatingFromSettings = true;
+    try {
+      if (!hasThreeLayers) {
+        settingsAutorouterBlindViasAllowed.setSelected(false);
+      } else if (boardHandling.getCurrentRoutingJob() != null
+          && boardHandling.getCurrentRoutingJob().routerSettings != null) {
+        settingsAutorouterBlindViasAllowed.setSelected(
+            boardHandling.getCurrentRoutingJob().routerSettings.getBlindViasAllowed());
+      }
+    } finally {
+      isUpdatingFromSettings = wasUpdating;
+    }
+    String checkboxTooltip =
+        hasThreeLayers
+            ? tm.getText("blind_vias_allowed_tooltip")
+            : tm.getText("blind_vias_layer_count_tooltip");
+    String costTooltip =
+        hasThreeLayers
+            ? tm.getText("blind_via_costs_tooltip")
+            : tm.getText("blind_vias_layer_count_tooltip");
+    settingsAutorouterBlindViasAllowed.setToolTipText(checkboxTooltip);
+    blindViasAllowedLabel.setToolTipText(checkboxTooltip);
+    blindViaCostField.setToolTipText(costTooltip);
+    blindViaCostLabel.setToolTipText(costTooltip);
+  }
+
+  private class BlindViasAllowedListener implements ActionListener {
+
+    @Override
+    public void actionPerformed(ActionEvent evt) {
+      if (isUpdatingFromSettings) {
+        return;
+      }
+      isUpdatingFromSettings = true;
+      try {
+        boardHandling
+            .getCurrentRoutingJob()
+            .routerSettings
+            .setBlindViasAllowed(settingsAutorouterBlindViasAllowed.isSelected());
         syncSettingsToWorkspace();
       } finally {
         isUpdatingFromSettings = false;
@@ -1283,6 +1394,50 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         boardHandling.getCurrentRoutingJob().routerSettings.setPlaneViaCosts(inputValue);
         planeViaCostField.setValue(inputValue);
         planeViaCostInputCompleted = true;
+        syncSettingsToWorkspace();
+      }
+    }
+
+    @Override
+    public void focusGained(FocusEvent evt) {}
+  }
+
+  private boolean blindViaCostInputCompleted = true;
+
+  private class BlindViaCostFieldKeyListener extends KeyAdapter {
+
+    @Override
+    public void keyTyped(KeyEvent evt) {
+      if (evt.getKeyChar() == '\n') {
+        int oldValue = boardHandling.getCurrentRoutingJob().routerSettings.getBlindViaCosts();
+        Object input = blindViaCostField.getValue();
+        int inputValue = normalizeIntInput(input, oldValue, 1, Integer.MAX_VALUE);
+        boardHandling.getCurrentRoutingJob().routerSettings.setBlindViaCosts(inputValue);
+        blindViaCostField.setValue(inputValue);
+        blindViaCostInputCompleted = true;
+        syncSettingsToWorkspace();
+      } else {
+        blindViaCostInputCompleted = false;
+      }
+    }
+  }
+
+  private class BlindViaCostFieldFocusListener implements FocusListener {
+
+    @Override
+    public void focusLost(FocusEvent evt) {
+      if (!blindViaCostInputCompleted) {
+        int oldValue = boardHandling.getCurrentRoutingJob().routerSettings.getBlindViaCosts();
+        try {
+          blindViaCostField.commitEdit();
+        } catch (java.text.ParseException e) {
+          blindViaCostField.setValue(oldValue);
+        }
+        Object input = blindViaCostField.getValue();
+        int inputValue = normalizeIntInput(input, oldValue, 1, Integer.MAX_VALUE);
+        boardHandling.getCurrentRoutingJob().routerSettings.setBlindViaCosts(inputValue);
+        blindViaCostField.setValue(inputValue);
+        blindViaCostInputCompleted = true;
         syncSettingsToWorkspace();
       }
     }

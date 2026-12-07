@@ -930,6 +930,38 @@ public class RouterSettings implements Serializable, Cloneable {
     return viasAllowed != null ? viasAllowed : true;
   }
 
+  /** Returns whether blind vias (connecting one outer layer to inner layers) may be placed. */
+  public boolean getBlindViasAllowed() {
+    return autorouter != null && autorouter.blindViasAllowed != null
+        ? autorouter.blindViasAllowed
+        : true;
+  }
+
+  /** Sets whether blind vias (connecting one outer layer to inner layers) may be placed. */
+  public void setBlindViasAllowed(Boolean value) {
+    Boolean oldValue = autorouter != null ? autorouter.blindViasAllowed : null;
+    autorouter().blindViasAllowed = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autorouter.blindViasAllowed", oldValue, value);
+    }
+  }
+
+  /** Returns whether default outer-to-inner blind vias should be synthesized automatically. */
+  public boolean getAutoGenerateBlindVias() {
+    return autorouter != null && autorouter.autoGenerateBlindVias != null
+        ? autorouter.autoGenerateBlindVias
+        : false;
+  }
+
+  /** Sets whether default outer-to-inner blind vias should be synthesized automatically. */
+  public void setAutoGenerateBlindVias(Boolean value) {
+    Boolean oldValue = autorouter != null ? autorouter.autoGenerateBlindVias : null;
+    autorouter().autoGenerateBlindVias = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autorouter.autoGenerateBlindVias", oldValue, value);
+    }
+  }
+
   /** Returns whether buried vias (spanning only inner layers) may be placed. */
   public boolean getBuriedViasAllowed() {
     return autorouter != null && autorouter.buriedViasAllowed != null
@@ -973,6 +1005,24 @@ public class RouterSettings implements Serializable, Cloneable {
       scoring = new RoutingCostSettings();
     }
     scoring.viaCosts = Math.max(value, 1);
+  }
+
+  /** Returns the cost assigned to blind vias, falling back to {@link #getViaCosts()}. */
+  public int getBlindViaCosts() {
+    return scoring != null && scoring.blindViaCosts != null ? scoring.blindViaCosts : getViaCosts();
+  }
+
+  /** Sets the cost assigned to blind vias. */
+  public void setBlindViaCosts(int value) {
+    if (scoring == null) {
+      scoring = new RoutingCostSettings();
+    }
+    Integer oldValue = scoring.blindViaCosts;
+    int clamped = Math.max(value, 1);
+    scoring.blindViaCosts = clamped;
+    if (pcs != null) {
+      pcs.firePropertyChange("scoring.blindViaCosts", oldValue, Integer.valueOf(clamped));
+    }
   }
 
   /** Returns the cost assigned to buried vias, falling back to {@link #getViaCosts()}. */
@@ -1366,6 +1416,18 @@ public class RouterSettings implements Serializable, Cloneable {
           "optimizer.patience", null, this.optimizer != null ? this.optimizer.patience : null);
       pcs.firePropertyChange(
           "fanout.enabled", null, this.fanout != null ? this.fanout.enabled : null);
+      if (settings.autorouter != null && settings.autorouter.blindViasAllowed != null) {
+        pcs.firePropertyChange(
+            "autorouter.blindViasAllowed",
+            null,
+            this.autorouter != null ? this.autorouter.blindViasAllowed : null);
+      }
+      if (settings.scoring != null && settings.scoring.blindViaCosts != null) {
+        pcs.firePropertyChange(
+            "scoring.blindViaCosts",
+            null,
+            this.scoring != null ? this.scoring.blindViaCosts : null);
+      }
       pcs.firePropertyChange(
           "autorouter.buriedViasAllowed",
           null,
@@ -1503,6 +1565,19 @@ public class RouterSettings implements Serializable, Cloneable {
           this.validationWarnings.add(warning);
         }
       }
+    }
+
+    if (board != null
+        && board.getLayerCount() < 3
+        && this.autorouter != null
+        && Boolean.TRUE.equals(this.autorouter.autoGenerateBlindVias)) {
+      String warning =
+          "Blind vias are not supported on "
+              + board.getLayerCount()
+              + "-layer boards (at least 3 layers are required); "
+              + "ignoring auto_generate_blind_vias";
+      FRLogger.warn(warning);
+      this.validationWarnings.add(warning);
     }
 
     if (board != null

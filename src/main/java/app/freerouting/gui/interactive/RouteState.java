@@ -160,6 +160,10 @@ public class RouteState extends InteractiveState {
             boardHandling.getWorkspaceSettings().getHighlightRoutingObstacle(),
             boardHandling.getCurrentRoutingJob() != null
                     && boardHandling.getCurrentRoutingJob().routerSettings != null
+                ? boardHandling.getCurrentRoutingJob().routerSettings.getBlindViasAllowed()
+                : true,
+            boardHandling.getCurrentRoutingJob() != null
+                    && boardHandling.getCurrentRoutingJob().routerSettings != null
                 ? boardHandling.getCurrentRoutingJob().routerSettings.getBuriedViasAllowed()
                 : true);
     newInstance.observersActivated = !routingBoard.observersActive();

@@ -50,6 +50,7 @@ public class MakeSpaceState extends DragState {
             false,
             false,
             hdlg.getWorkspaceSettings().getHighlightRoutingObstacle(),
+            false,
             false);
   }
 

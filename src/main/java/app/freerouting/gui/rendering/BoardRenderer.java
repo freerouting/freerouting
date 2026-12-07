@@ -388,6 +388,10 @@ public final class BoardRenderer {
       isLastPhysicalLayer = layerIndex == lastPhysicalLayer;
     }
 
+    boolean isPartialSpanVia =
+        drillItem instanceof Via via
+            && app.freerouting.rules.ViaKind.classify(fromLayer, toLayer, via.board.getLayerCount())
+                != app.freerouting.rules.ViaKind.THROUGH_HOLE;
     double visibilityFactor = 0;
     for (int layer = fromLayer; layer <= toLayer; layer++) {
       visibilityFactor += graphicsContext.getLayerVisibility(layer);
@@ -399,22 +403,32 @@ public final class BoardRenderer {
         double layerIntensity = drillItem instanceof Pin ? intensity : intensity * layerVisibility;
         graphicsContext.fillArea(shape, graphics, colors[layerIndex], layerIntensity);
       }
-    }
 
-    boolean isBuriedVia =
-        drillItem instanceof Via via
-            && app.freerouting.rules.ViaKind.classify(fromLayer, toLayer, via.board.getLayerCount())
-                == app.freerouting.rules.ViaKind.BURIED;
-    if (isLastPhysicalLayer || isBuriedVia) {
-      Padstack padstack = drillItem.getPadstack();
-      if (padstack != null && padstack.getDrillRadius() > 0) {
-        java.awt.Color drillColor = graphicsContext.otherColorTable.getDrillHoleColor();
-        double drillIntensity =
-            graphicsContext.colorIntensityTable.getValue(
-                ColorIntensityTable.ObjectNames.DRILL_HOLES.ordinal());
-        IntPoint centerPoint = drillItem.getCenter().toFloat().round();
-        Circle drillCircle = new Circle(centerPoint, (int) Math.round(padstack.getDrillRadius()));
-        graphicsContext.fillCircle(drillCircle, graphics, drillColor, drillIntensity);
+      boolean drawPartialSpanDrill = false;
+      if (isPartialSpanVia) {
+        int minLayer = Math.min(fromLayer, toLayer);
+        int maxLayer = Math.max(fromLayer, toLayer);
+        int lastVisibleSpannedLayer = -1;
+        for (int layer = maxLayer; layer >= minLayer; layer--) {
+          if (graphicsContext.getLayerVisibility(layer) > 0.001) {
+            lastVisibleSpannedLayer = layer;
+            break;
+          }
+        }
+        drawPartialSpanDrill = layerIndex == lastVisibleSpannedLayer;
+      }
+
+      if (isLastPhysicalLayer || drawPartialSpanDrill) {
+        Padstack padstack = drillItem.getPadstack();
+        if (padstack != null && padstack.getDrillRadius() > 0) {
+          java.awt.Color drillColor = graphicsContext.otherColorTable.getDrillHoleColor();
+          double drillIntensity =
+              graphicsContext.colorIntensityTable.getValue(
+                  ColorIntensityTable.ObjectNames.DRILL_HOLES.ordinal());
+          IntPoint centerPoint = drillItem.getCenter().toFloat().round();
+          Circle drillCircle = new Circle(centerPoint, (int) Math.round(padstack.getDrillRadius()));
+          graphicsContext.fillCircle(drillCircle, graphics, drillColor, drillIntensity);
+        }
       }
     }
   }

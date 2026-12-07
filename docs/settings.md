@@ -209,6 +209,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 The router and optimizer versions are independent. CLI aliases are
 `--router.scoring.version=v1|v2` and `--optimizer.scoring.version=v1|v2`.
 
+- **`blind_vias_allowed`**: Enables placing rule-defined blind vias (connecting one outer layer to inner layers) on 3+ layer boards. Equivalent CLI flag: `--router.autorouter.blind_vias_allowed=true|false`. Default is `true` (disabled automatically on 1-layer and 2-layer boards, and overridden by `.kicad_pro` `allow_blind_buried_vias` at Priority 25 or higher-priority CLI/GUI/API sources).
+- **`auto_generate_blind_vias`**: Synthesizes default outer-to-inner blind via padstacks on 3+ layer boards that define no blind vias. Equivalent CLI flag: `--router.autorouter.auto_generate_blind_vias=true|false`. Default is `false`.
 - **`buried_vias_allowed`**: Enables placing rule-defined buried vias (spanning only inner layers) on 4+ layer boards. Equivalent CLI flag: `--router.autorouter.buried_vias_allowed=true|false`. Default is `true` (disabled automatically on 2-layer and 3-layer boards, and overridden by `.kicad_pro` `allow_blind_buried_vias` at Priority 25 or higher-priority CLI/GUI/API sources).
 - **`auto_generate_buried_vias`**: Synthesizes default inner-signal-layer buried via padstacks on 4+ layer boards that define no buried vias. Equivalent CLI flag: `--router.autorouter.auto_generate_buried_vias=true|false`. Default is `false`.
 
@@ -240,6 +242,7 @@ Configures maze-search and rip-up costs used during routing (separate from the b
 - **`default_undesired_direction_trace_cost`**: Default cost of 1 mm of trace length routed in the undesired direction.
 - **`via_costs`**: Cost factor for using vias on regular (non-plane) nets. Default is `50`.
 - **`plane_via_costs`**: Cost factor for using vias on plane layers: a via that drops into a plane is priced with this factor, separately from a signal layer change (`via_costs`). Default is `5`.
+- **`blind_via_costs`**: Cost factor for placing blind vias on regular nets (`--router.scoring.blind_via_costs=<int>`). Default is `65` (between `via_costs` and `buried_via_costs`, so through-hole vias are preferred when both outer layers are unobstructed).
 - **`buried_via_costs`**: Cost factor for placing buried vias on regular nets (`--router.scoring.buried_via_costs=<int>`). Default is `75` (higher than `via_costs`, so through-hole vias are preferred when outer layers are unobstructed).
 - **`start_ripup_costs`**: Base cost factor for ripping up existing traces in the first pass. Default is `100`.
 - **`default_bend_cost`**: Default bend cost/penalty per direction change on a layer.
@@ -471,8 +474,8 @@ If a setting is not defined in any source, the hardcoded default from `DefaultSe
 ### Specctra `.rules` File Settings (Priority 40)
 
 When a `.rules` file is provided (via CLI `-dr`, `-de board.dsn+board.rules`, API `POST /v1/jobs/{jobId}/rules`, or an adjacent `<designName>.rules` file), `RulesFileSettings` parses both general routing rules and the `(autoroute_settings ...)` block. Supported parameters include:
-- `(autoroute on|off)` / `(postroute on|off)` / `(vias on|off)` / `(buried_vias on|off)`
-- `(via_costs <int>)`, `(plane_via_costs <int>)`, `(buried_via_costs <int>)`, `(start_ripup_costs <int>)`
+- `(autoroute on|off)` / `(postroute on|off)` / `(vias on|off)` / `(blind_vias on|off)` / `(buried_vias on|off)`
+- `(via_costs <int>)`, `(plane_via_costs <int>)`, `(blind_via_costs <int>)`, `(buried_via_costs <int>)`, `(start_ripup_costs <int>)`
 - Per-layer settings via `(layer_rule <layer_name> ...)`:
   - `(active on|off)`
   - `(preferred_direction horizontal|vertical)`

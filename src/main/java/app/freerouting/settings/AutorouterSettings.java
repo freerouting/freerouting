@@ -197,6 +197,22 @@ public class AutorouterSettings implements Serializable, Cloneable {
   @Schema(description = "Pre-place straight exit stubs for fine-pitch pins with exact clearance")
   public Boolean exitStubs;
 
+  /** Whether blind vias (connecting one outer layer to inner layers) may be placed. */
+  @SerializedName("blind_vias_allowed")
+  @Schema(
+      description = "Whether blind vias connecting one outer layer to inner layers may be placed")
+  public Boolean blindViasAllowed;
+
+  /**
+   * Whether adjacent outer-to-inner blind via padstacks should be synthesized automatically on 3+
+   * layer boards that define no blind vias.
+   */
+  @SerializedName("auto_generate_blind_vias")
+  @Schema(
+      description =
+          "Synthesize default outer-to-inner blind vias on 3+ layer boards if none are defined")
+  public Boolean autoGenerateBlindVias;
+
   /** Whether buried vias (spanning only inner layers) may be placed during routing. */
   @SerializedName("buried_vias_allowed")
   @Schema(description = "Whether buried vias spanning only inner layers may be placed")

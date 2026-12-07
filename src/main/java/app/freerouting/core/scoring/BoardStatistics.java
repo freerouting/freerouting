@@ -115,12 +115,11 @@ public class BoardStatistics implements Serializable {
   }
 
   public BoardStatistics(BasicBoard board, boolean buriedViasAllowed) {
-    this(
-        board,
-        board != null && board.communication != null ? board.communication.unit : Unit.MIL,
-        true,
-        true,
-        buriedViasAllowed);
+    this(board, true, buriedViasAllowed);
+  }
+
+  public BoardStatistics(BasicBoard board, boolean blindViasAllowed, boolean buriedViasAllowed) {
+    this(board, null, true, true, blindViasAllowed, buriedViasAllowed);
   }
 
   /**
@@ -147,7 +146,7 @@ public class BoardStatistics implements Serializable {
    */
   public BoardStatistics(
       BasicBoard board, Unit unit, boolean includeClearanceViolations, boolean includeConnections) {
-    this(board, unit, includeClearanceViolations, includeConnections, true);
+    this(board, unit, includeClearanceViolations, includeConnections, true, true);
   }
 
   public BoardStatistics(
@@ -155,6 +154,7 @@ public class BoardStatistics implements Serializable {
       Unit unit,
       boolean includeClearanceViolations,
       boolean includeConnections,
+      boolean blindViasAllowed,
       boolean buriedViasAllowed) {
     if (board != null && includeClearanceViolations) {
       board.awaitPostLoad();
@@ -265,7 +265,8 @@ public class BoardStatistics implements Serializable {
     // D is the scoring size scale, not an ETA. It equals C so via/bend/DRC
     // penalties stay comparable across small and large boards.
     this.difficulty.difficultyD = (float) this.difficulty.complexityC;
-    this.bounds = BoardStatisticsBoundsCalculator.calculate(board, buriedViasAllowed);
+    this.bounds =
+        BoardStatisticsBoundsCalculator.calculate(board, blindViasAllowed, buriedViasAllowed);
     this.traces.totalLengthMm = (float) (this.traces.totalLength * boardUnitToMmFactor);
     if (this.traces.totalCount > 0) {
       this.traces.averageLength = this.traces.totalLength / this.traces.totalCount;
@@ -799,6 +800,11 @@ public class BoardStatistics implements Serializable {
     // and would make the score collapse to 0 for high-resolution KiCad exports.
     float traceLengthForCost =
         this.traces.totalLengthMm != null ? this.traces.totalLengthMm : this.traces.totalLength;
+    int blindCount = this.vias.blindCount != null ? this.vias.blindCount : 0;
+    float blindViaDifferential =
+        (scoringSettings.blindViaCosts != null && blindCount > 0)
+            ? blindCount * (scoringSettings.blindViaCosts - scoringSettings.viaCosts)
+            : 0f;
     int buriedCount = this.vias.buriedCount != null ? this.vias.buriedCount : 0;
     float buriedViaDifferential =
         (scoringSettings.buriedViaCosts != null && buriedCount > 0)
@@ -808,6 +814,7 @@ public class BoardStatistics implements Serializable {
         (float)
             (traceLengthForCost * scoringSettings.defaultPreferredDirectionTraceCost
                 + this.vias.totalCount * scoringSettings.viaCosts
+                + blindViaDifferential
                 + buriedViaDifferential);
 
     return maximumScore - penalties - costs;

@@ -1,7 +1,9 @@
 package app.freerouting.rules;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
@@ -62,5 +64,26 @@ class ViaKindTest {
     assertEquals(ViaKind.BLIND, ViaKind.classify(blindBottom));
     assertEquals(ViaKind.BURIED, ViaKind.classify(buried));
     assertThrows(NullPointerException.class, () -> ViaKind.classify(null));
+  }
+
+  @Test
+  void isAllowedEnforcesLayerCountAndPolicyFlags() {
+    // Through-hole is always allowed regardless of partial-span flags or layer count
+    assertTrue(ViaKind.THROUGH_HOLE.isAllowed(false, false, 1));
+    assertTrue(ViaKind.THROUGH_HOLE.isAllowed(false, false, 2));
+    assertTrue(ViaKind.THROUGH_HOLE.isAllowed(false, false, 4));
+
+    // Blind requires blindViasAllowed && layerCount >= 3
+    assertFalse(ViaKind.BLIND.isAllowed(true, true, 1));
+    assertFalse(ViaKind.BLIND.isAllowed(true, true, 2));
+    assertTrue(ViaKind.BLIND.isAllowed(true, false, 3));
+    assertFalse(ViaKind.BLIND.isAllowed(false, true, 3));
+    assertTrue(ViaKind.BLIND.isAllowed(true, false, 6));
+
+    // Buried requires buriedViasAllowed && layerCount >= 4
+    assertFalse(ViaKind.BURIED.isAllowed(true, true, 2));
+    assertFalse(ViaKind.BURIED.isAllowed(true, true, 3));
+    assertTrue(ViaKind.BURIED.isAllowed(false, true, 4));
+    assertFalse(ViaKind.BURIED.isAllowed(true, false, 4));
   }
 }

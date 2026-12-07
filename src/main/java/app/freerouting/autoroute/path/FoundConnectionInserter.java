@@ -924,7 +924,9 @@ public final class FoundConnectionInserter {
             this.ctrl.viaRule,
             fromLayer,
             toLayer,
+            this.ctrl.blindViasAllowed,
             this.ctrl.buriedViasAllowed,
+            this.board.getLayerCount(),
             preferredFromLayer,
             preferredToLayer,
             via -> this.ctrl.viaCostForInfo(via, fromLayer, toLayer));

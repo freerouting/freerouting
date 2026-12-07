@@ -49,10 +49,14 @@ public final class AutorouteSettings {
           withPostroute = DsnFile.readOnOffScope(scanner);
         } else if (nextToken == Keyword.VIAS) {
           result.setViasAllowed(DsnFile.readOnOffScope(scanner));
+        } else if (Keyword.matches(nextToken, Keyword.BLIND_VIAS)) {
+          result.setBlindViasAllowed(DsnFile.readOnOffScope(scanner));
         } else if (Keyword.matches(nextToken, Keyword.BURIED_VIAS)) {
           result.setBuriedViasAllowed(DsnFile.readOnOffScope(scanner));
         } else if (nextToken == Keyword.VIA_COSTS) {
           result.setViaCosts(DsnFile.readIntegerScope(scanner));
+        } else if (Keyword.matches(nextToken, Keyword.BLIND_VIA_COSTS)) {
+          result.setBlindViaCosts(DsnFile.readIntegerScope(scanner));
         } else if (Keyword.matches(nextToken, Keyword.BURIED_VIA_COSTS)) {
           result.setBuriedViaCosts(DsnFile.readIntegerScope(scanner));
         } else if (nextToken == Keyword.PLANE_VIA_COSTS) {
@@ -189,6 +193,11 @@ public final class AutorouteSettings {
     } else {
       file.write("off)");
     }
+    if (settings.autorouter != null && settings.autorouter.blindViasAllowed != null) {
+      file.newLine();
+      file.write("(blind_vias ");
+      file.write(settings.autorouter.blindViasAllowed ? "on)" : "off)");
+    }
     if (settings.autorouter != null && settings.autorouter.buriedViasAllowed != null) {
       file.newLine();
       file.write("(buried_vias ");
@@ -201,6 +210,12 @@ public final class AutorouteSettings {
       file.write(String.valueOf(viaCosts));
     }
     file.write(")");
+    if (settings.scoring != null && settings.scoring.blindViaCosts != null) {
+      file.newLine();
+      file.write("(blind_via_costs ");
+      file.write(String.valueOf(settings.scoring.blindViaCosts));
+      file.write(")");
+    }
     if (settings.scoring != null && settings.scoring.buriedViaCosts != null) {
       file.newLine();
       file.write("(buried_via_costs ");

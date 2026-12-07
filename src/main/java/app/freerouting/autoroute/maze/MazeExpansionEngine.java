@@ -404,6 +404,10 @@ final class MazeExpansionEngine {
       if (toLayer == fromLayer || bestSurcharge[toLayer] == Integer.MAX_VALUE) {
         continue;
       }
+      if (!ctrl.layerActive[toLayer]
+          && (ctrl.activeNetPlaneLayers == null || !ctrl.activeNetPlaneLayers[toLayer])) {
+        continue;
+      }
       int currentRoomIndex = toLayer - currentDrill.firstLayer;
       MazeSearchElement currentDrillLayerInfo = currentDrill.getMazeSearchElement(currentRoomIndex);
       if (currentDrillLayerInfo.isOccupied) {

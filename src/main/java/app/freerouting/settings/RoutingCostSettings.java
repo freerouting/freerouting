@@ -40,6 +40,10 @@ public class RoutingCostSettings implements Serializable, Cloneable {
   @SerializedName("plane_via_costs")
   public Integer planeViaCosts;
 
+  // The cost of a blind via (connecting one outer layer to inner layers) on a regular net.
+  @SerializedName("blind_via_costs")
+  public Integer blindViaCosts;
+
   // The cost of a buried via (spanning only inner layers) on a regular net.
   @SerializedName("buried_via_costs")
   public Integer buriedViaCosts;

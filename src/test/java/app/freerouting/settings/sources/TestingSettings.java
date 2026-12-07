@@ -57,6 +57,21 @@ public class TestingSettings implements SettingsSource {
     this.settings.setPlaneViaCosts(planeViaCosts);
   }
 
+  /** Sets whether blind vias (connecting one outer layer to inner layers) may be placed. */
+  public void setBlindViasAllowed(boolean allowed) {
+    this.settings.setBlindViasAllowed(allowed);
+  }
+
+  /** Sets whether default outer-to-inner blind vias should be synthesized automatically. */
+  public void setAutoGenerateBlindVias(boolean enabled) {
+    this.settings.setAutoGenerateBlindVias(enabled);
+  }
+
+  /** Sets the cost of a blind via. */
+  public void setBlindViaCosts(int blindViaCosts) {
+    this.settings.setBlindViaCosts(blindViaCosts);
+  }
+
   /** Sets whether buried vias (spanning only inner layers) may be placed. */
   public void setBuriedViasAllowed(boolean allowed) {
     this.settings.setBuriedViasAllowed(allowed);

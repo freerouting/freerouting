@@ -30,25 +30,28 @@ final class BoardStatisticsBoundsCalculator {
 
   private BoardStatisticsBoundsCalculator() {}
 
-  static synchronized BoardStatisticsBounds calculate(BasicBoard board) {
-    return calculate(board, true);
-  }
-
-  static synchronized BoardStatisticsBounds calculate(BasicBoard board, boolean buriedViasAllowed) {
+  static synchronized BoardStatisticsBounds calculate(
+      BasicBoard board, boolean blindViasAllowed, boolean buriedViasAllowed) {
     AngleRestriction angleRestriction = board.rules.getTraceAngleRestriction();
     CachedBounds cached = CACHE.get(board);
     if (cached != null
         && cached.angleRestriction == angleRestriction
+        && cached.blindViasAllowed == blindViasAllowed
         && cached.buriedViasAllowed == buriedViasAllowed) {
       return cached.bounds;
     }
-    BoardStatisticsBounds result = calculateUncached(board, angleRestriction, buriedViasAllowed);
-    CACHE.put(board, new CachedBounds(angleRestriction, buriedViasAllowed, result));
+    BoardStatisticsBounds result =
+        calculateUncached(board, angleRestriction, blindViasAllowed, buriedViasAllowed);
+    CACHE.put(
+        board, new CachedBounds(angleRestriction, blindViasAllowed, buriedViasAllowed, result));
     return result;
   }
 
   private static BoardStatisticsBounds calculateUncached(
-      BasicBoard board, AngleRestriction angleRestriction, boolean buriedViasAllowed) {
+      BasicBoard board,
+      AngleRestriction angleRestriction,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed) {
     BoardStatisticsBounds result = new BoardStatisticsBounds();
     double minTraceLength = 0.0;
     int minViaCount = 0;
@@ -72,7 +75,8 @@ final class BoardStatisticsBoundsCalculator {
       minTraceLength += mst.length * boardUnitToMmFactor;
       minBendCount += mst.bendCount;
       minViaCount +=
-          calculateMinimumViaCount(net, terminals, board.getLayerCount(), buriedViasAllowed);
+          calculateMinimumViaCount(
+              net, terminals, board.getLayerCount(), blindViasAllowed, buriedViasAllowed);
     }
 
     result.minTraceLengthMm = (float) minTraceLength;
@@ -239,7 +243,11 @@ final class BoardStatisticsBoundsCalculator {
   }
 
   private static int calculateMinimumViaCount(
-      Net net, List<Terminal> terminals, int layerCount, boolean buriedViasAllowed) {
+      Net net,
+      List<Terminal> terminals,
+      int layerCount,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed) {
     LayerGroups groups = new LayerGroups();
     for (Terminal terminal : terminals) {
       groups.addLayers(terminal.signalLayers);
@@ -259,8 +267,8 @@ final class BoardStatisticsBoundsCalculator {
       ViaInfo viaInfo = viaRule.getVia(index);
       int firstLayer = viaInfo.getPadstack().fromLayer();
       int lastLayer = viaInfo.getPadstack().toLayer();
-      if (!buriedViasAllowed
-          && ViaKind.classify(firstLayer, lastLayer, layerCount) == ViaKind.BURIED) {
+      if (!ViaKind.classify(firstLayer, lastLayer, layerCount)
+          .isAllowed(blindViasAllowed, buriedViasAllowed, layerCount)) {
         continue;
       }
       spans.add(new ViaSpan(Math.min(firstLayer, lastLayer), Math.max(firstLayer, lastLayer)));
@@ -288,7 +296,10 @@ final class BoardStatisticsBoundsCalculator {
   }
 
   private record CachedBounds(
-      AngleRestriction angleRestriction, boolean buriedViasAllowed, BoardStatisticsBounds bounds) {}
+      AngleRestriction angleRestriction,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed,
+      BoardStatisticsBounds bounds) {}
 
   /** A pin, or a conduction area when {@code area} is set ({@code x}, {@code y} its centroid). */
   private record Terminal(double x, double y, Set<Integer> signalLayers, Area area) {}

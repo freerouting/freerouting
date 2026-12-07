@@ -68,6 +68,7 @@ public class Route {
   private final boolean withNeckdown;
   private final boolean viaSnapToSmdCenter;
   private final boolean highlightShoveFailingObstacle;
+  private final boolean blindViasAllowed;
   private final boolean buriedViasAllowed;
   private final int pullTightTimeLimit;
   private Point prevCorner;
@@ -99,46 +100,8 @@ public class Route {
       boolean stitchMode,
       boolean neckdown,
       boolean snapToSmdCenter,
-      boolean highlightShoveFailingObstacleValue) {
-    this(
-        startCorner,
-        layerIndex,
-        penHalfWidthArr,
-        layerActiveArr,
-        netNumbers,
-        clearanceClassIndex,
-        viaRuleValue,
-        pushEnabled,
-        traceTidyWidthValue,
-        pullTightAccuracyValue,
-        startItem,
-        targetSetValue,
-        routingBoard,
-        stitchMode,
-        neckdown,
-        snapToSmdCenter,
-        highlightShoveFailingObstacleValue,
-        true);
-  }
-
-  public Route(
-      Point startCorner,
-      int layerIndex,
-      int[] penHalfWidthArr,
-      boolean[] layerActiveArr,
-      int[] netNumbers,
-      int clearanceClassIndex,
-      ViaRule viaRuleValue,
-      boolean pushEnabled,
-      int traceTidyWidthValue,
-      int pullTightAccuracyValue,
-      Item startItem,
-      Set<Item> targetSetValue,
-      RoutingBoard routingBoard,
-      boolean stitchMode,
-      boolean neckdown,
-      boolean snapToSmdCenter,
       boolean highlightShoveFailingObstacleValue,
+      boolean blindViasAllowed,
       boolean buriedViasAllowed) {
     board = routingBoard;
     layer = layerIndex;
@@ -165,6 +128,8 @@ public class Route {
     this.withNeckdown = neckdown;
     this.viaSnapToSmdCenter = snapToSmdCenter;
     this.highlightShoveFailingObstacle = highlightShoveFailingObstacleValue;
+    this.blindViasAllowed =
+        blindViasAllowed && routingBoard != null && routingBoard.getLayerCount() >= 3;
     this.buriedViasAllowed =
         buriedViasAllowed && routingBoard != null && routingBoard.getLayerCount() >= 4;
     pullTightTimeLimit = PULL_TIGHT_TIME_LIMIT;
@@ -326,7 +291,15 @@ public class Route {
     boolean viaFound = false;
     java.util.List<ViaInfo> candidates =
         app.freerouting.autoroute.path.ViaSelectionPolicy.orderedCandidates(
-            this.viaRule, minLayer, maxLayer, this.buriedViasAllowed, null, null, null);
+            this.viaRule,
+            minLayer,
+            maxLayer,
+            this.blindViasAllowed,
+            this.buriedViasAllowed,
+            this.board != null ? this.board.getLayerCount() : Integer.MAX_VALUE,
+            null,
+            null,
+            null);
     for (ViaInfo currentViaInfo : candidates) {
       // make the current situation restorable by undo
       board.generateSnapshot();

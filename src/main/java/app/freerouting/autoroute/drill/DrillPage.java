@@ -42,6 +42,8 @@ public class DrillPage implements ExpandableObject {
   private boolean attachSmdCached;
   private boolean centreOfGravityCandidateCached;
   private AutorouteControl.ViaSpan[] cachedActiveDrillSpans;
+  private boolean[] cachedLayerActive;
+  private boolean[] cachedNetPlaneLayers;
 
   /** Creates a new instance of DrillPage. */
   public DrillPage(IntBox shape, RoutingBoard board) {
@@ -82,7 +84,8 @@ public class DrillPage implements ExpandableObject {
       Collection<Pin> planePins,
       Net net,
       int spanFrom,
-      int spanTo) {
+      int spanTo,
+      AutorouteControl ctrl) {
     if (planePins.isEmpty() || net.getNetClass() == null) {
       return;
     }
@@ -95,7 +98,10 @@ public class DrillPage implements ExpandableObject {
       if (pinLayer < spanFrom || pinLayer > spanTo) {
         continue;
       }
-      ConvexShape viaShape = findViaShapeForLayer(viaRule, spanFrom, spanTo, pinLayer);
+      if (!hasReachablePlaneTargetLayer(ctrl, pinLayer, spanFrom, spanTo)) {
+        continue;
+      }
+      ConvexShape viaShape = findViaShapeForLayer(viaRule, spanFrom, spanTo, pinLayer, ctrl);
       if (viaShape == null) {
         continue;
       }
@@ -114,14 +120,34 @@ public class DrillPage implements ExpandableObject {
     }
   }
 
+  private boolean hasReachablePlaneTargetLayer(
+      AutorouteControl ctrl, int pinLayer, int spanFrom, int spanTo) {
+    if (ctrl == null) {
+      return true;
+    }
+    int minLayer = Math.max(0, spanFrom);
+    int maxLayer = Math.min(this.board.getLayerCount() - 1, spanTo);
+    for (int layer = minLayer; layer <= maxLayer; layer++) {
+      if (layer != pinLayer
+          && ((ctrl.activeNetPlaneLayers != null && ctrl.activeNetPlaneLayers[layer])
+              || ctrl.layerActive[layer])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static ConvexShape findViaShapeForLayer(
-      ViaRule viaRule, int spanFrom, int spanTo, int layer) {
+      ViaRule viaRule, int spanFrom, int spanTo, int layer, AutorouteControl ctrl) {
     for (int i = 0; i < viaRule.viaCount(); i++) {
       ViaInfo viaInfo = viaRule.getVia(i);
       if (viaInfo == null || viaInfo.getPadstack() == null) {
         continue;
       }
       Padstack padstack = viaInfo.getPadstack();
+      if (ctrl != null && !ctrl.isViaPadstackAllowed(padstack)) {
+        continue;
+      }
       if (padstack.fromLayer() == spanFrom && padstack.toLayer() == spanTo) {
         ConvexShape shape = padstack.getShape(layer);
         if (shape != null) {
@@ -135,6 +161,9 @@ public class DrillPage implements ExpandableObject {
         continue;
       }
       Padstack padstack = viaInfo.getPadstack();
+      if (ctrl != null && !ctrl.isViaPadstackAllowed(padstack)) {
+        continue;
+      }
       if (padstack.fromLayer() <= layer && padstack.toLayer() >= layer) {
         ConvexShape shape = padstack.getShape(layer);
         if (shape != null) {
@@ -171,15 +200,21 @@ public class DrillPage implements ExpandableObject {
       boolean centreOfGravityCandidate,
       AutorouteControl ctrl) {
     AutorouteControl.ViaSpan[] activeSpans = ctrl != null ? ctrl.activeDrillSpans : null;
+    boolean[] layerActive = ctrl != null ? ctrl.layerActive : null;
+    boolean[] netPlaneLayers = ctrl != null ? ctrl.activeNetPlaneLayers : null;
     if (this.drills == null
         || autorouteEngine.getNetNumber() != this.netNumber
         || this.attachSmdCached != attachSmd
         || this.centreOfGravityCandidateCached != centreOfGravityCandidate
-        || !Arrays.equals(this.cachedActiveDrillSpans, activeSpans)) {
+        || !Arrays.equals(this.cachedActiveDrillSpans, activeSpans)
+        || !Arrays.equals(this.cachedLayerActive, layerActive)
+        || !Arrays.equals(this.cachedNetPlaneLayers, netPlaneLayers)) {
       this.netNumber = autorouteEngine.getNetNumber();
       this.attachSmdCached = attachSmd;
       this.centreOfGravityCandidateCached = centreOfGravityCandidate;
       this.cachedActiveDrillSpans = activeSpans != null ? activeSpans.clone() : null;
+      this.cachedLayerActive = layerActive != null ? layerActive.clone() : null;
+      this.cachedNetPlaneLayers = netPlaneLayers != null ? netPlaneLayers.clone() : null;
       this.drills = new LinkedList<>();
       if (activeSpans != null && activeSpans.length == 0) {
         return this.drills;
@@ -220,7 +255,8 @@ public class DrillPage implements ExpandableObject {
             centreOfGravityCandidate,
             fullFrom,
             fullTo,
-            false);
+            false,
+            ctrl);
       } else {
         for (AutorouteControl.ViaSpan span : activeSpans) {
           if (autorouteEngine.stoppableThread != null
@@ -237,7 +273,8 @@ public class DrillPage implements ExpandableObject {
               centreOfGravityCandidate,
               span.fromLayer(),
               span.toLayer(),
-              true);
+              true,
+              ctrl);
         }
       }
     }
@@ -254,7 +291,8 @@ public class DrillPage implements ExpandableObject {
       boolean centreOfGravityCandidate,
       int spanFrom,
       int spanTo,
-      boolean filterBySpan) {
+      boolean filterBySpan,
+      AutorouteControl ctrl) {
     Collection<TileShape> cutoutShapes = new LinkedList<>();
     // drills on top of existing vias are used in the ripup algorithm
     TileShape prevObstacleShape = IntBox.EMPTY;
@@ -320,7 +358,8 @@ public class DrillPage implements ExpandableObject {
       if (newDrill.calculateExpansionRooms(autorouteEngine)) {
         this.drills.add(newDrill);
       }
-      addPlanePinCandidates(autorouteEngine, currentDrillShape, planePins, net, spanFrom, spanTo);
+      addPlanePinCandidates(
+          autorouteEngine, currentDrillShape, planePins, net, spanFrom, spanTo, ctrl);
       if (centreOfGravityCandidate && pinCenter != null) {
         Point centreOfGravity = currentDrillShape.centreOfGravity().round();
         if (!centreOfGravity.equals(pinCenter)) {

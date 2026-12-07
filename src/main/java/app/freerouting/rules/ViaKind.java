@@ -41,4 +41,16 @@ public enum ViaKind {
     Objects.requireNonNull(padstack, "padstack must not be null");
     return classify(padstack.fromLayer(), padstack.toLayer(), padstack.boardLayerCount());
   }
+
+  /**
+   * Returns whether this via kind is permitted on a board with {@code layerCount} layers under the
+   * supplied blind and buried via policy flags.
+   */
+  public boolean isAllowed(boolean blindViasAllowed, boolean buriedViasAllowed, int layerCount) {
+    return switch (this) {
+      case THROUGH_HOLE -> true;
+      case BLIND -> blindViasAllowed && layerCount >= 3;
+      case BURIED -> buriedViasAllowed && layerCount >= 4;
+    };
+  }
 }

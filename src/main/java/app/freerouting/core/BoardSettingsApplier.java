@@ -64,6 +64,7 @@ public final class BoardSettingsApplier {
     applyPlaneAsObstacleOverride(board, routingJob);
     applyClearanceToleranceOverride(board, routingJob);
     applyMeanderSettingsOverride(board, routingJob);
+    applyBlindViaSynthesis(board, routingJob);
     applyBuriedViaSynthesis(board, routingJob);
   }
 
@@ -577,6 +578,66 @@ public final class BoardSettingsApplier {
   }
 
   /**
+   * Synthesizes default outer-to-inner blind via padstacks and {@link ViaInfo} rules on 3+ layer
+   * boards when both {@code blind_vias_allowed} and {@code auto_generate_blind_vias} are enabled
+   * and a {@link ViaRule} does not already define any blind via.
+   */
+  public static void applyBlindViaSynthesis(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null
+        || board.rules == null
+        || board.library == null
+        || board.library.padstacks == null
+        || routingJob == null
+        || routingJob.routerSettings == null) {
+      return;
+    }
+    if (!routingJob.routerSettings.getBlindViasAllowed()
+        || !routingJob.routerSettings.getAutoGenerateBlindVias()) {
+      return;
+    }
+    int layerCount = board.getLayerCount();
+    if (layerCount < 3) {
+      return;
+    }
+
+    int firstInnerSignal = -1;
+    int lastInnerSignal = -1;
+    for (int l = 1; l < layerCount - 1; l++) {
+      if (board.layerStructure.layers[l].isSignal) {
+        if (firstInnerSignal < 0) {
+          firstInnerSignal = l;
+        }
+        lastInnerSignal = l;
+      }
+    }
+
+    for (ViaRule rule : board.rules.viaRules) {
+      if (rule == null || hasViaKind(rule, ViaKind.BLIND)) {
+        continue;
+      }
+      ViaInfo template = findTemplateVia(rule, board);
+      if (template == null) {
+        continue;
+      }
+      Padstack templatePadstack = template.getPadstack();
+      ConvexShape templateShape = templatePadstack.getShape(templatePadstack.fromLayer());
+      if (templateShape == null) {
+        continue;
+      }
+      synthesizeViaSpan(board, rule, template, templateShape, "blind", 0, 1);
+      synthesizeViaSpan(
+          board, rule, template, templateShape, "blind", layerCount - 2, layerCount - 1);
+      if (firstInnerSignal > 1) {
+        synthesizeViaSpan(board, rule, template, templateShape, "blind", 0, firstInnerSignal);
+      }
+      if (lastInnerSignal >= 1 && lastInnerSignal < layerCount - 2) {
+        synthesizeViaSpan(
+            board, rule, template, templateShape, "blind", lastInnerSignal, layerCount - 1);
+      }
+    }
+  }
+
+  /**
    * Synthesizes default inner-signal-layer buried via padstacks and {@link ViaInfo} rules on 4+
    * layer boards when both {@code buried_vias_allowed} and {@code auto_generate_buried_vias} are
    * enabled and a {@link ViaRule} does not already define any buried via.
@@ -609,7 +670,7 @@ public final class BoardSettingsApplier {
     }
 
     for (ViaRule rule : board.rules.viaRules) {
-      if (rule == null || hasBuriedVia(rule)) {
+      if (rule == null || hasViaKind(rule, ViaKind.BURIED)) {
         continue;
       }
       ViaInfo template = findTemplateVia(rule, board);
@@ -622,32 +683,32 @@ public final class BoardSettingsApplier {
         continue;
       }
       for (int i = 0; i < innerSignalLayers.size() - 1; i++) {
-        appendSynthesizedBuriedVia(
+        synthesizeViaSpan(
             board,
             rule,
             template,
             templateShape,
+            "buried",
             innerSignalLayers.get(i),
             innerSignalLayers.get(i + 1));
       }
       if (innerSignalLayers.size() > 2) {
-        appendSynthesizedBuriedVia(
+        synthesizeViaSpan(
             board,
             rule,
             template,
             templateShape,
+            "buried",
             innerSignalLayers.get(0),
             innerSignalLayers.get(innerSignalLayers.size() - 1));
       }
     }
   }
 
-  private static boolean hasBuriedVia(ViaRule rule) {
+  private static boolean hasViaKind(ViaRule rule, ViaKind kind) {
     for (int i = 0; i < rule.viaCount(); i++) {
       ViaInfo via = rule.getVia(i);
-      if (via != null
-          && via.getPadstack() != null
-          && ViaKind.classify(via.getPadstack()) == ViaKind.BURIED) {
+      if (via != null && via.getPadstack() != null && ViaKind.classify(via.getPadstack()) == kind) {
         return true;
       }
     }
@@ -674,26 +735,27 @@ public final class BoardSettingsApplier {
     return null;
   }
 
-  private static void appendSynthesizedBuriedVia(
+  private static void synthesizeViaSpan(
       RoutingBoard board,
       ViaRule rule,
       ViaInfo template,
       ConvexShape templateShape,
+      String prefix,
       int fromLayer,
       int toLayer) {
     Padstack templatePadstack = template.getPadstack();
-    String name = "buried_" + templatePadstack.name + "_L" + fromLayer + "_L" + toLayer;
-    Padstack buriedPadstack = board.library.padstacks.get(name);
-    if (buriedPadstack == null) {
+    String name = prefix + "_" + templatePadstack.name + "_L" + fromLayer + "_L" + toLayer;
+    Padstack synthesizedPadstack = board.library.padstacks.get(name);
+    if (synthesizedPadstack == null) {
       ConvexShape[] shapes = new ConvexShape[board.getLayerCount()];
       for (int l = fromLayer; l <= toLayer; l++) {
         shapes[l] = templateShape;
       }
-      buriedPadstack =
+      synthesizedPadstack =
           board.library.padstacks.add(
               name, shapes, templatePadstack.attachAllowed, templatePadstack.placedAbsolute);
-      buriedPadstack.explicitDrillRadius = templatePadstack.explicitDrillRadius;
-      board.library.addViaPadstack(buriedPadstack);
+      synthesizedPadstack.explicitDrillRadius = templatePadstack.explicitDrillRadius;
+      board.library.addViaPadstack(synthesizedPadstack);
     }
 
     ViaInfo viaInfo = board.rules.viaInfos.get(name);
@@ -701,7 +763,7 @@ public final class BoardSettingsApplier {
       viaInfo =
           new ViaInfo(
               name,
-              buriedPadstack,
+              synthesizedPadstack,
               template.getClearanceClassIndex(),
               template.attachSmdAllowed(),
               board.rules);
