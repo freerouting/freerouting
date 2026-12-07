@@ -649,7 +649,7 @@ public class JobInputResource extends BaseController {
         GSON.toJson(payload)
             .replace(payload.dataBase64, TextManager.shortenString(payload.dataBase64, 4));
     var response = GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("POST v1/jobs/" + jobId + "/kicad", request, response, userId);
+    FRTelemetry.apiEndpointCalled("POST v1/jobs/" + jobId + "/kicad", request, response, userId);
     return Response.ok(response).build();
   }
 
