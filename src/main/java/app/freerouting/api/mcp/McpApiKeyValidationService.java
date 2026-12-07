@@ -40,6 +40,10 @@ public final class McpApiKeyValidationService {
       for (String providerName : providerNames) {
         providerName = providerName.trim();
         if ("GoogleSheets".equalsIgnoreCase(providerName)) {
+          if (Freerouting.globalSettings.featureFlags.offlineMode) {
+            throw new IllegalStateException(
+                "MCP GoogleSheets API key provider cannot be initialized in offline_mode.");
+          }
           if (authSettings.googleSheets != null
               && authSettings.googleSheets.sheetUrl != null
               && !authSettings.googleSheets.sheetUrl.isEmpty()
