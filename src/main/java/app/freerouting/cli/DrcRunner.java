@@ -14,6 +14,7 @@ import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.settings.sources.DsnFileSettings;
+import app.freerouting.settings.sources.RulesFileSettings;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -165,6 +166,12 @@ public final class DrcRunner {
     if (drcJob.input.format == FileFormat.DSN) {
       settingsMerger.addOrReplaceSources(
           new DsnFileSettings(drcJob.input.getData(), drcJob.input.getFilename()));
+    }
+    if (globalSettings.initialRulesFile != null) {
+      File rulesFile = new File(globalSettings.initialRulesFile);
+      if (rulesFile.exists()) {
+        settingsMerger.addOrReplaceSources(new RulesFileSettings(rulesFile));
+      }
     }
     return settingsMerger.merge();
   }
