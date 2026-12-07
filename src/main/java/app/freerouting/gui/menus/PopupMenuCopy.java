@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
 import app.freerouting.gui.board.BoardFrame;
@@ -32,7 +32,7 @@ public class PopupMenuCopy extends PopupMenuDisplay {
         _ -> boardPanel.boardHandling.leftButtonClicked(boardPanel.rightButtonClickLocation));
     popupCopyInsertMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "popupCopyInsertMenuitem", popupCopyInsertMenuitem.getText()));
 
     this.add(popupCopyInsertMenuitem, 0);
@@ -41,7 +41,7 @@ public class PopupMenuCopy extends PopupMenuDisplay {
     popupCopyDoneMenuitem.setText(tm.getText("done"));
     popupCopyDoneMenuitem.addActionListener(_ -> boardPanel.boardHandling.returnFromState());
     popupCopyDoneMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupCopyDoneMenuitem", popupCopyDoneMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupCopyDoneMenuitem", popupCopyDoneMenuitem.getText()));
 
     this.add(popupCopyDoneMenuitem, 1);
 

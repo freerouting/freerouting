@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
 import java.awt.GridBagConstraints;
@@ -97,10 +97,10 @@ public final class WindowMessage extends WindowBase {
     String selectedOption = (String) optionPane.getValue();
 
     if (selectedOption.equals(yesOption)) {
-      FRAnalytics.buttonClicked("dialog_yes", message);
+      FRTelemetry.buttonClicked("dialog_yes", message);
       return true;
     } else {
-      FRAnalytics.buttonClicked("dialog_no", message);
+      FRTelemetry.buttonClicked("dialog_no", message);
       return false;
     }
   }
