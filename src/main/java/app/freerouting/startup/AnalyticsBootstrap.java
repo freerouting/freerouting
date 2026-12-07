@@ -1,6 +1,6 @@
 package app.freerouting.startup;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.NetworkProxyConfig;
 import app.freerouting.analytics.ProcessEnvironmentDetector;
 import app.freerouting.analytics.model.ActorType;
@@ -33,21 +33,28 @@ public final class AnalyticsBootstrap {
       int screenWidth,
       int screenHeight,
       int screenDpi) {
-    FRAnalytics.setGlobalSettings(globalSettings);
+    FRTelemetry.setGlobalSettings(globalSettings);
+
+    boolean isOffline = globalSettings.featureFlags.offlineMode;
+    boolean allowTelemetry =
+        !isOffline
+            && (globalSettings.usageAndDiagnosticData.basicTelemetry
+                || globalSettings.usageAndDiagnosticData.extendedTelemetry);
+
+    if (!allowTelemetry) {
+      FRLogger.debug(
+          isOffline ? "Offline mode is enabled; telemetry is disabled" : "Telemetry is disabled");
+      FRTelemetry.setEnabled(false);
+      return;
+    }
+
     NetworkProxyConfig.configure(globalSettings.networkSettings);
 
-    FRAnalytics.setAccessKey(
+    FRTelemetry.setAccessKey(
         Constants.FREEROUTING_VERSION, globalSettings.usageAndDiagnosticData.loggerKey);
 
-    boolean allowAnalytics =
-        !globalSettings.usageAndDiagnosticData.disableAnalytics
-            && (globalSettings.userProfileSettings.isTelemetryAllowed);
-
-    if (!allowAnalytics) {
-      FRLogger.debug("Analytics are disabled");
-    }
-    FRAnalytics.setEnabled(allowAnalytics);
-    FRAnalytics.setUserId(
+    FRTelemetry.setEnabled(true);
+    FRTelemetry.setUserId(
         globalSettings.userProfileSettings.userId, globalSettings.userProfileSettings.userEmail);
 
     boolean isMcpEnabled = globalSettings.mcpServerSettings.isEnabled;
@@ -77,16 +84,17 @@ public final class AnalyticsBootstrap {
     globalSettings.runtimeEnvironment.pipelineType = detectedPipeline.name();
     globalSettings.runtimeEnvironment.actorType = detectedActor.name();
 
-    FRAnalytics.setExecutionContext(detectedPipeline, detectedActor, detectedHost, "");
+    FRTelemetry.setExecutionContext(detectedPipeline, detectedActor, detectedHost, "");
 
-    FRAnalytics.identify();
-    if (!globalSettings.userProfileSettings.userEmail.isBlank()) {
-      FRAnalytics.refreshIdentity();
+    FRTelemetry.identify();
+    if (globalSettings.usageAndDiagnosticData.extendedTelemetry
+        && !globalSettings.userProfileSettings.userEmail.isBlank()) {
+      FRTelemetry.refreshIdentity();
     }
 
     Runtime.getRuntime()
         .addShutdownHook(
-            new Thread(() -> FRAnalytics.flush(1500), "freerouting-analytics-shutdown-flush"));
+            new Thread(() -> FRTelemetry.flush(1500), "freerouting-analytics-shutdown-flush"));
 
     if (synchronousDelay) {
       try {
@@ -96,8 +104,8 @@ public final class AnalyticsBootstrap {
       }
     }
 
-    FRAnalytics.setAppLocation("app.freerouting.gui", "Freerouting");
-    FRAnalytics.appStarted(
+    FRTelemetry.setAppLocation("app.freerouting.gui", "Freerouting");
+    FRTelemetry.appStarted(
         Constants.FREEROUTING_VERSION,
         Constants.FREEROUTING_BUILD_DATE + " 00:00",
         String.join(" ", args),

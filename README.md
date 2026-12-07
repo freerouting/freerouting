@@ -133,6 +133,14 @@ Freerouting supports the Model Context Protocol (MCP) to integrate directly with
 
 See the [MCP Guide](docs/API/MCP.md) for detailed configuration steps.
 
+### Telemetry & Privacy
+
+Freerouting supports two telemetry tiers and a strict offline mode (see the [Privacy Policy](https://www.freerouting.app/privacy.html) for full details):
+
+- **Basic Telemetry (Default: On, Anonymous)**: Sends stateless technical and routing metrics (app version, OS, Java version, execution mode, board layer/net counts, pass counts, runtime, and completion status) to `https://api.freerouting.app/v1/telemetry/track` (stored in Google BigQuery for up to 365 days). It does **not** send a persistent profile ID, email, command-line arguments, file paths, or filenames. Disable with `--usage_and_diagnostic_data.basic_telemetry=false`.
+- **Extended Telemetry (Default: Off, Opt-In, Pseudonymous)**: When explicitly enabled (`--usage_and_diagnostic_data.extended_telemetry=true` or in GUI User Settings), associates events with your persistent profile ID to help track multi-session diagnostics.
+- **Offline Mode**: Pass `--feature_flags.offline_mode=true` to guarantee zero outbound network connections (disables all telemetry and version checks, and leaves `freerouting.json` untouched).
+
 ## Running Freerouting using Java JRE
 
 Installers are available for Windows x64, Linux x64, and macOS. For other systems, you can run the platform-independent `.jar` file if you have Java JRE installed.
