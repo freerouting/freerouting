@@ -28,28 +28,71 @@ This skill automates the maintainer's three core daily workflows while keeping t
 When the user asks for a daily summary, open PR/issue overview, or "what should we work on today?":
 
 ### Step 1: Lightweight Metadata Fetch (Do NOT read diffs yet)
-Run a single fast query to retrieve open PRs (filtering out drafts) and recent open issues:
+Run fast queries to retrieve open PRs (filtering out drafts), recent open issues, and recent GitHub Discussions with their latest comments:
 ```powershell
-gh pr list --limit 50 --search "draft:false" --json number,title,author,labels,mergeStateStatus,reviewDecision,statusCheckRollup,updatedAt
-gh issue list --limit 30 --json number,title,labels,updatedAt
+gh pr list --limit 50 --search "draft:false" --json number,title,author,labels,mergeStateStatus,reviewDecision,statusCheckRollup,updatedAt,reviews,reviewRequests,milestone
+gh issue list --limit 30 --json number,title,labels,updatedAt,milestone
+gh api graphql -f query='
+query {
+  repository(owner: "freerouting", name: "freerouting") {
+    discussions(first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+        number
+        title
+        url
+        updatedAt
+        author { login }
+        category { name }
+        answerChosenAt
+        comments(last: 5) {
+          nodes {
+            author { login }
+            createdAt
+            body
+            replies(last: 5) {
+              nodes {
+                author { login }
+                createdAt
+                body
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}'
 ```
 
-### Step 2: Group by Topic Domain
-Categorize all open, non-draft PRs and high-priority issues into topic buckets (draft PRs are ignored to keep the maintainer briefing focused on review-ready work):
+### Step 2: Group by Topic Domain & Assess Impact / Risk / Effort
+Categorize all open, non-draft PRs and open issues into topic buckets (draft PRs are ignored to keep the maintainer briefing focused on review-ready work):
 1. **Routing Engine & DRC** (`routing-engine`, `autoroute`, `board`, `drc`, `geometry`, `rules`)
 2. **GUI & Interactive Editor** (`GUI`, `a11y`, `rendering`, `workspace`)
 3. **File I/O & EDA Integrations** (`KiCad`, `specctra`, `dsn`, `ses`)
 4. **API, MCP & Management** (`API`, `MCP`, `analytics`)
 5. **CI, Build & Documentation** (`CI`, `dependencies`, `docs`)
 
-### Step 3: Recommend the Daily Course of Action
-Present a concise **Daily Briefing Table** showing:
-- PR `#`, Title, Topic Group, CI Status, Merge State (`CLEAN`, `BEHIND`, `CONFLICTING`), and whether Copilot has reviewed.
-- **Recommended Batch Order:**
-  1. *Quick Wins:* Clean, non-conflicting CI/Docs/GUI PRs ready for immediate review & merge.
-  2. *Topic Batches:* Related PRs (e.g., 2-3 GUI PRs or 2 Routing Engine PRs) that should be reviewed together in parallel worktrees.
-  3. *High-Priority Blockers:* Critical bugs or conflicting PRs needing surgical attention.
-- Ask the user which PR numbers or topic group they want to review first.
+For each open PR and open issue, assess **Impact** (`High` / `Medium` / `Low`), **Risk** (`High` / `Medium` / `Low`), and **Effort** (`High` / `Medium` / `Low`).
+
+### Step 3: Assess GitHub Discussions & Draft Replies
+Inspect the recent comments (and nested replies) in the fetched GitHub Discussions:
+- Identify discussions with new/unanswered user comments (where the latest activity is not from the maintainer or where a follow-up question/bug report/feature request was raised).
+- Assess whether each discussion needs a maintainer response (`Needs Reply` / `No Action Needed`).
+- For every discussion needing a response, draft a concise, technically accurate reply following repository communication rules (first-person singular `I/me/my/mine`, capitalized `Freerouting`, no emojis, lowercase `snake_case` CLI parameters).
+
+### Step 4: Recommend the Daily Course of Action
+Start the report with a top-level heading in the format:
+`# Daily Tasks: {DayOfWeek} (YYYY-MM-DD) - Take {x}` (for example, `# Daily Tasks: Tuesday (2026-12-01) - Take 2`, starting at `Take 1` for the first briefing of the day and incrementing if run again on the same date).
+
+Present a concise **Daily Briefing** containing:
+1. **Open PRs Table:** PR `#`, Title, Topic Group, Impact, Risk, Effort, CI Status, Merge State (`CLEAN`, `BEHIND`, `CONFLICTING`), and whether Copilot has reviewed.
+2. **Open Issues Table:** Issue `#`, Title, Topic Group, Impact, Risk, Effort, Updated At.
+3. **GitHub Discussions & Draft Replies:** Summary of recent discussion activity, which items need a response, and ready-to-post draft replies.
+4. **Recommended Course of Action for Today:**
+   - *Quick Wins:* Clean, non-conflicting CI/Docs/GUI PRs ready for immediate review & merge.
+   - *Topic Batches:* Related PRs (e.g., 2-3 GUI PRs or 2 Routing Engine PRs) that should be reviewed together in parallel worktrees.
+   - *High-Priority Issues / Blockers:* Critical bugs, conflicting PRs, or high-impact issues needing attention today.
+- Ask the user which PR numbers, issues, or discussion replies they want to act on first.
 
 ---
 
@@ -99,9 +142,10 @@ Each subagent executes the following inside its isolated `share` workspace witho
    - Run `./gradlew.bat spotlessCheck checkstyleMain checkstyleTest -q` and `pre-commit run --all-files`.
    - If any fixes, conflict resolutions, or Copilot refinements were made, commit and push directly to the PR branch.
 9. **Milestone Verification:**
-   - Check the PR milestone (`gh pr view <number> --json milestone`). If unset or set to `"Future"`, update it to the target release version (highest version-numbered open milestone, e.g. `2.6`, `2.7`):
+   - Check the PR milestone (`gh pr view <number> --json milestone`) and any linked/fixed issue milestones. If unset, set to `"Future"`, or set to a closed milestone, update both the PR and its linked issue(s) to the latest open versioned milestone (highest version-numbered open milestone, e.g. `2.7`):
      ```powershell
      gh pr edit <number> --milestone "<next-release-milestone>"
+     gh issue edit <issue-number> --milestone "<next-release-milestone>"
      ```
 10. **Return Compact Report:**
    - Return a concise summary to the parent orchestrator: PR `#`, Title, Files Changed, Copilot Findings Fixed, Security Audit Result, Test & Gate Status, Milestone, and Merge Readiness (`READY` / `NEEDS_ATTENTION`).
