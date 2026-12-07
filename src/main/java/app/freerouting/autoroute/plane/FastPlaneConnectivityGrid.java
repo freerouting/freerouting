@@ -925,15 +925,8 @@ public class FastPlaneConnectivityGrid {
           || modes[i] == PadPlaneConnection.Mode.NONE) {
         continue;
       }
-      IntBox box = via.boundingBox();
-      TileShape shape = via.getTreeShapeOnLayer(board.searchTreeManager.getDefaultTree(), layer);
-      if (shape != null) {
-        box = shape.boundingBox();
-      }
-      double radius = Math.min(box.width(), box.height()) / 2.0;
-      FloatPoint centre = via.getCenter().toFloat();
       for (KeptSpoke kept : keptSpokes) {
-        if (pointSegmentDistance(centre, kept.start(), kept.end()) <= radius + kept.halfWidth()) {
+        if (drillItemTouchesSpoke(via, layer, kept)) {
           union(parent, pieceCount + i, kept.node());
         }
       }
@@ -1202,7 +1195,7 @@ public class FastPlaneConnectivityGrid {
             new FloatPoint(
                 originX + col * cellSize + cellSize / 2.0,
                 originY + row * cellSize + cellSize / 2.0);
-        if (padShape.distance(centre) <= reach) {
+        if (copperDistance(pin, layer, centre, padShape) <= reach) {
           union(parent, node, piece);
           attached = true;
         }
@@ -1221,54 +1214,24 @@ public class FastPlaneConnectivityGrid {
     List<TileShape> foreignShapes = new ArrayList<>();
     List<double[]> foreignClearances = new ArrayList<>();
     collectForeignCopper(ca, board, query, foreignShapes, foreignClearances, null, null, null, -1);
-    FloatPoint[] corners = padShape.cornerApproxArr();
-    if (corners == null || corners.length < 2) {
-      return;
-    }
-    FloatPoint inside = padShape.centreOfGravity();
-    double perimeter = 0;
-    for (int i = 0; i < corners.length; i++) {
-      perimeter += corners[i].distance(corners[(i + 1) % corners.length]);
-    }
-    double step = Math.max(Math.max(minWidth / 2.0, perimeter / 64.0), 1.0);
-    for (int i = 0; i < corners.length; i++) {
-      FloatPoint from = corners[i];
-      FloatPoint to = corners[(i + 1) % corners.length];
-      double length = from.distance(to);
-      if (length <= 0) {
+    List<FloatPoint> perimeterSamples = solidPadPerimeterSamples(pin, layer, padShape, minWidth);
+    for (FloatPoint centre : perimeterSamples) {
+      // the centre of the disc must be a point of the fill: inside the outline as the fill
+      // follows it, clear of the reliefs of the net and of foreign copper
+      double fine = (double) cellSize / FINE;
+      int fineCol = (int) Math.floor((centre.x - originX) / fine);
+      int fineRow = (int) Math.floor((centre.y - originY) / fine);
+      if (fineCol < 0
+          || fineRow < 0
+          || fineCol >= fineCols
+          || fineRow >= fineRows
+          || isFineSet(fineRow, fineCol)
+          || !isFree(centre, centre, 0, foreignShapes, foreignClearances)) {
         continue;
       }
-      // the normal of the side that points away from the pad
-      double outX = -(to.y - from.y) / length;
-      double outY = (to.x - from.x) / length;
-      if (outX * (inside.x - from.x) + outY * (inside.y - from.y) > 0) {
-        outX = -outX;
-        outY = -outY;
-      }
-      int count = (int) Math.ceil(length / step);
-      for (int k = 0; k <= count; k++) {
-        double t = (double) k / count;
-        FloatPoint centre =
-            new FloatPoint(
-                from.x + t * (to.x - from.x) + outX * minWidth / 2.0,
-                from.y + t * (to.y - from.y) + outY * minWidth / 2.0);
-        // the centre of the disc must be a point of the fill: inside the outline as the fill
-        // follows it, clear of the reliefs of the net and of foreign copper
-        double fine = (double) cellSize / FINE;
-        int fineCol = (int) Math.floor((centre.x - originX) / fine);
-        int fineRow = (int) Math.floor((centre.y - originY) / fine);
-        if (fineCol < 0
-            || fineRow < 0
-            || fineCol >= fineCols
-            || fineRow >= fineRows
-            || isFineSet(fineRow, fineCol)
-            || !isFree(centre, centre, 0, foreignShapes, foreignClearances)) {
-          continue;
-        }
-        int piece = pieceOfCell[(fineRow / FINE) * cols + fineCol / FINE];
-        if (piece >= 0) {
-          union(parent, node, piece);
-        }
+      int piece = pieceOfCell[(fineRow / FINE) * cols + fineCol / FINE];
+      if (piece >= 0) {
+        union(parent, node, piece);
       }
     }
   }
@@ -2385,6 +2348,7 @@ public class FastPlaneConnectivityGrid {
   private boolean rasterizeHoleKeepout(Item item, ConductionArea ca, double slack) {
     if (item.getClass() != ObstacleArea.class
         || ((ObstacleArea) item).getComponentId() <= 0
+        || item.netCount() != 0
         || !(((ObstacleArea) item).getArea() instanceof Circle circle)) {
       return false;
     }
@@ -2437,6 +2401,178 @@ public class FastPlaneConnectivityGrid {
       return tile;
     }
     return drillItem.getTileShapeOnLayer(layer);
+  }
+
+  /**
+   * Distance from {@code point} to the exact copper of {@code drillItem} on {@code layer} (circle,
+   * oval, or convex shape), matching {@link #rasterizeCopper}.
+   */
+  private double copperDistance(
+      DrillItem drillItem, int layer, FloatPoint point, TileShape fallback) {
+    if (drillItem.getShapeOnLayer(layer) instanceof Circle circle) {
+      return Math.max(0.0, circle.center.toFloat().distance(point) - circle.radius);
+    }
+    if (drillItem instanceof Pin pin && pin.isOnLayer(layer)) {
+      app.freerouting.core.library.PadOval oval = pin.getPlacedOval(layer - pin.firstLayer());
+      if (oval != null) {
+        return Math.max(0.0, pointSegmentDistance(point, oval.start(), oval.end()) - oval.radius());
+      }
+    }
+    TileShape copper = copperShape(drillItem, layer);
+    if (copper == null) {
+      copper = fallback;
+    }
+    return copper != null ? copper.distance(point) : Double.MAX_VALUE;
+  }
+
+  /**
+   * Whether the copper of {@code drillItem} on {@code layer} touches {@code kept} (within {@code
+   * kept.halfWidth()} of its centre line).
+   */
+  private boolean drillItemTouchesSpoke(DrillItem drillItem, int layer, KeptSpoke kept) {
+    if (drillItem.getShapeOnLayer(layer) instanceof Circle circle) {
+      return pointSegmentDistance(circle.center.toFloat(), kept.start(), kept.end())
+          <= circle.radius + kept.halfWidth();
+    }
+    TileShape copper = copperShape(drillItem, layer);
+    if (copper != null) {
+      FloatPoint[] corners = copper.cornerApproxArr();
+      if (corners != null && corners.length > 0) {
+        return segmentPolygonDistance(kept.start(), kept.end(), corners) <= kept.halfWidth();
+      }
+    }
+    return pointSegmentDistance(drillItem.getCenter().toFloat(), kept.start(), kept.end())
+        <= kept.halfWidth();
+  }
+
+  /** Minimum distance between segment {@code (a, b)} and the convex polygon {@code corners}. */
+  private static double segmentPolygonDistance(FloatPoint a, FloatPoint b, FloatPoint[] corners) {
+    if (nearestOnConvex(corners, a).distance(a) == 0
+        || nearestOnConvex(corners, b).distance(b) == 0) {
+      return 0;
+    }
+    for (int i = 0; i < corners.length; i++) {
+      FloatPoint p = corners[i];
+      FloatPoint q = corners[(i + 1) % corners.length];
+      if (segmentsIntersect(a, b, p, q)) {
+        return 0;
+      }
+    }
+    double best =
+        Math.min(nearestOnConvex(corners, a).distance(a), nearestOnConvex(corners, b).distance(b));
+    for (FloatPoint corner : corners) {
+      best = Math.min(best, pointSegmentDistance(corner, a, b));
+    }
+    return best;
+  }
+
+  private static boolean segmentsIntersect(FloatPoint a, FloatPoint b, FloatPoint c, FloatPoint d) {
+    double abx = b.x - a.x;
+    double aby = b.y - a.y;
+    double cdx = d.x - c.x;
+    double cdy = d.y - c.y;
+    double denom = abx * cdy - aby * cdx;
+    if (Math.abs(denom) < 1e-12) {
+      return false;
+    }
+    double acx = c.x - a.x;
+    double acy = c.y - a.y;
+    double t = (acx * cdy - acy * cdx) / denom;
+    double u = (acx * aby - acy * abx) / denom;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+  }
+
+  /**
+   * Sample points at {@code minWidth / 2} outside the exact copper perimeter of a solid pad, used
+   * when no coarse grid cell near the pad was already unioned.
+   */
+  private List<FloatPoint> solidPadPerimeterSamples(
+      Pin pin, int layer, TileShape fallback, double minWidth) {
+    List<FloatPoint> samples = new ArrayList<>();
+    double offset = minWidth / 2.0;
+    if (pin.getShapeOnLayer(layer) instanceof Circle circle) {
+      sampleArc(samples, circle.center.toFloat(), circle.radius + offset, 0, 2.0 * Math.PI, 32);
+      return samples;
+    }
+    if (pin.isOnLayer(layer)) {
+      app.freerouting.core.library.PadOval oval = pin.getPlacedOval(layer - pin.firstLayer());
+      if (oval != null) {
+        double reach = oval.radius() + offset;
+        double dx = oval.end().x - oval.start().x;
+        double dy = oval.end().y - oval.start().y;
+        double length = Math.hypot(dx, dy);
+        if (length <= 0) {
+          sampleArc(samples, oval.start(), reach, 0, 2.0 * Math.PI, 32);
+          return samples;
+        }
+        double nx = -dy / length;
+        double ny = dx / length;
+        double step = Math.max(offset, 1.0);
+        int sideCount = Math.max(1, (int) Math.ceil(length / step));
+        for (int k = 0; k <= sideCount; k++) {
+          double t = (double) k / sideCount;
+          double px = oval.start().x + t * dx;
+          double py = oval.start().y + t * dy;
+          samples.add(new FloatPoint(px + nx * reach, py + ny * reach));
+          samples.add(new FloatPoint(px - nx * reach, py - ny * reach));
+        }
+        double baseAngle = Math.atan2(dy, dx);
+        sampleArc(samples, oval.end(), reach, baseAngle - Math.PI / 2.0, Math.PI, 16);
+        sampleArc(samples, oval.start(), reach, baseAngle + Math.PI / 2.0, Math.PI, 16);
+        return samples;
+      }
+    }
+    TileShape copper = copperShape(pin, layer);
+    if (copper == null) {
+      copper = fallback;
+    }
+    FloatPoint[] corners = copper != null ? copper.cornerApproxArr() : null;
+    if (corners == null || corners.length < 2) {
+      return samples;
+    }
+    FloatPoint inside = copper.centreOfGravity();
+    double perimeter = 0;
+    for (int i = 0; i < corners.length; i++) {
+      perimeter += corners[i].distance(corners[(i + 1) % corners.length]);
+    }
+    double step = Math.max(Math.max(offset, perimeter / 64.0), 1.0);
+    for (int i = 0; i < corners.length; i++) {
+      FloatPoint from = corners[i];
+      FloatPoint to = corners[(i + 1) % corners.length];
+      double length = from.distance(to);
+      if (length <= 0) {
+        continue;
+      }
+      double outX = -(to.y - from.y) / length;
+      double outY = (to.x - from.x) / length;
+      if (outX * (inside.x - from.x) + outY * (inside.y - from.y) > 0) {
+        outX = -outX;
+        outY = -outY;
+      }
+      int count = (int) Math.ceil(length / step);
+      for (int k = 0; k <= count; k++) {
+        double t = (double) k / count;
+        samples.add(
+            new FloatPoint(
+                from.x + t * (to.x - from.x) + outX * offset,
+                from.y + t * (to.y - from.y) + outY * offset));
+      }
+    }
+    return samples;
+  }
+
+  private static void sampleArc(
+      List<FloatPoint> samples,
+      FloatPoint center,
+      double radius,
+      double startAngle,
+      double sweepAngle,
+      int steps) {
+    for (int k = 0; k < steps; k++) {
+      double angle = startAngle + (sweepAngle * k) / steps;
+      samples.add(
+          new FloatPoint(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle)));
+    }
   }
 
   /** Marks as free of fill the sample points that are closer than distance to the board edge. */
