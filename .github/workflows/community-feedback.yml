@@ -23,16 +23,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
+          fetch-depth: 2
           persist-credentials: false
 
+      - name: Verify script integrity against merged changes
+        id: integrity-check
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            if git diff --name-only HEAD^1 HEAD | grep -qE '^(\.github/workflows/community-feedback\.yml|scripts/triage/community-feedback\.py)'; then
+              echo "Commit modified feedback automation scripts; skipping automated run to ensure security."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
       - name: Set up Python
+        if: steps.integrity-check.outputs.skip != 'true'
         uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
       - name: Resolve merged PR event
         id: resolve-event
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.integrity-check.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -68,7 +83,7 @@ jobs:
           EOF
 
       - name: Run community feedback
-        if: github.event_name != 'push' || steps.resolve-event.outputs.skip != 'true'
+        if: steps.integrity-check.outputs.skip != 'true' && (github.event_name != 'push' || steps.resolve-event.outputs.skip != 'true')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
