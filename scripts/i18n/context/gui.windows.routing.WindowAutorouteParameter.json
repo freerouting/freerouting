@@ -581,13 +581,13 @@
     "code_references": [
       "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
     ],
-    "english_hash": "ec513f2a88a0ca8e2d1c640098ef99a92d1931a86f81978562e3c1def36f6bcd",
+    "english_hash": "5e10344366f84b44253ca3f570207c3ed82260a321443ea4419a4c62d53cb46f",
     "grammatical_role": "full_sentence",
     "has_placeholders": false,
     "is_html": false,
     "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
     "max_length_hint": null,
-    "needs_retranslation": false,
+    "needs_retranslation": true,
     "placeholders": [],
     "related_keys": [
       "optimizer_patience_exhaustive"

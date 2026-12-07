@@ -24,7 +24,8 @@ public enum OptimizerPatience {
 
   /**
    * Exhaustive optimization evaluating all candidate items across every pass (0.00% threshold, 0 /
-   * unlimited consecutive failures). Runs until max passes or timeout.
+   * unlimited consecutive failures). Runs until max passes, timeout, or two consecutive passes
+   * without gain with normal ripup costs (when subsequent passes would only repeat them).
    */
   @SerializedName(
       value = "EXHAUSTIVE",

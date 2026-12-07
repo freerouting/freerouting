@@ -257,7 +257,8 @@ Configures the optional route-optimization stage that runs after autorouting.
     `max_consecutive_failures_pass1 = 100`, `max_consecutive_failures = 250`).
   - `exhaustive`: Exhaustive mode evaluating all candidate items across every pass without early
     abort (`improvement_threshold = 0.00%`, `max_consecutive_failures = 0` / unlimited). Runs until
-    `max_passes` or timeout.
+    `max_passes`, timeout, or two passes in a row without gain with the normal ripup costs (the
+    next passes would repeat them).
   Equivalent CLI flag: `--router.optimizer.patience=<balanced|patient|exhaustive>`.
 - **`max_items`**: Maximum number of item optimization attempts.
 - **`max_threads`**: Optimizer worker-thread cap. Canonical CLI is
@@ -269,7 +270,10 @@ Configures the optional route-optimization stage that runs after autorouting.
   scales with this value.
 - **`improvement_threshold`**: Minimum **relative** optimizer-score percentage gain required to
   continue after a pass (default `2.5`, representing 2.5%). `BatchOptimizer` compares
-  `((scoreAfter - scoreBefore) / scoreBefore) * 100`. Benchmark calibration across golden fixtures
+  `((scoreAfter - scoreBefore) / scoreBefore) * 100`. A pass with the increased ripup costs of the
+  start that gains less than the threshold does not stop the optimizer: it goes on with the normal
+  ripup costs, and the threshold stops it after a pass with those (unless
+  `keep_increased_ripup_costs` keeps the increased costs). Benchmark calibration across golden fixtures
   demonstrates that `2.5` saves ~25% optimizer runtime while retaining >80% of via reductions.
   - *Practical Ranges:*
     - `0.5 – 1.0` (0.5% – 1.0%): Precision mode. Runs full multi-pass tail to eliminate every possible via on complex designs.
