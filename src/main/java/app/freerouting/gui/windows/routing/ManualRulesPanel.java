@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.controls.ComboBoxClearance;
@@ -128,7 +128,7 @@ public class ManualRulesPanel extends JPanel {
     settingsRoutingManualRuleSelectionLayerComboBox.addActionListener(new LayerComboBoxListener());
     settingsRoutingManualRuleSelectionLayerComboBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingManualRuleSelectionLayerComboBox",
                 String.valueOf(settingsRoutingManualRuleSelectionLayerComboBox.getSelectedItem())));
 

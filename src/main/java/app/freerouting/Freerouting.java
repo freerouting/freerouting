@@ -1,6 +1,6 @@
 package app.freerouting;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.AppContextListener;
 import app.freerouting.api.mcp.McpApplication;
 import app.freerouting.api.mcp.McpContextListener;
@@ -82,7 +82,7 @@ public class Freerouting {
       FRLogger.error("Error stopping API server", e);
     }
 
-    FRAnalytics.appClosed();
+    FRTelemetry.appClosed();
   }
 
   /**
@@ -626,19 +626,21 @@ public class Freerouting {
       }
     }
 
-    AnalyticsBootstrap.initialize(globalSettings, args, true, width, height, dpi);
-
-    // check for new version
-    VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
-    Thread versionThread = new Thread(checker, "version-checker");
-    versionThread.setDaemon(true);
-    versionThread.start();
-
     // Check if the user requested help
     if (globalSettings.showHelpOption) {
       TextManager ctm = new TextManager(Freerouting.class, globalSettings.currentLocale);
       System.out.print(ctm.getText("command_line_help"));
       System.exit(0);
+    }
+
+    AnalyticsBootstrap.initialize(globalSettings, args, true, width, height, dpi);
+
+    // Check for new version (skipped in offline mode)
+    if (!globalSettings.featureFlags.offlineMode) {
+      VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
+      Thread versionThread = new Thread(checker, "version-checker");
+      versionThread.setDaemon(true);
+      versionThread.start();
     }
 
     // Disable GUI and API if in DRC-only mode
