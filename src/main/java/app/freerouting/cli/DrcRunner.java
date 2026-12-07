@@ -1,6 +1,8 @@
 package app.freerouting.cli;
 
+import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.DesignRulesChecker;
+import app.freerouting.io.FileFormat;
 import app.freerouting.io.kicad.KiCadDrcReport;
 import app.freerouting.io.specctra.SesImportSummary;
 import app.freerouting.io.specctra.SesReader;
@@ -8,7 +10,11 @@ import app.freerouting.logger.FRLogger;
 import app.freerouting.management.BoardLoader;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.GlobalSettings;
+import app.freerouting.settings.RouterSettings;
+import app.freerouting.settings.SettingsMerger;
+import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.settings.sources.DsnFileSettings;
+import app.freerouting.settings.sources.RulesFileSettings;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -39,7 +45,7 @@ public final class DrcRunner {
                 UUID.fromString(globalSettings.userProfileSettings.userId),
                 "Freerouting/" + globalSettings.version);
 
-    app.freerouting.core.RoutingJob drcJob = new app.freerouting.core.RoutingJob(drcSession.id);
+    RoutingJob drcJob = new RoutingJob(drcSession.id);
     drcJob.drc = globalSettings.drcReportFile;
     try {
       FRLogger.info("Loading DSN file for DRC: " + globalSettings.initialInputFile);
@@ -48,6 +54,11 @@ public final class DrcRunner {
       FRLogger.error("Couldn't load the input file '" + globalSettings.initialInputFile + "'", e);
       return false;
     }
+
+    // Check the board under the rules the router would use: the configured settings (command-line
+    // --router.* options, settings file, environment) and the DSN's own. Without them the job keeps
+    // default settings, and options such as router.autorouter.via_in_pad are silently ignored.
+    drcJob.routerSettings = mergedRouterSettings(globalSettings, drcJob);
 
     if (!BoardLoader.loadBoardIfNeeded(drcJob)) {
       FRLogger.error("Failed to load board for DRC check", null);
@@ -115,10 +126,7 @@ public final class DrcRunner {
     KiCadDrcReport report = drcChecker.generateReport(sourceFileName, coordinateUnit);
 
     try {
-      var settingsMerger = globalSettings.settingsMergerProtype.clone();
-      settingsMerger.addOrReplaceSources(
-          new DsnFileSettings(drcJob.input.getData(), drcJob.input.getFilename()));
-      var routerSettings = settingsMerger.merge();
+      var routerSettings = mergedRouterSettings(globalSettings, drcJob);
       var finalStats = drcJob.board.getStatistics();
       report.qualityScore = (double) finalStats.getRouterScore(routerSettings);
       report.optimizerScore = (double) finalStats.getOptimizerScore(routerSettings);
@@ -143,5 +151,28 @@ public final class DrcRunner {
     }
 
     return true;
+  }
+
+  /**
+   * Merges the configured settings with the settings carried by the job's DSN input, the same
+   * sources the routing path uses.
+   */
+  private static RouterSettings mergedRouterSettings(
+      GlobalSettings globalSettings, RoutingJob drcJob) {
+    SettingsMerger settingsMerger =
+        globalSettings.settingsMergerProtype != null
+            ? globalSettings.settingsMergerProtype.clone()
+            : new SettingsMerger(new DefaultSettings());
+    if (drcJob.input.format == FileFormat.DSN) {
+      settingsMerger.addOrReplaceSources(
+          new DsnFileSettings(drcJob.input.getData(), drcJob.input.getFilename()));
+    }
+    if (globalSettings.initialRulesFile != null) {
+      File rulesFile = new File(globalSettings.initialRulesFile);
+      if (rulesFile.exists()) {
+        settingsMerger.addOrReplaceSources(new RulesFileSettings(rulesFile));
+      }
+    }
+    return settingsMerger.merge();
   }
 }
