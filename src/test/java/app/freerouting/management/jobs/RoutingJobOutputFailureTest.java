@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
@@ -31,7 +31,7 @@ class RoutingJobOutputFailureTest {
   @BeforeEach
   void setUp() {
     GlobalSettings.setCurrent(new GlobalSettings());
-    FRAnalytics.setEnabled(false);
+    FRTelemetry.setEnabled(false);
   }
 
   @Test

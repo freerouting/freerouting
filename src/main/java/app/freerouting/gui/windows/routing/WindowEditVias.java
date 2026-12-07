@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.core.library.Padstack;
 import app.freerouting.gui.board.BoardFrame;
@@ -63,7 +63,7 @@ public class WindowEditVias extends BoardSavableSubWindow {
     rulesViasViasEditAddButton.addActionListener(new AddViaListener());
     rulesViasViasEditAddButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasViasEditAddButton", rulesViasViasEditAddButton.getText()));
     viaInfoButtonPanel.add(rulesViasViasEditAddButton);
     final JButton rulesViasViasEditRemoveButton = new JButton(tm.getText("remove"));
@@ -71,7 +71,7 @@ public class WindowEditVias extends BoardSavableSubWindow {
     rulesViasViasEditRemoveButton.addActionListener(new RemoveViaListener());
     rulesViasViasEditRemoveButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasViasEditRemoveButton", rulesViasViasEditRemoveButton.getText()));
     viaInfoButtonPanel.add(rulesViasViasEditRemoveButton);
 

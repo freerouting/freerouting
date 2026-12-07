@@ -1,6 +1,6 @@
 package app.freerouting.cli;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.constants.Constants;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.GlobalSettings;
@@ -60,20 +60,22 @@ public final class FreeroutingCli {
     globalSettings.apiServerSettings.isEnabled = false;
     globalSettings.mcpServerSettings.isEnabled = false;
 
-    // Initialize telemetry asynchronously with zero startup delay
-    AnalyticsBootstrap.initialize(globalSettings, args, false, 0, 0, 0);
-
-    // Asynchronous version check daemon thread
-    VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
-    Thread versionThread = new Thread(checker, "version-checker");
-    versionThread.setDaemon(true);
-    versionThread.start();
-
     if (globalSettings.showHelpOption) {
       TextManager ctm =
           new TextManager("app.freerouting.Freerouting", globalSettings.currentLocale);
       System.out.print(ctm.getText("command_line_help"));
       System.exit(0);
+    }
+
+    // Initialize telemetry asynchronously with zero startup delay
+    AnalyticsBootstrap.initialize(globalSettings, args, false, 0, 0, 0);
+
+    // Asynchronous version check daemon thread (skipped in offline mode)
+    if (!globalSettings.featureFlags.offlineMode) {
+      VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
+      Thread versionThread = new Thread(checker, "version-checker");
+      versionThread.setDaemon(true);
+      versionThread.start();
     }
 
     if (globalSettings.compareFile1 != null && globalSettings.compareFile2 != null) {
@@ -109,7 +111,7 @@ public final class FreeroutingCli {
       exitCode = 1;
     }
 
-    FRAnalytics.appClosed();
+    FRTelemetry.appClosed();
     FRLogger.traceExit("FreeroutingCli.main()");
     System.exit(exitCode);
   }

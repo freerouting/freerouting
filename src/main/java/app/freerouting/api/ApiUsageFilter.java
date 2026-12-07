@@ -1,6 +1,6 @@
 package app.freerouting.api;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import jakarta.annotation.Priority;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -151,7 +151,7 @@ public class ApiUsageFilter implements ContainerRequestFilter, ContainerResponse
 
     UUID profileUuid = parseProfileUuid(profileId);
 
-    FRAnalytics.apiUsageRecorded(
+    FRTelemetry.apiUsageRecorded(
         httpMethod,
         apiPath,
         apiRoute,
