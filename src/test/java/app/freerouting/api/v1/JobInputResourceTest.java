@@ -109,11 +109,14 @@ class JobInputResourceTest {
   void uploadKiCadFileNeedsAFileNameThatSaysWhichFile() {
     Response withoutName = uploadKiCadFile(null, RULES);
     Response otherFile = uploadKiCadFile("board.rules", RULES);
+    Response rootSlash = uploadKiCadFile("/", RULES);
 
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), withoutName.getStatus());
     assertTrue(withoutName.getEntity().toString().contains("filename"));
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), otherFile.getStatus());
     assertTrue(otherFile.getEntity().toString().contains(".kicad_dru"));
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), rootSlash.getStatus());
+    assertTrue(rootSlash.getEntity().toString().contains(".kicad_dru"));
     assertNull(job().kicadDesignRules);
   }
 

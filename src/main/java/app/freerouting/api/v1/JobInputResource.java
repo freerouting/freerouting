@@ -638,6 +638,9 @@ public class JobInputResource extends BaseController {
     } catch (IllegalArgumentException e) {
       return badRequest("Invalid base64 encoding for the KiCad file.");
     }
+    if (content.length > MAX_INPUT_PAYLOAD_BYTES) {
+      return badRequest("The KiCad file exceeds the maximum allowed size of 100MB.");
+    }
 
     try {
       job.setKiCadFile(content, filename);

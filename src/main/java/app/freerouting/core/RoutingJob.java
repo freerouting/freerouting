@@ -514,7 +514,15 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    *     cannot be read; the message says why
    */
   public void setKiCadFile(byte[] content, String filename) {
-    String name = filename == null ? "" : Path.of(filename).getFileName().toString();
+    String name = "";
+    if (filename != null && !filename.isBlank()) {
+      try {
+        Path fileNamePath = Path.of(filename).getFileName();
+        name = fileNamePath != null ? fileNamePath.toString() : "";
+      } catch (java.nio.file.InvalidPathException e) {
+        throw new IllegalArgumentException("'" + filename + "' is not a valid KiCad file name.", e);
+      }
+    }
     String lowerName = name.toLowerCase(Locale.ROOT);
     boolean isRules = lowerName.endsWith(".kicad_dru");
     boolean isProject = lowerName.endsWith(".kicad_pro");
