@@ -95,4 +95,40 @@ class JobInputResourceTest {
     org.junit.jupiter.api.Assertions.assertNotNull(job.rules);
     assertEquals("test.rules", job.rules.getFilename());
   }
+
+  @Test
+  void changeSettingsRejectsWrongValueType() {
+    Response response = resource.changeSettings(jobId, "{\"hole_clearance_um\":\"abc\"}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void changeSettingsRejectsMalformedJson() {
+    Response response = resource.changeSettings(jobId, "{");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadInputRejectsWrongFieldType() {
+    Response response = resource.uploadInput(jobId, "{\"data\":{}}");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadInputRejectsMalformedJson() {
+    Response response = resource.uploadInput(jobId, "{");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadRulesRejectsWrongTopLevelType() {
+    Response response = resource.uploadRules(jobId, "[1,2]");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  @Test
+  void uploadRulesRejectsMalformedJson() {
+    Response response = resource.uploadRules(jobId, "{");
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
 }

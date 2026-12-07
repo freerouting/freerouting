@@ -2,6 +2,7 @@ package app.freerouting.util.gson;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.Strictness;
 import com.google.gson.TypeAdapter;
 import com.google.gson.stream.JsonReader;
@@ -49,7 +50,7 @@ public final class GsonProvider {
         in.nextNull();
         return null;
       }
-      return (float) in.nextDouble();
+      return (float) readDouble(in);
     }
   }
 
@@ -69,7 +70,16 @@ public final class GsonProvider {
         in.nextNull();
         return null;
       }
+      return readDouble(in);
+    }
+  }
+
+  /** Reads a double; a value that is not a number is a JsonSyntaxException, as in Gson's own. */
+  private static double readDouble(JsonReader in) throws IOException {
+    try {
       return in.nextDouble();
+    } catch (NumberFormatException e) {
+      throw new JsonSyntaxException(e);
     }
   }
 }
