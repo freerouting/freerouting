@@ -171,7 +171,20 @@ public final class HoleSpacing {
     IntPoint c = center.round();
     IntBox box = new IntBox(c.x - reach, c.y - reach, c.x + reach, c.y + reach);
     List<ShapeTree.TreeEntry> entries = new ArrayList<>();
-    board.searchTreeManager.getDefaultTree().overlappingTreeEntries(box, -1, entries);
+    // The box spans every layer and meets the tiles of the pours around the hole: keep only the
+    // drilled items before the exact intersection test. The loop below checks them again.
+    board
+        .searchTreeManager
+        .getDefaultTree()
+        .overlappingTreeEntries(
+            box,
+            -1,
+            object ->
+                object instanceof DrillItem other
+                    && other != self
+                    && other.lastLayer() >= fromLayer
+                    && other.firstLayer() <= toLayer,
+            entries);
     Set<DrillItem> reported = null;
     for (ShapeTree.TreeEntry entry : entries) {
       if (!(entry.object instanceof DrillItem other)
