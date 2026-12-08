@@ -192,6 +192,18 @@ public final class RoutingJobScheduler {
                                     job.input.getData(), null, new ItemIdGenerator());
                               }
                               job.board = boardManager.getRoutingBoard();
+                              if (job.board == null) {
+                                FRLogger.warn(
+                                    "Failed to load board for routing job '"
+                                        + job.id
+                                        + "', marking as INVALID.");
+                                synchronized (jobs) {
+                                  if (job.state == RoutingJobState.READY_TO_START) {
+                                    job.state = RoutingJobState.INVALID;
+                                  }
+                                }
+                                continue;
+                              }
 
                               // Board attachment enriches the per-job source with layer-derived
                               // values.
@@ -288,9 +300,14 @@ public final class RoutingJobScheduler {
                               // All pre-checks look fine, start the routing process on a new thread
                               StoppableThread routerThread =
                                   new RoutingJobSchedulerActionThread(job);
-                              job.thread = routerThread;
-                              job.state = RoutingJobState.RUNNING;
-                              job.thread.start();
+                              synchronized (jobs) {
+                                if (job.state != RoutingJobState.READY_TO_START) {
+                                  continue;
+                                }
+                                job.thread = routerThread;
+                                job.state = RoutingJobState.RUNNING;
+                                job.thread.start();
+                              }
                               startedAny = true;
                             } catch (Exception e) {
                               FRLogger.error(
