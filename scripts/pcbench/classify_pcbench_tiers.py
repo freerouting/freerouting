@@ -64,7 +64,7 @@ def main() -> int:
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     boards = catalog.get("boards", [])
 
-    tier_counts = {"A": 0, "B": 0, "C": 0, "D": 0, "E": 0}
+    tier_counts = {"A": 0, "B": 0, "C": 0, "D": 0, "S": 0, "E": 0}
     updated_boards = []
 
     for b in boards:
@@ -72,11 +72,11 @@ def main() -> int:
         if b.get("tier_index") is not None and b.get("tier"):
             tier = b["tier"]
             expected = b.get("expected_outcome") or "partial"
-            timeout = "06:00:00"
+            timeout = b.get("timeout_budget") or "06:00:00"
             tags = list(b.get("tags") or [])
         else:
             tier, expected, timeout, tags = classify_board(b)
-        tier_counts[tier] += 1
+        tier_counts[tier] = tier_counts.get(tier, 0) + 1
 
         b["tier"] = tier
         b["expected_outcome"] = expected
@@ -106,16 +106,18 @@ def main() -> int:
         "tier_a_canary": tier_counts["A"],
         "tier_b_routine": tier_counts["B"],
         "tier_c_complex": tier_counts["C"],
-        "tier_d_diagnostic": tier_counts["D"],
+        "tier_d_nightly_heavy": tier_counts["D"],
+        "tier_s_stress": tier_counts["S"],
         "tier_e_unsupported": 25,
         "total_active": len(updated_boards),
     }
 
     print("Tier Classification Summary:")
-    print(f"  Tier A (Canary / Fast Gate):       {tier_counts['A']} boards")
-    print(f"  Tier B (Routine Benchmark):        {tier_counts['B']} boards")
-    print(f"  Tier C (Complex / Multi-Layer):    {tier_counts['C']} boards")
-    print(f"  Tier D (Extreme Stress/Diagnostic): {tier_counts['D']} boards")
+    print(f"  Tier A (Fast Regression Gate):     {tier_counts['A']} boards")
+    print(f"  Tier B (Routine Mixed Suite):      {tier_counts['B']} boards")
+    print(f"  Tier C (Challenging / Complex):    {tier_counts['C']} boards")
+    print(f"  Tier D (Nightly Heavy / Headroom): {tier_counts['D']} boards")
+    print(f"  Tier S (Extreme Stress / Release): {tier_counts['S']} boards")
     print(f"  Tier E (Quarantine / Unsupported): 25 boards")
     print(f"  Total In-Repo Active Boards:       {len(updated_boards)}")
 

@@ -11,7 +11,7 @@ import time
 from typing import Any
 
 DEFAULT_TIER_ORDER = ("T", "D", "C", "B", "A")
-_KNOWN_TIERS = frozenset({"A", "B", "C", "D", "T"})
+_KNOWN_TIERS = frozenset({"A", "B", "C", "D", "S", "T"})
 CORPUS_SAVE_INTERVAL_SECONDS = 180.0
 
 _VERSION_LABEL = re.compile(
@@ -177,8 +177,9 @@ def should_stop_main_loop(
 def parse_tier_order(raw: str) -> list[str]:
     """Return the tier run order.
 
-    An empty value or ``All`` uses T, then D, then C, then B, then A. A comma-separated
-    list runs those tiers in the given order. ``--tier C,A`` runs C before A.
+    An empty value or ``All`` runs the <8h nightly suite: T, then D, then C,
+    then B, then A (excluding opt-in stress Tier S). A comma-separated list runs
+    those tiers in the given order, e.g. ``--tier C,A`` or ``--tier S``.
     """
     tokens = [part.strip().upper() for part in (raw or "").split(",") if part.strip()]
     if not tokens or tokens == ["ALL"]:
@@ -188,7 +189,7 @@ def parse_tier_order(raw: str) -> list[str]:
         if token == "ALL":
             raise ValueError("'All' cannot be combined with named tiers")
         if token not in _KNOWN_TIERS:
-            raise ValueError(f"Unknown tier '{token}'. Use A, B, C, D, T, or a comma-separated list.")
+            raise ValueError(f"Unknown tier '{token}'. Use A, B, C, D, S, T, or a comma-separated list.")
         if token not in order:
             order.append(token)
     return order

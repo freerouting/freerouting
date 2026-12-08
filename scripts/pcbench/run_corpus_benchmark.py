@@ -176,8 +176,9 @@ def main() -> int:
     parser.add_argument(
         "--tier",
         default="All",
-        help="Tier filter and run order. Default All runs T, D, C, B, then A. "
-        "A comma-separated list runs those tiers in that order, for example C,A or T.",
+        help="Tier filter and run order. Default All runs the nightly suite (T, D, C, B, A) "
+        "and excludes opt-in Stress Tier S. Pass a comma-separated list to choose order, "
+        "for example T, C,A, S, or T,D,C,B,A,S.",
     )
     parser.add_argument(
         "--workers",
@@ -193,7 +194,12 @@ def main() -> int:
     )
     parser.add_argument("--filter", default="", help="Filter fixtures by substring/pattern")
     parser.add_argument("--force", action="store_true", help="Force rerun even if already in benchmarks.json")
-    parser.add_argument("--timeout", default="06:00:00", help="Job timeout budget for all tiers (default: 06:00:00)")
+    parser.add_argument(
+        "--timeout",
+        default=None,
+        help="Optional job timeout override (HH:MM:SS) for all tiers. "
+        "Defaults to each board's catalog timeout_budget (falling back to 06:00:00).",
+    )
     parser.add_argument(
         "--report-interval",
         default=REPORT_GENERATION_INTERVAL_SECONDS,
@@ -298,12 +304,13 @@ def main() -> int:
             return True
         return False
 
-    def board_tier_sort_key(board: dict[str, Any]) -> tuple[int, int]:
+    def board_tier_sort_key(board: dict[str, Any]) -> tuple[int, float, int]:
         if "T" in tier_rank and ("tier-t" in (board.get("tags") or []) or board.get("tier_t") is True):
             rank = tier_rank["T"]
         else:
             rank = tier_rank.get(board.get("tier"))
-        return (rank if rank is not None else 10**9, board.get("tier_index", 10**9))
+        ref_sec = float(board.get("reference_seconds") or 0.0)
+        return (rank if rank is not None else 10**9, -ref_sec, board.get("tier_index", 10**9))
 
     boards = [b for b in boards if matches_tier_filter(b)]
     boards.sort(key=board_tier_sort_key)
@@ -344,7 +351,7 @@ def main() -> int:
     board_neck_width: dict[str, float | None] = {}
     queued_ids: list[str] = []
     already_completed = 0
-    timeout_seconds = parse_timeout_seconds(args.timeout)
+    timeout_override_seconds = parse_timeout_seconds(args.timeout) if args.timeout else 0.0
     prior_runs = [
         r for r in existing_runs.values() if (r.get("binary") or {}).get("version_label") != args.version_label
     ]
@@ -365,11 +372,16 @@ def main() -> int:
     for b in boards:
         b_id = b.get("board_id")
         b_dir = fixtures_dir / b_id
-        budget = args.timeout
+        budget = args.timeout or b.get("timeout_budget") or "06:00:00"
+        board_timeout_seconds = parse_timeout_seconds(budget)
         board_tier = b.get("tier") or "?"
         ref_val = historical_reference.get(b_id) or b.get("reference_seconds")
         if not ref_val and b_id in timeout_reference:
-            ref_val = min(timeout_reference[b_id], timeout_seconds) if timeout_seconds > 0 else timeout_reference[b_id]
+            ref_val = (
+                min(timeout_reference[b_id], board_timeout_seconds)
+                if board_timeout_seconds > 0
+                else timeout_reference[b_id]
+            )
         reference_seconds = float(ref_val or 0.0)
 
         if not args.force:
@@ -404,6 +416,12 @@ def main() -> int:
             if args.neck_width_from_board:
                 board_neck_width[b_id] = board_min_track_width_um(b_dir)
             queued_ids.append(b_id)
+
+    timeout_seconds = (
+        timeout_override_seconds
+        if timeout_override_seconds > 0
+        else max((parse_timeout_seconds(t[5]) for t in tasks), default=21600.0)
+    )
 
     print(
         f"Starting PCBench Corpus Benchmark ({len(boards)} total, {already_completed} already cached, "
