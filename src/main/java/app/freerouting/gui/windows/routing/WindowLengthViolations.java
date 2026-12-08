@@ -6,15 +6,18 @@ import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.windows.board.WindowObjectListWithFilter;
 import app.freerouting.gui.workspace.GuiBoardManager;
 import app.freerouting.gui.workspace.progress.RatsNest;
+import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
+import app.freerouting.rules.NetLengthConstraint;
 import app.freerouting.rules.Nets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
-/** Displays nets whose routed lengths violate their rules. */
+/** Displays nets and differential pairs whose routed lengths or skew violate their rules. */
 public class WindowLengthViolations extends WindowObjectListWithFilter {
 
   /** Creates a new instance of WindowLengthViolations. */
@@ -29,14 +32,90 @@ public class WindowLengthViolations extends WindowObjectListWithFilter {
   @Override
   protected void fillList() {
     RatsNest ratsnest = this.boardFrame.boardPanel.boardHandling.getRatsnest();
-    Nets netList = this.boardFrame.boardPanel.boardHandling.getRoutingBoard().rules.nets;
+    var board = this.boardFrame.boardPanel.boardHandling.getRoutingBoard();
+    Nets netList = board.rules.nets;
+    CoordinateTransform coordinateTransform =
+        this.boardFrame.boardPanel.boardHandling.coordinateTransform;
     SortedSet<LengthViolation> lengthViolations = new TreeSet<>();
+    Set<Integer> reportedNetNumbers = new HashSet<>();
+
     for (int netIndex = 1; netIndex <= netList.maxNetNumber(); netIndex++) {
       double currentViolationLength = ratsnest.getLengthViolation(netIndex);
       if (currentViolationLength != 0) {
-        LengthViolation currentLengthViolation =
-            new LengthViolation(netList.get(netIndex), currentViolationLength);
-        lengthViolations.add(currentLengthViolation);
+        Net net = netList.get(netIndex);
+        NetClass netClass = net.getNetClass();
+        float length = (float) coordinateTransform.boardToUser(net.getTraceLength());
+        String message =
+            currentViolationLength > 0
+                ? tm.getText(
+                    "length_violation_max_message",
+                    net.name,
+                    String.valueOf(length),
+                    String.valueOf(
+                        (float) coordinateTransform.boardToUser(netClass.getMaximumTraceLength())))
+                : tm.getText(
+                    "length_violation_min_message",
+                    net.name,
+                    String.valueOf(length),
+                    String.valueOf(
+                        (float) coordinateTransform.boardToUser(netClass.getMinimumTraceLength())));
+        lengthViolations.add(new LengthViolation(net.name, List.of(net), message));
+        reportedNetNumbers.add(netIndex);
+      }
+    }
+
+    for (int netNo = 1; netNo <= netList.maxNetNumber(); netNo++) {
+      if (reportedNetNumbers.contains(netNo)) {
+        continue;
+      }
+      Net net = netList.get(netNo);
+      if (net == null) {
+        continue;
+      }
+      NetLengthConstraint constraint = net.getExplicitLengthConstraint();
+      if (constraint == null || !constraint.isConstrained()) {
+        continue;
+      }
+      double effectiveLength = net.getEffectiveLengthBoardUnits();
+      if (effectiveLength > 0 && !constraint.isSatisfied(effectiveLength)) {
+        float length = (float) coordinateTransform.boardToUser(effectiveLength);
+        boolean tooLong = constraint.hasMax() && effectiveLength > constraint.maxLength();
+        float limit =
+            (float)
+                coordinateTransform.boardToUser(
+                    tooLong ? constraint.maxLength() : constraint.minLength());
+        String key = tooLong ? "length_violation_max_message" : "length_violation_min_message";
+        lengthViolations.add(
+            new LengthViolation(
+                net.name,
+                List.of(net),
+                tm.getText(key, net.name, String.valueOf(length), String.valueOf(limit))));
+      }
+    }
+
+    if (board.rules.differentialPairs != null) {
+      for (DifferentialPair pair : board.rules.differentialPairs.all()) {
+        if (!pair.hasMaxSkew()) {
+          continue;
+        }
+        Net posNet = pair.positiveNet();
+        Net negNet = pair.negativeNet();
+        double posLen = posNet.getEffectiveLengthBoardUnits();
+        double negLen = negNet.getEffectiveLengthBoardUnits();
+        double skew = Math.abs(posLen - negLen);
+        if (posLen > 0 && negLen > 0 && skew > pair.maxSkew()) {
+          float skewUser = (float) coordinateTransform.boardToUser(skew);
+          float allowedUser = (float) coordinateTransform.boardToUser(pair.maxSkew());
+          lengthViolations.add(
+              new LengthViolation(
+                  "diff:" + pair.baseName(),
+                  List.of(posNet, negNet),
+                  tm.getText(
+                      "diff_pair_skew_violation_message",
+                      pair.baseName(),
+                      String.valueOf(skewUser),
+                      String.valueOf(allowedUser))));
+        }
       }
     }
 
@@ -53,50 +132,37 @@ public class WindowLengthViolations extends WindowObjectListWithFilter {
       return;
     }
     Set<Item> selectedItems = new TreeSet<>();
-    for (int i = 0; i < selectedViolations.size(); i++) {
-      LengthViolation currentViolation = (LengthViolation) selectedViolations.get(i);
-      selectedItems.addAll(currentViolation.net.getItems());
+    for (Object selected : selectedViolations) {
+      LengthViolation currentViolation = (LengthViolation) selected;
+      for (Net net : currentViolation.nets) {
+        selectedItems.addAll(net.getItems());
+      }
     }
     GuiBoardManager boardHandling = boardFrame.boardPanel.boardHandling;
     boardHandling.selectItems(selectedItems);
     boardHandling.zoomSelection();
   }
 
-  private class LengthViolation implements Comparable<LengthViolation> {
+  private static class LengthViolation implements Comparable<LengthViolation> {
 
-    final Net net;
-    final double violationLength;
+    final String sortKey;
+    final List<Net> nets;
+    final String message;
 
-    LengthViolation(Net net, double violationLength) {
-      this.net = net;
-      this.violationLength = violationLength;
+    LengthViolation(String sortKey, List<Net> nets, String message) {
+      this.sortKey = sortKey;
+      this.nets = nets;
+      this.message = message;
     }
 
     @Override
     public int compareTo(LengthViolation other) {
-      return this.net.name.compareToIgnoreCase(other.net.name);
+      return this.sortKey.compareToIgnoreCase(other.sortKey);
     }
 
     @Override
     public String toString() {
-      CoordinateTransform coordinateTransform =
-          boardFrame.boardPanel.boardHandling.coordinateTransform;
-      NetClass netClass = this.net.getNetClass();
-      float length = (float) coordinateTransform.boardToUser(this.net.getTraceLength());
-      if (violationLength > 0) {
-        return tm.getText(
-            "length_violation_max_message",
-            this.net.name,
-            String.valueOf(length),
-            String.valueOf(
-                (float) coordinateTransform.boardToUser(netClass.getMaximumTraceLength())));
-      }
-      return tm.getText(
-          "length_violation_min_message",
-          this.net.name,
-          String.valueOf(length),
-          String.valueOf(
-              (float) coordinateTransform.boardToUser(netClass.getMinimumTraceLength())));
+      return this.message;
     }
   }
 }

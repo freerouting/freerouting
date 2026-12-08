@@ -128,6 +128,9 @@ public class DefaultSettings implements SettingsSource {
   /** Default minimum self-coupling spacing multiplier relative to trace width (3W). */
   public static final double DEFAULT_MEANDER_SELF_SPACING_FACTOR = 3.0;
 
+  /** Default coupled differential-pair routing enabled flag. */
+  public static final boolean DEFAULT_COUPLED_DIFF_PAIR_ROUTING = true;
+
   /** Current default router score formula. */
   public static final RouterScoringVersion DEFAULT_ROUTER_SCORING_VERSION =
       RouterScoringVersion.V2_CONTINUOUS;
@@ -232,6 +235,7 @@ public class DefaultSettings implements SettingsSource {
     settings.meanderSingleSided = DEFAULT_MEANDER_SINGLE_SIDED;
     settings.lengthTuning = DEFAULT_LENGTH_TUNING;
     settings.meanderSelfSpacingFactor = DEFAULT_MEANDER_SELF_SPACING_FACTOR;
+    settings.coupledDiffPairRouting = DEFAULT_COUPLED_DIFF_PAIR_ROUTING;
     settings.planeNets = new String[0];
     settings.planeAsObstacle = false;
     settings.neckWidthUm = DEFAULT_NECK_WIDTH_UM;

@@ -16,6 +16,7 @@ import app.freerouting.autoroute.expansion.SortedRoomNeighbours;
 import app.freerouting.autoroute.expansion.TargetItemExpansionDoor;
 import app.freerouting.autoroute.path.FoundConnectionInserter;
 import app.freerouting.autoroute.path.FoundConnectionLocator;
+import app.freerouting.autoroute.path.PlannedConnection;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.searchtree.SearchTreeObject;
@@ -134,6 +135,65 @@ public class AutorouteEngine {
       AutorouteControl ctrl,
       SortedSet<Item> rippedItemList,
       Map<Item, Integer> ripupCosts) {
+    ConnectionSearchOutcome outcome =
+        searchAndBacktrack(startSet, destSet, ctrl, rippedItemList, ripupCosts);
+    if (outcome.failureResult != null) {
+      return outcome.failureResult;
+    }
+
+    // Delete the ripped connections while observers see the insert that follows.
+    boolean observersActivated = !this.board.observersActive();
+    if (observersActivated) {
+      this.board.startNotifyObservers();
+    }
+    ripConnections(board, rippedItemList, ctrl.removeUnconnectedVias);
+    FoundConnectionInserter insertFoundConnectionAlgo =
+        FoundConnectionInserter.getInstance(outcome.locator, board, ctrl);
+
+    if (observersActivated) {
+      this.board.endNotifyObservers();
+    }
+    if (insertFoundConnectionAlgo == null) {
+      return new AutorouteAttemptResult(
+          AutorouteAttemptState.FAILED,
+          "Failed to route connection between "
+              + describeConnection(startSet, destSet)
+              + ", because the new connection could not be inserted.",
+          new FailureReason(
+              FailureReason.FailureType.CONNECTION_INSERTION_FAILED,
+              "The found connection could not be inserted into the board."));
+    }
+
+    return new AutorouteAttemptResult(AutorouteAttemptState.ROUTED);
+  }
+
+  /**
+   * Plans a connection between {@code startSet} and {@code destSet} without modifying board copper
+   * or removing {@code rippedItemList}. Returns {@code null} when no connection could be found.
+   */
+  public PlannedConnection findConnectionPlan(
+      Set<Item> startSet,
+      Set<Item> destSet,
+      AutorouteControl ctrl,
+      SortedSet<Item> rippedItemList,
+      Map<Item, Integer> ripupCosts) {
+    ConnectionSearchOutcome outcome =
+        searchAndBacktrack(startSet, destSet, ctrl, rippedItemList, ripupCosts);
+    if (outcome.failureResult != null || outcome.locator == null) {
+      return null;
+    }
+    return PlannedConnection.from(ctrl.netNumber, outcome.locator, rippedItemList);
+  }
+
+  private record ConnectionSearchOutcome(
+      FoundConnectionLocator locator, AutorouteAttemptResult failureResult) {}
+
+  private ConnectionSearchOutcome searchAndBacktrack(
+      Set<Item> startSet,
+      Set<Item> destSet,
+      AutorouteControl ctrl,
+      SortedSet<Item> rippedItemList,
+      Map<Item, Integer> ripupCosts) {
     MazeSearchEngine mazeSearchAlgo;
     try {
       mazeSearchAlgo = MazeSearchEngine.create(startSet, destSet, this, ctrl);
@@ -144,14 +204,16 @@ public class AutorouteEngine {
     }
 
     if (mazeSearchAlgo == null) {
-      return new AutorouteAttemptResult(
-          AutorouteAttemptState.FAILED,
-          "Failed to route connection between "
-              + describeConnection(startSet, destSet)
-              + ", because the maze search algorithm could not be created.",
-          new FailureReason(
-              FailureReason.FailureType.INITIALIZATION_FAILED,
-              "MazeSearchEngine.create failed for net #" + ctrl.netNumber));
+      return new ConnectionSearchOutcome(
+          null,
+          new AutorouteAttemptResult(
+              AutorouteAttemptState.FAILED,
+              "Failed to route connection between "
+                  + describeConnection(startSet, destSet)
+                  + ", because the maze search algorithm could not be created.",
+              new FailureReason(
+                  FailureReason.FailureType.INITIALIZATION_FAILED,
+                  "MazeSearchEngine.create failed for net #" + ctrl.netNumber)));
     }
 
     if (!mazeSearchAlgo.isInitialized()) {
@@ -165,40 +227,38 @@ public class AutorouteEngine {
                 FailureReason.FailureType.INITIALIZATION_FAILED,
                 "Maze search initialization failed for net #" + ctrl.netNumber);
       }
-      return new AutorouteAttemptResult(
-          AutorouteAttemptState.FAILED,
-          "Failed to route connection between "
-              + describeConnection(startSet, destSet)
-              + ", because the maze search algorithm could not be initialized.",
-          reason);
+      return new ConnectionSearchOutcome(
+          null,
+          new AutorouteAttemptResult(
+              AutorouteAttemptState.FAILED,
+              "Failed to route connection between "
+                  + describeConnection(startSet, destSet)
+                  + ", because the maze search algorithm could not be initialized.",
+              reason));
     }
 
     MazeSearchEngine.Result searchResult = null;
-    if (mazeSearchAlgo != null) {
-      try {
-        searchResult = mazeSearchAlgo.findConnection();
-      } catch (Exception e) {
-        FRLogger.error(
-            "AutorouteEngine.autoroute_connection: Exception in mazeSearchAlgo.find_connection", e);
-      }
+    try {
+      searchResult = mazeSearchAlgo.findConnection();
+    } catch (Exception e) {
+      FRLogger.error(
+          "AutorouteEngine.autoroute_connection: Exception in mazeSearchAlgo.find_connection", e);
     }
 
-    if (searchResult != null) {
-      if (ctrl.netNumber == 33 || ctrl.netNumber == 66 || ctrl.netNumber == 67) {
-        String destinationType =
-            searchResult.destinationDoor != null
-                ? searchResult.destinationDoor.getClass().getSimpleName()
-                : "null";
-        if (FRLogger.isTraceEnabled()) {
-          FRLogger.trace(
-              "compare_trace_maze_result_raw net="
-                  + ctrl.netNumber
-                  + ", section="
-                  + searchResult.sectionNoOfDoor
-                  + ", destination_type="
-                  + destinationType);
-        }
-      }
+    if (searchResult != null
+        && (ctrl.netNumber == 33 || ctrl.netNumber == 66 || ctrl.netNumber == 67)
+        && FRLogger.isTraceEnabled()) {
+      String destinationType =
+          searchResult.destinationDoor != null
+              ? searchResult.destinationDoor.getClass().getSimpleName()
+              : "null";
+      FRLogger.trace(
+          "compare_trace_maze_result_raw net="
+              + ctrl.netNumber
+              + ", section="
+              + searchResult.sectionNoOfDoor
+              + ", destination_type="
+              + destinationType);
     }
 
     FoundConnectionLocator autorouteResult = null;
@@ -221,8 +281,6 @@ public class AutorouteEngine {
     }
 
     // Always clean up expansion rooms from the search tree, regardless of search outcome.
-    // This mirrors v1.9's behavior: clear() is called before any early returns so that
-    // stale CompleteFreeSpaceExpansionRoom objects don't pollute subsequent routing attempts.
     if (!this.maintainDatabase) {
       this.clear();
     } else {
@@ -230,79 +288,62 @@ public class AutorouteEngine {
     }
 
     if (searchResult == null) {
-      FailureReason reason = (mazeSearchAlgo != null) ? mazeSearchAlgo.getFailureReason() : null;
+      FailureReason reason = mazeSearchAlgo.getFailureReason();
       if (reason == null) {
-        // findConnection threw an exception (already logged) or was aborted without recording
-        // a reason; keep the failure recorded instead of losing the diagnostic.
         reason =
             new FailureReason(
                 FailureReason.FailureType.UNEXPECTED_EXCEPTION,
                 "Maze search returned null without a recorded reason (possible internal error).");
       }
-      return new AutorouteAttemptResult(
-          AutorouteAttemptState.FAILED,
-          "Failed to route connection between "
-              + describeConnection(startSet, destSet)
-              + ", because no connection was found between their nets.",
-          reason);
+      return new ConnectionSearchOutcome(
+          null,
+          new AutorouteAttemptResult(
+              AutorouteAttemptState.FAILED,
+              "Failed to route connection between "
+                  + describeConnection(startSet, destSet)
+                  + ", because no connection was found between their nets.",
+              reason));
     }
 
     if (autorouteResult == null) {
-      // The maze search succeeded, so mazeSearchAlgo.getFailureReason() is necessarily null on
-      // this path; the failure is in backtracking the found connection into board items.
-      return new AutorouteAttemptResult(
-          AutorouteAttemptState.FAILED,
-          "Failed to route connection between " + describeConnection(startSet, destSet) + ".",
-          new FailureReason(
-              FailureReason.FailureType.CONNECTION_INSERTION_FAILED,
-              "The maze search found a connection, but it could not be backtracked into board"
-                  + " items."));
+      return new ConnectionSearchOutcome(
+          null,
+          new AutorouteAttemptResult(
+              AutorouteAttemptState.FAILED,
+              "Failed to route connection between " + describeConnection(startSet, destSet) + ".",
+              new FailureReason(
+                  FailureReason.FailureType.CONNECTION_INSERTION_FAILED,
+                  "The maze search found a connection, but it could not be backtracked into board"
+                      + " items.")));
     }
 
     if (isDisabledSignalLayer(ctrl, autorouteResult.startLayer)
         || isDisabledSignalLayer(ctrl, autorouteResult.targetLayer)) {
-      return new AutorouteAttemptResult(
-          AutorouteAttemptState.FAILED,
-          "Failed to route connection between "
-              + describeConnection(startSet, destSet)
-              + ", because some of their layers are disabled.",
-          new FailureReason(
-              FailureReason.FailureType.LAYER_RESTRICTION_CONFLICT,
-              "The connection endpoints lie on layers that are not active routing layers for this"
-                  + " net (net-class layer restriction or non-signal plane layer)."));
+      return new ConnectionSearchOutcome(
+          null,
+          new AutorouteAttemptResult(
+              AutorouteAttemptState.FAILED,
+              "Failed to route connection between "
+                  + describeConnection(startSet, destSet)
+                  + ", because some of their layers are disabled.",
+              new FailureReason(
+                  FailureReason.FailureType.LAYER_RESTRICTION_CONFLICT,
+                  "The connection endpoints lie on layers that are not active routing layers for"
+                      + " this net (net-class layer restriction or non-signal plane layer).")));
     }
 
     if (autorouteResult.connectionItems == null) {
       FRLogger.debug("AutorouteEngine.autoroute_connection: result_items != null expected");
-      return new AutorouteAttemptResult(
-          AutorouteAttemptState.SKIPPED,
-          "No new connections were made between " + describeConnection(startSet, destSet) + ".");
+      return new ConnectionSearchOutcome(
+          null,
+          new AutorouteAttemptResult(
+              AutorouteAttemptState.SKIPPED,
+              "No new connections were made between "
+                  + describeConnection(startSet, destSet)
+                  + "."));
     }
 
-    // Delete the ripped connections while observers see the insert that follows.
-    boolean observersActivated = !this.board.observersActive();
-    if (observersActivated) {
-      this.board.startNotifyObservers();
-    }
-    ripConnections(board, rippedItemList, ctrl.removeUnconnectedVias);
-    FoundConnectionInserter insertFoundConnectionAlgo =
-        FoundConnectionInserter.getInstance(autorouteResult, board, ctrl);
-
-    if (observersActivated) {
-      this.board.endNotifyObservers();
-    }
-    if (insertFoundConnectionAlgo == null) {
-      return new AutorouteAttemptResult(
-          AutorouteAttemptState.FAILED,
-          "Failed to route connection between "
-              + describeConnection(startSet, destSet)
-              + ", because the new connection could not be inserted.",
-          new FailureReason(
-              FailureReason.FailureType.CONNECTION_INSERTION_FAILED,
-              "The found connection could not be inserted into the board."));
-    }
-
-    return new AutorouteAttemptResult(AutorouteAttemptState.ROUTED);
+    return new ConnectionSearchOutcome(autorouteResult, null);
   }
 
   /**

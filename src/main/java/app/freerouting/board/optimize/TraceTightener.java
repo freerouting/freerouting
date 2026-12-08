@@ -206,6 +206,9 @@ public abstract class TraceTightener {
             return;
           }
           if (currentObject instanceof PolylineTrace currentTrace) {
+            if (ViaOptimizer.isCoupledDiffPairItem(this.board, currentTrace)) {
+              continue;
+            }
             if (currentTrace.pullTight(this)) {
               somethingChanged = true;
               if (this.splitTracesAtKeepPoint()) {
@@ -476,7 +479,9 @@ public abstract class TraceTightener {
   /** Smoothens acute angles with contact traces. Returns true, if something was changed. */
   private boolean smoothenEndCornersAtTrace1(PolylineTrace trace) {
     // try to improve the connection to other traces
-    if (trace.isShoveFixed() || trace.hasInteriorContacts()) {
+    if (trace.isShoveFixed()
+        || trace.hasInteriorContacts()
+        || ViaOptimizer.isCoupledDiffPairItem(this.board, trace)) {
       return false;
     }
     Set<Pin> savedContactPins = this.contactPins;

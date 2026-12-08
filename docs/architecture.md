@@ -302,7 +302,7 @@ algorithmic board mutation helpers and has no GUI dependency.
 
 ### `app.freerouting.autoroute.pipeline`
 
-Routing orchestration and stage implementations: fanout, batch autorouting, optimization, post-route length tuning, pipeline
+Routing orchestration and stage implementations: fanout, batch autorouting, coupled differential-pair routing (`CoupledDiffPairRouter`), optimization, post-route length tuning, pipeline
 lifecycle, and per-pass autorouter workers.
 
 ### `app.freerouting.autoroute.maze`
@@ -347,6 +347,7 @@ Deterministic post-route serpentine meander length equalization and differential
 
 - `DifferentialPairSkewTuner` & `PostRouteLengthTuner` — Runs after optimization, exit-stub release, and dangling-copper cleanup. Evaluates net effective electrical lengths (`Net.getEffectiveLengthBoardUnits()`, including Via Z propagation) against `NetLengthConstraint` and `DifferentialPair` skew limits, enforces `meander_self_spacing_factor` (`3W` default) plus same-net clearance floors, validates replacements read-only via `BasicBoard.checkPolylineTraceIgnoring` before mutating the board, and promotes newly tuned traces to `FixedState.SHOVE_FIXED` (protecting meanders from optimizer passes while keeping `.ses` exports unfixed).
 - `TraceCorridorScanner` (`app.freerouting.board.trace`) — Extracts non-user-fixed octilinear trace corridors with an O(1) expanded bounding-box pre-filter and pitch-adaptive obstacle probing, sorting candidates deterministically by `(capacity, length, id, segmentIndex)`.
+- `StepSlider`, `ViaNudger`, `ViaOptimizer`, & `TraceTightener` (`app.freerouting.board.optimize`) — Skip traces and vias belonging to differential pairs with explicit `coupledSpacing > 0` (`DifferentialPairs.isCoupledNet`) so single-leg optimization and asymmetric via motion never uncouple routed pairs.
 - `MeanderGenerator` & `PolylineFillet` (`app.freerouting.geometry.planar`) — Synthesizes 45-degree chamfered or any-angle filleted accordion patterns using closed-loop 6-step binary amplitude search and exact integer axial/diagonal setbacks.
 
 ### `app.freerouting.autoroute`

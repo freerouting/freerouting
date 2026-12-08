@@ -312,6 +312,7 @@ FREEROUTING__ROUTER__LAYERS__PREFERRED_DIRECTION_HORIZONTAL=true,false
 ### Meander & Length-Tuning Parameters
 
 - **`--router.length_tuning=[true|false]`**: Enables post-route length tuning when supported by the pipeline. Default is `false`.
+- **`--router.coupled_diff_pair_routing=[true|false]`**: Enables coupled virtual-trunk differential-pair routing for registered pairs with explicit coupled spacing constraints (`gap > 0`). Default is `true`.
 - **`--router.meander_min_amplitude_mm=[mm]`**: Minimum excursion amplitude for meander patterns in millimeters. Default is `0.2`.
 - **`--router.meander_max_amplitude_mm=[mm]`**: Maximum excursion amplitude for meander patterns in millimeters. Default is `1.0`.
 - **`--router.meander_spacing_mm=[mm]`**: Center-to-center spacing between parallel meander legs in millimeters. Default is `0.6`.

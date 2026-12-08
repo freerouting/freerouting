@@ -125,6 +125,15 @@ public class RouterSettings implements Serializable, Cloneable {
   public Double meanderSelfSpacingFactor;
 
   /**
+   * Enables coupled virtual-trunk routing for registered differential pairs with explicit coupled
+   * spacing constraints.
+   */
+  @SerializedName(
+      value = "coupled_diff_pair_routing",
+      alternate = {"coupledDiffPairRouting"})
+  public Boolean coupledDiffPairRouting;
+
+  /**
    * Opt-in width necking: when a connection fails at its net-class trace width, retry it once with
    * all trace half-widths clamped to this width (in micrometers). Intended for fine-pitch regions
    * where the class width physically cannot exit the pads; supply a legal manufacturable width
@@ -800,6 +809,7 @@ public class RouterSettings implements Serializable, Cloneable {
     result.meanderSingleSided = this.meanderSingleSided;
     result.lengthTuning = this.lengthTuning;
     result.meanderSelfSpacingFactor = this.meanderSelfSpacingFactor;
+    result.coupledDiffPairRouting = this.coupledDiffPairRouting;
     result.planeNets = this.planeNets != null ? this.planeNets.clone() : null;
     result.planeAsObstacle = this.planeAsObstacle;
     result.neckWidthUm = this.neckWidthUm;
@@ -902,6 +912,23 @@ public class RouterSettings implements Serializable, Cloneable {
     this.lengthTuning = value;
     if (pcs != null) {
       pcs.firePropertyChange("lengthTuning", oldValue, value);
+    }
+  }
+
+  /**
+   * Returns whether coupled differential-pair routing is enabled for pairs with explicit spacing
+   * rules (defaults to {@code true} when unspecified).
+   */
+  public boolean isCoupledDiffPairRoutingEnabled() {
+    return !Boolean.FALSE.equals(this.coupledDiffPairRouting);
+  }
+
+  /** Enables or disables coupled differential-pair routing and fires a property change event. */
+  public void setCoupledDiffPairRoutingEnabled(Boolean value) {
+    Boolean oldValue = this.coupledDiffPairRouting;
+    this.coupledDiffPairRouting = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("coupledDiffPairRouting", oldValue, value);
     }
   }
 

@@ -182,6 +182,15 @@ public class DifferentialPairs implements Serializable {
   }
 
   /**
+   * Returns true if {@code netNumber} belongs to a differential pair with an active coupled spacing
+   * constraint ({@code coupledSpacing > 0}).
+   */
+  public synchronized boolean isCoupledNet(int netNumber) {
+    DifferentialPair pair = this.pairsByNetNumber.get(netNumber);
+    return pair != null && pair.hasCoupledSpacing();
+  }
+
+  /**
    * Removes the given differential pair from the registry.
    *
    * @param pair the pair to remove
