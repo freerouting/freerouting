@@ -28,10 +28,10 @@ def classify_board(meta: dict[str, Any]) -> tuple[str, str, str, list[str]]:
     if zones > 0:
         tags.append("plane" if zones >= 2 else "zone")
 
-    # Tier D: Extreme stress / pathological size
+    # Tier S: Extreme stress / pathological size (opt-in stress tier)
     if nets > 450 or components > 350 or layers >= 10 or area_cm2 > 600:
-        tags.extend(["tier-d", "extreme-stress"])
-        return "D", "partial", "06:00:00", tags
+        tags.extend(["tier-s", "extreme-stress", "release-stress"])
+        return "S", "partial", "06:00:00", tags
 
     # Tier A: Canary / Fast smoke-test suite
     if layers <= 2 and nets <= 35 and components <= 25 and area_cm2 <= 45:
@@ -102,15 +102,23 @@ def main() -> int:
                     print(f"Warning: failed to update {meta_file}: {e}", file=sys.stderr)
 
     catalog["boards"] = updated_boards
-    catalog["tier_summary"] = {
-        "tier_a_canary": tier_counts["A"],
+    prev_summary = catalog.get("tier_summary") or {}
+    tier_t_count = sum(1 for b in updated_boards if b.get("tier_t") is True or "tier-t" in (b.get("tags") or []))
+    new_summary = {
+        "tier_t_canary": tier_t_count,
+        "tier_a_golden_canary": tier_counts["A"],
         "tier_b_routine": tier_counts["B"],
         "tier_c_complex": tier_counts["C"],
         "tier_d_nightly_heavy": tier_counts["D"],
         "tier_s_stress": tier_counts["S"],
-        "tier_e_unsupported": 25,
+        "tier_e_unsupported": int(prev_summary.get("tier_e_unsupported") or 25),
         "total_active": len(updated_boards),
+        "nightly_active": sum(tier_counts[t] for t in ("A", "B", "C", "D")),
     }
+    for key in ("rebalanced_at", "rebalance_config"):
+        if key in prev_summary:
+            new_summary[key] = prev_summary[key]
+    catalog["tier_summary"] = new_summary
 
     print("Tier Classification Summary:")
     print(f"  Tier A (Fast Regression Gate):     {tier_counts['A']} boards")

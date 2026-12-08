@@ -172,8 +172,9 @@ def build_board_profiles(
         total_viol = max(m_base["violations"], m_latest["violations"])
         is_imperfect = unrouted > 0 or router_viol > 0
         has_pre_viol = (not is_imperfect) and total_viol > 0
-        is_clean = (not is_imperfect) and total_viol == 0 and not m_base["failed"] and not m_latest["failed"]
         any_failed = m_base["failed"] or m_latest["failed"]
+        any_timed_out = m_base["timed_out"] or m_latest["timed_out"]
+        is_clean = (not is_imperfect) and total_viol == 0 and not any_failed
 
         # Historical sensitivity across consecutive recorded versions
         volatility_events = 0
@@ -214,6 +215,7 @@ def build_board_profiles(
             "has_pre_viol": has_pre_viol,
             "is_clean": is_clean,
             "any_failed": any_failed,
+            "any_timed_out": any_timed_out,
             "volatility_events": volatility_events,
             "clean_regression_events": clean_regression_events,
             "layers": layers,
@@ -234,7 +236,7 @@ def assign_primary_tier(
 ) -> tuple[str, str]:
     """Assign primary tier (A/B/C/D/S) and expected_outcome from empirical profile."""
     wall_max = profile["wall_max"]
-    if profile["any_failed"] or wall_max > tier_d_max_seconds:
+    if profile["any_timed_out"] or wall_max > tier_d_max_seconds:
         expected = "complete" if profile["is_clean"] else "partial"
         return "S", expected
     if wall_max <= tier_a_max_seconds and profile["is_clean"]:
@@ -446,6 +448,8 @@ def rebalance_catalog(
     tier_c_max_seconds: float = 1080.0,
     tier_d_max_seconds: float = 2100.0,
     tier_t_max_board_seconds: float = 720.0,
+    nightly_hours: float = 8.0,
+    allow_over_budget: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Compute updated catalog boards, tier_summary, and a diagnostic report."""
     boards = [dict(b) for b in catalog.get("boards", [])]
@@ -537,6 +541,12 @@ def rebalance_catalog(
     }
 
     report = _build_report(profiles, primary_tiers, tier_t_ids, version_runs, workers)
+    nightly_max_h = report["nightly"]["makespan_max_h"]
+    if not allow_over_budget and nightly_max_h > nightly_hours:
+        raise ValueError(
+            f"Nightly A-D max makespan ({nightly_max_h:.2f}h) exceeds {nightly_hours:.2f}h budget "
+            f"at {workers} workers; lower --tier-d-max-seconds or pass --allow-over-budget."
+        )
     return updated_catalog, report
 
 
@@ -684,6 +694,8 @@ def main() -> int:
     parser.add_argument("--tier-c-max-seconds", default=1080.0, type=float)
     parser.add_argument("--tier-d-max-seconds", default=2100.0, type=float)
     parser.add_argument("--tier-t-max-board-seconds", default=720.0, type=float)
+    parser.add_argument("--nightly-hours", default=8.0, type=float)
+    parser.add_argument("--allow-over-budget", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -698,18 +710,24 @@ def main() -> int:
         print(f"Error: no version benchmark files found in {args.results_dir}", file=sys.stderr)
         return 1
 
-    updated_catalog, report = rebalance_catalog(
-        catalog,
-        version_runs,
-        baseline_version=args.baseline_version,
-        workers=args.workers,
-        tier_t_minutes=args.tier_t_minutes,
-        tier_a_max_seconds=args.tier_a_max_seconds,
-        tier_b_max_seconds=args.tier_b_max_seconds,
-        tier_c_max_seconds=args.tier_c_max_seconds,
-        tier_d_max_seconds=args.tier_d_max_seconds,
-        tier_t_max_board_seconds=args.tier_t_max_board_seconds,
-    )
+    try:
+        updated_catalog, report = rebalance_catalog(
+            catalog,
+            version_runs,
+            baseline_version=args.baseline_version,
+            workers=args.workers,
+            tier_t_minutes=args.tier_t_minutes,
+            tier_a_max_seconds=args.tier_a_max_seconds,
+            tier_b_max_seconds=args.tier_b_max_seconds,
+            tier_c_max_seconds=args.tier_c_max_seconds,
+            tier_d_max_seconds=args.tier_d_max_seconds,
+            tier_t_max_board_seconds=args.tier_t_max_board_seconds,
+            nightly_hours=args.nightly_hours,
+            allow_over_budget=args.allow_over_budget,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     print_report(report)
 
     if args.dry_run:

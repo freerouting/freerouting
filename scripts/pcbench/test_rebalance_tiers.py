@@ -31,6 +31,7 @@ def _make_run(
     violations: int = 0,
     router_violations: int = 0,
     timed_out: bool = False,
+    crashed: bool = False,
 ) -> dict:
     return {
         "binary": {"version_label": version},
@@ -41,7 +42,7 @@ def _make_run(
             "clearance_violations": violations,
             "router_introduced_violations": router_violations,
         },
-        "exit": {"code": 0, "state": "COMPLETED", "crashed": False, "oom_detected": False, "timed_out": timed_out},
+        "exit": {"code": 1 if crashed else 0, "state": "FAILED" if crashed else "COMPLETED", "crashed": crashed, "oom_detected": False, "timed_out": timed_out},
     }
 
 
@@ -56,6 +57,7 @@ class RebalanceTiersTests(unittest.TestCase):
             _make_board("heavy_imperfect"),
             _make_board("stress_slow"),
             _make_board("stress_timeout"),
+            _make_board("fast_crash"),
             _make_board("slowed_in_latest"),
         ]
         runs_26 = {
@@ -67,6 +69,7 @@ class RebalanceTiersTests(unittest.TestCase):
             "heavy_imperfect": _make_run("heavy_imperfect", "2.6.0", 1800.0, unrouted=5),
             "stress_slow": _make_run("stress_slow", "2.6.0", 3600.0),
             "stress_timeout": _make_run("stress_timeout", "2.6.0", 600.0, timed_out=True),
+            "fast_crash": _make_run("fast_crash", "2.6.0", 15.0, crashed=True),
             "slowed_in_latest": _make_run("slowed_in_latest", "2.6.0", 300.0),
         }
         runs_27 = {
@@ -91,6 +94,9 @@ class RebalanceTiersTests(unittest.TestCase):
         self.assertEqual(by_id["stress_slow"]["tier"], "S")
         self.assertEqual(by_id["stress_slow"]["timeout_budget"], "06:00:00")
         self.assertEqual(by_id["stress_timeout"]["tier"], "S")
+        # Fast crashes must remain in nightly validation (Tier B), never hidden in Tier S
+        self.assertEqual(by_id["fast_crash"]["tier"], "B")
+        self.assertEqual(by_id["fast_crash"]["expected_outcome"], "partial")
         # Conservative max(2.6.0, 2.7.0-RC3) puts slowed_in_latest into Tier S
         self.assertEqual(by_id["slowed_in_latest"]["tier"], "S")
 
@@ -166,6 +172,12 @@ class RebalanceTiersTests(unittest.TestCase):
 
         self.assertLessEqual(rt.simulate_lpt_makespan(tier_t_durs, workers=8) / 60.0, 30.0)
         self.assertLessEqual(rt.simulate_lpt_makespan(nightly_durs, workers=8) / 3600.0, 8.0)
+
+    def test_nightly_budget_enforcement_raises_when_exceeded(self) -> None:
+        boards = [_make_board(f"b_{i}") for i in range(4)]
+        runs = {f"b_{i}": _make_run(f"b_{i}", "2.6.0", 1800.0) for i in range(4)}
+        with self.assertRaises(ValueError):
+            rt.rebalance_catalog({"boards": boards}, {"2.6.0": runs}, workers=1, nightly_hours=1.5)
 
 
 if __name__ == "__main__":
