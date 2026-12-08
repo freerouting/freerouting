@@ -281,6 +281,107 @@ jar {
     }
 }
 
+tasks.register('coreJar', Jar) {
+    group = 'build'
+    description = 'Builds the headless freerouting-core JAR without GUI, REST API, CLI, or server classes.'
+    archiveBaseName = 'freerouting-core'
+
+    from(sourceSets.main.output) {
+        include 'app/freerouting/autoroute/**'
+        include 'app/freerouting/board/**'
+        include 'app/freerouting/constants/**'
+        include 'app/freerouting/core/**'
+        include 'app/freerouting/datastructures/**'
+        include 'app/freerouting/debug/**'
+        include 'app/freerouting/drc/**'
+        include 'app/freerouting/geometry/**'
+        include 'app/freerouting/io/**'
+        include 'app/freerouting/logger/**'
+        include 'app/freerouting/rules/**'
+        include 'app/freerouting/settings/**'
+        include 'app/freerouting/util/**'
+        include 'META-INF/native-image/**'
+        include 'META-INF/services/org.apache.logging.log4j.core.config.ConfigurationFactory'
+        include 'log4j2.xml'
+        include 'log4j2.component.properties'
+        include 'application.properties'
+        include 'app/freerouting/Common*.properties'
+
+        // Exclude session-manager-coupled legacy wrapper and CLI/GUI-only update checker
+        exclude 'app/freerouting/core/Session.class'
+        exclude 'app/freerouting/core/Session$*.class'
+        exclude 'app/freerouting/util/VersionChecker.class'
+        exclude 'app/freerouting/util/VersionChecker$*.class'
+    }
+
+    manifest {
+        attributes manifestAttributes + [
+            'Implementation-Title': 'freerouting-core'
+        ]
+    }
+}
+
+tasks.register('verifyCoreJar') {
+    group = 'verification'
+    description = 'Verifies that freerouting-core depends only on java.base and cliRuntimeClasspath.'
+    def coreJarTask = tasks.named('coreJar', Jar)
+    def coreJarFileProvider = coreJarTask.flatMap { it.archiveFile }
+    def cliClasspath = configurations.cliRuntimeClasspath
+    def jdepsBin = new File(
+        System.getProperty('java.home'),
+        'bin/jdeps' + (System.getProperty('os.name').toLowerCase().contains('win') ? '.exe' : '')
+    ).absolutePath
+
+    dependsOn coreJarTask
+    inputs.file(coreJarFileProvider)
+    inputs.files(cliClasspath)
+
+    doLast {
+        def coreJarFile = coreJarFileProvider.get().asFile
+        def classPath = cliClasspath.files.collect { it.absolutePath }.join(File.pathSeparator)
+
+        def runJdeps = { List<String> extraArgs ->
+            def stdout = new ByteArrayOutputStream()
+            def stderr = new ByteArrayOutputStream()
+            def cmd = [jdepsBin, '--multi-release', '25', '--ignore-missing-deps'] + extraArgs + ['--class-path', classPath, coreJarFile.absolutePath]
+            def proc = cmd.execute()
+            proc.waitForProcessOutput(stdout, stderr)
+            if (proc.exitValue() != 0) {
+                throw new GradleException("jdeps failed for ${coreJarFile.name}:\n${stderr.toString('UTF-8')}\n${stdout.toString('UTF-8')}")
+            }
+            return stdout.toString('UTF-8')
+        }
+
+        def summaryOutput = runJdeps(['-s'])
+        def allowedModules = ['java.base'] as Set
+        def disallowedModuleLines = summaryOutput.readLines().findAll { line ->
+            def idx = line.indexOf('-> ')
+            if (idx < 0) return false
+            def target = line.substring(idx + 3).trim()
+            if (target.endsWith('.jar') || target == 'not found') return false
+            return !allowedModules.contains(target)
+        }
+        if (!disallowedModuleLines.isEmpty()) {
+            throw new GradleException("freerouting-core references JDK modules outside ${allowedModules}:\n" + disallowedModuleLines.join('\n'))
+        }
+
+        def verboseOutput = runJdeps(['-verbose:class'])
+        def allowedMissingClasses = ['io.swagger.v3.oas.annotations.media.Schema'] as Set
+        def unexpectedMissing = verboseOutput.readLines().findAll { line ->
+            if (!line.trim().endsWith('not found') || !line.contains('-> ')) return false
+            def afterArrow = line.substring(line.indexOf('-> ') + 3).trim()
+            if (afterArrow == 'not found') return false
+            def missingClass = afterArrow.replaceFirst(/\s+not found$/, '').trim()
+            return !allowedMissingClasses.contains(missingClass)
+        }
+        if (!unexpectedMissing.isEmpty()) {
+            throw new GradleException("freerouting-core has unexpected missing dependencies:\n" + unexpectedMissing.join('\n'))
+        }
+
+        println "verifyCoreJar jdeps summary:\n${summaryOutput.trim()}"
+    }
+}
+
 tasks.register('executableJar', Jar) {
     archiveBaseName = 'freerouting-current'
     archiveVersion = ''
@@ -548,7 +649,7 @@ tasks.register('testGui', Test) {
 }
 
 tasks.named('check') {
-    dependsOn(tasks.named('testSerial'))
+    dependsOn(tasks.named('testSerial'), tasks.named('verifyCoreJar'))
 }
 
 tasks.register('testAll') {

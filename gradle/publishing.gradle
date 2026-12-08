@@ -34,6 +34,9 @@ afterEvaluate {
     def pub = project.publishing.publications.findByName('maven')
     if (pub) {
         pub.artifact(executableJar)
+        pub.artifact(coreJar) {
+            classifier = 'core'
+        }
     }
 }
 
