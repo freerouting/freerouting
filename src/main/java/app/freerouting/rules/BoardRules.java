@@ -77,6 +77,11 @@ public class BoardRules implements Serializable {
     initDefaultMeanderConstraints(1000.0);
   }
 
+  /** Returns the board layer structure used for clearance and stackup calculations. */
+  public LayerStructure getLayerStructure() {
+    return this.layerStructure;
+  }
+
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =
       new java.util.EnumMap<>(MeanderPatternType.class);
   private java.util.Set<MeanderPatternType> explicitMeanderConstraints = new java.util.HashSet<>();
