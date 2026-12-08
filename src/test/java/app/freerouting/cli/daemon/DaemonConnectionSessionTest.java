@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.TestFixtures;
 import app.freerouting.cli.daemon.transport.StdioServerTransport;
 import app.freerouting.settings.CliApplicationSettings;
 import app.freerouting.settings.GlobalSettings;
@@ -20,7 +21,6 @@ import java.io.PipedOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -41,7 +41,8 @@ class DaemonConnectionSessionTest {
   }
 
   private static String readBm01Dsn() throws Exception {
-    return Files.readString(Path.of("fixtures/Issue508-DAC2020_bm01.dsn"), StandardCharsets.UTF_8);
+    return Files.readString(
+        TestFixtures.resolvePath("Issue508-DAC2020_bm01.dsn"), StandardCharsets.UTF_8);
   }
 
   @Test

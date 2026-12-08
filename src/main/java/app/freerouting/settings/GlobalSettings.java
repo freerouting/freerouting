@@ -806,6 +806,10 @@ public class GlobalSettings implements Serializable {
         return true;
       }
       if ("cli.daemon_max_frame_bytes".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
         try {
           int parsedBytes = Integer.parseInt(newValue.trim());
           if (parsedBytes <= 0) {

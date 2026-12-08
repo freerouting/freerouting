@@ -39,7 +39,7 @@ public final class DaemonJobRunner {
     RoutingJob routingJob = new RoutingJob(UUID.randomUUID());
     routingJob.startedAt = Instant.now();
     routingJob.drcSettings =
-        globalSettings != null && globalSettings.drcSettings != null
+        globalSettings != null
             ? globalSettings.drcSettings.clone()
             : new app.freerouting.settings.DesignRulesCheckerSettings();
 
@@ -139,7 +139,7 @@ public final class DaemonJobRunner {
     long startMs = System.currentTimeMillis();
     RoutingJob drcJob = new RoutingJob(UUID.randomUUID());
     drcJob.drcSettings =
-        globalSettings != null && globalSettings.drcSettings != null
+        globalSettings != null
             ? globalSettings.drcSettings.clone()
             : new app.freerouting.settings.DesignRulesCheckerSettings();
 

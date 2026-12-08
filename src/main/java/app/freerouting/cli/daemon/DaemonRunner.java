@@ -10,10 +10,14 @@ import app.freerouting.settings.GlobalSettings;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Entry point for running {@code freerouting-cli} in persistent daemon / IPC mode. */
 public final class DaemonRunner {
+
+  private static final long SHUTDOWN_WAIT_MS = 5000L;
 
   private DaemonRunner() {}
 
@@ -34,6 +38,7 @@ public final class DaemonRunner {
     }
 
     AtomicReference<DaemonConnectionSession> currentSession = new AtomicReference<>();
+    CountDownLatch loopFinished = new CountDownLatch(1);
     Thread shutdownHook =
         new Thread(
             () -> {
@@ -41,10 +46,11 @@ public final class DaemonRunner {
               if (session != null) {
                 session.requestHardCancelActive();
               }
+              transport.requestShutdown();
               try {
-                transport.close();
-              } catch (IOException _) {
-                // Best effort during JVM shutdown
+                loopFinished.await(SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS);
+              } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
               }
             },
             "cli-daemon-shutdown-hook");
@@ -78,6 +84,7 @@ public final class DaemonRunner {
       FRLogger.error("CLI daemon transport error: " + e.getMessage(), e);
       return 1;
     } finally {
+      loopFinished.countDown();
       try {
         Runtime.getRuntime().removeShutdownHook(shutdownHook);
       } catch (IllegalStateException _) {

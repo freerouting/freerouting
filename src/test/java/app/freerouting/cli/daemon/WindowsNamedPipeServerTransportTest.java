@@ -3,6 +3,7 @@ package app.freerouting.cli.daemon;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.TestFixtures;
 import app.freerouting.settings.CliApplicationSettings;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.SettingsMerger;
@@ -14,7 +15,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,7 +34,8 @@ class WindowsNamedPipeServerTransportTest {
     String pipeName = "freerouting-test-" + UUID.randomUUID();
     String fullPipePath = "\\\\.\\pipe\\" + pipeName;
     String dsn =
-        Files.readString(Path.of("fixtures/Issue508-DAC2020_bm01.dsn"), StandardCharsets.UTF_8);
+        Files.readString(
+            TestFixtures.resolvePath("Issue508-DAC2020_bm01.dsn"), StandardCharsets.UTF_8);
 
     GlobalSettings settings = new GlobalSettings();
     settings.cliSettings.daemon = CliApplicationSettings.DaemonMode.PIPE;

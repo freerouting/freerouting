@@ -27,7 +27,10 @@ public final class DaemonConnectionSession {
   private static final long CANCEL_WAIT_MS = 5000L;
 
   private record ActiveJob(
-      String jobId, CancellationToken.Controllable token, AtomicReference<Future<?>> futureRef) {}
+      String jobId,
+      CancellationToken.Controllable token,
+      boolean cancellable,
+      AtomicReference<Future<?>> futureRef) {}
 
   private final GlobalSettings globalSettings;
   private final IpcChannel channel;
@@ -154,6 +157,13 @@ public final class DaemonConnectionSession {
               "Active job id is '" + job.jobId() + "'"));
       return;
     }
+    if (!job.cancellable()) {
+      DaemonJobRunner.safeWrite(
+          channel,
+          DaemonProtocol.ackFrame(
+              pause.id(), "pause", job.jobId(), false, "DRC jobs do not support pause"));
+      return;
+    }
     boolean paused = job.token().pause();
     DaemonJobRunner.safeWrite(
         channel,
@@ -183,6 +193,13 @@ public final class DaemonConnectionSession {
               resume.targetId(),
               false,
               "Active job id is '" + job.jobId() + "'"));
+      return;
+    }
+    if (!job.cancellable()) {
+      DaemonJobRunner.safeWrite(
+          channel,
+          DaemonProtocol.ackFrame(
+              resume.id(), "resume", job.jobId(), false, "DRC jobs do not support resume"));
       return;
     }
     boolean resumed = job.token().resume();
@@ -218,6 +235,18 @@ public final class DaemonConnectionSession {
       return;
     }
 
+    if (!job.cancellable()) {
+      DaemonJobRunner.safeWrite(
+          channel,
+          DaemonProtocol.ackFrame(
+              cancel.id(),
+              commandName,
+              job.jobId(),
+              false,
+              "DRC jobs do not support cancellation"));
+      return;
+    }
+
     if (cancel.hard()) {
       job.token().cancel();
     } else {
@@ -237,7 +266,7 @@ public final class DaemonConnectionSession {
     String jobId =
         route.id() != null && !route.id().isBlank() ? route.id() : UUID.randomUUID().toString();
     CancellationToken.Controllable token = CancellationToken.create();
-    ActiveJob newJob = new ActiveJob(jobId, token, new AtomicReference<>());
+    ActiveJob newJob = new ActiveJob(jobId, token, true, new AtomicReference<>());
     if (!activeJob.compareAndSet(null, newJob)) {
       DaemonJobRunner.safeWrite(
           channel,
@@ -267,7 +296,7 @@ public final class DaemonConnectionSession {
     String jobId =
         drc.id() != null && !drc.id().isBlank() ? drc.id() : UUID.randomUUID().toString();
     CancellationToken.Controllable token = CancellationToken.create();
-    ActiveJob newJob = new ActiveJob(jobId, token, new AtomicReference<>());
+    ActiveJob newJob = new ActiveJob(jobId, token, false, new AtomicReference<>());
     if (!activeJob.compareAndSet(null, newJob)) {
       DaemonJobRunner.safeWrite(
           channel,

@@ -17,6 +17,12 @@ public interface IpcServerTransport extends AutoCloseable {
    */
   IpcChannel acceptNext() throws IOException;
 
+  /**
+   * Signals the transport to unblock {@link #acceptNext()} and active I/O without releasing shared
+   * native resources until {@link #close()} is called by the owning loop.
+   */
+  default void requestShutdown() {}
+
   @Override
   void close() throws IOException;
 }

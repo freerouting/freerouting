@@ -164,10 +164,15 @@ public final class WindowsNamedPipeServerTransport implements IpcServerTransport
   }
 
   @Override
-  public void close() {
-    if (!closed.compareAndSet(false, true)) {
-      return;
+  public void requestShutdown() {
+    if (closed.compareAndSet(false, true)) {
+      Win32NamedPipeBindings.setEvent(shutdownEvent);
     }
+  }
+
+  @Override
+  public void close() {
+    closed.set(true);
     Win32NamedPipeBindings.setEvent(shutdownEvent);
     Win32NamedPipeBindings.cancelIoEx(pipeHandle, MemorySegment.NULL);
     Win32NamedPipeBindings.disconnectNamedPipe(pipeHandle);
