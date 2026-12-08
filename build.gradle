@@ -677,7 +677,9 @@ graalvmNative {
                 '-H:+ReportExceptionStackTraces',
                 '-march=compatibility',
                 '--enable-url-protocols=https,http',
-                '--enable-native-access=ALL-UNNAMED'
+                '--enable-native-access=ALL-UNNAMED',
+                '-H:+UnlockExperimentalVMOptions',
+                '-H:+SharedArenaSupport'
             )
         }
     }
