@@ -1251,6 +1251,15 @@
       "fields": [
         {
           "name": "progressFormat"
+        },
+        {
+          "name": "daemon"
+        },
+        {
+          "name": "daemonPipe"
+        },
+        {
+          "name": "daemonMaxFrameBytes"
         }
       ],
       "methods": [
@@ -1263,6 +1272,10 @@
     },
     {
       "type": "app.freerouting.settings.CliApplicationSettings$ProgressFormat",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.CliApplicationSettings$DaemonMode",
       "serializable": true
     },
     {

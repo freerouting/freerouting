@@ -711,6 +711,7 @@ EDA import: KiCad performs its own final nanometre-grid conversion.
 The headless command-line interface and bootstrap orchestration live in `app.freerouting.cli` and `app.freerouting.startup`.
 
 - `app.freerouting.cli` contains `FreeroutingCli`, the native CLI entry point built for GraalVM native image execution without GUI or server dependencies.
+- `app.freerouting.cli.daemon` and `app.freerouting.cli.daemon.transport` implement the persistent bidirectional NDJSON daemon (`--cli.daemon=stdio|pipe`) over `stdin`/`stdout` and Win32 overlapped Named Pipes (`java.lang.foreign`), streaming `HeadlessRoutingSession` progress, pass-boundary checkpoints, and two-stage cancellation (`soft_cancel` / `hard_cancel`).
 - `app.freerouting.startup` contains `GlobalSettingsBootstrap`, coordinating decoupled settings initialization, system environment setup, and lazy CPU benchmarking.
 
 ## Test Layout

@@ -203,6 +203,18 @@ Below is a comprehensive list of command-line options available in Freerouting, 
   - `none` (default): Disabled; standard human-readable console/log output is unchanged.
   - `ndjson`: Emits one single-line JSON object per routing pass or stage event (Newline-Delimited JSON), flushed immediately after each line. Each object includes `event`, `stage`, `pass`, `elapsed_seconds`, `message`, and—when available—`unrouted`, `clearance_violations`, `board_score`, and a structured `failures` summary (`total_nets`, `by_type`, `by_category`) from the board's routing failure log. Combine with `--logging.console.enabled=false` when piping stdout directly to a JSON line parser.
 
+- **`--cli.daemon=[none|stdio|pipe]`**
+  Runs `freerouting-cli` as a persistent bidirectional NDJSON IPC daemon (see `docs/cli-daemon-protocol.md`).
+  - `none` (default): Standard one-shot CLI execution.
+  - `stdio`: Cross-platform persistent daemon over `stdin`/`stdout`. Console logs are automatically redirected to `stderr` so `stdout` carries only NDJSON protocol frames.
+  - `pipe`: Windows Named Pipes server (`\\.\pipe\<name>`) using overlapped I/O. Only supported on Windows.
+
+- **`--cli.daemon_pipe=[name]`**
+  Sets the Windows Named Pipe name when `--cli.daemon=pipe` is active (default: `freerouting-cli`, resolving to `\\.\pipe\freerouting-cli`). Must match `^[A-Za-z0-9._-]{1,128}$` (with optional `\\.\pipe\` prefix).
+
+- **`--cli.daemon_max_frame_bytes=[bytes]`**
+  Sets the maximum allowed size in bytes of a single incoming NDJSON frame in daemon mode (default: `67108864` / 64 MiB).
+
 - **`--logging.console.enabled=[true|false]`**
   Enables or disables console logging. Default is `true`.
 

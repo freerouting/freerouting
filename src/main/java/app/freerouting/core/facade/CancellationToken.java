@@ -1,6 +1,8 @@
 package app.freerouting.core.facade;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Functional cooperative cancellation hook for headless routing execution.
@@ -29,6 +31,14 @@ public interface CancellationToken {
     return false;
   }
 
+  /** Returns {@code true} if execution is currently paused. */
+  default boolean isPaused() {
+    return false;
+  }
+
+  /** Blocks cooperatively while paused until resumed or cancelled. */
+  default void awaitIfPaused() {}
+
   /** Returns a cancellation token that is never cancelled. */
   static CancellationToken none() {
     return () -> false;
@@ -42,7 +52,7 @@ public interface CancellationToken {
     return new Controllable();
   }
 
-  /** Thread-safe mutable two-stage {@link CancellationToken}. */
+  /** Thread-safe mutable two-stage {@link CancellationToken} with cooperative pause/resume. */
   final class Controllable implements CancellationToken {
     private enum State {
       NONE,
@@ -51,10 +61,20 @@ public interface CancellationToken {
     }
 
     private final AtomicReference<State> state = new AtomicReference<>(State.NONE);
+    private final ReentrantLock pauseLock = new ReentrantLock();
+    private final Condition unpausedOrCancelled = pauseLock.newCondition();
+    private volatile boolean paused;
 
     /** Requests an immediate hard cancellation (no final SES serialization). */
     public void cancel() {
-      this.state.set(State.HARD);
+      pauseLock.lock();
+      try {
+        this.state.set(State.HARD);
+        this.paused = false;
+        this.unpausedOrCancelled.signalAll();
+      } finally {
+        pauseLock.unlock();
+      }
     }
 
     /**
@@ -62,7 +82,52 @@ public interface CancellationToken {
      * the best routed checkpoint). Has no effect if hard cancellation was already requested.
      */
     public void softCancel() {
-      this.state.compareAndSet(State.NONE, State.SOFT);
+      pauseLock.lock();
+      try {
+        this.state.compareAndSet(State.NONE, State.SOFT);
+        this.paused = false;
+        this.unpausedOrCancelled.signalAll();
+      } finally {
+        pauseLock.unlock();
+      }
+    }
+
+    /**
+     * Pauses execution cooperatively until {@link #resume()} or cancellation is requested.
+     *
+     * @return {@code true} if transitioned from running to paused, {@code false} if already paused
+     *     or cancelled
+     */
+    public boolean pause() {
+      pauseLock.lock();
+      try {
+        if (this.state.get() != State.NONE || this.paused) {
+          return false;
+        }
+        this.paused = true;
+        return true;
+      } finally {
+        pauseLock.unlock();
+      }
+    }
+
+    /**
+     * Resumes a paused execution.
+     *
+     * @return {@code true} if transitioned from paused to running, {@code false} if not paused
+     */
+    public boolean resume() {
+      pauseLock.lock();
+      try {
+        if (!this.paused) {
+          return false;
+        }
+        this.paused = false;
+        this.unpausedOrCancelled.signalAll();
+        return true;
+      } finally {
+        pauseLock.unlock();
+      }
     }
 
     @Override
@@ -73,6 +138,28 @@ public interface CancellationToken {
     @Override
     public boolean isSoftCancelled() {
       return this.state.get() == State.SOFT;
+    }
+
+    @Override
+    public boolean isPaused() {
+      return this.paused && this.state.get() == State.NONE;
+    }
+
+    @Override
+    public void awaitIfPaused() {
+      if (!this.paused || isCancelled()) {
+        return;
+      }
+      pauseLock.lock();
+      try {
+        while (this.paused && this.state.get() == State.NONE) {
+          this.unpausedOrCancelled.await();
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      } finally {
+        pauseLock.unlock();
+      }
     }
   }
 }

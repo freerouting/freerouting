@@ -371,6 +371,44 @@ jobs:
             ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do smoke.ses --router.autorouter.max_passes=1 --router.optimizer.enabled=false
           fi
           rm -f smoke.ses
+      - name: Smoke Test - CLI Daemon (stdio)
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            printf '{"type":"ping","id":"1"}\n{"type":"shutdown","id":"2"}\n' | ./build/native/nativeCompile/freerouting-cli.exe --cli.daemon=stdio --feature_flags.offline_mode=true > build/daemon_smoke.ndjson
+          else
+            printf '{"type":"ping","id":"1"}\n{"type":"shutdown","id":"2"}\n' | ./build/native/nativeCompile/freerouting-cli --cli.daemon=stdio --feature_flags.offline_mode=true > build/daemon_smoke.ndjson
+          fi
+          grep -q '"type":"ready"' build/daemon_smoke.ndjson
+          grep -q '"type":"pong"' build/daemon_smoke.ndjson
+          grep -q '"type":"ack"' build/daemon_smoke.ndjson
+          rm -f build/daemon_smoke.ndjson
+      - name: Smoke Test - CLI Daemon (Windows Named Pipe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pipeName = "freerouting-smoke-$PID"
+          $proc = Start-Process -FilePath ".\build\native\nativeCompile\freerouting-cli.exe" -ArgumentList "--cli.daemon=pipe","--cli.daemon_pipe=$pipeName","--feature_flags.offline_mode=true" -PassThru -NoNewWindow
+          try {
+            $client = [System.IO.Pipes.NamedPipeClientStream]::new(".", $pipeName, [System.IO.Pipes.PipeDirection]::InOut)
+            $client.Connect(10000)
+            $reader = [System.IO.StreamReader]::new($client)
+            $writer = [System.IO.StreamWriter]::new($client)
+            $writer.AutoFlush = $true
+            $ready = $reader.ReadLine()
+            if ($ready -notmatch '"type":"ready"') { throw "Unexpected ready frame: $ready" }
+            $writer.WriteLine('{"type":"ping","id":"1"}')
+            $pong = $reader.ReadLine()
+            if ($pong -notmatch '"type":"pong"') { throw "Unexpected pong frame: $pong" }
+            $writer.WriteLine('{"type":"shutdown","id":"2"}')
+            $ack = $reader.ReadLine()
+            if ($ack -notmatch '"type":"ack"') { throw "Unexpected ack frame: $ack" }
+            $client.Dispose()
+            if (-not $proc.WaitForExit(5000)) { throw "Daemon did not exit cleanly" }
+            if ($proc.ExitCode -ne 0) { throw "Daemon exited with $($proc.ExitCode)" }
+          } finally {
+            if (-not $proc.HasExited) { $proc.Kill() }
+          }
       - name: Package Native Executable Archive
         shell: bash
         run: |

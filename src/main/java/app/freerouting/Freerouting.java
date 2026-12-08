@@ -546,6 +546,9 @@ public class Freerouting {
         isStdioMode = true;
       }
     }
+    if (LoggingBootstrap.isStdioProtocolRequested(args)) {
+      isStdioMode = true;
+    }
     if (isStdioMode) {
       System.setOut(System.err);
     }
@@ -715,6 +718,17 @@ public class Freerouting {
       } else {
         globalSettings.guiSettings.isRunning = true;
       }
+    }
+
+    // If CLI daemon mode is requested, run it and exit cleanly
+    if (globalSettings.cliSettings != null
+        && globalSettings.cliSettings.daemon
+            != app.freerouting.settings.CliApplicationSettings.DaemonMode.NONE) {
+      int daemonExitCode =
+          app.freerouting.cli.daemon.DaemonRunner.run(globalSettings, System.in, originalSystemOut);
+      shutdownApplication();
+      FRLogger.traceExit("MainApplication.main()");
+      System.exit(daemonExitCode);
     }
 
     // If the GUI is disabled, execute CLI routing / DRC or run in daemon mode
