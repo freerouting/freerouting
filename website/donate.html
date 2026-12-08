@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
     <title>Support Freerouting - Donate &amp; Sponsorship | Open-Source PCB Auto-Router</title>
-    <meta content="Support the ongoing development of Freerouting with one-time donations or recurring sponsorships via Stripe, GitHub Sponsors, Alipay, and WeChat Pay."
+    <meta content="Support the ongoing development of Freerouting with recurring sponsorships or one-time donations via Stripe, GitHub Sponsors, Alipay, and regional payment methods."
           name="description">
-    <meta content="Freerouting, donate, sponsor, PCB design, open source, Stripe, GitHub Sponsors, Alipay, WeChat Pay, hardware engineering, TWINT" name="keywords">
+    <meta content="Freerouting, donate, sponsor, PCB design, open source, Stripe, GitHub Sponsors, Alipay, hardware engineering, TWINT" name="keywords">
     <meta content="Andras Fuchs" name="author">
     <link rel="canonical" href="https://www.freerouting.app/donate.html">
 
@@ -56,6 +56,10 @@
 
     <!-- Cookie Consent & Google Consent Mode v2 -->
     <script src="cookie-consent.js"></script>
+    <!-- Multi-Language Support for Donate Page (must run before telemetry so selected_language is accurate) -->
+    <script defer src="donate-i18n.js"></script>
+    <!-- Cookieless First-Party Website Telemetry -->
+    <script defer src="website-telemetry.js"></script>
 
     <!-- Global site tag (gtag.js) - Google Analytics -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-4JCLE6RZE0"></script>
@@ -100,211 +104,239 @@
 
 <main style="max-width: 920px;">
     <!-- Page Header -->
-    <div class="section-header" style="margin-top: 1em; margin-bottom: 2em;">
-        <span class="section-tag" style="color: #ff7597;"><i class="fas fa-heart"></i> Sustainable Open Source</span>
-        <h1 class="section-title">Support Freerouting Development</h1>
-        <p class="section-subtitle">
+    <div class="section-header" style="margin-top: 0.8em; margin-bottom: 1.4em;">
+        <span class="section-tag" style="color: #ff7597;"><i class="fas fa-heart"></i> <span data-i18n="tag">Sustainable Open Source</span></span>
+        <h1 class="section-title" data-i18n="title">Support Freerouting Development</h1>
+        <p class="section-subtitle" data-i18n="subtitle">
             Help keep Freerouting free, independent, and continuously improving for PCB designers worldwide.
         </p>
+        <div class="donate-lang-bar">
+            <label for="donate-lang-select"><i class="fas fa-globe"></i> <span data-i18n="lang_label">Language:</span></label>
+            <select class="donate-lang-select" id="donate-lang-select">
+                <option value="en">English</option>
+                <option value="zh">简体中文</option>
+                <option value="de">Deutsch</option>
+                <option value="es">Español</option>
+                <option value="ja">日本語</option>
+                <option value="fr">Français</option>
+                <option value="pt">Português</option>
+            </select>
+        </div>
     </div>
 
-    <section class="donate-story">
-        <h2>Hey there!</h2>
-        <p>
-            If you've ever used Freerouting, you know how satisfying it is to watch the routing engine magically solve the complex puzzle of connecting your PCB traces, saving you hours of tedious manual routing.
-        </p>
-        <p>
-            Today, Freerouting has grown into the world's most popular open-source PCB auto-router, powering the designs of <strong>tens of thousands of professionals and hobbyists</strong>, running over 105,000 routing sessions every single month.
-        </p>
-        <p>
-            To be completely honest, I could be spending my hours consulting for big companies for a much higher paycheck. Instead, I’ve chosen to dedicate my time and skills to this project because I believe in empowering the global electronics community with free, high-quality tools.
-        </p>
-        <p>
-            But keeping a project of this scale running smoothly isn't just about writing code. It takes a huge amount of time, effort, and active API hosting costs to continuously roll out new features, squash bugs, and boost routing performance.
-        </p>
-        <p>
-            On top of that, a significant portion of your donations directly funds AI API credits from various vendors &mdash; which I use to accelerate development, improve the code, and solve tricky bugs. I am constantly benchmarking and searching for the absolute best value-for-money options to ensure every single dollar you donate is stretched to deliver the maximum possible value back to you and the Freerouting software.
-        </p>
-        <p>
-            If Freerouting has saved you time, spared you a routing headache, or helped bring your hardware projects to life, please consider setting up a sponsor subscription or a one-time donation. Even the price of a cup of coffee makes a world of difference!
-        </p>
-        <p style="margin-top: 1.5em;">
-            <em>Thank you so much for being a part of this journey and keeping the open-source hardware dream alive!</em><br>
-            <strong style="color: var(--gold-light);">&mdash; Andras Fuchs</strong> <span style="color: var(--text-muted);">(Lead Developer &amp; Maintainer)</span>
-        </p>
-    </section>
-
-    <div class="tab-controls">
-        <button class="tab-btn active" id="tab-onetime" onclick="switchTab('onetime')">
-            <i class="fas fa-gift"></i> One-Time Support
+    <!-- FREQUENCY TABS (Monthly Default) -->
+    <div class="tab-controls" role="tablist" aria-label="Donation frequency">
+        <button class="tab-btn active" id="tab-monthly" role="tab" aria-selected="true" aria-controls="section-monthly" onclick="switchTab('monthly', true)">
+            <i class="fas fa-sync-alt"></i> <span data-i18n="tab_monthly">Monthly Sponsorship</span>
         </button>
-        <button class="tab-btn" id="tab-monthly" onclick="switchTab('monthly')">
-            <i class="fas fa-sync-alt"></i> Monthly Sponsorship
+        <button class="tab-btn" id="tab-onetime" role="tab" aria-selected="false" aria-controls="section-onetime" onclick="switchTab('onetime', true)">
+            <i class="fas fa-gift"></i> <span data-i18n="tab_onetime">One-Time Support</span>
         </button>
     </div>
 
-    <!-- ONE-TIME DONATION TIERS -->
-    <div id="section-onetime" class="tier-grid">
+    <!-- RECURRING MEMBERSHIP TIERS (Default Visible) -->
+    <div id="section-monthly" class="tier-grid" role="tabpanel" aria-labelledby="tab-monthly">
         <div class="tier-card">
-            <div class="tier-icon">☕</div>
-            <div class="tier-title">Coffee Backer</div>
+            <div class="tier-icon"><i class="fas fa-seedling" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_supporter_title">Supporter</div>
+            <p class="tier-desc" data-i18n="tier_supporter_desc">Covers cloud API hosting and keeps automated builds and test pipelines running.</p>
             <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/4gM4gz6aieNN5dI12mbsc02" target="_blank" rel="noopener noreferrer" id="donate_stripe_10">
-                    Donate $10
-                </a>
-            </div>
-        </div>
-
-        <div class="tier-card featured">
-            <span class="tier-badge">Most Popular</span>
-            <div class="tier-icon">🔌</div>
-            <div class="tier-title">Board Enthusiast</div>
-            <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/bJe14n2Y68pp5dI12mbsc03" target="_blank" rel="noopener noreferrer" id="donate_stripe_25">
-                    Donate $25
-                </a>
-            </div>
-        </div>
-
-        <div class="tier-card">
-            <div class="tier-icon">⚡</div>
-            <div class="tier-title">Power Router</div>
-            <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/cNiaEX0PY8ppgWq9ySbsc04" target="_blank" rel="noopener noreferrer" id="donate_stripe_50">
-                    Donate $50
-                </a>
-            </div>
-        </div>
-
-        <div class="tier-card">
-            <div class="tier-icon">🚀</div>
-            <div class="tier-title">Open Source Champion</div>
-            <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/fZueVdfKSaxxgWq8uObsc05" target="_blank" rel="noopener noreferrer" id="donate_stripe_100">
-                    Donate $100
-                </a>
-            </div>
-        </div>
-
-        <div class="tier-card">
-            <div class="tier-icon">💎</div>
-            <div class="tier-title">Benefactor</div>
-            <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/00waEXeGOeNN9tYdP8bsc06" target="_blank" rel="noopener noreferrer" id="donate_stripe_250">
-                    Donate $250
-                </a>
-            </div>
-        </div>
-
-        <div class="tier-card">
-            <div class="tier-icon">✍️</div>
-            <div class="tier-title">Custom Amount</div>
-            <div class="tier-action">
-                <a class="btn btn-secondary" href="https://github.com/sponsors/andrasfuchs?frequency=one-time" target="_blank" rel="noopener noreferrer" id="donate_github_custom">
-                    <i class="fab fa-github"></i> Donate
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <!-- RECURRING MEMBERSHIP TIERS -->
-    <div id="section-monthly" class="tier-grid" style="display: none;">
-        <div class="tier-card">
-            <div class="tier-icon">🌱</div>
-            <div class="tier-title">Supporter</div>
-            <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/6oUeVddCKgVVeOi8uObsc07" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_5">
+                <a class="btn btn-primary" href="https://donate.stripe.com/6oUeVddCKgVVeOi8uObsc07" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_5" data-tier-id="sponsor_stripe_5" data-frequency="monthly" data-amount-usd="5" data-channel="stripe" data-i18n="tier_supporter_cta">
                     Sponsor $5/mo
                 </a>
             </div>
         </div>
 
         <div class="tier-card featured">
-            <span class="tier-badge">Recommended</span>
-            <div class="tier-icon">🛠️</div>
-            <div class="tier-title">Hardware Pro</div>
+            <span class="tier-badge" data-i18n="badge_recommended">Recommended</span>
+            <div class="tier-icon"><i class="fas fa-microchip" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_hwpro_title">Hardware Pro</div>
+            <p class="tier-desc" data-i18n="tier_hwpro_desc">Funds AI-assisted bug fixes, DRC accuracy checks, and weekly routing-engine improvements.</p>
             <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/fZufZh42agVV9tYbH0bsc08" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_15">
+                <a class="btn btn-primary" href="https://donate.stripe.com/fZufZh42agVV9tYbH0bsc08" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_15" data-tier-id="sponsor_stripe_15" data-frequency="monthly" data-amount-usd="15" data-channel="stripe" data-i18n="tier_hwpro_cta">
                     Sponsor $15/mo
                 </a>
             </div>
         </div>
 
         <div class="tier-card">
-            <div class="tier-icon">🛡️</div>
-            <div class="tier-title">Project Patron</div>
+            <div class="tier-icon"><i class="fas fa-shield-halved" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_patron_title">Project Patron</div>
+            <p class="tier-desc" data-i18n="tier_patron_desc">Funds new routing features, complex PR reviews, and 1,100-board regression benchmarking.</p>
             <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/dRm9AT9muaxxay27qKbsc09" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_50">
+                <a class="btn btn-primary" href="https://donate.stripe.com/dRm9AT9muaxxay27qKbsc09" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_50" data-tier-id="sponsor_stripe_50" data-frequency="monthly" data-amount-usd="50" data-channel="stripe" data-i18n="tier_patron_cta">
                     Sponsor $50/mo
                 </a>
             </div>
         </div>
 
         <div class="tier-card">
-            <div class="tier-icon">🥈</div>
-            <div class="tier-title">Silver Sponsor</div>
+            <div class="tier-icon"><i class="fas fa-award" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_silver_title">Silver Sponsor</div>
+            <p class="tier-desc" data-i18n="tier_silver_desc">Priority issue and pull request triage, direct maintainer contact, and official EU VAT invoicing.</p>
             <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/9B600j56e5dd9tY4eybsc0b" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_200">
+                <a class="btn btn-primary" href="https://donate.stripe.com/9B600j56e5dd9tY4eybsc0b" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_200" data-tier-id="sponsor_stripe_200" data-frequency="monthly" data-amount-usd="200" data-channel="stripe" data-i18n="tier_silver_cta">
                     Sponsor $200/mo
                 </a>
             </div>
         </div>
 
         <div class="tier-card">
-            <div class="tier-icon">🥇</div>
-            <div class="tier-title">Gold Sponsor</div>
+            <div class="tier-icon"><i class="fas fa-trophy" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_gold_title">Gold Sponsor</div>
+            <p class="tier-desc" data-i18n="tier_gold_desc">Dedicated priority issue and pull request support, direct maintainer contact, and official EU VAT invoicing.</p>
             <div class="tier-action">
-                <a class="btn btn-primary" href="https://donate.stripe.com/5kQ5kDgOW499dKecL4bsc0a" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_500">
+                <a class="btn btn-primary" href="https://donate.stripe.com/5kQ5kDgOW499dKecL4bsc0a" target="_blank" rel="noopener noreferrer" id="sponsor_stripe_500" data-tier-id="sponsor_stripe_500" data-frequency="monthly" data-amount-usd="500" data-channel="stripe" data-i18n="tier_gold_cta">
                     Sponsor $500/mo
                 </a>
             </div>
         </div>
 
         <div class="tier-card">
-            <div class="tier-icon">✍️</div>
-            <div class="tier-title">Custom Amount</div>
+            <div class="tier-icon"><i class="fas fa-sliders" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_custom_monthly_title">Custom Amount</div>
+            <p class="tier-desc" data-i18n="tier_custom_monthly_desc">Choose your own recurring monthly sponsorship amount via GitHub Sponsors (zero processing fees).</p>
             <div class="tier-action">
-                <a class="btn btn-secondary" href="https://github.com/sponsors/andrasfuchs?frequency=recurring" target="_blank" rel="noopener noreferrer" id="sponsor_github_custom">
-                    <i class="fab fa-github"></i> Sponsor
+                <a class="btn btn-secondary" href="https://github.com/sponsors/andrasfuchs?frequency=recurring" target="_blank" rel="noopener noreferrer" id="sponsor_github_custom" data-tier-id="sponsor_github_custom" data-frequency="monthly" data-amount-usd="custom" data-channel="github">
+                    <i class="fab fa-github"></i> <span data-i18n="tier_custom_monthly_cta">Sponsor</span>
                 </a>
             </div>
         </div>
     </div>
 
+    <p class="tab-hint" id="regional-wallet-hint">
+        <span data-i18n="regional_hint_prefix">Paying via Alipay, TWINT, iDEAL, or BLIK?</span>
+        <button type="button" onclick="switchTab('onetime', true)" data-i18n="regional_hint_action">Switch to One-Time Support</button>
+    </p>
+
+    <!-- ONE-TIME DONATION TIERS -->
+    <div id="section-onetime" class="tier-grid" role="tabpanel" aria-labelledby="tab-onetime" style="display: none;">
+        <div class="tier-card">
+            <div class="tier-icon"><i class="fas fa-mug-hot" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_coffee_title">Coffee Backer</div>
+            <p class="tier-desc" data-i18n="tier_coffee_desc">Covers a day of cloud API hosting and automated CI checks.</p>
+            <div class="tier-action">
+                <a class="btn btn-primary" href="https://donate.stripe.com/4gM4gz6aieNN5dI12mbsc02" target="_blank" rel="noopener noreferrer" id="donate_stripe_10" data-tier-id="donate_stripe_10" data-frequency="onetime" data-amount-usd="10" data-channel="stripe" data-i18n="tier_coffee_cta">
+                    Donate $10
+                </a>
+            </div>
+        </div>
+
+        <div class="tier-card featured">
+            <span class="tier-badge" data-i18n="badge_popular">Most Popular</span>
+            <div class="tier-icon"><i class="fas fa-plug" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_enthusiast_title">Board Enthusiast</div>
+            <p class="tier-desc" data-i18n="tier_enthusiast_desc">Funds an AI-assisted bug investigation and fix.</p>
+            <div class="tier-action">
+                <a class="btn btn-primary" href="https://donate.stripe.com/bJe14n2Y68pp5dI12mbsc03" target="_blank" rel="noopener noreferrer" id="donate_stripe_25" data-tier-id="donate_stripe_25" data-frequency="onetime" data-amount-usd="25" data-channel="stripe" data-i18n="tier_enthusiast_cta">
+                    Donate $25
+                </a>
+            </div>
+        </div>
+
+        <div class="tier-card">
+            <div class="tier-icon"><i class="fas fa-bolt" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_power_title">Power Router</div>
+            <p class="tier-desc" data-i18n="tier_power_desc">Funds a routing-engine optimization pass and full benchmark run.</p>
+            <div class="tier-action">
+                <a class="btn btn-primary" href="https://donate.stripe.com/cNiaEX0PY8ppgWq9ySbsc04" target="_blank" rel="noopener noreferrer" id="donate_stripe_50" data-tier-id="donate_stripe_50" data-frequency="onetime" data-amount-usd="50" data-channel="stripe" data-i18n="tier_power_cta">
+                    Donate $50
+                </a>
+            </div>
+        </div>
+
+        <div class="tier-card">
+            <div class="tier-icon"><i class="fas fa-rocket" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_champion_title">Open Source Champion</div>
+            <p class="tier-desc" data-i18n="tier_champion_desc">Funds a focused feature sprint or complex DRC refactor.</p>
+            <div class="tier-action">
+                <a class="btn btn-primary" href="https://donate.stripe.com/fZueVdfKSaxxgWq8uObsc05" target="_blank" rel="noopener noreferrer" id="donate_stripe_100" data-tier-id="donate_stripe_100" data-frequency="onetime" data-amount-usd="100" data-channel="stripe" data-i18n="tier_champion_cta">
+                    Donate $100
+                </a>
+            </div>
+        </div>
+
+        <div class="tier-card">
+            <div class="tier-icon"><i class="fas fa-gem" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_benefactor_title">Benefactor</div>
+            <p class="tier-desc" data-i18n="tier_benefactor_desc">Covers a full week of development tooling, compute, and maintenance.</p>
+            <div class="tier-action">
+                <a class="btn btn-primary" href="https://donate.stripe.com/00waEXeGOeNN9tYdP8bsc06" target="_blank" rel="noopener noreferrer" id="donate_stripe_250" data-tier-id="donate_stripe_250" data-frequency="onetime" data-amount-usd="250" data-channel="stripe" data-i18n="tier_benefactor_cta">
+                    Donate $250
+                </a>
+            </div>
+        </div>
+
+        <div class="tier-card">
+            <div class="tier-icon"><i class="fas fa-sliders" aria-hidden="true"></i></div>
+            <div class="tier-title" data-i18n="tier_custom_onetime_title">Custom Amount</div>
+            <p class="tier-desc" data-i18n="tier_custom_onetime_desc">Choose any one-time amount via Stripe (cards, Apple Pay, Google Pay, Alipay, or regional methods).</p>
+            <div class="tier-action">
+                <a class="btn btn-primary" href="https://donate.stripe.com/9B6dR96aiaxx9tY8uObsc0c" target="_blank" rel="noopener noreferrer" id="donate_stripe_custom" data-tier-id="donate_stripe_custom" data-frequency="onetime" data-amount-usd="custom" data-channel="stripe" data-i18n="tier_custom_onetime_cta">
+                    Donate
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- PERSONAL STORY (Below Tiers) -->
+    <section class="donate-story">
+        <h2 data-i18n="story_heading">Why your support matters</h2>
+        <p data-i18n="story_p1">
+            If you have ever used Freerouting, you know how satisfying it is to watch the routing engine solve the puzzle of connecting your PCB traces, saving hours of tedious manual routing.
+        </p>
+        <p data-i18n="story_p2">
+            Today, Freerouting powers tens of thousands of hardware engineers, makers, and students worldwide, running well over 100,000 automated routing sessions every single month.
+        </p>
+        <p data-i18n="story_p3">
+            Keeping a project of this scale reliable takes dedicated maintenance hours, active API server hosting, and continuous validation across more than 1,100 PCB benchmarks.
+        </p>
+        <p data-i18n="story_p4">
+            Most of the project's direct cash expenses go to AI coding models from multiple providers, which let a solo maintainer squash tricky geometric bugs, review pull requests, and ship improvements much faster. I continually benchmark models to stretch every dollar for maximum value back into Freerouting.
+        </p>
+        <p data-i18n="story_p5">
+            If Freerouting has saved you time or helped bring your hardware projects to life, please consider a recurring monthly sponsorship or a one-time donation. Even a small monthly pledge makes a lasting difference.
+        </p>
+        <p style="margin-top: 1.5em;">
+            <em data-i18n="story_signoff">Thank you for being part of this journey and keeping open-source hardware tooling independent!</em><br>
+            <strong style="color: var(--gold-light);">&mdash; Andras Fuchs</strong> <span style="color: var(--text-muted);" data-i18n="story_role">(Lead Developer &amp; Maintainer)</span>
+        </p>
+    </section>
+
     <!-- CHANNELS & PAYMENT METHODS -->
     <section class="channels-section">
-        <h2 style="color: #ffffff; margin-top: 0; margin-bottom: 0.8em; font-size: 1.45em;">Supported Payment Methods &amp; Global Channels</h2>
+        <h2 style="color: #ffffff; margin-top: 0; margin-bottom: 0.8em; font-size: 1.45em;" data-i18n="channels_heading">Supported Payment Methods &amp; Global Channels</h2>
 
         <div class="channel-item">
             <div class="channel-icon"><i class="fas fa-credit-card"></i></div>
             <div class="channel-info">
-                <h3>Credit &amp; Debit Cards (Global)</h3>
-                <p>Supports Visa, Mastercard, American Express, Discover, Diners Club, JCB, and UnionPay worldwide.</p>
+                <h3 data-i18n="ch_cards_title">Credit &amp; Debit Cards (Global)</h3>
+                <p data-i18n="ch_cards_desc">Supports Visa, Mastercard, American Express, Discover, Diners Club, JCB, and UnionPay worldwide.</p>
             </div>
         </div>
 
         <div class="channel-item">
             <div class="channel-icon"><i class="fab fa-apple"></i> <i class="fab fa-google-pay"></i></div>
             <div class="channel-info">
-                <h3>Digital Wallets (1-Click Checkout)</h3>
-                <p>Fast and secure checkout with Apple Pay, Google Pay, and Link by Stripe on any supported device.</p>
+                <h3 data-i18n="ch_wallets_title">Digital Wallets (1-Click Checkout)</h3>
+                <p data-i18n="ch_wallets_desc">Fast and secure checkout with Apple Pay, Google Pay, and Link by Stripe on any supported device.</p>
             </div>
         </div>
 
         <div class="channel-item">
             <div class="channel-icon"><i class="fab fa-alipay" style="color: var(--accent-blue);"></i></div>
             <div class="channel-info">
-                <h3>Alipay (支付宝 - China)</h3>
-                <p>Donors in China can donate directly via Alipay on all Stripe checkout tiers.</p>
+                <h3 data-i18n="ch_alipay_title">Alipay (China)</h3>
+                <p data-i18n="ch_alipay_desc">Donors in China can donate directly via Alipay on all one-time Stripe checkout tiers.</p>
             </div>
         </div>
 
         <div class="channel-item">
             <div class="channel-icon"><i class="fas fa-university"></i></div>
             <div class="channel-info">
-                <h3>European &amp; Regional Payment Methods</h3>
-                <p>
-                    <strong>TWINT (Switzerland)</strong>, Revolut Pay, SEPA Direct Debit, iDEAL &amp; Wero (Netherlands / EU), BLIK (Poland),
+                <h3 data-i18n="ch_regional_title">European &amp; Regional Payment Methods</h3>
+                <p data-i18n="ch_regional_desc">
+                    TWINT (Switzerland), Revolut Pay, SEPA Direct Debit, iDEAL &amp; Wero (Netherlands / EU), BLIK (Poland),
                     Bancontact (Belgium), EPS (Austria), MobilePay (Denmark &amp; Finland), Klarna, PAYCO &amp; Samsung Pay (South Korea).
                 </p>
             </div>
@@ -313,13 +345,13 @@
         <div class="channel-item">
             <div class="channel-icon"><i class="fab fa-github"></i></div>
             <div class="channel-info">
-                <h3>GitHub Sponsors</h3>
-                <p>Zero processing fees. Direct monthly or one-time sponsorships linked to your GitHub profile.</p>
+                <h3 data-i18n="ch_github_title">GitHub Sponsors</h3>
+                <p data-i18n="ch_github_desc">Zero processing fees. Direct monthly or one-time sponsorships linked to your GitHub profile.</p>
             </div>
         </div>
 
         <div class="b2b-box">
-            <h3>🏢 Corporate &amp; B2B Invoicing (Foxy Laboratories OÜ)</h3>
+            <h3><i class="fas fa-building" aria-hidden="true"></i> <span data-i18n="b2b_title">Corporate &amp; B2B Invoicing (Foxy Laboratories OÜ)</span></h3>
             <p>
                 Need official EU VAT reverse-charge invoicing or direct SEPA / SWIFT EUR bank transfer for business expense accounting?<br>
                 Official sponsorships can be billed directly through our registered entity, <strong>Foxy Laboratories OÜ</strong> (Registry Code: 16848399, VAT: EE102671515).<br>
@@ -395,14 +427,67 @@
         }
     });
 
-    function switchTab(tabName) {
-        document.getElementById('section-onetime').style.display = tabName === 'onetime' ? 'grid' : 'none';
-        document.getElementById('section-monthly').style.display = tabName === 'monthly' ? 'grid' : 'none';
-        document.getElementById('tab-onetime').classList.toggle('active', tabName === 'onetime');
-        document.getElementById('tab-monthly').classList.toggle('active', tabName === 'monthly');
+    function switchTab(tabName, userInitiated) {
+        const isMonthly = tabName !== 'onetime';
+        document.getElementById('section-monthly').style.display = isMonthly ? 'grid' : 'none';
+        document.getElementById('section-onetime').style.display = isMonthly ? 'none' : 'grid';
+        document.getElementById('tab-monthly').classList.toggle('active', isMonthly);
+        document.getElementById('tab-onetime').classList.toggle('active', !isMonthly);
+        document.getElementById('tab-monthly').setAttribute('aria-selected', isMonthly ? 'true' : 'false');
+        document.getElementById('tab-onetime').setAttribute('aria-selected', isMonthly ? 'false' : 'true');
+
+        const hint = document.getElementById('regional-wallet-hint');
+        if (hint) {
+            hint.style.display = isMonthly ? 'block' : 'none';
+        }
+
+        if (userInitiated && window.FRWebTelemetry && typeof window.FRWebTelemetry.track === 'function') {
+            window.FRWebTelemetry.track('tab_switched', {
+                tab_name: isMonthly ? 'monthly' : 'onetime'
+            });
+        }
+    }
+
+    const ALLOWED_UTM_SOURCES = new Set(['app', 'cli', 'github', 'website', 'api']);
+    const ALLOWED_UTM_MEDIUMS = new Set([
+        'routing_summary', 'user_settings', 'help_menu', 'banner',
+        'readme_notice', 'readme_footer', 'nav', 'hero', 'callout',
+        'footer', 'welcome_email', 'direct'
+    ]);
+
+    function buildClientReferenceId() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const rawSource = (params.get('utm_source') || '').trim().toLowerCase();
+            const rawMedium = (params.get('utm_medium') || '').trim().toLowerCase();
+            const source = ALLOWED_UTM_SOURCES.has(rawSource) ? rawSource : 'web';
+            const medium = ALLOWED_UTM_MEDIUMS.has(rawMedium) ? rawMedium : 'direct';
+            return source + '__' + medium;
+        } catch (e) {
+            return 'web__direct';
+        }
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        // Respect ?tab=onetime or ?tab=monthly while defaulting to monthly
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const requestedTab = params.get('tab');
+            if (requestedTab === 'onetime' || requestedTab === 'monthly') {
+                switchTab(requestedTab, false);
+            }
+        } catch (e) {}
+
+        // Propagate UTM source/medium into Stripe Payment Links via client_reference_id
+        const clientRef = buildClientReferenceId();
+        document.querySelectorAll('a[href^="https://donate.stripe.com/"]').forEach(function(link) {
+            try {
+                const url = new URL(link.href);
+                url.searchParams.set('client_reference_id', clientRef);
+                link.href = url.toString();
+            } catch (e) {}
+        });
+
         document.querySelectorAll('.tier-card').forEach(function(card) {
             card.addEventListener('click', function(e) {
                 const link = card.querySelector('a.btn');
@@ -418,6 +503,16 @@
                     gtag('event', 'click_' + (element.id || 'button'), {
                         'event_category': 'donation',
                         'event_label': element.href || element.textContent.trim()
+                    });
+                }
+
+                const tierId = element.getAttribute('data-tier-id');
+                if (tierId && window.FRWebTelemetry && typeof window.FRWebTelemetry.track === 'function') {
+                    window.FRWebTelemetry.track('tier_clicked', {
+                        tier_id: tierId,
+                        frequency: element.getAttribute('data-frequency') || '',
+                        amount_usd: element.getAttribute('data-amount-usd') || '',
+                        payment_channel: element.getAttribute('data-channel') || ''
                     });
                 }
             });

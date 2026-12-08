@@ -6,6 +6,7 @@ import static app.freerouting.util.gson.GsonProvider.GSON;
 import app.freerouting.analytics.BigQueryClient;
 import app.freerouting.analytics.dto.Payload;
 import app.freerouting.constants.Constants;
+import com.google.gson.JsonParseException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -19,6 +20,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.util.regex.Pattern;
 
 /**
  * JAX-RS controller that receives analytics event payloads from Freerouting client libraries and
@@ -41,6 +43,8 @@ import jakarta.ws.rs.core.Response;
 @Path("/v1/analytics")
 @Tag(name = "Analytics", description = "Endpoints for tracking user actions and analytics data")
 public class AnalyticsControllerV1 {
+
+  private static final Pattern VALID_EVENT_NAME = Pattern.compile("^[A-Za-z0-9 _-]{1,64}$");
 
   /**
    * Tracks an analytics event.
@@ -102,8 +106,21 @@ public class AnalyticsControllerV1 {
   @Path("/track")
   @Consumes(MediaType.APPLICATION_JSON)
   public Response trackAction(String requestBody) {
-    Payload trackPayload = GSON.fromJson(requestBody, Payload.class);
-    if (trackPayload == null) {
+    Payload trackPayload;
+    try {
+      trackPayload = GSON.fromJson(requestBody, Payload.class);
+    } catch (JsonParseException e) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The input data is invalid.\"}")
+          .build();
+    }
+    if (trackPayload == null || trackPayload.event == null) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The input data is invalid.\"}")
+          .build();
+    }
+    String normalizedEvent = trackPayload.event.trim();
+    if (normalizedEvent.isEmpty() || !VALID_EVENT_NAME.matcher(normalizedEvent).matches()) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity("{\"error\":\"The input data is invalid.\"}")
           .build();
@@ -128,7 +145,7 @@ public class AnalyticsControllerV1 {
           .track(
               trackPayload.userId,
               trackPayload.anonymousId,
-              trackPayload.event,
+              normalizedEvent,
               trackPayload.properties);
     } catch (Exception e) {
       return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
@@ -218,7 +235,14 @@ public class AnalyticsControllerV1 {
   @Path("/identify")
   @Consumes(MediaType.APPLICATION_JSON)
   public Response identity(String requestBody) {
-    Payload identifyPayload = GSON.fromJson(requestBody, Payload.class);
+    Payload identifyPayload;
+    try {
+      identifyPayload = GSON.fromJson(requestBody, Payload.class);
+    } catch (JsonParseException e) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The input data is invalid.\"}")
+          .build();
+    }
     if (identifyPayload == null) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity("{\"error\":\"The input data is invalid.\"}")

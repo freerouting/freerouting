@@ -109,4 +109,15 @@ class WindowRoutingSummaryA11yTest {
           GuiA11yHarness.requireNoLeakedGuiResources();
         });
   }
+
+  @Test
+  void buildDonateUriIncludesAttributionAndLanguage() {
+    assertEquals(
+        "https://www.freerouting.app/donate.html?utm_source=app&utm_medium=routing_summary&lang=zh",
+        WindowRoutingSummary.buildDonateUri("routing_summary", Locale.SIMPLIFIED_CHINESE)
+            .toString());
+    assertEquals(
+        "https://www.freerouting.app/donate.html?utm_source=app&utm_medium=help_menu&lang=en",
+        WindowRoutingSummary.buildDonateUri("help_menu", null).toString());
+  }
 }

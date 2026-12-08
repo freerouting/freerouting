@@ -19,6 +19,8 @@
 
     <!-- Cookie Consent & Google Consent Mode v2 -->
     <script src="cookie-consent.js"></script>
+    <!-- Cookieless First-Party Website Telemetry -->
+    <script defer src="website-telemetry.js"></script>
 
     <!-- Global site tag (gtag.js) - Google Analytics -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-4JCLE6RZE0"></script>
@@ -69,7 +71,7 @@
     </nav>
 
     <h1>Privacy Policy &amp; Cookie Notice</h1>
-    <p><em>Last updated: December 7, 2026</em></p>
+    <p><em>Last updated: December 8, 2026</em></p>
 
     <div class="legal-highlight-box">
         <p>
@@ -152,12 +154,13 @@
     </p>
     <p><strong>Legal basis:</strong> Art. 6(1)(b) GDPR (Pre-contractual communication) or Art. 6(1)(f) GDPR (Legitimate interest in responding to user inquiries).</p>
 
-    <h3>E. Application, CLI &amp; API Telemetry</h3>
+    <h3>E. Website, Application, CLI &amp; API Telemetry</h3>
     <p>
-        When you run the Freerouting desktop application or CLI, telemetry is sent to <code>https://api.freerouting.app/v1/telemetry</code> (or <code>/v1/analytics</code>) and stored in <strong>Google BigQuery</strong>:
+        Stateless telemetry events from our website, desktop application, and CLI are sent to <code>https://api.freerouting.app/v1/telemetry</code> (or <code>/v1/analytics</code>) and stored in <strong>Google BigQuery</strong>:
     </p>
     <ul>
-        <li><strong>Basic Telemetry (Anonymous, Default: On):</strong> Collects stateless technical and aggregate routing metrics (application version, OS, Java version, execution mode, CAD host name, layer/component/net counts, pass counts, runtime, completion status, and exception class names). It does <strong>not</strong> include a persistent profile ID, email address, command-line arguments, local file paths, or project filenames. You can disable it anytime via <code>--usage_and_diagnostic_data.basic_telemetry=false</code>.</li>
+        <li><strong>Website Basic Telemetry (Anonymous, Cookieless):</strong> Records aggregate page views and button clicks (page path, referrer hostname, UTM campaign tags, browser language, viewport category, and clicked support tier) without setting cookies, storing persistent identifiers, or recording personal data. Automatically disabled if your browser sends Do Not Track (DNT) or Global Privacy Control (GPC). <strong>Legal basis:</strong> Art. 6(1)(f) GDPR (Legitimate interest in understanding aggregate site usage and improving documentation and support flows).</li>
+        <li><strong>Application &amp; CLI Basic Telemetry (Anonymous, Default: On):</strong> Collects stateless technical and aggregate routing metrics (application version, OS, Java version, execution mode, CAD host name, layer/component/net counts, pass counts, runtime, completion status, and exception class names). It does <strong>not</strong> include a persistent profile ID, email address, command-line arguments, local file paths, or project filenames. You can disable it anytime via <code>--usage_and_diagnostic_data.basic_telemetry=false</code>.</li>
         <li><strong>Extended Telemetry (Pseudonymous, Default: Off / Opt-In):</strong> Only when you explicitly opt in (via User Settings or <code>--usage_and_diagnostic_data.extended_telemetry=true</code>), events include your persistent profile ID (UUID) and optional email address (if provided) to support multi-session diagnostics and contact preferences. <strong>Legal basis:</strong> Art. 6(1)(a) GDPR (Explicit user consent, revocable at any time).</li>
         <li><strong>Offline Mode:</strong> Passing <code>--feature_flags.offline_mode=true</code> (or setting <code>feature_flags.offline_mode: true</code> in <code>freerouting.json</code>) disables all telemetry and version checks, ensuring zero outbound network connections.</li>
     </ul>
@@ -203,7 +206,7 @@
         <li><strong>Accounting &amp; Tax Records:</strong> Under the Estonian Accounting Act, accounting records and donation transaction receipts must be retained for <strong>7 years</strong>.</li>
         <li><strong>Server Logs:</strong> Technical log files are deleted or anonymized automatically within 30 to 90 days.</li>
         <li><strong>Analytics Data:</strong> Retained in Google Analytics according to the standard retention window (14 months) before automatic expiration.</li>
-        <li><strong>Application &amp; API Telemetry:</strong> Purged after <strong>365 days</strong> via our BigQuery retention cleanup process (<code>scripts/stats/cleanup_old_telemetry.py</code>).</li>
+        <li><strong>Website, Application &amp; API Telemetry:</strong> Purged after <strong>365 days</strong> via our BigQuery retention cleanup process (<code>scripts/stats/cleanup_old_telemetry.py</code>).</li>
     </ul>
 
     <h2>5. Third-Party Service Providers (Data Processors)</h2>

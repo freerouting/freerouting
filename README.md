@@ -29,11 +29,11 @@
 > Because of this, I need to set healthy boundaries and limit my time on the project to around 4 hours per week. Fortunately, Freerouting has matured to a point where it is already good enough for the vast majority of everyday PCB designs. With my limited hours, I will be focusing my energy where it counts most:
 >
 > - **Pull Requests over Issues:** Reviewing PRs will always take precedence over investigating open issues. Within the codebase, the core routing engine and DRC take priority over integrations and GUI adjustments.
-> - **Sponsors and Support:** [Silver and Gold sponsors](https://www.freerouting.app/donate.html) are welcome to contact me directly; I will gladly prioritize their issues and pull requests. Beyond that, I simply do not have the bandwidth for individual technical support or troubleshooting queries.
+> - **Sponsors and Support:** [Silver and Gold sponsors](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_notice) are welcome to contact me directly; I will gladly prioritize their issues and pull requests. Beyond that, I simply do not have the bandwidth for individual technical support or troubleshooting queries.
 > - **API Keys:** New API key requests will be reviewed and approved once a week after I manually check the applicants.
 > - **Releases:** Official releases will be spaced further apart, likely once every 2 to 3 months.
 >
-> On the bright side, the foundation is solid, and active community involvement can make a huge difference. If you would like to help keep open-source autorouting moving forward, the best ways to get involved are submitting pull requests, sharing reproducible bug reports with sample design files, or [backing the project financially](https://www.freerouting.app/donate.html). I am always excited to review good code and collaborate with fellow engineers.
+> On the bright side, the foundation is solid, and active community involvement can make a huge difference. If you would like to help keep open-source autorouting moving forward, the best ways to get involved are submitting pull requests, sharing reproducible bug reports with sample design files, or [backing the project financially](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_notice). I am always excited to review good code and collaborate with fellow engineers.
 >
 > Warm regards and happy routing,<br/>
 > Andras
@@ -181,10 +181,10 @@ I'd love to stay connected! You can reach out, follow updates, or join discussio
 - **Email**: [info@freerouting.app](mailto:info@freerouting.app)
 - **Discussions**: [GitHub Discussions](https://github.com/freerouting/freerouting/discussions)
 
-## 🙏 Support the Project
+## Support the Project
 
-**If you'd like to support the project financially, [please consider sponsoring the project](https://github.com/sponsors/andrasfuchs).**
+**If you'd like to support the project financially, [please consider sponsoring Freerouting](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_footer) (Stripe, Apple Pay, Google Pay, Alipay, EU regional methods, B2B invoicing, or [GitHub Sponsors](https://github.com/sponsors/andrasfuchs)).**
 
 **Every contribution, no matter how small, is greatly appreciated!**
 
-[![Sponsor](https://img.shields.io/badge/Sponsor%20the%20project-✨-darkgreen?style=for-the-badge&logo=github)](https://github.com/sponsors/andrasfuchs)
+[![Sponsor](https://img.shields.io/badge/Support%20Freerouting-Sponsor-darkgreen?style=for-the-badge)](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_footer)
