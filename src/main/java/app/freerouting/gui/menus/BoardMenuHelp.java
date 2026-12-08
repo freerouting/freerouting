@@ -2,10 +2,10 @@ package app.freerouting.gui.menus;
 
 import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
+import app.freerouting.gui.windows.board.WindowRoutingSummary;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.util.TextManager;
 import java.awt.Desktop;
-import java.net.URI;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 
@@ -36,7 +36,8 @@ public class BoardMenuHelp extends JMenu {
     helpSponsorMenuItem.addActionListener(
         _ -> {
           try {
-            Desktop.getDesktop().browse(new URI("https://www.freerouting.app/donate.html"));
+            Desktop.getDesktop()
+                .browse(WindowRoutingSummary.buildDonateUri("help_menu", boardFrame.getLocale()));
           } catch (Exception ex) {
             FRLogger.error("Failed to open sponsor link", ex);
           }
