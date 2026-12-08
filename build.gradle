@@ -180,31 +180,31 @@ dependencies {
     implementation 'org.glassfish.jaxb:jaxb-runtime:4.0.9'
 
     // Add Jetty dependencies
-    implementation 'org.eclipse.jetty.ee10:jetty-ee10-servlet:12.1.15'
-    implementation 'org.eclipse.jetty.ee10.websocket:jetty-ee10-websocket-jakarta-server:12.1.15'
-    implementation 'org.eclipse.jetty:jetty-server:12.1.15'
-    implementation 'org.eclipse.jetty:jetty-util:12.1.15'
-    implementation 'org.eclipse.jetty:jetty-security:12.1.15'
+    implementation 'org.eclipse.jetty.ee10:jetty-ee10-servlet:12.1.16'
+    implementation 'org.eclipse.jetty.ee10.websocket:jetty-ee10-websocket-jakarta-server:12.1.16'
+    implementation 'org.eclipse.jetty:jetty-server:12.1.16'
+    implementation 'org.eclipse.jetty:jetty-util:12.1.16'
+    implementation 'org.eclipse.jetty:jetty-security:12.1.16'
 
     // Add SLF4J API and binding dependencies for Jersey logging
     implementation 'org.slf4j:slf4j-api:2.0.20'
     implementation 'org.slf4j:slf4j-nop:2.0.20'
 
     // Add Google Cloud BigQuery dependencies for telemetry
-    implementation 'com.google.auth:google-auth-library-oauth2-http:1.58.0'
+    implementation 'com.google.auth:google-auth-library-oauth2-http:1.59.0'
     implementation 'com.google.api:gax:2.91.0'
-    implementation 'com.google.api-client:google-api-client-appengine:2.9.2'
-    implementation 'com.google.cloud:google-cloud-core:2.81.0'
-    implementation 'com.google.cloud:google-cloud-core-http:2.81.0'
-    implementation 'com.google.cloud:google-cloud-bigquery:2.77.0'
+    implementation 'com.google.api-client:google-api-client-appengine:2.9.3'
+    implementation 'com.google.cloud:google-cloud-core:2.82.0'
+    implementation 'com.google.cloud:google-cloud-core-http:2.82.0'
+    implementation 'com.google.cloud:google-cloud-bigquery:2.78.0'
 
     // Add Google Sheets API dependencies for API key validation
-    implementation 'com.google.api-client:google-api-client:2.9.2'
+    implementation 'com.google.api-client:google-api-client:2.9.3'
     implementation 'com.google.apis:google-api-services-sheets:v4-rev20260213-2.0.0'
 
     // Security constraints for transitive dependencies
     constraints {
-        implementation('io.netty:netty-common:4.2.20.Final') {
+        implementation('io.netty:netty-common:4.2.21.Final') {
             because 'CVE-2024-47535 and CVE-2025-25193: DoS vulnerability in Netty on Windows'
         }
     }
@@ -231,11 +231,11 @@ dependencies {
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
 
     // Mockito: mocking framework for unit tests
-    testImplementation 'org.mockito:mockito-core:5.24.0'
-    testImplementation 'org.mockito:mockito-junit-jupiter:5.24.0'
+    testImplementation 'org.mockito:mockito-core:5.25.0'
+    testImplementation 'org.mockito:mockito-junit-jupiter:5.25.0'
     // Separate non-transitive configuration so Mockito can be attached as a -javaagent
     // (required for Java 21+ inline-mock-maker, per Mockito docs section 0.3)
-    mockitoAgent('org.mockito:mockito-core:5.24.0') { transitive = false }
+    mockitoAgent('org.mockito:mockito-core:5.25.0') { transitive = false }
 }
 
 ext {
