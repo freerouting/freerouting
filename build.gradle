@@ -555,7 +555,7 @@ tasks.withType(Test).configureEach { Test task ->
 
     // Attach Mockito as a Java agent so that the inline-mock-maker can function
     // on Java 21+ without the JVM's self-attach restriction warning.
-    jvmArgs "-javaagent:${configurations.mockitoAgent.asPath}"
+    jvmArgs "-javaagent:${configurations.mockitoAgent.asPath}", '--enable-native-access=ALL-UNNAMED'
 
     // Default logging configuration for test runs:
     //   - No log file is written (file logging is disabled).
@@ -676,7 +676,8 @@ graalvmNative {
                 '--no-fallback',
                 '-H:+ReportExceptionStackTraces',
                 '-march=compatibility',
-                '--enable-url-protocols=https,http'
+                '--enable-url-protocols=https,http',
+                '--enable-native-access=ALL-UNNAMED'
             )
         }
     }

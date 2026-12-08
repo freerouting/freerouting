@@ -782,6 +782,51 @@ public class GlobalSettings implements Serializable {
         cliSettings.progressFormat = parsed;
         return true;
       }
+      if ("cli.daemon".equalsIgnoreCase(propertyName)) {
+        CliApplicationSettings.DaemonMode parsed =
+            CliApplicationSettings.DaemonMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'cli.daemon'. Supported values: none, stdio, pipe. Keeping '"
+                  + cliSettings.daemon.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        cliSettings.daemon = parsed;
+        return true;
+      }
+      if ("cli.daemon_pipe".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_pipe'.");
+          return false;
+        }
+        cliSettings.daemonPipe = newValue.trim();
+        return true;
+      }
+      if ("cli.daemon_max_frame_bytes".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+        try {
+          int parsedBytes = Integer.parseInt(newValue.trim());
+          if (parsedBytes <= 0) {
+            FRLogger.warn(
+                "Invalid value '"
+                    + newValue
+                    + "' for 'cli.daemon_max_frame_bytes': must be positive.");
+            return false;
+          }
+          cliSettings.daemonMaxFrameBytes = parsedBytes;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn(
+              "Invalid integer value '" + newValue + "' for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+      }
       if (propertyName.startsWith("router.")) {
         String relative = propertyName.substring("router.".length());
         String canonical = LegacyRouterSettingsBridge.canonicalCliPath(relative);

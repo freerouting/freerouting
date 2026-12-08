@@ -317,12 +317,19 @@ public final class FreeroutingHeadlessEngine {
               bestUnrouted.set(unrouted);
               lastCheckpointPass.set(currentPass);
               RoutingBoard snapshotBoard = event.getBoard() != null ? event.getBoard() : job.board;
-              byte[] checkpointSes = serializeSes(snapshotBoard, job.name);
-              if (checkpointSes.length > 0) {
+              byte[] checkpointSes =
+                  checkpointListener.wantsSes()
+                      ? serializeSes(snapshotBoard, job.name)
+                      : new byte[0];
+              byte[] checkpointKiCad =
+                  checkpointListener.wantsKiCadJson()
+                      ? serializeKiCadJson(snapshotBoard, job.name)
+                      : new byte[0];
+              if (checkpointSes.length > 0 || checkpointKiCad.length > 0) {
                 notifyCheckpoint(
                     checkpointListener,
                     new HeadlessRoutingCheckpoint(
-                        job.stage, currentPass, unrouted, stats, checkpointSes));
+                        job.stage, currentPass, unrouted, stats, checkpointSes, checkpointKiCad));
               }
             }
           });
@@ -452,6 +459,18 @@ public final class FreeroutingHeadlessEngine {
       return baos.toByteArray();
     } catch (Exception e) {
       FRLogger.warn("Failed to serialize SES checkpoint: " + e.getMessage());
+      return new byte[0];
+    }
+  }
+
+  private static byte[] serializeKiCadJson(RoutingBoard board, String designName) {
+    try {
+      String json =
+          app.freerouting.io.kicad.KiCadJsonWriter.write(
+              board, designName != null ? designName : "board.json");
+      return json != null ? json.getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
+    } catch (Exception e) {
+      FRLogger.warn("Failed to serialize KiCad JSON checkpoint: " + e.getMessage());
       return new byte[0];
     }
   }
