@@ -23,19 +23,22 @@ function Update-BenchmarksHtml {
 
     # --- Multi-Tier Summary Tables in HTML ---
     $catalogLookup = @{}
+    $catalogTierT = @{}
     $catalogPath = Join-Path $FixturesDir "PCBench\catalog.json"
     if (Test-Path $catalogPath) {
         try {
             $cat = Get-Content $catalogPath -Raw | ConvertFrom-Json
             foreach ($b in $cat.boards) {
                 $catalogLookup[$b.board_id] = $b.tier
+                if ($b.tier_t -eq $true -or ($b.tags -and ($b.tags -contains "tier-t"))) {
+                    $catalogTierT[$b.board_id] = $true
+                }
             }
         } catch {}
     }
 
     $getTierFn = {
         param($r)
-        if ($r.fixture.tier) { return [string]$r.fixture.tier }
         $rel = [string]$r.fixture.relative_path
         if ($rel -match 'PCBench[/\\]([^/\\]+)') {
             $boardId = $Matches[1]
@@ -43,7 +46,17 @@ function Update-BenchmarksHtml {
                 return [string]$catalogLookup[$boardId]
             }
         }
+        if ($r.fixture.tier) { return [string]$r.fixture.tier }
         return "Other"
+    }
+
+    $isTierTFn = {
+        param($r)
+        $rel = [string]$r.fixture.relative_path
+        if ($rel -match 'PCBench[/\\]([^/\\]+)') {
+            return $catalogTierT.ContainsKey($Matches[1])
+        }
+        return $false
     }
 
     $buildHtmlSummaryTableFn = {
@@ -213,15 +226,21 @@ function Update-BenchmarksHtml {
 
     # Segment by Tier
     $tierBuckets = [ordered]@{
-        "A"     = @{ Title = "Tier A: Canary Gate"; Desc = "Fast-solving 2-layer boards (0 unrouted, 0 clearance violations expected)." }
-        "B"     = @{ Title = "Tier B: Routine Benchmarks"; Desc = "Standard 2-4 layer boards evaluated for routine optimization progress." }
-        "C"     = @{ Title = "Tier C: Complex / Multi-Layer"; Desc = "Dense and 6+ layer boards requiring deeper pathfinding." }
-        "D"     = @{ Title = "Tier D: Extreme Stress / Diagnostic"; Desc = "High net-count and large surface-area stress boards." }
+        "T"     = @{ Title = "Tier T: Quick Canary & Improvement Suite (~30m)"; Desc = "Cross-cutting ~30-minute suite combining regression sentinels, fast imperfect boards, and DRC guards." }
+        "A"     = @{ Title = "Tier A: Fast Regression Gate (<= 1m)"; Desc = "Fast-solving clean boards (0 unrouted, 0 clearance violations expected)." }
+        "B"     = @{ Title = "Tier B: Routine Mixed Suite (1-5m)"; Desc = "Standard 2-4 layer boards combining routine regression checks with fast improvement headroom." }
+        "C"     = @{ Title = "Tier C: Challenging / High-Signal (5-18m)"; Desc = "Dense, multi-layer, and plane-heavy boards with high routing sensitivity and improvement headroom." }
+        "D"     = @{ Title = "Tier D: Nightly Heavy & Headroom (18-35m)"; Desc = "Hardest boards that still complete cleanly inside the <8h nightly benchmark window." }
+        "S"     = @{ Title = "Tier S: Extreme Stress / Release-Only (> 35m)"; Desc = "Multi-hour stress boards excluded from the nightly loop (run opt-in via --tier S)." }
         "Other" = @{ Title = "General / Legacy Golden Fixtures"; Desc = "In-repo regression and golden fixture benchmark suite." }
     }
 
     foreach ($tKey in $tierBuckets.Keys) {
-        $matchingRuns = @($runs | Where-Object { (& $getTierFn $_) -eq $tKey })
+        if ($tKey -eq "T") {
+            $matchingRuns = @($runs | Where-Object { & $isTierTFn $_ })
+        } else {
+            $matchingRuns = @($runs | Where-Object { (& $getTierFn $_) -eq $tKey })
+        }
         if ($matchingRuns.Count -gt 0) {
             $b = $tierBuckets[$tKey]
             [void]$sb.Append((& $buildHtmlSummaryTableFn $b.Title $matchingRuns $b.Desc))
