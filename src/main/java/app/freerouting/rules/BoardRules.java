@@ -80,6 +80,7 @@ public class BoardRules implements Serializable {
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =
       new java.util.EnumMap<>(MeanderPatternType.class);
   private java.util.Set<MeanderPatternType> explicitMeanderConstraints = new java.util.HashSet<>();
+  private transient double meanderSelfSpacingFactor = 3.0;
 
   /**
    * Initializes default length-tuning meander constraints for all pattern types using the given
@@ -171,6 +172,24 @@ public class BoardRules implements Serializable {
             ? MeanderPatternType.DIFF_PAIR
             : MeanderPatternType.SINGLE_TRACK;
     return getMeanderConstraint(net, defaultType);
+  }
+
+  /**
+   * Returns the minimum meander leg center-to-center self-spacing multiplier in multiples of trace
+   * width (default {@code 3.0}).
+   */
+  public double getMeanderSelfSpacingFactor() {
+    return meanderSelfSpacingFactor;
+  }
+
+  /**
+   * Sets the minimum meander leg center-to-center self-spacing multiplier in multiples of trace
+   * width.
+   */
+  public void setMeanderSelfSpacingFactor(double factor) {
+    if (Double.isFinite(factor) && factor >= 1.0) {
+      this.meanderSelfSpacingFactor = factor;
+    }
   }
 
   /** Gets the default item clearance class. */
@@ -654,6 +673,9 @@ public class BoardRules implements Serializable {
           (this.explicitMeanderConstraints != null)
               ? new java.util.HashSet<>(this.explicitMeanderConstraints)
               : new java.util.HashSet<>();
+    }
+    if (!Double.isFinite(this.meanderSelfSpacingFactor) || this.meanderSelfSpacingFactor <= 0.0) {
+      this.meanderSelfSpacingFactor = 3.0;
     }
   }
 }

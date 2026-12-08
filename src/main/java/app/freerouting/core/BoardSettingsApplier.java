@@ -478,6 +478,11 @@ public final class BoardSettingsApplier {
     board.rules.initDefaultMeanderConstraints(mmToBoardScale);
 
     var settings = routingJob.routerSettings;
+    if (settings.meanderSelfSpacingFactor != null
+        && Double.isFinite(settings.meanderSelfSpacingFactor)
+        && settings.meanderSelfSpacingFactor >= 1.0) {
+      board.rules.setMeanderSelfSpacingFactor(settings.meanderSelfSpacingFactor);
+    }
     if (settings.meanderMinAmplitudeMm == null
         && settings.meanderMaxAmplitudeMm == null
         && settings.meanderSpacingMm == null

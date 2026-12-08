@@ -40,7 +40,7 @@ flowchart TD
         IO["**io.specctra**\nDSN / SES reader-writer"]
         BOARD["**board.model/facade/state/actions/trace + searchtree + optimize**\nLive board model · search trees · optimization"]
         RULES["**rules**\nNets · clearances"]
-        AR["**autoroute.pipeline + maze + expansion + drill + path + decoupling + plane + fanout**\nRouting stages · maze · expansion · path · decoupling · plane · BGA fanout"]
+        AR["**autoroute.pipeline + maze + expansion + drill + path + decoupling + plane + fanout + tuning**\nRouting stages · maze · expansion · path · decoupling · plane · BGA fanout · length tuning"]
         DRC["**drc**\nDesign-rule checking"]
         GEO["**geometry.planar**\nShapes · points · math"]
     end
@@ -110,7 +110,7 @@ Use the table below to jump to the package most likely to own the behavior you a
 | --- | --- |
 | DSN / SES file loading or writing | `app.freerouting.io.specctra` |
 | Board items, board state, or board-level helpers | `app.freerouting.board.model.items`, `app.freerouting.board.model.structure`, `app.freerouting.board.facade`, `app.freerouting.board.state`, `app.freerouting.board.actions`, and `app.freerouting.board.trace` |
-| Routing decisions, fanout, maze search, or optimization | `app.freerouting.autoroute.pipeline`, `app.freerouting.autoroute.maze`, `app.freerouting.autoroute.expansion`, `app.freerouting.autoroute.drill`, `app.freerouting.autoroute.path`, and `app.freerouting.board.optimize` |
+| Routing decisions, fanout, maze search, optimization, or length tuning | `app.freerouting.autoroute.pipeline`, `app.freerouting.autoroute.maze`, `app.freerouting.autoroute.expansion`, `app.freerouting.autoroute.drill`, `app.freerouting.autoroute.path`, `app.freerouting.autoroute.tuning`, and `app.freerouting.board.optimize` |
 | Nets, vias, clearance classes, or board rules | `app.freerouting.rules` |
 | Clearance violations or design-rule checks | `app.freerouting.drc` |
 | GUI windows, panels, menus, editor state, accessibility locators, or drawing | `app.freerouting.gui.windows.board`, `app.freerouting.gui.windows.routing`, `app.freerouting.gui.menus`, `app.freerouting.gui.board`, `app.freerouting.gui.controls`, `app.freerouting.gui.support`, `app.freerouting.gui.workspace`, `app.freerouting.gui.interactive`, `app.freerouting.gui.a11y`, and `app.freerouting.gui.rendering` |
@@ -302,7 +302,7 @@ algorithmic board mutation helpers and has no GUI dependency.
 
 ### `app.freerouting.autoroute.pipeline`
 
-Routing orchestration and stage implementations: fanout, batch autorouting, optimization, pipeline
+Routing orchestration and stage implementations: fanout, batch autorouting, optimization, post-route length tuning, pipeline
 lifecycle, and per-pass autorouter workers.
 
 ### `app.freerouting.autoroute.maze`
@@ -340,6 +340,14 @@ Deterministic CPU multi-layer BGA footprint analysis and escape fanout preproces
 - `BgaFootprintDetector` — Deterministic classification of dense Ball Grid Array packages ($\ge \text{bga\_escape\_min\_pins}$, pitch $\le 1.27\text{ mm}$), Chebyshev concentric ring peeling, sector decomposition, plane-drop identification, and multi-layer stackup distribution.
 - `BgaEscapeSolver` — Deterministic ring-staged CPU wavefront solver that assigns surface-layer escapes and 4-quadrant interstitial dogbone via proposals using a pitch-harmonic quantized cell grid.
 - `BgaEscapeCommitter` — Authoritative continuous host DRC verification (`RoutingBoard.checkTraceSegment`, `HoleSpacing.clear`, search-tree clearances), 4-corner interstitial fallback, continuous `okLength` truncation, and transactional board insertion with `USER_FIXED` tail-removal protection.
+
+### `app.freerouting.autoroute.tuning`
+
+Deterministic post-route serpentine meander length equalization and differential-pair skew compensation (`RoutingStage.LENGTH_TUNING`, gated by `--router.length_tuning=true`):
+
+- `DifferentialPairSkewTuner` & `PostRouteLengthTuner` — Runs after optimization, exit-stub release, and dangling-copper cleanup. Evaluates net effective electrical lengths (`Net.getEffectiveLengthBoardUnits()`, including Via Z propagation) against `NetLengthConstraint` and `DifferentialPair` skew limits, enforces `meander_self_spacing_factor` (`3W` default) plus same-net clearance floors, validates replacements read-only via `BasicBoard.checkPolylineTraceIgnoring` before mutating the board, and promotes newly tuned traces to `FixedState.SHOVE_FIXED` (protecting meanders from optimizer passes while keeping `.ses` exports unfixed).
+- `TraceCorridorScanner` (`app.freerouting.board.trace`) — Extracts non-user-fixed octilinear trace corridors with an O(1) expanded bounding-box pre-filter and pitch-adaptive obstacle probing, sorting candidates deterministically by `(capacity, length, id, segmentIndex)`.
+- `MeanderGenerator` & `PolylineFillet` (`app.freerouting.geometry.planar`) — Synthesizes 45-degree chamfered or any-angle filleted accordion patterns using closed-loop 6-step binary amplitude search and exact integer axial/diagonal setbacks.
 
 ### `app.freerouting.autoroute`
 
