@@ -272,7 +272,7 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
    * @return true if meander geometry parameters are constrained
    */
   public boolean hasMeanderConstraint() {
-    return this.meanderConstraint != null && this.meanderConstraint.isConstrained();
+    return this.meanderConstraint != null && this.meanderConstraint.hasAnyConstraint();
   }
 
   /** Returns whether the layer with the given index is active for routing. */

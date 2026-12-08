@@ -213,6 +213,28 @@ public class BoardStatistics implements Serializable {
     // Nets
     this.nets.totalCount = board.rules.nets.maxNetNumber();
     this.nets.classCount = board.rules.netClasses.count();
+    boolean hasConstrainedLengths = false;
+    for (int i = 1; i <= this.nets.totalCount; i++) {
+      Net n = board.rules.nets.get(i);
+      if (n != null && n.getLengthConstraint().isConstrained()) {
+        hasConstrainedLengths = true;
+        break;
+      }
+    }
+    boolean hasSkewConstraints =
+        board.rules.differentialPairs != null
+            && board.rules.differentialPairs.all().stream()
+                .anyMatch(app.freerouting.rules.DifferentialPair::hasMaxSkew);
+    if (hasConstrainedLengths || hasSkewConstraints) {
+      var lengthDrc = new app.freerouting.drc.DesignRulesChecker(board, null);
+      this.nets.lengthViolationsCount =
+          hasConstrainedLengths ? lengthDrc.getAllLengthViolations().size() : 0;
+      this.nets.diffPairSkewViolationsCount =
+          hasSkewConstraints ? lengthDrc.getAllDiffPairSkewViolations().size() : 0;
+    } else {
+      this.nets.lengthViolationsCount = 0;
+      this.nets.diffPairSkewViolationsCount = 0;
+    }
 
     // Traces
     this.traces.totalCount = board.getTraces().size();

@@ -107,6 +107,24 @@ public class RouterSettings implements Serializable, Cloneable {
   public Boolean meanderSingleSided;
 
   /**
+   * Whether post-route trace length tuning and differential pair skew equalization are performed
+   * after the routing and optimization stages.
+   */
+  @SerializedName(
+      value = "length_tuning",
+      alternate = {"lengthTuning", "length_tuning_enabled", "lengthTuningEnabled"})
+  public Boolean lengthTuning;
+
+  /**
+   * Minimum self-coupling spacing multiplier relative to trace width for meander segments (e.g. 3.0
+   * = 3W per Specctra default).
+   */
+  @SerializedName(
+      value = "meander_self_spacing_factor",
+      alternate = {"meanderSelfSpacingFactor"})
+  public Double meanderSelfSpacingFactor;
+
+  /**
    * Opt-in width necking: when a connection fails at its net-class trace width, retry it once with
    * all trace half-widths clamped to this width (in micrometers). Intended for fine-pitch regions
    * where the class width physically cannot exit the pads; supply a legal manufacturable width
@@ -780,6 +798,8 @@ public class RouterSettings implements Serializable, Cloneable {
     result.meanderCornerStyle = this.meanderCornerStyle;
     result.meanderRadiusPercentage = this.meanderRadiusPercentage;
     result.meanderSingleSided = this.meanderSingleSided;
+    result.lengthTuning = this.lengthTuning;
+    result.meanderSelfSpacingFactor = this.meanderSelfSpacingFactor;
     result.planeNets = this.planeNets != null ? this.planeNets.clone() : null;
     result.planeAsObstacle = this.planeAsObstacle;
     result.neckWidthUm = this.neckWidthUm;
@@ -869,6 +889,20 @@ public class RouterSettings implements Serializable, Cloneable {
       optimizer = new OptimizerSettings();
     }
     optimizer.enabled = value;
+  }
+
+  /** Returns whether post-route trace length tuning is enabled. */
+  public boolean isLengthTuningEnabled() {
+    return Boolean.TRUE.equals(this.lengthTuning);
+  }
+
+  /** Enables or disables post-route trace length tuning and fires a property change event. */
+  public void setLengthTuningEnabled(Boolean value) {
+    Boolean oldValue = this.lengthTuning;
+    this.lengthTuning = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("lengthTuning", oldValue, value);
+    }
   }
 
   /** Returns the maximum number of optimizer passes, or null if not configured. */

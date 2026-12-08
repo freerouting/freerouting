@@ -1105,6 +1105,14 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.rules.MatchedLengthGroup",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.MatchedLengthGroups",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.rules.MeanderPatternType",
       "serializable": true
     },

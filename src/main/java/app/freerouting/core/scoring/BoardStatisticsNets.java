@@ -11,4 +11,10 @@ public class BoardStatisticsNets implements Serializable {
 
   @SerializedName("class_count")
   public Integer classCount;
+
+  @SerializedName("length_violations_count")
+  public Integer lengthViolationsCount;
+
+  @SerializedName("diff_pair_skew_violations_count")
+  public Integer diffPairSkewViolationsCount;
 }

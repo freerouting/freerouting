@@ -26,6 +26,7 @@ public class BoardRules implements Serializable {
   public final Vector<ViaRule> viaRules = new Vector<>();
   public final NetClasses netClasses = new NetClasses();
   public final DifferentialPairs differentialPairs = new DifferentialPairs();
+  public final MatchedLengthGroups matchedLengthGroups = new MatchedLengthGroups();
   private final LayerStructure layerStructure;
 
   /** The angle restriction for traces: 90 degree, 45 degree or none. */
@@ -45,6 +46,12 @@ public class BoardRules implements Serializable {
    * restricted exit directions. If the value is {@literal <}= 0, there are no exit restrictions.
    */
   private double pinEdgeToTurnDist;
+
+  /**
+   * Optional Specctra (effective_via_length ...) fallback per via in board units ({@code <= 0} if
+   * unset).
+   */
+  private double effectiveViaLength;
 
   private static final long serialVersionUID = 3029478744858107286L;
 
@@ -596,6 +603,19 @@ public class BoardRules implements Serializable {
    */
   public void setUseSlowAutorouteAlgorithm(boolean value) {
     useSlowAutorouteAlgorithm = value;
+  }
+
+  /**
+   * Returns the Specctra flat {@code effective_via_length} fallback in board units ({@code <= 0} if
+   * unset).
+   */
+  public double getEffectiveViaLength() {
+    return this.effectiveViaLength;
+  }
+
+  /** Sets the Specctra flat {@code effective_via_length} fallback in board units. */
+  public void setEffectiveViaLength(double value) {
+    this.effectiveViaLength = (Double.isFinite(value) && value > 0.0) ? value : 0.0;
   }
 
   /** Returns the maximum diameter of the default via on its first and last layer. */

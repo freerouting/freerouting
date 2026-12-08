@@ -256,7 +256,8 @@ public final class DifferentialPairDetector {
       if (info == null) {
         continue;
       }
-      if (boardRules.differentialPairs.get(info.baseName()) != null) {
+      if (boardRules.differentialPairs.get(info.baseName()) != null
+          || boardRules.differentialPairs.isExcluded(info.baseName(), net, null)) {
         continue;
       }
 
@@ -302,7 +303,9 @@ public final class DifferentialPairDetector {
       if (takenNets.contains(entry.positiveNet) || takenNets.contains(entry.negativeNet)) {
         continue;
       }
-      if (boardRules.differentialPairs.findForNet(entry.positiveNet) == null
+      if (!boardRules.differentialPairs.isExcluded(
+              entry.baseName, entry.positiveNet, entry.negativeNet)
+          && boardRules.differentialPairs.findForNet(entry.positiveNet) == null
           && boardRules.differentialPairs.findForNet(entry.negativeNet) == null
           && boardRules.differentialPairs.get(entry.baseName) == null) {
         result.add(new DifferentialPair(entry.positiveNet, entry.negativeNet, entry.baseName));

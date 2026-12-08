@@ -17,7 +17,10 @@ import app.freerouting.io.kicad.KiCadDrcReport;
 import app.freerouting.io.kicad.KiCadDrcViolation;
 import app.freerouting.io.kicad.KiCadDrcViolationItem;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.Net;
+import app.freerouting.rules.NetLengthConstraint;
+import app.freerouting.rules.PhysicalLengthUnits;
 import app.freerouting.settings.DesignRulesCheckerSettings;
 import app.freerouting.util.gson.GsonProvider;
 import java.util.ArrayList;
@@ -416,6 +419,14 @@ public class DesignRulesChecker {
       } else {
         report.addViolation(kiCadDrcViolation);
       }
+    }
+
+    // Get length and differential-pair skew violations (using via-Z effective length)
+    for (NetLengthViolation lv : getAllLengthViolations()) {
+      report.addViolation(convertToDrcViolation(lv));
+    }
+    for (DiffPairSkewViolation sv : getAllDiffPairSkewViolations()) {
+      report.addViolation(convertToDrcViolation(sv));
     }
 
     FRLogger.trace(
@@ -961,6 +972,133 @@ public class DesignRulesChecker {
     return result;
   }
 
+  /**
+   * Structured net effective-length violation (positive delta = over max, negative = under min).
+   */
+  public record NetLengthViolation(
+      Net net, double effectiveLengthMm, double minLengthMm, double maxLengthMm, double deltaMm) {}
+
+  /** Structured differential-pair intra-pair skew violation. */
+  public record DiffPairSkewViolation(
+      DifferentialPair pair,
+      double positiveLengthMm,
+      double negativeLengthMm,
+      double skewMm,
+      double maxSkewMm) {}
+
+  /** Returns all net effective-length violations using trace + via Z-length. */
+  public List<NetLengthViolation> getAllLengthViolations() {
+    if (board == null || board.rules == null || board.rules.nets == null) {
+      return Collections.emptyList();
+    }
+    List<NetLengthViolation> violations = new ArrayList<>();
+    int maxNetNo = board.rules.nets.maxNetNumber();
+    for (int netNo = 1; netNo <= maxNetNo; netNo++) {
+      Net net = board.rules.nets.get(netNo);
+      if (net == null) {
+        continue;
+      }
+      NetLengthConstraint constraint = net.getLengthConstraint();
+      if (constraint == null || !constraint.isConstrained()) {
+        continue;
+      }
+      double effectiveBoard = net.getEffectiveLengthBoardUnits();
+      double minBoard = constraint.minLength();
+      double maxBoard = constraint.maxLength();
+      double deltaBoard = 0.0;
+      if (maxBoard > 0.0 && effectiveBoard > maxBoard) {
+        deltaBoard = effectiveBoard - maxBoard;
+      } else if (minBoard > 0.0 && effectiveBoard < minBoard) {
+        NetIncompletes inc = getNetIncompletes(netNo);
+        boolean fullyRouted = inc != null && inc.incompletes.isEmpty();
+        if (fullyRouted && (effectiveBoard > 0.0 || net.getTerminalItems().size() >= 2)) {
+          deltaBoard = effectiveBoard - minBoard;
+        }
+      }
+      if (Math.abs(deltaBoard) > 1e-3) {
+        violations.add(
+            new NetLengthViolation(
+                net,
+                PhysicalLengthUnits.boardToMm(effectiveBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(minBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(maxBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(deltaBoard, board.communication)));
+      }
+    }
+    return violations;
+  }
+
+  /** Returns all differential-pair intra-pair skew violations using effective lengths. */
+  public List<DiffPairSkewViolation> getAllDiffPairSkewViolations() {
+    if (board == null
+        || board.rules == null
+        || board.rules.differentialPairs == null
+        || board.rules.differentialPairs.isEmpty()) {
+      return Collections.emptyList();
+    }
+    List<DiffPairSkewViolation> violations = new ArrayList<>();
+    for (DifferentialPair pair : board.rules.differentialPairs.all()) {
+      if (pair == null
+          || !pair.hasMaxSkew()
+          || pair.positiveNet() == null
+          || pair.negativeNet() == null) {
+        continue;
+      }
+      double positiveBoard = pair.positiveNet().getEffectiveLengthBoardUnits();
+      double negativeBoard = pair.negativeNet().getEffectiveLengthBoardUnits();
+      if (positiveBoard <= 0.0 || negativeBoard <= 0.0) {
+        continue;
+      }
+      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
+      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
+      if (positiveInc == null
+          || negativeInc == null
+          || !positiveInc.incompletes.isEmpty()
+          || !negativeInc.incompletes.isEmpty()) {
+        continue;
+      }
+      double skewBoard = Math.abs(positiveBoard - negativeBoard);
+      if (skewBoard > pair.maxSkew()) {
+        violations.add(
+            new DiffPairSkewViolation(
+                pair,
+                PhysicalLengthUnits.boardToMm(positiveBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(negativeBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(skewBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(pair.maxSkew(), board.communication)));
+      }
+    }
+    return violations;
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(NetLengthViolation v) {
+    String desc =
+        String.format(
+            Locale.US,
+            "Net '%s' effective length %.3f mm violates constraint (min=%.3f mm, max=%.3f mm, delta=%.3f mm)",
+            v.net().name,
+            v.effectiveLengthMm(),
+            v.minLengthMm(),
+            v.maxLengthMm(),
+            v.deltaMm());
+    return new KiCadDrcViolation("length_out_of_range", desc, "error", Collections.emptyList());
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(DiffPairSkewViolation v) {
+    String desc =
+        String.format(
+            Locale.US,
+            "Differential pair '%s' skew %.3f mm exceeds max skew %.3f mm (%s=%.3f mm, %s=%.3f mm)",
+            v.pair().baseName(),
+            v.skewMm(),
+            v.maxSkewMm(),
+            v.pair().positiveNet().name,
+            v.positiveLengthMm(),
+            v.pair().negativeNet().name,
+            v.negativeLengthMm());
+    return new KiCadDrcViolation("diff_pair_skew", desc, "error", Collections.emptyList());
+  }
+
   /** Returns the total number of nets that violate length restrictions. */
   public int getLengthViolationCount() {
     if (netIncompletes == null) {
@@ -1208,6 +1346,54 @@ public class DesignRulesChecker {
     }
 
     summary.unconnectedNetsCount = unconnectedNetNumbers.size() + danglingStubsCount;
+
+    // 3b. Process effective-length and differential-pair skew violations
+    List<NetLengthViolation> lengthViolations = getAllLengthViolations();
+    summary.lengthViolationsCount = lengthViolations.size();
+    for (NetLengthViolation lv : lengthViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Net '%s' effective length %.3f mm is outside [%.3f, %.3f] mm (delta %.3f mm).",
+              lv.net().name,
+              lv.effectiveLengthMm(),
+              lv.minLengthMm(),
+              lv.maxLengthMm(),
+              lv.deltaMm());
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "length_out_of_range",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              List.of("Net " + lv.net().name)));
+    }
+
+    List<DiffPairSkewViolation> skewViolations = getAllDiffPairSkewViolations();
+    summary.diffPairSkewViolationsCount = skewViolations.size();
+    for (DiffPairSkewViolation sv : skewViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' skew %.3f mm exceeds max skew %.3f mm.",
+              sv.pair().baseName(),
+              sv.skewMm(),
+              sv.maxSkewMm());
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "diff_pair_skew",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              List.of(
+                  "Net " + sv.pair().positiveNet().name, "Net " + sv.pair().negativeNet().name)));
+    }
 
     // 4. Detect spatial congestion zones
     summary.congestionZones = detectCongestionZones(violations);

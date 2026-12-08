@@ -26,6 +26,14 @@ public class DrcSummaryResponse {
   @Schema(description = "Total number of unconnected nets or incomplete connections")
   public int unconnectedNetsCount;
 
+  @SerializedName("length_violations_count")
+  @Schema(description = "Total number of nets violating min/max effective length constraints")
+  public int lengthViolationsCount;
+
+  @SerializedName("diff_pair_skew_violations_count")
+  @Schema(description = "Total number of differential pairs exceeding max skew constraints")
+  public int diffPairSkewViolationsCount;
+
   @SerializedName("violations")
   @Schema(description = "Detailed list of diagnostic violation summaries")
   public List<DiagnosticViolation> violations = new ArrayList<>();

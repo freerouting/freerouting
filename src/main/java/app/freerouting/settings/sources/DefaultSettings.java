@@ -122,6 +122,12 @@ public class DefaultSettings implements SettingsSource {
   /** Default single sided constraint for meanders. */
   public static final boolean DEFAULT_MEANDER_SINGLE_SIDED = false;
 
+  /** Default post-route trace length tuning enabled flag (opt-in until Phase 2 lands). */
+  public static final boolean DEFAULT_LENGTH_TUNING = false;
+
+  /** Default minimum self-coupling spacing multiplier relative to trace width (3W). */
+  public static final double DEFAULT_MEANDER_SELF_SPACING_FACTOR = 3.0;
+
   /** Current default router score formula. */
   public static final RouterScoringVersion DEFAULT_ROUTER_SCORING_VERSION =
       RouterScoringVersion.V2_CONTINUOUS;
@@ -224,6 +230,8 @@ public class DefaultSettings implements SettingsSource {
     settings.meanderCornerStyle = DEFAULT_MEANDER_CORNER_STYLE;
     settings.meanderRadiusPercentage = DEFAULT_MEANDER_RADIUS_PERCENTAGE;
     settings.meanderSingleSided = DEFAULT_MEANDER_SINGLE_SIDED;
+    settings.lengthTuning = DEFAULT_LENGTH_TUNING;
+    settings.meanderSelfSpacingFactor = DEFAULT_MEANDER_SELF_SPACING_FACTOR;
     settings.planeNets = new String[0];
     settings.planeAsObstacle = false;
     settings.neckWidthUm = DEFAULT_NECK_WIDTH_UM;

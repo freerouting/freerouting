@@ -11,6 +11,7 @@ public class Keyword {
   public static final Keyword ABSOLUTE = new Keyword("absolute");
 
   public static final Keyword ACTIVE = new Keyword("active");
+  public static final Keyword ACTUAL = new Keyword("actual");
   public static final Keyword AGAINST_PREFERRED_DIRECTION_TRACE_COSTS =
       new Keyword("against_preferred_direction_trace_costs");
   public static final Keyword ATTACH = new Keyword("attach");
@@ -33,6 +34,7 @@ public class Keyword {
   public static final Keyword CLOSED_BRACKET = new Keyword(")");
   public static final Keyword DIFF_PAIR = new Keyword("diff_pair");
   public static final Keyword DIFF_PAIR_SKEW = new Keyword("diff_pair_skew");
+  public static final Keyword EFFECTIVE_VIA_LENGTH = new Keyword("effective_via_length");
   public static final Keyword FANOUT = new Keyword("fanout");
   public static final Keyword FILLET = new Keyword("fillet");
   public static final Keyword FLIP_STYLE = new Keyword("flip_style");
@@ -40,6 +42,7 @@ public class Keyword {
   public static final Keyword FORTYFIVE_DEGREE = new Keyword("fortyfive_degree");
   public static final Keyword FROMTO = new Keyword("fromto");
   public static final Keyword FRONT = new Keyword("front");
+  public static final Keyword GAP = new Keyword("gap");
   public static final Keyword GENERATED_BY_FREEROUTING = new Keyword("generated_by_freerouting");
   public static final Keyword HORIZONTAL = new Keyword("horizontal");
   public static final Keyword HOST_CAD = new Keyword("host_cad");
@@ -52,12 +55,17 @@ public class Keyword {
   public static final Keyword LENGTH = new Keyword("length");
   public static final Keyword LENGTH_AMPLITUDE = new Keyword("length_amplitude");
   public static final Keyword LENGTH_GAP = new Keyword("length_gap");
+  public static final Keyword LENGTH_LIMIT = new Keyword("length_limit");
   public static final ScopeKeyword LIBRARY_SCOPE = new Library();
   public static final Keyword LOCK_TYPE = new Keyword("lock_type");
   public static final Keyword LOGICAL_PART = new Keyword("logical_part");
   public static final Keyword LOGICAL_PART_MAPPING = new Keyword("logical_part_mapping");
+  public static final Keyword MATCH_NET_LENGTH = new Keyword("match_net_length");
+  public static final Keyword MAX_SKEW = new Keyword("max_skew");
+  public static final Keyword MAX_UNCOUPLED_LENGTH = new Keyword("max_uncoupled_length");
   public static final Keyword MEANDER_PATTERN = new Keyword("meander_pattern");
   public static final Keyword NET = new Keyword("net");
+  public static final Keyword NETS = new Keyword("nets");
   public static final Keyword NETWORK_OUT = new Keyword("network_out");
   public static final ScopeKeyword NETWORK_SCOPE = new Network();
   public static final Keyword NINETY_DEGREE = new Keyword("ninety_degree");
@@ -69,6 +77,7 @@ public class Keyword {
   public static final Keyword ORDER = new Keyword("order");
   public static final Keyword OUTLINE = new Keyword("outline");
   public static final Keyword PADSTACK = new Keyword("padstack");
+  public static final Keyword PAIR = new Keyword("pair");
   public static final ScopeKeyword PART_LIBRARY_SCOPE = new PartLibrary();
   public static final ScopeKeyword PARSER_SCOPE = new Parser();
   public static final Keyword PATTERN_TYPE = new Keyword("pattern_type");
@@ -95,6 +104,8 @@ public class Keyword {
   public static final Keyword PROPERTY = new Keyword("property");
   public static final Keyword PULL_TIGHT = new Keyword("pull_tight");
   public static final Keyword RADIUS = new Keyword("radius");
+  public static final Keyword RATIO = new Keyword("ratio");
+  public static final Keyword RATIO_TOLERANCE = new Keyword("ratio_tolerance");
   public static final Keyword RECTANGLE = new Keyword("rectangle");
   public static final ScopeKeyword RESOLUTION_SCOPE = new Resolution();
   public static final Keyword ROTATE = new Keyword("rotate");
@@ -113,6 +124,7 @@ public class Keyword {
   public static final Keyword START_RIPUP_COSTS = new Keyword("start_ripup_costs");
   public static final Keyword STRING_QUOTE = new Keyword("string_quote");
   public static final ScopeKeyword STRUCTURE_SCOPE = new Structure();
+  public static final Keyword TOLERANCE = new Keyword("tolerance");
   public static final Keyword TYPE = new Keyword("type");
   public static final Keyword USE_LAYER = new Keyword("use_layer");
   public static final Keyword USE_NET = new Keyword("use_net");

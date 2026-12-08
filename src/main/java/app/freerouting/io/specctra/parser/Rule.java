@@ -57,11 +57,26 @@ public abstract class Rule {
         } else if (currentToken == Keyword.CLEARANCE) {
           // this is a "(clear" rule
           currentRule = readClearanceRule(scanner);
-        } else if (currentToken == Keyword.LENGTH) {
-          // this is a "(length" rule
+        } else if (Keyword.matches(currentToken, Keyword.LENGTH)
+            || Keyword.matches(currentToken, Keyword.LENGTH_LIMIT)) {
+          // this is a "(length" or "(length_limit" rule
           Circuit.LengthMatchingRule lengthResult = Circuit.readLengthScope(scanner);
           if (lengthResult != null) {
-            currentRule = new LengthRule(lengthResult.maxLength, lengthResult.minLength);
+            currentRule =
+                new LengthRule(
+                    lengthResult.maxLength, lengthResult.minLength, lengthResult.isRatio);
+          }
+        } else if (Keyword.matches(currentToken, Keyword.MATCH_NET_LENGTH)) {
+          Circuit.MatchNetLengthRule matchResult = Circuit.readMatchNetLengthScope(scanner);
+          if (matchResult != null) {
+            currentRule =
+                new MatchNetLengthRule(
+                    matchResult.enabled, matchResult.tolerance, matchResult.ratioTolerance);
+          }
+        } else if (Keyword.matches(currentToken, Keyword.EFFECTIVE_VIA_LENGTH)) {
+          Double viaLen = Circuit.readNumberScope(scanner);
+          if (viaLen != null) {
+            currentRule = new EffectiveViaLengthRule(viaLen);
           }
         } else {
           ScopeKeyword.skipScope(scanner);
@@ -211,6 +226,19 @@ public abstract class Rule {
     // write the named clearance rules from the clearance matrix
     writeNamedClearanceRules(scopeParameter, layer);
     // write_non_default_clearance_rules(scopeParameter, layer, defaultBoardClearance);
+    double effViaLen = scopeParameter.board.rules.getEffectiveViaLength();
+    if (effViaLen > 0.0) {
+      scopeParameter.file.newLine();
+      scopeParameter.file.write("(effective_via_length ");
+      scopeParameter.file.write(
+          String.valueOf(scopeParameter.coordinateTransform.boardToDsn(effViaLen)));
+      scopeParameter.file.write(")");
+    }
+    if (scopeParameter.board.rules.hasExplicitMeanderConstraint(MeanderPatternType.SINGLE_TRACK)) {
+      Net.writeMeanderProperties(
+          scopeParameter.board.rules.getDefaultMeanderConstraint(MeanderPatternType.SINGLE_TRACK),
+          scopeParameter);
+    }
 
     scopeParameter.file.endScope();
   }
@@ -349,10 +377,38 @@ public abstract class Rule {
 
     public final double maxLength;
     public final double minLength;
+    public final boolean isRatio;
 
     public LengthRule(double maxLength, double minLength) {
+      this(maxLength, minLength, false);
+    }
+
+    public LengthRule(double maxLength, double minLength, boolean isRatio) {
       this.maxLength = maxLength;
       this.minLength = minLength;
+      this.isRatio = isRatio;
+    }
+  }
+
+  public static class MatchNetLengthRule extends Rule {
+
+    public final boolean enabled;
+    public final Double tolerance;
+    public final Double ratioTolerance;
+
+    public MatchNetLengthRule(boolean enabled, Double tolerance, Double ratioTolerance) {
+      this.enabled = enabled;
+      this.tolerance = tolerance;
+      this.ratioTolerance = ratioTolerance;
+    }
+  }
+
+  public static class EffectiveViaLengthRule extends Rule {
+
+    public final double value;
+
+    public EffectiveViaLengthRule(double value) {
+      this.value = value;
     }
   }
 

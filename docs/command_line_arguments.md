@@ -309,6 +309,17 @@ FREEROUTING__ROUTER__LAYERS__ROUTABLE=false,true
 FREEROUTING__ROUTER__LAYERS__PREFERRED_DIRECTION_HORIZONTAL=true,false
 ```
 
+### Meander & Length-Tuning Parameters
+
+- **`--router.length_tuning=[true|false]`**: Enables post-route length tuning when supported by the pipeline. Default is `false`.
+- **`--router.meander_min_amplitude_mm=[mm]`**: Minimum excursion amplitude for meander patterns in millimeters. Default is `0.2`.
+- **`--router.meander_max_amplitude_mm=[mm]`**: Maximum excursion amplitude for meander patterns in millimeters. Default is `1.0`.
+- **`--router.meander_spacing_mm=[mm]`**: Center-to-center spacing between parallel meander legs in millimeters. Default is `0.6`.
+- **`--router.meander_self_spacing_factor=[factor]`**: Minimum spacing multiplier relative to trace width (e.g. `3.0` for 3W). Default is `3.0`.
+- **`--router.meander_corner_style=[FILLET|CHAMFER]`**: Corner geometry for meander turns. Default is `FILLET`.
+- **`--router.meander_radius_percentage=[0..100]`**: Corner rounding or chamfer radius percentage. Default is `80.0`.
+- **`--router.meander_single_sided=[true|false]`**: Restricts meanders to one side of the baseline trace (`true`) or allows two-sided excursions (`false`). Default is `false`.
+
 ### API Server Settings
 
 | Setting | Type | Description |
