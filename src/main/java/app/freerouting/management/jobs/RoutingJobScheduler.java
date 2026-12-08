@@ -1,28 +1,16 @@
 package app.freerouting.management.jobs;
 
-import app.freerouting.board.actions.ItemIdGenerator;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.Session;
 import app.freerouting.core.StoppableThread;
+import app.freerouting.core.facade.HeadlessRoutingSession;
 import app.freerouting.io.FileFormat;
-import app.freerouting.io.specctra.DsnReadOptions;
-import app.freerouting.io.specctra.RulesReader;
-import app.freerouting.io.specctra.SesImportSummary;
-import app.freerouting.io.specctra.SesReader;
 import app.freerouting.logger.FRLogger;
-import app.freerouting.management.HeadlessBoardManager;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.GlobalSettings;
-import app.freerouting.settings.SettingsMerger;
-import app.freerouting.settings.sources.ApiSettings;
-import app.freerouting.settings.sources.DefaultSettings;
-import app.freerouting.settings.sources.DsnFileSettings;
-import app.freerouting.settings.sources.KiCadProjectSettings;
-import app.freerouting.settings.sources.RulesFileSettings;
 import app.freerouting.util.TextManager;
 import app.freerouting.util.gson.GsonProvider;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -93,208 +81,48 @@ public final class RoutingJobScheduler {
                           if (isDsn || isJson) {
                             try {
                               GlobalSettings gs = globalSettings();
-                              var settingsMerger =
-                                  gs != null && gs.settingsMergerProtype != null
-                                      ? gs.settingsMergerProtype.clone()
-                                      : new SettingsMerger(new DefaultSettings());
+                              NamedBytes rulesInput = resolveRulesInput(job, gs, isDsn);
+                              NamedBytes sessionInput = resolveSessionInput(job, gs);
 
-                              if (isDsn) {
-                                settingsMerger.addOrReplaceSources(
-                                    new DsnFileSettings(
-                                        job.input.getData(), job.input.getFilename()));
+                              HeadlessRoutingSession.Builder sessionBuilder =
+                                  HeadlessRoutingSession.builder()
+                                      .routingJob(job)
+                                      .designStream(job.input.getData())
+                                      .designName(job.input.getFilename())
+                                      .settings(job.routerSettings);
+
+                              if (gs != null && gs.settingsMergerProtype != null) {
+                                sessionBuilder.baseSettingsMerger(gs.settingsMergerProtype);
+                              }
+                              if (rulesInput != null) {
+                                sessionBuilder
+                                    .rulesBytes(rulesInput.data())
+                                    .rulesName(rulesInput.filename());
+                              }
+                              if (sessionInput != null) {
+                                sessionBuilder
+                                    .sessionBytes(sessionInput.data())
+                                    .sessionName(sessionInput.filename());
                               }
 
-                              // A .kicad_pro given with the design (API, MCP) sets defaults the
-                              // DSN does not carry, ranked as in HeadlessRoutingSession.
-                              if (job.kicadProject != null) {
-                                settingsMerger.addOrReplaceSources(
-                                    new KiCadProjectSettings(job.kicadProject));
-                              }
-
-                              // Rules file from job.rules, CLI initialRulesFile, or adjacent
-                              // <designName>.rules
-                              byte[] rulesData = null;
-                              String rulesFilename = null;
-                              if (job.rules != null && job.rules.getData() != null) {
-                                rulesData = job.rules.getData().readAllBytes();
-                                rulesFilename = job.rules.getFilename();
-                              } else if (gs != null && gs.initialRulesFile != null) {
-                                java.io.File rf = new java.io.File(gs.initialRulesFile);
-                                if (rf.exists()) {
-                                  try {
-                                    rulesData = Files.readAllBytes(rf.toPath());
-                                    rulesFilename = rf.getName();
-                                  } catch (IOException e) {
-                                    FRLogger.warn(
-                                        "Failed to read rules file: "
-                                            + rf.getPath()
-                                            + ": "
-                                            + e.getMessage());
-                                  }
-                                }
-                              } else if (isDsn && job.input.getDirectoryPath() != null) {
-                                String baseName = job.input.getFilename();
-                                if (baseName.lastIndexOf('.') > 0) {
-                                  baseName = baseName.substring(0, baseName.lastIndexOf('.'));
-                                }
-                                java.io.File autoRules =
-                                    new java.io.File(
-                                        job.input.getDirectoryPath(), baseName + ".rules");
-                                if (autoRules.exists()) {
-                                  try {
-                                    rulesData = Files.readAllBytes(autoRules.toPath());
-                                    rulesFilename = autoRules.getName();
-                                    app.freerouting.settings.CliDeprecationWarnings
-                                        .warnAutoDiscoveredRulesFile(autoRules.getPath());
-                                  } catch (IOException e) {
-                                    FRLogger.warn(
-                                        "Failed to read adjacent rules file: "
-                                            + autoRules.getPath()
-                                            + ": "
-                                            + e.getMessage());
-                                  }
-                                }
-                              }
-
-                              if (rulesData != null) {
-                                settingsMerger.addOrReplaceSources(
-                                    new RulesFileSettings(
-                                        new ByteArrayInputStream(rulesData), rulesFilename));
-                              }
-
-                              // Keep per-job overrides (e.g. tests toggling fanout/optimizer) by
-                              // applying the job's current settings as highest-priority API
-                              // settings.
-                              if (job.routerSettings != null) {
-                                settingsMerger.addOrReplaceSources(
-                                    new ApiSettings(job.routerSettings));
-                              }
-
-                              // Resolve DSN item allocation from the merged settings before the
-                              // board is loaded.
-                              var importSettings = settingsMerger.merge();
-                              var importOptions = DsnReadOptions.forSettings(importSettings);
-                              // The board overrides applied during the load (copper-to-edge
-                              // clearance, hole-to-hole, ...) read job.routerSettings. An API job
-                              // only carries the fields the client sent, so hand it the merged
-                              // settings first, as the CLI does, or the defaults are skipped.
-                              job.routerSettings = importSettings;
-                              settingsMerger.addOrReplaceSources(new ApiSettings(importSettings));
-                              HeadlessBoardManager boardManager = new HeadlessBoardManager(job);
-                              if (isDsn) {
-                                boardManager.loadFromSpecctraDsn(
-                                    job.input.getData(),
-                                    null,
-                                    new ItemIdGenerator(),
-                                    importOptions);
-                              } else {
-                                boardManager.loadFromKiCadJson(
-                                    job.input.getData(), null, new ItemIdGenerator());
-                              }
-                              job.board = boardManager.getRoutingBoard();
-                              if (job.board == null) {
-                                FRLogger.warn(
-                                    "Failed to load board for routing job '"
-                                        + job.id
-                                        + "', marking as INVALID.");
-                                synchronized (jobs) {
-                                  if (job.state == RoutingJobState.READY_TO_START) {
-                                    job.state = RoutingJobState.INVALID;
-                                  }
-                                }
-                                continue;
-                              }
-
-                              // Board attachment enriches the per-job source with layer-derived
-                              // values.
-                              // Merge again here, preserving the existing post-load application
-                              // order.
-                              job.routerSettings = settingsMerger.merge();
-
-                              // Apply rules from rules file onto the board and routerSettings
-                              if (rulesData != null && job.board != null) {
-                                try {
-                                  String designName = job.name != null ? job.name : "board";
-                                  RulesReader.read(
-                                      new ByteArrayInputStream(rulesData),
-                                      designName,
-                                      job.board,
-                                      job.routerSettings);
-                                } catch (Exception e) {
-                                  FRLogger.error("Failed to apply rules from rules file", e);
-                                }
-                              }
-
-                              job.routerSettings.applyBoardSpecificOptimizations(job.board);
-                              job.routerSettings.applyNetClassExclusions(job.board);
-
-                              // Load session file if specified in job or globally
-                              byte[] sessionBytesToLoad = null;
-                              String sessionFilenameToLoad = null;
-
-                              if (job.initialSession != null
-                                  && job.initialSession.getData() != null) {
-                                sessionBytesToLoad = job.initialSession.getData().readAllBytes();
-                                sessionFilenameToLoad = job.initialSession.getFilename();
-                              } else if (gs != null && gs.designSessionFilename != null) {
-                                java.io.File sessionFile =
-                                    new java.io.File(gs.designSessionFilename);
-                                if (sessionFile.exists()) {
-                                  try {
-                                    sessionBytesToLoad = Files.readAllBytes(sessionFile.toPath());
-                                    sessionFilenameToLoad = sessionFile.getName();
-                                  } catch (IOException e) {
-                                    FRLogger.warn(
-                                        "Failed to read session file: " + sessionFile.getPath());
-                                  }
-                                } else {
+                              try {
+                                sessionBuilder.prepare();
+                              } catch (HeadlessRoutingSession.SessionSetupException e) {
+                                if (job.board == null) {
                                   FRLogger.warn(
-                                      "Session file not found: " + gs.designSessionFilename);
-                                }
-                              }
-
-                              if (sessionBytesToLoad != null && job.board != null) {
-                                try {
-                                  boolean isJsonSession =
-                                      (sessionFilenameToLoad != null
-                                              && sessionFilenameToLoad
-                                                  .toLowerCase()
-                                                  .endsWith(".json"))
-                                          || RoutingJob.getFileFormat(sessionBytesToLoad)
-                                              == FileFormat.KICAD_DESIGN_JSON;
-
-                                  if (isJsonSession) {
-                                    FRLogger.info(
-                                        "Loading KiCad JSON session data: "
-                                            + sessionFilenameToLoad);
-                                    try (java.io.Reader jsonReader =
-                                        new java.io.InputStreamReader(
-                                            new ByteArrayInputStream(sessionBytesToLoad),
-                                            StandardCharsets.UTF_8)) {
-                                      app.freerouting.io.kicad.KiCadJsonReader.importSession(
-                                          jsonReader, job.board);
-                                      FRLogger.info("KiCad JSON session loaded successfully");
+                                      "Failed to load board for routing job '"
+                                          + job.id
+                                          + "': "
+                                          + e.getMessage()
+                                          + ", marking as INVALID.");
+                                  synchronized (jobs) {
+                                    if (job.state == RoutingJobState.READY_TO_START) {
+                                      job.state = RoutingJobState.INVALID;
                                     }
-                                  } else {
-                                    FRLogger.info(
-                                        "Loading SES session data: " + sessionFilenameToLoad);
-                                    SesImportSummary summary =
-                                        SesReader.read(
-                                            new ByteArrayInputStream(sessionBytesToLoad),
-                                            job.board);
-                                    FRLogger.info(
-                                        "SES session loaded: "
-                                            + summary.wiresImported()
-                                            + " wires, "
-                                            + summary.viasImported()
-                                            + " vias imported"
-                                            + (summary.errorsEncountered() > 0
-                                                ? " (" + summary.errorsEncountered() + " errors)"
-                                                : ""));
                                   }
-                                } catch (Exception e) {
-                                  FRLogger.error("Failed to load session data", e);
+                                  continue;
                                 }
+                                throw e;
                               }
 
                               // All pre-checks look fine, start the routing process on a new thread
@@ -687,5 +515,65 @@ public final class RoutingJobScheduler {
         saveJob(job);
       }
     }
+  }
+
+  private record NamedBytes(byte[] data, String filename) {}
+
+  private static NamedBytes resolveRulesInput(RoutingJob job, GlobalSettings gs, boolean isDsn)
+      throws IOException {
+    if (job.rules != null && job.rules.getData() != null) {
+      return new NamedBytes(job.rules.getData().readAllBytes(), job.rules.getFilename());
+    }
+    if (gs != null && gs.initialRulesFile != null) {
+      java.io.File rf = new java.io.File(gs.initialRulesFile);
+      if (rf.exists()) {
+        try {
+          return new NamedBytes(Files.readAllBytes(rf.toPath()), rf.getName());
+        } catch (IOException e) {
+          FRLogger.warn("Failed to read rules file: " + rf.getPath() + ": " + e.getMessage());
+        }
+      }
+      return null;
+    }
+    if (isDsn && job.input.getDirectoryPath() != null) {
+      String baseName = job.input.getFilename();
+      if (baseName.lastIndexOf('.') > 0) {
+        baseName = baseName.substring(0, baseName.lastIndexOf('.'));
+      }
+      java.io.File autoRules = new java.io.File(job.input.getDirectoryPath(), baseName + ".rules");
+      if (autoRules.exists()) {
+        try {
+          byte[] data = Files.readAllBytes(autoRules.toPath());
+          app.freerouting.settings.CliDeprecationWarnings.warnAutoDiscoveredRulesFile(
+              autoRules.getPath());
+          return new NamedBytes(data, autoRules.getName());
+        } catch (IOException e) {
+          FRLogger.warn(
+              "Failed to read adjacent rules file: " + autoRules.getPath() + ": " + e.getMessage());
+        }
+      }
+    }
+    return null;
+  }
+
+  private static NamedBytes resolveSessionInput(RoutingJob job, GlobalSettings gs)
+      throws IOException {
+    if (job.initialSession != null && job.initialSession.getData() != null) {
+      return new NamedBytes(
+          job.initialSession.getData().readAllBytes(), job.initialSession.getFilename());
+    }
+    if (gs != null && gs.designSessionFilename != null) {
+      java.io.File sessionFile = new java.io.File(gs.designSessionFilename);
+      if (sessionFile.exists()) {
+        try {
+          return new NamedBytes(Files.readAllBytes(sessionFile.toPath()), sessionFile.getName());
+        } catch (IOException e) {
+          FRLogger.warn("Failed to read session file: " + sessionFile.getPath());
+        }
+      } else {
+        FRLogger.warn("Session file not found: " + gs.designSessionFilename);
+      }
+    }
+    return null;
   }
 }

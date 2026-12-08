@@ -35,6 +35,43 @@ afterEvaluate {
     if (pub) {
         pub.artifact(executableJar)
     }
+
+    def coreDependencies = configurations.cliRuntimeClasspath.allDependencies
+        .findAll { dep -> dep.group && dep.name && dep.version }
+        .collect { dep -> [group: dep.group, name: dep.name, version: dep.version] }
+
+    // Publish freerouting-core as its own Maven module (app.freerouting:freerouting-core)
+    // with only the headless cliRuntimeClasspath dependencies in its POM.
+    project.publishing.publications.create('coreMaven', MavenPublication) { corePub ->
+        corePub.groupId = publishInfo.groupId
+        corePub.artifactId = 'freerouting-core'
+        corePub.version = publishInfo.versionId
+        corePub.artifact(coreJar) {
+            classifier = ''
+        }
+
+        corePub.pom {
+            name = 'freerouting-core'
+            description = 'Headless PCB autorouting core engine for Freerouting (java.base-only, no GUI or HTTP server dependencies)'
+            inceptionYear = publishInfo.inceptionYear
+            url = publishInfo.websiteUrl
+            scm {
+                url = publishInfo.vcsUrl
+                connection = publishInfo.vcsUrl
+                developerConnection = publishInfo.vcsUrl
+            }
+            withXml { xml ->
+                def depsNode = xml.asNode().appendNode('dependencies')
+                coreDependencies.each { dep ->
+                    def depNode = depsNode.appendNode('dependency')
+                    depNode.appendNode('groupId', dep.group)
+                    depNode.appendNode('artifactId', dep.name)
+                    depNode.appendNode('version', dep.version)
+                    depNode.appendNode('scope', 'compile')
+                }
+            }
+        }
+    }
 }
 
 // Configuring the POM (Project Object Model) for Maven Central publication
