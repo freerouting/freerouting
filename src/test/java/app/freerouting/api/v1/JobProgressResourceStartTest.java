@@ -42,7 +42,11 @@ class JobProgressResourceStartTest {
   @AfterEach
   void tearDown() {
     if (job != null) {
-      RoutingJobScheduler.getInstance().cancelJob(job);
+      RoutingJobScheduler scheduler = RoutingJobScheduler.getInstance();
+      scheduler.cancelJob(job);
+      synchronized (scheduler.jobs) {
+        scheduler.jobs.remove(job);
+      }
     }
   }
 

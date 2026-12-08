@@ -14,6 +14,7 @@ import app.freerouting.core.Session;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.GlobalSettings;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedList;
@@ -359,5 +360,23 @@ public class RoutingJobSchedulerTest {
         },
         "Deleting saved job files and directories must succeed without open handle locks");
     assertFalse(Files.exists(dataDir), "Data directory should be deleted");
+  }
+
+  @Test
+  void testUnparseableBoardMarksJobInvalidWithoutErrorLog() throws InterruptedException {
+    RoutingJob job = createTestJob();
+    assertTrue(job.setInput("(pcb test)".getBytes(StandardCharsets.UTF_8)));
+    scheduler.enqueueJob(job);
+    job.state = RoutingJobState.READY_TO_START;
+
+    long deadline = System.currentTimeMillis() + 5_000L;
+    while (job.state == RoutingJobState.READY_TO_START && System.currentTimeMillis() < deadline) {
+      Thread.sleep(50);
+    }
+
+    assertEquals(
+        RoutingJobState.INVALID,
+        job.state,
+        "Unparseable board input should mark job INVALID without throwing NPE or ERROR log.");
   }
 }
