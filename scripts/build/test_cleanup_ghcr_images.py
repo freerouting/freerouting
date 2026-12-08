@@ -79,6 +79,18 @@ class CleanupGhcrImagesTest(unittest.TestCase):
                 )
             )
 
+    def test_fetch_tag_revision_reraises_non_404_on_child_manifest(self) -> None:
+        def fake_fetch(_image: str, reference: str, _token: str) -> dict:
+            if reference == "nightly":
+                return {"manifests": [{"digest": "sha256:err"}]}
+            raise _http_error(500)
+
+        with patch.object(cleanup_ghcr_images, "fetch_ghcr_manifest", side_effect=fake_fetch):
+            with self.assertRaises(urllib.error.HTTPError):
+                cleanup_ghcr_images.fetch_tag_revision(
+                    "freerouting/freerouting", "nightly", "token"
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
