@@ -196,7 +196,12 @@ def fetch_tag_revision(image: str, tag: str, registry_token: str) -> str | None:
         child_digest = manifest["manifests"][0].get("digest")
         if not child_digest:
             return None
-        manifest = fetch_ghcr_manifest(image, child_digest, registry_token)
+        try:
+            manifest = fetch_ghcr_manifest(image, child_digest, registry_token)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
 
     config_digest = manifest.get("config", {}).get("digest")
     if not config_digest:
@@ -250,7 +255,16 @@ def collect_referenced_digests(
         if ref.startswith("sha256:"):
             protected.add(ref)
 
-        manifest = fetch_ghcr_manifest(image, ref, registry_token)
+        try:
+            manifest = fetch_ghcr_manifest(image, ref, registry_token)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                print(
+                    f"Warning: manifest {ref} not found in GHCR (404); skipping child lookup.",
+                    file=sys.stderr,
+                )
+                continue
+            raise
         for child in manifest.get("manifests", []):
             child_digest = child.get("digest")
             if not child_digest:
