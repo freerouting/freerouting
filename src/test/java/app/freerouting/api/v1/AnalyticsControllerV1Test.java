@@ -68,6 +68,25 @@ class AnalyticsControllerV1Test {
   }
 
   @Test
+  void trackActionAcceptsValidWebsiteEventPayloadWithSurroundingWhitespace() {
+    String payload =
+        """
+        {
+          "event": "  Website Event  ",
+          "properties": {
+            "event_action": "page_viewed",
+            "page_path": "/donate.html",
+            "utm_source": "app",
+            "utm_medium": "routing_summary"
+          }
+        }
+        """;
+    Response response = controller.trackAction(payload);
+    // Trims whitespace, passes input validation, and reaches the BigQuery key check.
+    assertEquals(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(), response.getStatus());
+  }
+
+  @Test
   void identifyRejectsMalformedJson() {
     Response response = controller.identity("{bad-json");
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());

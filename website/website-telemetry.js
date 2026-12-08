@@ -70,6 +70,23 @@
         }
     }
 
+    var ALLOWED_UTM_SOURCES = {
+        app: true, cli: true, github: true, website: true, api: true
+    };
+    var ALLOWED_UTM_MEDIUMS = {
+        routing_summary: true, user_settings: true, help_menu: true, banner: true,
+        readme_notice: true, readme_footer: true, nav: true, hero: true,
+        callout: true, footer: true, welcome_email: true, direct: true
+    };
+    var ALLOWED_UTM_CAMPAIGNS = {
+        donate: true, sponsorship: true, release: true
+    };
+
+    function allowlistedUtm(value, allowlist) {
+        var normalized = clean(value).toLowerCase();
+        return Object.prototype.hasOwnProperty.call(allowlist, normalized) ? normalized : '';
+    }
+
     function getBaseProperties() {
         var params;
         try {
@@ -85,9 +102,9 @@
         return {
             page_path: clean(window.location.pathname || '/'),
             referrer_host: getReferrerHost(),
-            utm_source: clean(params ? params.get('utm_source') : ''),
-            utm_medium: clean(params ? params.get('utm_medium') : ''),
-            utm_campaign: clean(params ? params.get('utm_campaign') : ''),
+            utm_source: allowlistedUtm(params ? params.get('utm_source') : '', ALLOWED_UTM_SOURCES),
+            utm_medium: allowlistedUtm(params ? params.get('utm_medium') : '', ALLOWED_UTM_MEDIUMS),
+            utm_campaign: allowlistedUtm(params ? params.get('utm_campaign') : '', ALLOWED_UTM_CAMPAIGNS),
             browser_language: clean(browserLang.toLowerCase()),
             selected_language: clean((document.documentElement.lang || 'en').toLowerCase()),
             viewport_bucket: getViewportBucket()
@@ -112,6 +129,12 @@
 
         var payload = {
             event: EVENT_NAME,
+            context: {
+                library: {
+                    name: 'freerouting-website',
+                    version: '1.0'
+                }
+            },
             properties: props
         };
 

@@ -114,10 +114,13 @@ public class AnalyticsControllerV1 {
           .entity("{\"error\":\"The input data is invalid.\"}")
           .build();
     }
-    if (trackPayload == null
-        || trackPayload.event == null
-        || trackPayload.event.isBlank()
-        || !VALID_EVENT_NAME.matcher(trackPayload.event.trim()).matches()) {
+    if (trackPayload == null || trackPayload.event == null) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity("{\"error\":\"The input data is invalid.\"}")
+          .build();
+    }
+    String normalizedEvent = trackPayload.event.trim();
+    if (normalizedEvent.isEmpty() || !VALID_EVENT_NAME.matcher(normalizedEvent).matches()) {
       return Response.status(Response.Status.BAD_REQUEST)
           .entity("{\"error\":\"The input data is invalid.\"}")
           .build();
@@ -142,7 +145,7 @@ public class AnalyticsControllerV1 {
           .track(
               trackPayload.userId,
               trackPayload.anonymousId,
-              trackPayload.event,
+              normalizedEvent,
               trackPayload.properties);
     } catch (Exception e) {
       return Response.status(Response.Status.INTERNAL_SERVER_ERROR)

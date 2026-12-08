@@ -56,10 +56,10 @@
 
     <!-- Cookie Consent & Google Consent Mode v2 -->
     <script src="cookie-consent.js"></script>
+    <!-- Multi-Language Support for Donate Page (must run before telemetry so selected_language is accurate) -->
+    <script defer src="donate-i18n.js"></script>
     <!-- Cookieless First-Party Website Telemetry -->
     <script defer src="website-telemetry.js"></script>
-    <!-- Multi-Language Support for Donate Page -->
-    <script defer src="donate-i18n.js"></script>
 
     <!-- Global site tag (gtag.js) - Google Analytics -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-4JCLE6RZE0"></script>
@@ -112,7 +112,7 @@
         </p>
         <div class="donate-lang-bar">
             <label for="donate-lang-select"><i class="fas fa-globe"></i> <span data-i18n="lang_label">Language:</span></label>
-            <select class="donate-lang-select" id="donate-lang-select" aria-label="Select language">
+            <select class="donate-lang-select" id="donate-lang-select">
                 <option value="en">English</option>
                 <option value="zh">简体中文</option>
                 <option value="de">Deutsch</option>
@@ -448,13 +448,21 @@
         }
     }
 
+    const ALLOWED_UTM_SOURCES = new Set(['app', 'cli', 'github', 'website', 'api']);
+    const ALLOWED_UTM_MEDIUMS = new Set([
+        'routing_summary', 'user_settings', 'help_menu', 'banner',
+        'readme_notice', 'readme_footer', 'nav', 'hero', 'callout',
+        'footer', 'welcome_email', 'direct'
+    ]);
+
     function buildClientReferenceId() {
         try {
             const params = new URLSearchParams(window.location.search);
-            const source = (params.get('utm_source') || 'web').trim();
-            const medium = (params.get('utm_medium') || 'direct').trim();
-            const raw = source + '__' + medium;
-            return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+            const rawSource = (params.get('utm_source') || '').trim().toLowerCase();
+            const rawMedium = (params.get('utm_medium') || '').trim().toLowerCase();
+            const source = ALLOWED_UTM_SOURCES.has(rawSource) ? rawSource : 'web';
+            const medium = ALLOWED_UTM_MEDIUMS.has(rawMedium) ? rawMedium : 'direct';
+            return source + '__' + medium;
         } catch (e) {
             return 'web__direct';
         }

@@ -626,8 +626,10 @@ public class BigQueryClient implements AnalyticsClient {
     fields.put("user_id", payload.userId);
     fields.put("anonymous_id", payload.anonymousId);
     fields.put("event", payload.event);
-    fields.put("context_library_name", payload.context.library.name);
-    fields.put("context_library_version", payload.context.library.version);
+    if (payload.context != null && payload.context.library != null) {
+      fields.put("context_library_name", payload.context.library.name);
+      fields.put("context_library_version", payload.context.library.version);
+    }
 
     var payloadUploadedAt = Instant.now();
     fields.put(
