@@ -363,7 +363,7 @@ public class RoutingJobSchedulerTest {
   }
 
   @Test
-  void testUnparseableBoardMarksJobInvalidWithoutErrorLog() throws InterruptedException {
+  void testUnparsableBoardMarksJobInvalidWithoutErrorLog() throws InterruptedException {
     RoutingJob job = createTestJob();
     assertTrue(job.setInput("(pcb test)".getBytes(StandardCharsets.UTF_8)));
     scheduler.enqueueJob(job);
@@ -377,6 +377,6 @@ public class RoutingJobSchedulerTest {
     assertEquals(
         RoutingJobState.INVALID,
         job.state,
-        "Unparseable board input should mark job INVALID without throwing NPE or ERROR log.");
+        "Unparsable board input should mark job INVALID without throwing NPE or ERROR log.");
   }
 }

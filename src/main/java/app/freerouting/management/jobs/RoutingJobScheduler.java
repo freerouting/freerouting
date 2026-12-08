@@ -306,8 +306,8 @@ public final class RoutingJobScheduler {
                                 }
                                 job.thread = routerThread;
                                 job.state = RoutingJobState.RUNNING;
+                                job.thread.start();
                               }
-                              job.thread.start();
                               startedAny = true;
                             } catch (Exception e) {
                               FRLogger.error(
