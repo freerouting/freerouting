@@ -210,10 +210,10 @@ public class JobInputResource extends BaseController {
           .build();
     }
 
-    // Check if the job is queued and have not started yet
+    // Only a queued job can be changed or started
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -391,10 +391,10 @@ public class JobInputResource extends BaseController {
           .build();
     }
 
-    // Check if the job is queued and have not started yet
+    // Only a queued job can be changed or started
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -520,7 +520,7 @@ public class JobInputResource extends BaseController {
 
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -637,7 +637,7 @@ public class JobInputResource extends BaseController {
 
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -746,7 +746,7 @@ public class JobInputResource extends BaseController {
 
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
