@@ -103,13 +103,20 @@ public final class RoutingPipeline {
     this.job.stage = RoutingStage.IDLE;
   }
 
+  /**
+   * Last-stage dangling-copper cleanup runs after the optimizer whenever the autorouter ran.
+   * {@code maxPasses == 0} means unlimited passes (same as the pass loop), so it must still run.
+   */
+  static boolean runsLastStageDanglingCopper(RouterSettings settings) {
+    if (settings == null || !settings.getRunRouter()) {
+      return false;
+    }
+    Integer maxPasses = settings.autorouter == null ? null : settings.autorouter.maxPasses;
+    return maxPasses == null || maxPasses >= 0;
+  }
+
   private void removeDanglingCopper() {
-    boolean routerRan =
-        this.job != null
-            && this.job.routerSettings != null
-            && this.job.routerSettings.getRunRouter()
-            && (this.job.routerSettings.autorouter.maxPasses == null
-                || this.job.routerSettings.autorouter.maxPasses > 0);
+    boolean routerRan = this.job != null && runsLastStageDanglingCopper(this.job.routerSettings);
     if (routerRan && this.job.board != null) {
       String line = DanglingCopper.remove(this.job.board, "the last stage");
       if (line != null) {

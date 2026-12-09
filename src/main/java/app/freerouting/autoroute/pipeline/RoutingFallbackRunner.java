@@ -39,7 +39,10 @@ final class RoutingFallbackRunner {
       return defaultRouter;
     }
     BatchAutorouter.StopReason reason = defaultRouter.lastStopReason;
-    if (!RoutingFallback.isRetryable(reason)) {
+    boolean tryHarder =
+        job.routerSettings.autorouter != null
+            && Boolean.TRUE.equals(job.routerSettings.autorouter.tryHarder);
+    if (!RoutingFallback.isRetryable(reason, tryHarder)) {
       job.logInfo(
           "Routing fallback skipped: the pass loop stopped at its "
               + RoutingFallback.describe(reason)
@@ -190,7 +193,16 @@ final class RoutingFallbackRunner {
         job.logWarning("Exploration stopped; the best board could not be saved: " + e.getMessage());
         break;
       }
-      RoutingBoard copy = (RoutingBoard) BasicBoard.deserialize(input);
+      RoutingBoard copy;
+      try {
+        copy = (RoutingBoard) BasicBoard.deserialize(input);
+      } catch (RuntimeException e) {
+        job.logWarning(
+            "Exploration attempt skipped; the best board could not be restored: " + e.getMessage());
+        supervisor.attemptDone(
+            planned, bestAttempt.outcome.unrouted, bestAttempt.outcome.unrouted, false);
+        continue;
+      }
       if (copy.clearanceBaseline == null) {
         copy.clearanceBaseline = bestAttempt.board.clearanceBaseline;
       }
@@ -269,7 +281,17 @@ final class RoutingFallbackRunner {
       RoutingFallback.Strategy strategy,
       boolean keepFanoutVias,
       ClearanceBaseline inputBaseline) {
-    RoutingBoard board = (RoutingBoard) BasicBoard.deserialize(input);
+    RoutingBoard board;
+    try {
+      board = (RoutingBoard) BasicBoard.deserialize(input);
+    } catch (RuntimeException e) {
+      job.logError(
+          "Routing fallback attempt '"
+              + strategy.name
+              + "' failed to restore the board and was skipped.",
+          e);
+      return null;
+    }
     if (board.clearanceBaseline == null) {
       board.clearanceBaseline = inputBaseline;
     }

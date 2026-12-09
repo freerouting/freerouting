@@ -182,9 +182,20 @@ public final class RoutingFallback {
 
   /** Whether a pass loop that stopped for this reason may be followed by another attempt. */
   public static boolean isRetryable(BatchAutorouter.StopReason reason) {
-    return reason == BatchAutorouter.StopReason.STAGNATION
+    return isRetryable(reason, false);
+  }
+
+  /**
+   * {@code MAX_PASSES} is retryable only when {@code try_harder} is on, so a pass cap still gets
+   * one extra fallback round instead of stopping two nets short of a complete board.
+   */
+  public static boolean isRetryable(BatchAutorouter.StopReason reason, boolean tryHarder) {
+    if (reason == BatchAutorouter.StopReason.STAGNATION
         || reason == BatchAutorouter.StopReason.NO_IMPROVEMENT
-        || reason == BatchAutorouter.StopReason.COMPLETED;
+        || reason == BatchAutorouter.StopReason.COMPLETED) {
+      return true;
+    }
+    return tryHarder && reason == BatchAutorouter.StopReason.MAX_PASSES;
   }
 
   /** Human-readable stop reason for logs. */

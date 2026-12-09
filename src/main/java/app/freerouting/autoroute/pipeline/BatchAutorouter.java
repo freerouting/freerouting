@@ -121,7 +121,7 @@ public final class BatchAutorouter extends NamedAlgorithm {
   int totalItemsRouted;
   boolean fanoutTimedOut;
 
-  /** Time when the routing session started. */
+  /** Per-session RNG used for pass-order permutation and tie-breaking. */
   Random random;
 
   /** Used to draw the airline of the current routed incomplete. */

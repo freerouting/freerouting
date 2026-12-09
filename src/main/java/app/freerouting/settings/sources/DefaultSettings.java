@@ -209,6 +209,7 @@ public class DefaultSettings implements SettingsSource {
     settings.autorouter.smdNetViaCostFactor = DEFAULT_SMD_NET_VIA_COST_FACTOR;
     settings.autorouter.residualRepairMaxOpen = 4;
     settings.autorouter.explorePatience = 0;
+    settings.autorouter.tryHarder = false;
     settings.autorouter.fanoutViaPadGap = 0.0;
     settings.autorouter.ballEscapeOrder = "auto";
     settings.autorouter.exitStubs = true;

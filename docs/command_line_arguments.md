@@ -81,7 +81,22 @@ Below is a comprehensive list of command-line options available in Freerouting, 
 ### Routing Parameters
 
 - **`--router.autorouter.max_passes=[number of passes]`**
-  Sets the upper limit for the number of autorouter passes to perform. More passes may result in better optimization but will take longer.
+  Sets the upper limit for the number of autorouter passes to perform. More passes may result in better optimization but will take longer. `0` means no autorouter pass limit. Values above `9999` are clamped to `9999`.
+
+- **`--router.autorouter.try_harder=[true|false]`**
+  Enables extra attempts after an incomplete stop: exploration (`explore_patience` at least 8), residual repair, the default fallback list, and a fallback round after a pass-limit stop. Default is `false`.
+
+- **`--router.autorouter.explore_patience=[n]`**
+  Exploration attempts without improvement after fallback. Default `0` (off).
+
+- **`--router.autorouter.fallback_strategies=[list]`**
+  Comma-separated fallback strategy names, or `none`.
+
+- **`--router.autorouter.explore_fallback_strategies=[list]`**
+  Fallback names used during exploration.
+
+- **`--router.autorouter.residual_repair_max_open=[n]`**
+  Continue the best board when at most this many connections are open. Default `4`. `0` disables it.
 
 - **`-mp [number of passes]`** (Deprecated)
   Legacy shorthand for `--router.autorouter.max_passes`. A warning is logged when it is used.

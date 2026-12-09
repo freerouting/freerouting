@@ -57,6 +57,8 @@ testing {
             useJUnitJupiter()
         }
 
+        // Source set `src/integrationTest` is not populated. `check` still depends on this
+        // empty suite. Routing corpus tests live under src/test with @Tag("slow").
         integrationTest(JvmTestSuite) {
             dependencies {
                 implementation project()

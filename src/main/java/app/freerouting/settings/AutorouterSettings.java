@@ -127,6 +127,39 @@ public class AutorouterSettings implements Serializable, Cloneable {
   public Integer explorePatience;
 
   /**
+   * Layers exploration, residual repair, and default fallbacks so the router keeps trying after a
+   * first incomplete stop. Off by default; CLI {@code --router.autorouter.try_harder=true}.
+   */
+  @SerializedName("try_harder")
+  @Schema(description = "Enable extra fallback and exploration attempts after an incomplete stop")
+  public Boolean tryHarder;
+
+  /** Extra exploration attempts when {@link #tryHarder} is on and explore_patience was 0. */
+  public static final int TRY_HARDER_EXPLORE_PATIENCE = 8;
+
+  /**
+   * Turns on exploration and residual repair without lowering knobs the user already set above
+   * these floors.
+   */
+  public void applyTryHarderPreset() {
+    if (!Boolean.TRUE.equals(this.tryHarder)) {
+      return;
+    }
+    if (this.explorePatience == null || this.explorePatience <= 0) {
+      this.explorePatience = TRY_HARDER_EXPLORE_PATIENCE;
+    }
+    if (this.residualRepairMaxOpen == null || this.residualRepairMaxOpen <= 0) {
+      this.residualRepairMaxOpen = 4;
+    }
+    if (this.fallbackStrategies == null
+        || this.fallbackStrategies.isBlank()
+        || "none".equalsIgnoreCase(this.fallbackStrategies.trim())) {
+      this.fallbackStrategies =
+          app.freerouting.settings.sources.DefaultSettings.DEFAULT_FALLBACK_STRATEGIES;
+    }
+  }
+
+  /**
    * Erik Gavriluk (freerouting.net): extra seed mixed into the autorouter item order. Null keeps
    * the pass loop's own order.
    */

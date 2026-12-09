@@ -29,7 +29,6 @@ import app.freerouting.settings.RouterSettings;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.Set;
 
 /** Owns fanout, autoroute-pass, stagnation, and final-board lifecycle decisions. */
 final class AutorouteBatchLoop {
@@ -330,30 +329,12 @@ final class AutorouteBatchLoop {
                 && router.settings.autorouter.stagnationPassLimit != null)
             ? router.settings.autorouter.stagnationPassLimit
             : BatchAutorouter.STAGNATION_PASS_LIMIT;
-    // Track board hashes that have already been routed. If the board does not change between
-    // two consecutive passes (same hash at pass start), the router is making no progress and
-    // would produce identical decisions with identical ripup budgets — stop immediately rather
-    // than waiting for the full stagnation window. This mirrors the v1.9 behaviour and catches
-    // the degenerate case where plane-net items repeatedly fail or are inserted+removed each
-    // pass without updating the board state.
-    Set<String> alreadyRoutedBoardHashes = new java.util.HashSet<>();
     while (continueAutorouting && !router.thread.isStopAutoRouterRequested()) {
       if (job.state == RoutingJobState.TIMED_OUT) {
         stopFor(BatchAutorouter.StopReason.TIMED_OUT);
       }
 
       String currentBoardHash = router.board.getHash();
-
-      // Same-hash stop disabled because ripup budgets and random seeds change per-pass, making
-      // progress possible in later passes.
-      // if (alreadyRoutedBoardHashes.contains(currentBoardHash)) {
-      //   job.logInfo("Board state has not changed since pass #" + (currentPass - 1)
-      //       + " (hash " + currentBoardHash + "). The auto-router cannot make further progress;
-      // stopping.");
-      //   thread.request_stop_auto_router();
-      //   break;
-      // }
-      // alreadyRoutedBoardHashes.add(currentBoardHash);
 
       if (router.settings.autorouter.maxPasses != null
           && router.settings.autorouter.maxPasses > 0
@@ -401,7 +382,7 @@ final class AutorouteBatchLoop {
 
             int boardToRestoreRank = bh.getRank(boardToRestore);
 
-            if (stagnationPassLimit > 0 && boardToRestoreRank > BOARD_RANK_LIMIT) {
+            if (stagnationPassLimit > 0 && deepRestoreExhausted(boardToRestoreRank)) {
               stopFor(BatchAutorouter.StopReason.STAGNATION);
               break;
             }
@@ -416,10 +397,6 @@ final class AutorouteBatchLoop {
             boardScoreAfter = boardStatisticsAfter.getRouterScore(job.routerSettings);
             lastBestScore = boardScoreAfter;
             currentBoardHash = router.board.getHash();
-            // Reset the same-hash set after a board restore: the restored board will be
-            // routed with a higher ripup budget on subsequent passes, so earlier routing
-            // decisions from the same hash may no longer apply.
-            alreadyRoutedBoardHashes.clear();
             job.logDebug(
                 "Restoring an earlier board that has the score of "
                     + FRLogger.formatScore(
@@ -535,7 +512,6 @@ final class AutorouteBatchLoop {
             consecutiveNoImprovementPasses = 0;
             passOfBestScore = currentPass;
             fanoutRecoveryApplied = true;
-            alreadyRoutedBoardHashes.clear();
             job.logDebug(
                 "Applied one-time fanout recovery cleanup (removed fanout tails/vias). "
                     + "Incompletes: "
@@ -572,7 +548,6 @@ final class AutorouteBatchLoop {
               boardScoreAfter = boardStatisticsAfter.getRouterScore(job.routerSettings);
               lastBestScore = boardScoreAfter;
               consecutiveNoImprovementPasses = 0;
-              alreadyRoutedBoardHashes.clear();
               job.logInfo(
                   "Last-mile rip-up removed "
                       + removed
@@ -760,6 +735,14 @@ final class AutorouteBatchLoop {
     }
 
     return !router.thread.isStopAutoRouterRequested();
+  }
+
+  /**
+   * {@link BoardHistory#getRank} is 1-indexed and capped at {@link
+   * BatchAutorouter#BOARD_RANK_LIMIT}, so a strict greater-than comparison never fires.
+   */
+  static boolean deepRestoreExhausted(int boardToRestoreRank) {
+    return boardToRestoreRank >= BOARD_RANK_LIMIT;
   }
 
   private int calculateIncompleteCount(RoutingBoard board) {
