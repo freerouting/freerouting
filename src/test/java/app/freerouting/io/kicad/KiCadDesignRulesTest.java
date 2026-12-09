@@ -17,6 +17,8 @@ import app.freerouting.geometry.planar.Circle;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.rules.ClearanceMatrix;
+import app.freerouting.rules.Net;
+import app.freerouting.rules.NetClass;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -102,6 +104,177 @@ class KiCadDesignRulesTest {
     assertEquals(25400.0, list.get(2).creepageUm(), 1e-9);
     assertTrue(list.get(2).warnings().getFirst().contains("no unit"));
     assertEquals(List.of(), list.get(2).otherConstraints());
+  }
+
+  @Test
+  void readsTheMaximumOfAViaCount() {
+    List<KiCadDesignRules.Rule> list =
+        KiCadDesignRules.parse(
+                """
+                (version 1)
+                (rule "rf" (condition "A.NetName == '/OSC_IN'") (constraint via_count (max 0)))
+                (rule "range" (constraint via_count (min 1) (max 2)))
+                (rule "no_max" (constraint via_count (min 1)))
+                (rule "not_a_number" (constraint via_count (max two)))
+                """,
+                "test.kicad_dru")
+            .rules();
+    assertEquals(0, list.get(0).maxVias());
+    assertEquals(List.of(), list.get(0).otherConstraints());
+    assertEquals(2, list.get(1).maxVias());
+    assertNull(list.get(2).maxVias());
+    assertEquals(List.of("via_count"), list.get(2).otherConstraints());
+    assertNull(list.get(3).maxVias());
+    assertTrue(list.get(3).warnings().getFirst().contains("maximum 'two'"));
+  }
+
+  @Test
+  void viaCountOfZeroTakesTheViasOfItsNets() throws IOException {
+    BasicBoard board = loadBoard();
+    NetClass original = net(board, "GND").getNetClass();
+    var result =
+        KiCadDesignRulesTranslator.apply(
+            board,
+            KiCadDesignRules.parse(
+                """
+                (version 1)
+                (rule "oscillator"
+                  (condition "A.NetName == '/OSC_IN' || A.NetName == '/OSC_OUT'")
+                  (constraint via_count (max 0)))
+                """,
+                "test.kicad_dru"));
+
+    String noVia = original.getName() + "_no_via";
+    assertEquals(List.of(noVia), result.netClassesWithoutVias());
+    for (String name : List.of("/OSC_IN", "/OSC_OUT")) {
+      NetClass netClass = net(board, name).getNetClass();
+      assertEquals(noVia, netClass.getName());
+      assertEquals(0, netClass.getViaRule().viaCount(), name + " must have no via");
+      assertTrue(netClass.areViasForbidden(), name + " must not fall back to the board vias");
+      assertEquals(original.getTraceHalfWidth(0), netClass.getTraceHalfWidth(0));
+      assertEquals(original.getTraceClearanceClass(), netClass.getTraceClearanceClass());
+    }
+    // the other nets of the class keep their vias
+    assertEquals(original, net(board, "GND").getNetClass());
+    assertTrue(original.getViaRule().viaCount() > 0);
+    assertFalse(original.areViasForbidden());
+    assertTrue(net(board, "Net-(FU1-Pad1)").getNetClass().getViaRule().viaCount() > 0);
+    assertTrue(
+        KiCadDesignRulesTranslator.summary(result, "test.kicad_dru")
+            .contains("no via in net class(es) [" + noVia + "]"));
+  }
+
+  @Test
+  void viaCountOfZeroForAWholeNetClassChangesTheClass() throws IOException {
+    BasicBoard board = loadBoard();
+    KiCadDesignRules rules =
+        KiCadDesignRules.parse(
+            """
+            (version 1)
+            (rule "mains_on_one_layer" (condition "A.NetClass == 'HighVoltage'")
+              (constraint via_count (max 0)))
+            """,
+            "test.kicad_dru");
+
+    assertEquals(
+        List.of("HighVoltage"),
+        KiCadDesignRulesTranslator.apply(board, rules).netClassesWithoutVias());
+    assertEquals(0, net(board, "Net-(K1-Pad2)").getNetClass().getViaRule().viaCount());
+    assertNull(board.rules.netClasses.get("HighVoltage_no_via"));
+    assertTrue(net(board, "GND").getNetClass().getViaRule().viaCount() > 0);
+  }
+
+  @Test
+  void laterViaCountRuleOverridesAZero() throws IOException {
+    BasicBoard board = loadBoard();
+    var result =
+        KiCadDesignRulesTranslator.apply(
+            board,
+            KiCadDesignRules.parse(
+                """
+                (version 1)
+                (rule "one_layer" (constraint via_count (max 0)))
+                (rule "ground" (condition "A.NetName == 'GND'") (constraint via_count (max 2)))
+                (rule "supply" (condition "A.NetName == '+3V3'") (constraint via_count (max 0))
+                  (severity ignore))
+                """,
+                "test.kicad_dru"));
+
+    assertEquals(0, net(board, "/OSC_IN").getNetClass().getViaRule().viaCount());
+    assertEquals(0, net(board, "Net-(K1-Pad2)").getNetClass().getViaRule().viaCount());
+    assertTrue(net(board, "GND").getNetClass().getViaRule().viaCount() > 0);
+    assertTrue(net(board, "+3V3").getNetClass().getViaRule().viaCount() > 0);
+    assertTrue(
+        result.warnings().stream()
+            .anyMatch(w -> w.contains("rule 'ground': constraint via_count max 2 not translated")),
+        result.warnings().toString());
+    // the vias the design already has on the nets that lose theirs are kept, and reported
+    assertTrue(
+        result.warnings().stream()
+            .anyMatch(w -> w.contains("net '/KN1' may have no via") && w.contains("kept")),
+        result.warnings().toString());
+  }
+
+  @Test
+  void viaCountConditionNamesTheNetClassesOfTheDesign() throws IOException {
+    BasicBoard board = loadBoard();
+    // the clearance rule splits HighVoltage; the via count still applies to all its nets
+    var result =
+        KiCadDesignRulesTranslator.apply(
+            board,
+            KiCadDesignRules.parse(
+                """
+                (version 1)
+                (rule "fuse_1_poles"
+                  (condition "A.NetName == 'Net-(FU1-*' && B.NetName == 'Net-(FU1-*'")
+                  (constraint clearance (min 2.5mm)))
+                (rule "mains_on_one_layer" (condition "A.NetClass == 'HighVoltage'")
+                  (constraint via_count (max 0)))
+                """,
+                "test.kicad_dru"));
+
+    assertTrue(result.splitNetClasses().containsKey("HighVoltage"), result.toString());
+    for (String name :
+        List.of(
+            "Net-(FU1-Pad1)",
+            "Net-(FU1-Pad2)",
+            "Net-(FU2-Pad1)",
+            "Net-(FU2-Pad2)",
+            "Net-(K1-Pad2)",
+            "Net-(K2-Pad2)")) {
+      assertEquals(0, net(board, name).getNetClass().getViaRule().viaCount(), name);
+    }
+    assertTrue(net(board, "GND").getNetClass().getViaRule().viaCount() > 0);
+  }
+
+  @Test
+  void viaCountConditionThatCannotBeEvaluatedTakesTheViasWhereItMayMatch() throws IOException {
+    BasicBoard board = loadBoard();
+    var result =
+        KiCadDesignRulesTranslator.apply(
+            board,
+            KiCadDesignRules.parse(
+                """
+                (version 1)
+                (rule "rf_in_the_zone"
+                  (condition "A.NetName == '/OSC_IN' && A.intersectsArea('rf_zone')")
+                  (constraint via_count (max 0)))
+                (rule "typo" (condition "A.NetName == '/NO_SUCH_NET'")
+                  (constraint via_count (max 0)))
+                """,
+                "test.kicad_dru"));
+
+    assertEquals(0, net(board, "/OSC_IN").getNetClass().getViaRule().viaCount());
+    assertTrue(net(board, "/OSC_OUT").getNetClass().getViaRule().viaCount() > 0);
+    assertTrue(
+        result.warnings().stream()
+            .anyMatch(
+                w -> w.contains("rule 'rf_in_the_zone'") && w.contains("cannot be evaluated")),
+        result.warnings().toString());
+    assertTrue(
+        result.warnings().stream()
+            .anyMatch(w -> w.contains("rule 'typo': constraint via_count matches no net")),
+        result.warnings().toString());
   }
 
   @Test
@@ -597,6 +770,12 @@ class KiCadDesignRulesTest {
     BoardReadResult result = DsnReader.readBoard(input, null, null, DSN);
     assertTrue(result instanceof BoardReadResult.Success, "fixture must load");
     return ((BoardReadResult.Success) result).board();
+  }
+
+  private static Net net(BasicBoard board, String name) {
+    Net net = board.rules.nets.get(name, 1);
+    assertNotNull(net, name);
+    return net;
   }
 
   private static int mm(BasicBoard board, double value) {
