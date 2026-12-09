@@ -212,7 +212,9 @@ public class SessionControllerV1 extends BaseController {
     // Return one session with the id of sessionId
     Session session = SessionManager.getInstance().getSession(sessionId, userId);
     if (session == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Session not found.\"}")
+          .build();
     } else {
       var response = GSON.toJson(session);
       FRTelemetry.apiEndpointCalled("GET v1/sessions/" + sessionId, "", response, userId);
@@ -258,7 +260,9 @@ public class SessionControllerV1 extends BaseController {
     // Return one session with the id of sessionId
     Session session = SessionManager.getInstance().getSession(sessionId, userId);
     if (session == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Session not found.\"}")
+          .build();
     }
 
     var logEntries = FRLogger.getLogEntries();
