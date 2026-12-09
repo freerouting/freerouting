@@ -438,7 +438,8 @@ public class ShapeSearchTree extends MinAreaTree {
     Lock lock = readLock();
     lock.lock();
     try {
-      overlappingTreeEntriesUnlocked(shape, layer, ignoreNetNos, treeEntries, null, inLeafOrder);
+      overlappingTreeEntriesUnlocked(
+          shape, layer, ignoreNetNos, treeEntries, null, inLeafOrder, null);
     } finally {
       lock.unlock();
     }
@@ -633,6 +634,29 @@ public class ShapeSearchTree extends MinAreaTree {
     }
   }
 
+  /**
+   * Puts the tree entries on layer layer, which overlap with shape and whose objects accept answers
+   * true, into treeEntries. If layer {@literal <} 0, the layer is ignored.
+   *
+   * <p>The entries are those of {@link #overlappingTreeEntries(ConvexShape, int, Collection)} whose
+   * objects accept, in the same order, but accept runs before the exact intersection test, so that
+   * the objects it rejects never reach that test. accept must therefore depend on nothing but its
+   * argument.
+   */
+  public void overlappingTreeEntries(
+      ConvexShape shape,
+      int layer,
+      Predicate<SearchTreeObject> accept,
+      Collection<TreeEntry> treeEntries) {
+    Lock lock = readLock();
+    lock.lock();
+    try {
+      overlappingTreeEntriesUnlocked(shape, layer, new int[0], treeEntries, null, true, accept);
+    } finally {
+      lock.unlock();
+    }
+  }
+
   private void overlappingTreeEntriesUnlocked(
       ConvexShape shape, int layer, int[] ignoreNetNos, Collection<TreeEntry> treeEntries) {
     overlappingTreeEntriesUnlocked(shape, layer, ignoreNetNos, treeEntries, null);
@@ -644,12 +668,14 @@ public class ShapeSearchTree extends MinAreaTree {
       int[] ignoreNetNos,
       Collection<TreeEntry> treeEntries,
       Item obstaclesOf) {
-    overlappingTreeEntriesUnlocked(shape, layer, ignoreNetNos, treeEntries, obstaclesOf, true);
+    overlappingTreeEntriesUnlocked(
+        shape, layer, ignoreNetNos, treeEntries, obstaclesOf, true, null);
   }
 
   /**
    * Puts the tree entries overlapping with shape into treeEntries, in leaf order when inLeafOrder
-   * is set, in tree traversal order otherwise.
+   * is set, in tree traversal order otherwise. When accept is not null, the objects it rejects are
+   * left out before the exact intersection test.
    */
   private void overlappingTreeEntriesUnlocked(
       ConvexShape shape,
@@ -657,7 +683,8 @@ public class ShapeSearchTree extends MinAreaTree {
       int[] ignoreNetNos,
       Collection<TreeEntry> treeEntries,
       Item obstaclesOf,
-      boolean inLeafOrder) {
+      boolean inLeafOrder,
+      Predicate<SearchTreeObject> accept) {
     if (shape == null) {
       return;
     }
@@ -695,6 +722,9 @@ public class ShapeSearchTree extends MinAreaTree {
             && (!(currentObject instanceof Item currentItem)
                 || currentItem == obstaclesOf
                 || !currentItem.isObstacle(obstaclesOf))) {
+          ignoreObject = true;
+        }
+        if (!ignoreObject && accept != null && !accept.test(currentObject)) {
           ignoreObject = true;
         }
         if (!ignoreObject) {
