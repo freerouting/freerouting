@@ -201,6 +201,21 @@ public final class KiCadRuleCondition {
     return result;
   }
 
+  /**
+   * Evaluates the condition for a single item, as KiCad does for the constraints of one item (such
+   * as {@code via_count}): {@code B} is then no item, and what it is asked about is unknown.
+   */
+  public Tri evaluate(Item a) {
+    if (expression.isEmpty()) {
+      return Tri.TRUE;
+    }
+    Tri result = truth(root.eval(a, null));
+    if (a.renamedFrom() != null) {
+      result = agree(result, truth(root.eval(a.renamed(), null)));
+    }
+    return result;
+  }
+
   private Tri evaluateOnce(Item a, Item b) {
     return truth(root.eval(a, b)).or(truth(root.eval(b, a)));
   }
@@ -556,10 +571,11 @@ public final class KiCadRuleCondition {
   private record Member(boolean sideA, String name, String text) implements Node {
     @Override
     public Value eval(Item a, Item b) {
-      if (!PROPERTIES.contains(name)) {
+      Item item = sideA ? a : b;
+      if (!PROPERTIES.contains(name) || item == null) {
         return new Undefined();
       }
-      return new Prop(name, sideA ? a : b);
+      return new Prop(name, item);
     }
 
     String text(Item item) {
@@ -583,6 +599,9 @@ public final class KiCadRuleCondition {
     @Override
     public Value eval(Item a, Item b) {
       Item item = sideA ? a : b;
+      if (item == null) {
+        return new Undefined();
+      }
       boolean pad = item.type() == ItemType.PAD;
       String arg = args.isEmpty() ? "" : args.getFirst();
       return new Bool(

@@ -50,6 +50,12 @@ import java.util.regex.Pattern;
  * whose nets end up in different groups is split, with copies of its via rule. Groups that behave
  * the same share one class.
  *
+ * <p>A {@code via_count} rule with a maximum of 0 (an RF or other net that must stay on one layer)
+ * takes the vias away from the nets it applies to: their net class, or a copy of it holding only
+ * them, gets a via rule without vias, and the router leaves unrouted what it cannot connect on one
+ * layer. KiCad counts the vias that match the rule, so the condition is evaluated for a via of each
+ * net, and the last matching rule sets the limit. A maximum above 0 is not translated.
+ *
  * <p>Where a condition cannot be evaluated (see {@link KiCadRuleCondition}), the rule is taken as
  * matching wherever it may match and the largest of the possible clearances is used: the board is
  * never less strict than KiCad, only more. Everything that is not translated is reported in {@link
@@ -66,12 +72,14 @@ public final class KiCadDesignRulesTranslator {
    * @param translatedRules the clearance rules applied to the board
    * @param addedClearanceClasses the number of clearance classes added
    * @param splitNetClasses for each split net class, the names of its parts
+   * @param netClassesWithoutVias the net classes whose vias a {@code via_count} rule took away
    * @param warnings what is not translated, or translated more strictly than written
    */
   public record Result(
       int translatedRules,
       int addedClearanceClasses,
       Map<String, List<String>> splitNetClasses,
+      List<String> netClassesWithoutVias,
       List<String> warnings) {}
 
   private enum Kind {
@@ -97,6 +105,12 @@ public final class KiCadDesignRulesTranslator {
    */
   private record ClearanceRule(
       String name, boolean[] layers, KiCadRuleCondition condition, int value, boolean creepage) {}
+
+  /** A via count rule: {@code noVia} if it allows no via, as translated. */
+  private record ViaCountRule(String name, KiCadRuleCondition condition, boolean noVia) {}
+
+  /** The via count rules, in file order. */
+  private final List<ViaCountRule> viaCountRules = new ArrayList<>();
 
   /** The components with a pad exported as a keepout, in the order found. */
   private final Set<String> padKeepoutComponents = new LinkedHashSet<>();
@@ -162,11 +176,14 @@ public final class KiCadDesignRulesTranslator {
       warnings.add(source + ": " + warning);
     }
     List<ClearanceRule> rules = clearanceRules(designRules);
+    // before the clearances may split the net classes, which the conditions name
+    List<Net> netsWithoutVias = netsWithoutVias();
     resetSmdToSmdClearance();
     warnImageKeepouts();
     warnDuplicateReferences();
     if (rules.isEmpty()) {
-      return new Result(0, 0, Map.of(), List.copyOf(warnings));
+      List<String> withoutVias = takeVias(netsWithoutVias);
+      return new Result(0, 0, Map.of(), withoutVias, List.copyOf(warnings));
     }
     if (!renamed.isEmpty()
         && rules.stream()
@@ -299,6 +316,7 @@ public final class KiCadDesignRulesTranslator {
               + " plating, from the keepout edge, which includes the hole clearance");
     }
     Map<String, List<String>> split = updateNetClasses(newClass);
+    List<String> withoutVias = takeVias(netsWithoutVias);
     if (added > 0) {
       board.searchTreeManager.reinsertTreeItems();
     }
@@ -310,7 +328,7 @@ public final class KiCadDesignRulesTranslator {
               + " (the pads are not moved, and the slots between them are not modelled:"
               + " KiCad checks it)");
     }
-    return new Result(translatedRules, added, split, List.copyOf(warnings));
+    return new Result(translatedRules, added, split, withoutVias, List.copyOf(warnings));
   }
 
   // ------------------------------------------------------------------------------------------
@@ -327,7 +345,11 @@ public final class KiCadDesignRulesTranslator {
             prefix
                 + "constraint "
                 + constraint
-                + " not translated (only minimum clearances and creepage are translated)");
+                + " not translated (only minimum clearances, creepage and via counts are"
+                + " translated)");
+      }
+      if (rule.maxVias() != null) {
+        addViaCountRule(rule, prefix);
       }
       if (rule.clearanceUm() == null && rule.creepageUm() == null) {
         continue;
@@ -386,6 +408,169 @@ public final class KiCadDesignRulesTranslator {
       }
     }
     return result;
+  }
+
+  /**
+   * Keeps a via count rule. A rule that leaves the vias (a maximum above 0, or severity ignore) is
+   * kept too: where it is the last to match, it overrides an earlier maximum of 0, as in KiCad.
+   */
+  private void addViaCountRule(KiCadDesignRules.Rule rule, String prefix) {
+    boolean noVia = rule.maxVias() == 0 && !rule.ignored();
+    viaCountRules.add(new ViaCountRule(rule.name(), rule.condition(), noVia));
+    if (rule.ignored()) {
+      warnings.add(prefix + "severity ignore: the via count is not limited");
+      return;
+    }
+    if (!noVia) {
+      warnings.add(
+          prefix
+              + "constraint via_count max "
+              + rule.maxVias()
+              + " not translated (only a maximum of 0 is translated, by taking the vias away)");
+      return;
+    }
+    if (rule.layer() != null) {
+      warnings.add(
+          prefix
+              + "layer '"
+              + rule.layer()
+              + "' not applied to the via count: the vias are taken away on every layer");
+    }
+    if (rule.condition() != null && !rule.condition().unsupportedParts().isEmpty()) {
+      warnings.add(
+          prefix
+              + String.join(", ", rule.condition().unsupportedParts())
+              + " cannot be evaluated: the vias are taken away wherever the rule may match");
+    }
+  }
+
+  /**
+   * The nets that may have no via: as for the clearances, the last rule that surely matches a via
+   * of the net sets its limit, and a later rule that may match makes its limit possible too.
+   */
+  private List<Net> netsWithoutVias() {
+    List<Net> result = new ArrayList<>();
+    if (viaCountRules.stream().noneMatch(ViaCountRule::noVia)) {
+      return result;
+    }
+    Set<ViaCountRule> matching = new HashSet<>();
+    Set<ViaCountRule> unknown = new HashSet<>();
+    for (int netNo = 1; netNo <= board.rules.nets.maxNetNumber(); netNo++) {
+      Net net = board.rules.nets.get(netNo);
+      if (net == null || net.getNetClass() == null) {
+        continue;
+      }
+      KiCadRuleCondition.Item via =
+          new KiCadRuleCondition.Item(
+              ItemType.VIA, net.name, kicadClassName(net.getNetClass()), null, null, false);
+      boolean noVia = false;
+      for (ViaCountRule rule : viaCountRules) {
+        Tri match = rule.condition() == null ? Tri.TRUE : rule.condition().evaluate(via);
+        if (match == Tri.TRUE) {
+          noVia = rule.noVia();
+        } else if (match == Tri.UNKNOWN) {
+          noVia |= rule.noVia();
+          unknown.add(rule);
+        }
+        if (match != Tri.FALSE) {
+          matching.add(rule);
+        }
+      }
+      if (noVia) {
+        result.add(net);
+      }
+    }
+    for (ViaCountRule rule : viaCountRules) {
+      if (rule.noVia() && !matching.contains(rule)) {
+        warnings.add(
+            "rule '" + rule.name() + "': constraint via_count matches no net of the design");
+      } else if (rule.noVia()
+          && unknown.contains(rule)
+          && rule.condition().unsupportedParts().isEmpty()) {
+        // e.g. a condition on B, which is no item for a via count
+        warnings.add(
+            "rule '"
+                + rule.name()
+                + "': condition cannot be evaluated for a single via: the vias are taken away"
+                + " wherever the rule may match");
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Gives the nets a via rule without vias: their net class, when it has no other net, else a copy
+   * of it holding them. Returns the names of these net classes.
+   */
+  private List<String> takeVias(List<Net> nets) {
+    if (nets.isEmpty()) {
+      return List.of();
+    }
+    Map<NetClass, List<Net>> netsOfClass = new LinkedHashMap<>();
+    for (Net net : nets) {
+      netsOfClass.computeIfAbsent(net.getNetClass(), c -> new ArrayList<>()).add(net);
+    }
+    String ruleName = "no_via" + SUFFIX;
+    while (board.rules.getViaRule(ruleName) != null) {
+      ruleName += "_";
+    }
+    ViaRule noVias = new ViaRule(ruleName);
+    board.rules.viaRules.add(noVias);
+    List<String> result = new ArrayList<>();
+    for (Map.Entry<NetClass, List<Net>> entry : netsOfClass.entrySet()) {
+      NetClass original = entry.getKey();
+      NetClass target = original;
+      if (entry.getValue().size() < netCount(original)) {
+        String name = original.getName() + "_no_via";
+        while (board.rules.netClasses.get(name) != null) {
+          name += "_";
+        }
+        target =
+            board.rules.netClasses.append(
+                name, board.layerStructure, matrix, original.isIgnoredByAutorouter);
+        target.copySettingsFrom(original);
+        for (Net net : entry.getValue()) {
+          net.setClass(target);
+        }
+      }
+      target.setViaRule(noVias);
+      target.setViasForbidden(true);
+      result.add(target.getName());
+    }
+    warnExistingVias(nets);
+    return result;
+  }
+
+  private int netCount(NetClass netClass) {
+    int count = 0;
+    for (int netNo = 1; netNo <= board.rules.nets.maxNetNumber(); netNo++) {
+      Net net = board.rules.nets.get(netNo);
+      if (net != null && net.getNetClass() == netClass) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /** Reports the vias the design already has on nets that may have none: they are kept. */
+  private void warnExistingVias(List<Net> nets) {
+    Map<Integer, Integer> viasOfNet = new HashMap<>();
+    for (Item item : board.getItems()) {
+      if (item instanceof Via && item.netCount() > 0) {
+        viasOfNet.merge(item.getNetNumber(0), 1, Integer::sum);
+      }
+    }
+    for (Net net : nets) {
+      Integer count = viasOfNet.get(net.netNumber);
+      if (count != null) {
+        warnings.add(
+            "net '"
+                + net.name
+                + "' may have no via (via_count max 0), but the design already has "
+                + count
+                + ": they are kept");
+      }
+    }
   }
 
   private int toBoard(double micrometres) {
@@ -839,6 +1024,9 @@ public final class KiCadDesignRulesTranslator {
           .append(entry.getKey())
           .append("' split into ")
           .append(entry.getValue());
+    }
+    if (!result.netClassesWithoutVias().isEmpty()) {
+      text.append(", no via in net class(es) ").append(result.netClassesWithoutVias());
     }
     if (!result.warnings().isEmpty()) {
       text.append(", ").append(result.warnings().size()).append(" warning(s)");

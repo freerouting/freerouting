@@ -432,7 +432,8 @@ public final class BatchFanout {
               !this.routingBoard.rules.viaRules.isEmpty()
                   && this.routingBoard.rules.viaRules.firstElement().viaCount() > 0;
           boolean fallbackAllowed =
-              this.settings.fanout != null
+              (netClass == null || !netClass.areViasForbidden())
+                  && this.settings.fanout != null
                   && Boolean.TRUE.equals(this.settings.fanout.fallbackToBoardVias)
                   && hasBoardVias;
           boolean canUseVias = (viaRule != null && viaRule.viaCount() > 0) || fallbackAllowed;

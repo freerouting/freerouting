@@ -35,6 +35,13 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
 
   private String name;
   private ViaRule viaRule;
+
+  /**
+   * The nets of this class may have no via: the fanout does not fall back to the vias of the board
+   * either (setting {@code router.fanout.fallback_to_board_vias}).
+   */
+  private boolean viasForbidden;
+
   private int traceClearanceClass;
 
   /** If null, all signal layers may be used for routing. */
@@ -111,7 +118,8 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
 
   /**
    * Copies every setting of {@code other} into this class, except its name: trace widths, routing
-   * layers, clearance classes, via rule, autorouter flags and length and meander constraints.
+   * layers, clearance classes, via rule (and whether vias are forbidden), autorouter flags and
+   * length and meander constraints.
    */
   public void copySettingsFrom(NetClass other) {
     System.arraycopy(
@@ -131,6 +139,7 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
     this.isIgnoredByAutorouter = other.isIgnoredByAutorouter;
     this.isRoutedFirst = other.isRoutedFirst;
     this.viaRule = other.viaRule;
+    this.viasForbidden = other.viasForbidden;
     this.traceClearanceClass = other.traceClearanceClass;
     this.shoveFixed = other.shoveFixed;
     this.pullTight = other.pullTight;
@@ -158,6 +167,19 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
   /** Sets the via rule of this net class. */
   public void setViaRule(ViaRule viaRule) {
     this.viaRule = viaRule;
+  }
+
+  /**
+   * Returns true if the nets of this class may have no via, not even the vias of the board that the
+   * fanout falls back to when a via rule is empty.
+   */
+  public boolean areViasForbidden() {
+    return this.viasForbidden;
+  }
+
+  /** Sets whether the nets of this class may have no via. */
+  public void setViasForbidden(boolean value) {
+    this.viasForbidden = value;
   }
 
   /** Returns whether traces and vias of this net class can be pushed. */
