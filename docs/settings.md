@@ -141,7 +141,12 @@ The primary way to configure Freerouting is through a JSON settings file. This f
   `FREEROUTING__ROUTER__MAX_PASSES`) still apply and warn until they are removed.
     - **`enabled`**: Whether the autorouter stage runs after fanout.
     - **`algorithm`**: Algorithm identifier (`freerouting-router` by default; legacy identifiers such as `freerouting-router-v19` safely normalize to `freerouting-router`).
-    - **`max_passes`**: Maximum autorouter passes. `0` means no limit.
+    - **`max_passes`**: Maximum autorouter passes. `0` means no limit. Values above `9999` are clamped to `9999` (they are not treated as unlimited). This is the autorouter cap only: optimizer `max_passes` of `0` means zero optimizer passes, and fanout `max_passes` of `0` disables fanout.
+    - **`fallback_strategies`**: Comma-separated strategies tried after a retryable stop (stagnation, no improvement, or a complete-but-dirty board). Default is `direct-first,fanout-retry,short-escape,open-escape,no-fanout,continue-auto-neck`. `none` disables fallback. Tests use `none` via `TestingSettings`.
+    - **`explore_fallback_strategies`**: Subset of fallback names used during exploration. Default is `short-escape,open-escape`.
+    - **`residual_repair_max_open`**: If the best board has at most this many open connections, it is continued before alternative fallbacks. Default is `4`. `0` disables residual repair.
+    - **`explore_patience`**: Extra exploration attempts after fallback without an improvement before giving up. Default is `0` (off). The GUI has no control; use CLI or JSON.
+    - **`try_harder`**: When `true`, turns on exploration (`explore_patience` floor 8), restores residual repair if it was 0, restores the default fallback list if it was `none`, and allows one fallback round after a `max_passes` stop. Default is `false`. CLI: `--router.autorouter.try_harder=true`.
     - **`stagnation_pass_limit`**: Consecutive passes without score improvement before the autorouter stops. Default is `10`. `0` (or negative) disables stagnation detection and allows routing to proceed up to `max_passes`. Equivalent CLI flag: `--router.autorouter.stagnation_pass_limit=<int>` (or `-spl <int>`).
     - **`max_items`**: Maximum items attempted in the autorouter stage.
     - **`item_order_seed`**: Optional extra seed for signal-item permutations after the first

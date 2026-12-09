@@ -72,6 +72,24 @@ class RoutingSupervisorTest {
   }
 
   @Test
+  void afterFirstVisitTheSupervisorReselectsAKind() {
+    RouterSettings settings = new DefaultSettings().getSettings();
+    RoutingSupervisor supervisor = new RoutingSupervisor();
+    java.util.Set<String> seen = new java.util.HashSet<>();
+    RoutingSupervisor.Attempt repeat = null;
+    for (int round = 1; round <= 16; round++) {
+      RoutingSupervisor.Attempt attempt = supervisor.nextAttempt(round, settings, null);
+      if (!seen.add(attempt.kind())) {
+        repeat = attempt;
+        break;
+      }
+      supervisor.attemptDone(attempt, 5, 3, true);
+    }
+    assertTrue(repeat != null, "UCB re-selection should pick a previously tried kind");
+    assertTrue(repeat.tryNumber() > 1);
+  }
+
+  @Test
   void residualThresholdMatchesTheDefaultOfFour() {
     RouterSettings settings = new DefaultSettings().getSettings();
     assertFalse(RoutingSupervisor.residual(settings, 0));

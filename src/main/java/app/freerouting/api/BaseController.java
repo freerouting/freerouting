@@ -15,8 +15,7 @@ import java.util.UUID;
  *
  * <ul>
  *   <li>{@code Freerouting-Profile-ID} — preferred; must be a valid RFC 4122 UUID string.
- *   <li>{@code Freerouting-Profile-Email} — fallback; email-to-UUID resolution is not yet
- *       implemented (see TODO in {@link #authenticateUser()}).
+ *   <li>{@code Freerouting-Profile-Email} — not implemented; the request is rejected.
  * </ul>
  *
  * <p>Note: the method name intentionally uses PascalCase to match the original naming convention of
@@ -59,8 +58,7 @@ public class BaseController {
    * <ol>
    *   <li>Use {@code userIdOverride} if set (e.g. in unit tests).
    *   <li>Parse {@code Freerouting-Profile-ID} header as a UUID.
-   *   <li>If that header is absent or unparsable, fall back to {@code Freerouting-Profile-Email}
-   *       (email-to-UUID look-up is not yet implemented).
+   *   <li>{@code Freerouting-Profile-Email} is rejected until email-to-UUID look-up exists.
    * </ol>
    *
    * @return the caller's UUID — never {@code null}.
@@ -95,17 +93,19 @@ public class BaseController {
       }
     }
 
-    if ((userEmailString != null) && (!userEmailString.isEmpty())) {
-      // TODO: get userId from e-mail address
+    if (userId == null && userEmailString != null && !userEmailString.isEmpty()) {
+      throw new IllegalArgumentException(
+          "Freerouting-Profile-Email is not implemented; send a valid Freerouting-Profile-ID UUID.");
     }
 
     if (userId == null) {
       throw new IllegalArgumentException(
-          "The user couldn't be authenticated based on the Freerouting-Profile-ID or"
-              + " Freerouting-Profile-Email HTTP request header values.");
+          "The user couldn't be authenticated based on the Freerouting-Profile-ID HTTP request"
+              + " header value.");
     }
 
-    // TODO: authenticate the user by calling the auth endpoint
+    // Header presence is not proof of identity: any UUID is accepted when API-key auth is off.
+    // Verify the profile against the auth endpoint before treating this as a login.
 
     return userId;
   }

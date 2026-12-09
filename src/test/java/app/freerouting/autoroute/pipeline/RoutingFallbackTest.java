@@ -155,6 +155,7 @@ class RoutingFallbackTest {
     assertTrue(RoutingFallback.isRetryable(BatchAutorouter.StopReason.NO_IMPROVEMENT));
     assertTrue(RoutingFallback.isRetryable(BatchAutorouter.StopReason.COMPLETED));
     assertFalse(RoutingFallback.isRetryable(BatchAutorouter.StopReason.MAX_PASSES));
+    assertTrue(RoutingFallback.isRetryable(BatchAutorouter.StopReason.MAX_PASSES, true));
     assertFalse(RoutingFallback.isRetryable(BatchAutorouter.StopReason.TIMED_OUT));
     assertFalse(RoutingFallback.isRetryable(BatchAutorouter.StopReason.CANCELLED));
     assertFalse(RoutingFallback.isRetryable(BatchAutorouter.StopReason.REPEATED));

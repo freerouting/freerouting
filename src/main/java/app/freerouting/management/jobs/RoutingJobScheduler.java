@@ -32,6 +32,7 @@ public final class RoutingJobScheduler {
 
   private static final int MAX_QUEUED_JOBS = 5_000;
   private static final RoutingJobScheduler instance = new RoutingJobScheduler();
+  /** Queue of jobs. Every read and write must hold {@code synchronized (jobs)}. */
   public final LinkedList<RoutingJob> jobs = new LinkedList<>();
 
   // Private constructor to prevent instantiation
@@ -44,12 +45,15 @@ public final class RoutingJobScheduler {
                 try {
                   // loop through jobs with the READY_TO_START state, order them according to
                   // their priority and start them up to the maximum number of parallel jobs
-                  while (jobs.stream().count() > 0) {
+                  while (true) {
                     RoutingJob[] jobsArray;
                     synchronized (jobs) {
                       // Remove any null entries that could have been introduced by concurrent
                       // access
                       jobs.removeIf(Objects::isNull);
+                      if (jobs.isEmpty()) {
+                        break;
+                      }
                       // sort the jobs by priority
                       Collections.sort(jobs);
 
@@ -61,11 +65,14 @@ public final class RoutingJobScheduler {
                     // the list to avoid concurrent modification)
                     for (RoutingJob job : jobsArray) {
                       if (job.state == RoutingJobState.READY_TO_START) {
-                        int parallelJobs =
-                            (int)
-                                jobs.stream()
-                                    .filter(j -> j.state == RoutingJobState.RUNNING)
-                                    .count();
+                        int parallelJobs;
+                        synchronized (jobs) {
+                          parallelJobs =
+                              (int)
+                                  jobs.stream()
+                                      .filter(j -> j.state == RoutingJobState.RUNNING)
+                                      .count();
+                        }
 
                         if (parallelJobs < getMaxParallelJobs()) {
                           if ((job.input == null) || (job.input.getData() == null)) {

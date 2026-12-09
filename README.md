@@ -86,6 +86,7 @@ Common command-line arguments:
 - `-do [design output file]`: Save a Specctra session file (`.ses`) after routing.
 - `-l [language]`: Set the language (e.g., `en` for English, `de` for German).
 - `--router.autorouter.ignore_net_classes=[net class names]`: Ignore specified net classes during routing.
+- `--router.autorouter.try_harder=true`: Extra fallback and exploration attempts after an incomplete stop.
 - `-help`: Display help information.
 - `--version`: Print the version and exit.
 

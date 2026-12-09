@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -130,6 +131,18 @@ class BoardHistoryTest {
 
     history.clear();
     assertEquals(0, history.size(), "History should be empty after clear()");
+  }
+
+  @Test
+  void restoreBudgetAllowsExactlyMaxTries() {
+    BoardHistory history = new BoardHistory(routerSettings);
+    history.add(board1);
+    assertNotNull(history.restoreBoard(3));
+    assertNotNull(history.restoreBoard(3));
+    assertNotNull(history.restoreBoard(3));
+    assertNull(
+        history.restoreBoard(3),
+        "A budget of 3 must not allow a fourth restore of the same board");
   }
 
   @Test
