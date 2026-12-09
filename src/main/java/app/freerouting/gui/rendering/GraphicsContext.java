@@ -396,10 +396,33 @@ public class GraphicsContext implements Serializable {
                     center.getX() - radius, center.getY() - radius, diameter, diameter)));
       }
     }
-    for (java.awt.geom.Area holeArea : holeAreas) {
-      awtArea.subtract(holeArea);
+    if (!holeAreas.isEmpty()) {
+      // A pour exported from KiCad carries hundreds of holes. Subtracting them one by one re-sweeps
+      // every edge accumulated so far: subtract their union, merged pairwise, once.
+      awtArea.subtract(unionAll(holeAreas));
     }
     return awtArea;
+  }
+
+  /**
+   * Returns the union of areas, merged pairwise level by level so that each boolean operation stays
+   * small. The input areas are modified and must not be reused.
+   */
+  static java.awt.geom.Area unionAll(java.util.List<java.awt.geom.Area> areas) {
+    java.util.List<java.awt.geom.Area> level = new java.util.ArrayList<>(areas);
+    while (level.size() > 1) {
+      java.util.List<java.awt.geom.Area> next = new java.util.ArrayList<>((level.size() + 1) / 2);
+      for (int i = 0; i + 1 < level.size(); i += 2) {
+        java.awt.geom.Area merged = level.get(i);
+        merged.add(level.get(i + 1));
+        next.add(merged);
+      }
+      if (level.size() % 2 == 1) {
+        next.add(level.get(level.size() - 1));
+      }
+      level = next;
+    }
+    return level.get(0);
   }
 
   /** Draws a hatched fill pattern inside a copper pour area. */
