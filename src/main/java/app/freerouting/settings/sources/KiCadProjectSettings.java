@@ -20,6 +20,7 @@ public class KiCadProjectSettings implements SettingsSource {
   private final RouterSettings settings = new RouterSettings();
   private final String sourceName;
 
+  /** Creates settings from a parsed {@link KiCadProject}. */
   public KiCadProjectSettings(KiCadProject project) {
     this.sourceName = project.sourceName();
     if (project.narrowestTraceWidthUm() != null) {
@@ -27,6 +28,10 @@ public class KiCadProjectSettings implements SettingsSource {
     }
     this.settings.copperToEdgeClearanceUm = project.copperEdgeClearanceUm();
     this.settings.holeClearanceUm = project.holeClearanceUm();
+    if (project.allowBlindBuriedVias() != null) {
+      this.settings.autorouter.blindViasAllowed = project.allowBlindBuriedVias();
+      this.settings.autorouter.buriedViasAllowed = project.allowBlindBuriedVias();
+    }
   }
 
   @Override

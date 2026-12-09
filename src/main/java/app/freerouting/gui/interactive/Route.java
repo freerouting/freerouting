@@ -10,7 +10,6 @@ import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.structure.AngleRestriction;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.trace.PolylineTrace;
-import app.freerouting.core.library.Padstack;
 import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.Area;
 import app.freerouting.geometry.planar.Ellipse;
@@ -69,6 +68,8 @@ public class Route {
   private final boolean withNeckdown;
   private final boolean viaSnapToSmdCenter;
   private final boolean highlightShoveFailingObstacle;
+  private final boolean blindViasAllowed;
+  private final boolean buriedViasAllowed;
   private final int pullTightTimeLimit;
   private Point prevCorner;
   private int layer;
@@ -99,7 +100,9 @@ public class Route {
       boolean stitchMode,
       boolean neckdown,
       boolean snapToSmdCenter,
-      boolean highlightShoveFailingObstacleValue) {
+      boolean highlightShoveFailingObstacleValue,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed) {
     board = routingBoard;
     layer = layerIndex;
     if (pushEnabled) {
@@ -125,6 +128,10 @@ public class Route {
     this.withNeckdown = neckdown;
     this.viaSnapToSmdCenter = snapToSmdCenter;
     this.highlightShoveFailingObstacle = highlightShoveFailingObstacleValue;
+    this.blindViasAllowed =
+        blindViasAllowed && routingBoard != null && routingBoard.getLayerCount() >= 3;
+    this.buriedViasAllowed =
+        buriedViasAllowed && routingBoard != null && routingBoard.getLayerCount() >= 4;
     pullTightTimeLimit = PULL_TIGHT_TIME_LIMIT;
 
     calculateTargetPointsAndAreas();
@@ -282,12 +289,18 @@ public class Route {
     int minLayer = Math.min(this.layer, toLayer);
     int maxLayer = Math.max(this.layer, toLayer);
     boolean viaFound = false;
-    for (int i = 0; i < this.viaRule.viaCount(); i++) {
-      ViaInfo currentViaInfo = this.viaRule.getVia(i);
-      Padstack currentViaPadstack = currentViaInfo.getPadstack();
-      if (minLayer < currentViaPadstack.fromLayer() || maxLayer > currentViaPadstack.toLayer()) {
-        continue;
-      }
+    java.util.List<ViaInfo> candidates =
+        app.freerouting.autoroute.path.ViaSelectionPolicy.orderedCandidates(
+            this.viaRule,
+            minLayer,
+            maxLayer,
+            this.blindViasAllowed,
+            this.buriedViasAllowed,
+            this.board != null ? this.board.getLayerCount() : Integer.MAX_VALUE,
+            null,
+            null,
+            null);
+    for (ViaInfo currentViaInfo : candidates) {
       // make the current situation restorable by undo
       board.generateSnapshot();
       result =

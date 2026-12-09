@@ -126,7 +126,7 @@ public final class BatchFanout {
         break;
       }
     }
-    return powerPlane && !isFinePitch(board, pin, netNo);
+    return powerPlane && !isFinePitch(board, pin, netNo, settings);
   }
 
   /**
@@ -134,7 +134,10 @@ public final class BatchFanout {
    * keeps its fanout: it needs the fanout's escape stub to leave the package at all.
    */
   private static boolean isFinePitch(
-      RoutingBoard board, app.freerouting.board.model.items.Pin pin, int netNo) {
+      RoutingBoard board,
+      app.freerouting.board.model.items.Pin pin,
+      int netNo,
+      RouterSettings settings) {
     var net = board.rules.nets.get(netNo);
     if (net == null || net.getNetClass() == null) {
       return true;
@@ -143,7 +146,23 @@ public final class BatchFanout {
     if (viaRule == null || viaRule.viaCount() == 0) {
       return true;
     }
-    var viaShape = viaRule.getVia(0).getPadstack().getShape(pin.firstLayer());
+    boolean blindViasAllowed = settings == null || settings.getBlindViasAllowed();
+    boolean buriedViasAllowed = settings == null || settings.getBuriedViasAllowed();
+    var candidates =
+        app.freerouting.autoroute.path.ViaSelectionPolicy.orderedCandidates(
+            viaRule,
+            pin.firstLayer(),
+            pin.firstLayer(),
+            blindViasAllowed,
+            buriedViasAllowed,
+            board.getLayerCount(),
+            null,
+            null,
+            null);
+    if (candidates.isEmpty()) {
+      return true;
+    }
+    var viaShape = candidates.get(0).getPadstack().getShape(pin.firstLayer());
     if (viaShape == null) {
       return true;
     }
@@ -213,7 +232,16 @@ public final class BatchFanout {
           List<BgaEscapeSolver.PinEscapeProposal> proposals =
               BgaEscapeSolver.solve(board, bga, infoLogger);
           if (!proposals.isEmpty()) {
-            var commitResult = BgaEscapeCommitter.commit(board, bga, proposals);
+            var commitResult =
+                BgaEscapeCommitter.commit(
+                    board,
+                    bga,
+                    proposals,
+                    settings.getBlindViasAllowed(),
+                    settings.getBuriedViasAllowed(),
+                    settings.getViaCosts(),
+                    settings.getBlindViaCosts(),
+                    settings.getBuriedViaCosts());
             if (commitResult.committedPins() != null) {
               bgaCommittedPins.addAll(commitResult.committedPins());
             }

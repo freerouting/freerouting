@@ -17,7 +17,11 @@ public class Keyword {
   public static final Keyword AUTOROUTE = new Keyword("autoroute");
   public static final Keyword AUTOROUTE_SETTINGS = new Keyword("autoroute_settings");
   public static final Keyword BACK = new Keyword("back");
+  public static final Keyword BLIND_VIAS = new Keyword("blind_vias");
+  public static final Keyword BLIND_VIA_COSTS = new Keyword("blind_via_costs");
   public static final Keyword BOUNDARY = new Keyword("boundary");
+  public static final Keyword BURIED_VIAS = new Keyword("buried_vias");
+  public static final Keyword BURIED_VIA_COSTS = new Keyword("buried_via_costs");
   public static final Keyword CHAMFER = new Keyword("chamfer");
   public static final Keyword CIRCUIT = new Keyword("circuit");
   public static final Keyword CIRCLE = new Keyword("circle");

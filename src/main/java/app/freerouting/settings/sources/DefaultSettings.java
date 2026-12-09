@@ -173,11 +173,31 @@ public class DefaultSettings implements SettingsSource {
    */
   public static final float DEFAULT_OPTIMIZER_IMPROVEMENT_THRESHOLD = 2.5F;
 
-  /**
-   * Default consecutive passes without score improvement before the autorouter stops. {@code 0} or
-   * negative disables stagnation detection and allows routing to proceed up to {@code max_passes}.
-   */
+  /** Default consecutive passes without score improvement before the autorouter stops. */
   public static final int DEFAULT_STAGNATION_PASS_LIMIT = 10;
+
+  /** Default policy for placing rule-defined blind vias on 3+ layer boards. */
+  public static final boolean DEFAULT_BLIND_VIAS_ALLOWED = true;
+
+  /** Default policy for auto-synthesizing blind vias when a board defines none. */
+  public static final boolean DEFAULT_AUTO_GENERATE_BLIND_VIAS = false;
+
+  /**
+   * Default cost assigned to blind vias (between via_costs and buried_via_costs to reflect
+   * depth-controlled single-side drilling).
+   */
+  public static final int DEFAULT_BLIND_VIA_COSTS = 65;
+
+  /** Default policy for placing rule-defined buried vias on 4+ layer boards. */
+  public static final boolean DEFAULT_BURIED_VIAS_ALLOWED = true;
+
+  /** Default policy for auto-synthesizing buried vias when a board defines none. */
+  public static final boolean DEFAULT_AUTO_GENERATE_BURIED_VIAS = false;
+
+  /**
+   * Default cost assigned to buried vias (higher than via_costs to reflect sequential lamination).
+   */
+  public static final int DEFAULT_BURIED_VIA_COSTS = 75;
 
   private static final int PRIORITY = 0;
 
@@ -212,6 +232,10 @@ public class DefaultSettings implements SettingsSource {
     settings.autorouter.fanoutViaPadGap = 0.0;
     settings.autorouter.ballEscapeOrder = "auto";
     settings.autorouter.exitStubs = true;
+    settings.autorouter.blindViasAllowed = DEFAULT_BLIND_VIAS_ALLOWED;
+    settings.autorouter.autoGenerateBlindVias = DEFAULT_AUTO_GENERATE_BLIND_VIAS;
+    settings.autorouter.buriedViasAllowed = DEFAULT_BURIED_VIAS_ALLOWED;
+    settings.autorouter.autoGenerateBuriedVias = DEFAULT_AUTO_GENERATE_BURIED_VIAS;
     settings.maxThreads = null;
     settings.autorouter.maxThreads = null;
     settings.copperToEdgeClearanceUm = DEFAULT_COPPER_TO_EDGE_CLEARANCE_UM;
@@ -280,6 +304,8 @@ public class DefaultSettings implements SettingsSource {
 
     settings.scoring.viaCosts = DEFAULT_VIA_COSTS;
     settings.scoring.planeViaCosts = DEFAULT_PLANE_VIA_COSTS;
+    settings.scoring.blindViaCosts = DEFAULT_BLIND_VIA_COSTS;
+    settings.scoring.buriedViaCosts = DEFAULT_BURIED_VIA_COSTS;
     settings.scoring.startRipupCosts = DEFAULT_START_RIPUP_COSTS;
     settings.scoring.unroutedNetPenalty = DEFAULT_UNROUTED_NET_PENALTY;
     settings.scoring.clearanceViolationPenalty = DEFAULT_CLEARANCE_VIOLATION_PENALTY;

@@ -293,7 +293,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
     useIncreasedRipupCosts = true;
 
     // Capture initial board state for baseline and session summary
-    BoardStatistics initialStats = board.getStatistics();
+    BoardStatistics initialStats = board.getStatistics(job.routerSettings);
     float initialRouterScore = initialStats.getRouterScore(job.routerSettings);
     float initialOptimizerScore = initialStats.getOptimizerRank(job.routerSettings);
     RoutingResultManifest.PhaseDetail phase = job.resultPhaseMetrics.optimizer;
@@ -312,7 +312,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
       float bypassAllocStart = AutorouteRuntimeMetrics.currentThreadAllocatedMb();
       // The guards look at vias and trace length; the steps of a bundle cost neither.
       if (slideSteps()) {
-        initialStats = board.getStatistics();
+        initialStats = board.getStatistics(job.routerSettings);
       }
       float bypassCpuEnd = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
       float bypassAllocEnd = AutorouteRuntimeMetrics.currentThreadAllocatedMb();
@@ -422,7 +422,8 @@ public final class BatchOptimizer extends NamedAlgorithm {
       }
       ++currentPass;
 
-      float scoreBeforePass = board.getStatistics().getOptimizerRank(job.routerSettings);
+      float scoreBeforePass =
+          board.getStatistics(job.routerSettings).getOptimizerRank(job.routerSettings);
 
       String currentBoardHash = this.board.getHash();
       this.fireTaskStateChangedEvent(
@@ -436,7 +437,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
         break;
       }
 
-      BoardStatistics passStats = board.getStatistics();
+      BoardStatistics passStats = board.getStatistics(job.routerSettings);
       float scoreAfterPass = passStats.getOptimizerRank(job.routerSettings);
       String rejectionReason =
           optimizerCandidateRejectionReason(
@@ -573,7 +574,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
 
     // Restore best board achieved if final state regressed below best score or added
     // violations/opens
-    BoardStatistics endStats = this.board.getStatistics();
+    BoardStatistics endStats = this.board.getStatistics(job.routerSettings);
     float finalBoardScore = endStats.getOptimizerRank(job.routerSettings);
     int finalIncomplete = endStats.connections.incompleteCount;
     int finalViolations = endStats.clearanceViolations.totalCount;
@@ -602,6 +603,21 @@ public final class BatchOptimizer extends NamedAlgorithm {
     }
     this.bestBoard = null;
 
+    if (!this.isTimedOut && !this.thread.isStopRequested() && job.routerSettings != null) {
+      int demoted =
+          app.freerouting.board.optimize.ViaOptimizer.demoteExpensiveVias(
+              this.board,
+              job.routerSettings.getBlindViasAllowed(),
+              job.routerSettings.getBuriedViasAllowed(),
+              job.routerSettings.getViaCosts(),
+              job.routerSettings.getBlindViaCosts(),
+              job.routerSettings.getBuriedViaCosts());
+      if (demoted > 0) {
+        job.logDebug("Demoted " + demoted + " partial-span via(s) to strictly cheaper via(s).");
+        this.fireBoardUpdatedEvent(this.board.getStatistics(job.routerSettings), null, this.board);
+      }
+    }
+
     nudgeVias();
     slideSteps();
 
@@ -626,7 +642,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
     phase.totalAllocatedGb = allocMbUsed / 1024.0f;
     phase.peakHeapMb = peakHeapMb;
 
-    BoardStatistics finalStats = new BoardStatistics(this.board);
+    BoardStatistics finalStats = this.board.getStatistics(job.routerSettings);
     float finalRouterScore = finalStats.getRouterScore(job.routerSettings);
     float finalOptimizerScore = finalStats.getOptimizerScore(job.routerSettings);
     phase.after =
@@ -705,7 +721,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
             (System.nanoTime() - startNanos) / 1e9,
             AutorouteRuntimeMetrics.currentThreadCpuSeconds() - cpuStart));
     if (result.acceptedMoves() > 0) {
-      this.fireBoardUpdatedEvent(new BoardStatistics(this.board), null, this.board);
+      this.fireBoardUpdatedEvent(this.board.getStatistics(job.routerSettings), null, this.board);
     }
   }
 
@@ -755,7 +771,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
     if (result.acceptedMoves() == 0) {
       return false;
     }
-    this.fireBoardUpdatedEvent(new BoardStatistics(this.board), null, this.board);
+    this.fireBoardUpdatedEvent(this.board.getStatistics(job.routerSettings), null, this.board);
     return true;
   }
 
@@ -766,7 +782,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
   private void restoreIncumbentBoard() {
     this.board = this.bestBoard.deepCopy();
     this.job.board = this.board;
-    this.fireBoardUpdatedEvent(new BoardStatistics(this.board), null, this.board);
+    this.fireBoardUpdatedEvent(this.board.getStatistics(job.routerSettings), null, this.board);
   }
 
   /**
@@ -881,7 +897,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
    * must go on no matter how much it improved.
    */
   protected float optRoutePass(int passNo, boolean withPreferredDirections) {
-    BoardStatistics boardStatisticsBefore = board.getStatistics();
+    BoardStatistics boardStatisticsBefore = board.getStatistics(job.routerSettings);
     RouterCounters routerCounters = new RouterCounters();
     routerCounters.passCount = passNo;
     progressThrottler.reset();
@@ -1087,15 +1103,16 @@ public final class BatchOptimizer extends NamedAlgorithm {
         && winningCandidate.board != null) {
       this.board = winningCandidate.board;
       this.job.board = this.board;
-      this.minCumulativeTraceLength = this.board.getStatistics().traces.totalWeightedLength;
+      this.minCumulativeTraceLength =
+          this.board.getStatistics(job.routerSettings).traces.totalWeightedLength;
 
-      BoardStatistics boardStatisticsAfter = this.board.getStatistics();
+      BoardStatistics boardStatisticsAfter = this.board.getStatistics(job.routerSettings);
       this.fireBoardUpdatedEvent(boardStatisticsAfter, routerCounters, this.board);
       routeImproved = winningCandidate.result.improvementPercentage();
     }
 
     double routeoptimizerPassDuration = FRLogger.traceExit(optimizationPassId);
-    BoardStatistics boardStatisticsAfter = new BoardStatistics(this.board);
+    BoardStatistics boardStatisticsAfter = this.board.getStatistics(job.routerSettings);
     this.fireBoardUpdatedEvent(boardStatisticsAfter, routerCounters, this.board);
     job.logInfo(
         String.format(

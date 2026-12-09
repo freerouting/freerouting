@@ -401,6 +401,8 @@ public class HeadlessBoardManager implements BoardManager {
     applyPlaneAsObstacleOverride();
     applyClearanceToleranceOverride();
     applyMeanderSettingsOverride();
+    app.freerouting.core.BoardSettingsApplier.applyBlindViaSynthesis(this.board, this.routingJob);
+    app.freerouting.core.BoardSettingsApplier.applyBuriedViaSynthesis(this.board, this.routingJob);
   }
 
   private void applyHoleToHole() {
@@ -1385,6 +1387,9 @@ public class HeadlessBoardManager implements BoardManager {
       applyPlaneAsObstacleOverride();
       applyClearanceToleranceOverride();
       applyMeanderSettingsOverride();
+      app.freerouting.core.BoardSettingsApplier.applyBlindViaSynthesis(this.board, this.routingJob);
+      app.freerouting.core.BoardSettingsApplier.applyBuriedViaSynthesis(
+          this.board, this.routingJob);
     }
   }
 

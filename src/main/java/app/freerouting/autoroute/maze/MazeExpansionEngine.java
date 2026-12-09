@@ -53,7 +53,7 @@ final class MazeExpansionEngine {
       return;
     }
 
-    double viaRadius = ctrl.viaRadii[layer];
+    double viaRadius = ctrl.minRadiusOnLayerForSpan(drill.firstLayer, drill.lastLayer, layer);
     ConvexShape shrinkedDrillShape = drill.getShape().shrink(viaRadius);
     FloatPoint compareCorner = fromElement.shapeEntry.a.middlePoint(fromElement.shapeEntry.b);
     if (fromElement.door instanceof DrillPage
@@ -153,7 +153,7 @@ final class MazeExpansionEngine {
     DrillPage drillPage = (DrillPage) fromElement.door;
     Collection<ExpansionDrill> drillList =
         drillPage.getDrills(
-            search.autorouteEngine, ctrl.attachSmdAllowed, ctrl.centreOfGravityViaCandidate);
+            search.autorouteEngine, ctrl.attachSmdAllowed, ctrl.centreOfGravityViaCandidate, ctrl);
     if (search.fanoutDiagnostics.enabled()) {
       search.fanoutDiagnostics.trace(
           "drill_page_scan",
@@ -246,6 +246,11 @@ final class MazeExpansionEngine {
         }
         continue;
       }
+      if (fromElement.door instanceof ExpansionDrill prevDrill
+          && prevDrill.location.equals(currentDrill.location)
+          && search.autorouteEngine.board.rules.getMinHoleToHole() > 0) {
+        continue;
+      }
       expandToDrill(currentDrill, fromElement, 0);
     }
   }
@@ -275,112 +280,142 @@ final class MazeExpansionEngine {
         }
       }
       Padstack currentObstaclePadstack = ((Via) currentObstacleItem).getPadstack();
-      if (!ctrl.viaRule.containsPadstack(currentObstaclePadstack)
+      if (!ctrl.isViaPadstackAllowed(currentObstaclePadstack)
+          || !ctrl.viaRule.containsPadstack(currentObstaclePadstack)
           || currentObstacleItem.clearanceClassIndex() != ctrl.viaClearanceClass) {
         return;
       }
       viaLowerBound = currentObstaclePadstack.fromLayer();
       viaUpperBound = currentObstaclePadstack.toLayer();
       roomRipped = true;
-    } else {
-      int[] netNumbers = new int[] {ctrl.netNumber};
-      roomRipped = false;
-      int viaLowerLimit = Math.max(currentDrill.firstLayer, ctrl.viaLowerBound);
-      int viaUpperLimit = Math.min(currentDrill.lastLayer, ctrl.viaUpperBound);
-      int currentLayer = fromLayer;
-      for (; ; ) {
+      for (int toLayer = viaLowerBound; toLayer <= viaUpperBound; toLayer++) {
+        if (toLayer == fromLayer) {
+          continue;
+        }
+        int currentRoomIndex = toLayer - currentDrill.firstLayer;
+        if (currentRoomIndex < 0 || currentRoomIndex >= currentDrill.roomArr.length) {
+          continue;
+        }
+        MazeSearchElement currentDrillLayerInfo =
+            currentDrill.getMazeSearchElement(currentRoomIndex);
+        if (currentDrillLayerInfo.isOccupied) {
+          continue;
+        }
+        double expansionValue =
+            listElement.expansionValue + ctrl.addViaCosts[fromLayer].toLayer[toLayer];
+        FloatPoint shapeEntryMiddle =
+            listElement.shapeEntry.a.middlePoint(listElement.shapeEntry.b);
+        double sortingValue =
+            expansionValue + search.destinationDistance.calculate(shapeEntryMiddle, toLayer);
+        MazeListElement newElement =
+            new MazeListElement(
+                currentDrill,
+                currentRoomIndex,
+                currentDrill,
+                listElement.sectionNoOfDoor,
+                expansionValue,
+                sortingValue,
+                currentDrill.roomArr[currentRoomIndex],
+                listElement.shapeEntry,
+                true,
+                MazeSearchElement.Adjustment.NONE,
+                false);
+        if (search.mazeExpansionList.add(newElement)) {
+          search.viaExpansionSuccesses++;
+        }
+      }
+      return;
+    }
+
+    int[] netNumbers = new int[] {ctrl.netNumber};
+    search.viaExpansionAttempts++;
+    int[] bestSurcharge = ensureBestLayerSurcharge(ctrl.layerCount);
+    java.util.Arrays.fill(bestSurcharge, Integer.MAX_VALUE);
+
+    for (AutorouteControl.ViaMask mask : ctrl.viaInfos) {
+      if (!ctrl.isViaMaskEnabled(mask)) {
+        continue;
+      }
+      if (mask.fromLayer != currentDrill.firstLayer || mask.toLayer != currentDrill.lastLayer) {
+        continue;
+      }
+      if (fromLayer < mask.fromLayer || fromLayer > mask.toLayer) {
+        continue;
+      }
+      if (mask.fromLayer < ctrl.viaLowerBound || mask.toLayer > ctrl.viaUpperBound) {
+        continue;
+      }
+
+      ViaInfo viaInfo = ctrl.viaRule.getVia(mask.viaRuleIndex);
+      Padstack viaPadstack = viaInfo.getPadstack();
+      if (!app.freerouting.rules.HoleSpacing.clear(
+          search.autorouteEngine.board, viaPadstack, currentDrill.location)) {
+        continue;
+      }
+      if (!ctrl.viaHoleAllowed(
+          search.autorouteEngine.board, viaInfo, currentDrill.location, netNumbers)) {
+        continue;
+      }
+
+      boolean smdAttachedOnTop = false;
+      boolean smdAttachedOnBottom = false;
+      boolean allLayersDrillable = true;
+      for (int layer = mask.fromLayer; layer <= mask.toLayer; layer++) {
         TileShape currentRoomShape =
-            currentDrill.roomArr[currentLayer - currentDrill.firstLayer].getShape();
+            currentDrill.roomArr[layer - currentDrill.firstLayer].getShape();
         ForcedPadRouter.CheckDrillResult drillResult =
-            checkLayerWithAnyMatchingVia(currentDrill, currentLayer, currentRoomShape, netNumbers);
+            checkLayerForViaMask(
+                currentDrill, viaInfo, viaPadstack, layer, currentRoomShape, netNumbers);
         if (drillResult == ForcedPadRouter.CheckDrillResult.NOT_DRILLABLE) {
-          viaLowerBound = currentLayer + 1;
+          allLayersDrillable = false;
           break;
-        } else if (drillResult == ForcedPadRouter.CheckDrillResult.DRILLABLE_WITH_ATTACH_SMD) {
-          if (currentLayer == 0) {
-            smdAttachedOnComponentSide = true;
-          } else if (currentLayer == ctrl.layerCount - 1) {
-            smdAttachedOnSolderSide = true;
+        }
+        if (drillResult == ForcedPadRouter.CheckDrillResult.DRILLABLE_WITH_ATTACH_SMD) {
+          if (layer == 0) {
+            smdAttachedOnTop = true;
+          } else if (layer == ctrl.layerCount - 1) {
+            smdAttachedOnBottom = true;
           }
         }
-        if (currentLayer <= viaLowerLimit) {
-          viaLowerBound = viaLowerLimit;
-          break;
-        }
-        --currentLayer;
       }
-      search.viaExpansionAttempts++;
-      if (viaLowerBound > currentDrill.firstLayer) {
-        return;
+      if (!allLayersDrillable) {
+        continue;
       }
-      currentLayer = fromLayer + 1;
-      for (; ; ) {
-        if (currentLayer > viaUpperLimit) {
-          viaUpperBound = viaUpperLimit;
-          break;
-        }
-        TileShape currentRoomShape =
-            currentDrill.roomArr[currentLayer - currentDrill.firstLayer].getShape();
-        ForcedPadRouter.CheckDrillResult drillResult =
-            checkLayerWithAnyMatchingVia(currentDrill, currentLayer, currentRoomShape, netNumbers);
-        if (drillResult == ForcedPadRouter.CheckDrillResult.NOT_DRILLABLE) {
-          viaUpperBound = currentLayer - 1;
-          break;
-        } else if (drillResult == ForcedPadRouter.CheckDrillResult.DRILLABLE_WITH_ATTACH_SMD) {
-          if (currentLayer == ctrl.layerCount - 1) {
-            smdAttachedOnSolderSide = true;
-          }
-        }
-        ++currentLayer;
+      boolean smdAttachConflict =
+          (mask.fromLayer == 0 && smdAttachedOnTop)
+              || (mask.toLayer == ctrl.layerCount - 1 && smdAttachedOnBottom);
+      if (smdAttachConflict && !ctrl.viaAttachAllowed(viaInfo)) {
+        continue;
       }
-      if (viaUpperBound < currentDrill.lastLayer) {
-        return;
+
+      for (int toLayer = mask.fromLayer; toLayer <= mask.toLayer; toLayer++) {
+        if (toLayer == fromLayer) {
+          continue;
+        }
+        int surcharge = ctrl.maskSurcharge(mask, fromLayer, toLayer);
+        if (surcharge < bestSurcharge[toLayer]) {
+          bestSurcharge[toLayer] = surcharge;
+        }
       }
     }
 
-    for (int toLayer = viaLowerBound; toLayer <= viaUpperBound; toLayer++) {
-      if (toLayer == fromLayer) {
+    FloatPoint shapeEntryMiddle = listElement.shapeEntry.a.middlePoint(listElement.shapeEntry.b);
+    for (int toLayer = currentDrill.firstLayer; toLayer <= currentDrill.lastLayer; toLayer++) {
+      if (toLayer == fromLayer || bestSurcharge[toLayer] == Integer.MAX_VALUE) {
         continue;
       }
-      int currentFirstLayer;
-      int currentLastLayer;
-      if (toLayer < fromLayer) {
-        currentFirstLayer = toLayer;
-        currentLastLayer = fromLayer;
-      } else {
-        currentFirstLayer = fromLayer;
-        currentLastLayer = toLayer;
-      }
-      boolean maskFound = false;
-      for (AutorouteControl.ViaMask currentViaInfo : ctrl.viaInfos) {
-        if (currentFirstLayer >= currentViaInfo.fromLayer
-            && currentLastLayer <= currentViaInfo.toLayer
-            && currentViaInfo.fromLayer >= viaLowerBound
-            && currentViaInfo.toLayer <= viaUpperBound) {
-          boolean maskOk =
-              !(currentViaInfo.fromLayer == 0 && smdAttachedOnComponentSide
-                      || currentViaInfo.toLayer == ctrl.layerCount - 1 && smdAttachedOnSolderSide)
-                  || currentViaInfo.attachSmdAllowed;
-          if (maskOk) {
-            maskFound = true;
-            break;
-          }
-        }
-      }
-      if (!maskFound) {
+      if (!ctrl.layerActive[toLayer]
+          && (ctrl.activeNetPlaneLayers == null || !ctrl.activeNetPlaneLayers[toLayer])) {
         continue;
       }
-      MazeSearchElement currentDrillLayerInfo =
-          currentDrill.getMazeSearchElement(toLayer - currentDrill.firstLayer);
+      int currentRoomIndex = toLayer - currentDrill.firstLayer;
+      MazeSearchElement currentDrillLayerInfo = currentDrill.getMazeSearchElement(currentRoomIndex);
       if (currentDrillLayerInfo.isOccupied) {
         continue;
       }
-      double expansionValue =
-          listElement.expansionValue + ctrl.addViaCosts[fromLayer].toLayer[toLayer];
-      FloatPoint shapeEntryMiddle = listElement.shapeEntry.a.middlePoint(listElement.shapeEntry.b);
+      double expansionValue = listElement.expansionValue + bestSurcharge[toLayer];
       double sortingValue =
           expansionValue + search.destinationDistance.calculate(shapeEntryMiddle, toLayer);
-      int currentRoomIndex = toLayer - currentDrill.firstLayer;
       MazeListElement newElement =
           new MazeListElement(
               currentDrill,
@@ -391,7 +426,7 @@ final class MazeExpansionEngine {
               sortingValue,
               currentDrill.roomArr[currentRoomIndex],
               listElement.shapeEntry,
-              roomRipped,
+              false,
               MazeSearchElement.Adjustment.NONE,
               false);
       if (search.mazeExpansionList.add(newElement)) {
@@ -400,50 +435,39 @@ final class MazeExpansionEngine {
     }
   }
 
-  private ForcedPadRouter.CheckDrillResult checkLayerWithAnyMatchingVia(
-      ExpansionDrill drill, int layer, TileShape roomShape, int[] netNumbers) {
-    AutorouteControl ctrl = search.ctrl;
-    boolean drillableWithAttachSmd = false;
-    for (int i = 0; i < ctrl.viaRule.viaCount(); i++) {
-      ViaInfo viaInfo = ctrl.viaRule.getVia(i);
-      Padstack viaPadstack = viaInfo.getPadstack();
-      if (layer < viaPadstack.fromLayer() || layer > viaPadstack.toLayer()) {
-        continue;
-      }
-      if (!app.freerouting.rules.HoleSpacing.clear(
-          search.autorouteEngine.board, viaPadstack, drill.location)) {
-        continue;
-      }
-      if (!ctrl.viaHoleAllowed(search.autorouteEngine.board, viaInfo, drill.location, netNumbers)) {
-        continue;
-      }
-      ConvexShape viaShape = viaPadstack.getShape(layer);
-      double viaRadius = viaShape == null ? 0 : 0.5 * viaShape.maxWidth();
-      double requiredRadius = Math.max(viaRadius, ctrl.traceHalfWidth[layer]);
-      ForcedPadRouter.CheckDrillResult result =
-          ForcedViaInserter.checkLayer(
-              requiredRadius,
-              viaInfo.getClearanceClassIndex(),
-              ctrl.viaAttachAllowed(viaInfo),
-              roomShape,
-              drill.location,
-              layer,
-              netNumbers,
-              ctrl.maxShoveTraceRecursionDepth,
-              0,
-              search.autorouteEngine.board,
-              ctrl.traceHalfWidth[layer],
-              ctrl.traceClearanceClassIndex,
-              viaShape instanceof Circle);
-      if (result == ForcedPadRouter.CheckDrillResult.DRILLABLE) {
-        return result;
-      }
-      if (result == ForcedPadRouter.CheckDrillResult.DRILLABLE_WITH_ATTACH_SMD) {
-        drillableWithAttachSmd = true;
-      }
+  private int[] bestLayerSurchargeCache;
+
+  private int[] ensureBestLayerSurcharge(int layerCount) {
+    if (bestLayerSurchargeCache == null || bestLayerSurchargeCache.length < layerCount) {
+      bestLayerSurchargeCache = new int[layerCount];
     }
-    return drillableWithAttachSmd
-        ? ForcedPadRouter.CheckDrillResult.DRILLABLE_WITH_ATTACH_SMD
-        : ForcedPadRouter.CheckDrillResult.NOT_DRILLABLE;
+    return bestLayerSurchargeCache;
+  }
+
+  private ForcedPadRouter.CheckDrillResult checkLayerForViaMask(
+      ExpansionDrill drill,
+      ViaInfo viaInfo,
+      Padstack viaPadstack,
+      int layer,
+      TileShape roomShape,
+      int[] netNumbers) {
+    AutorouteControl ctrl = search.ctrl;
+    ConvexShape viaShape = viaPadstack.getShape(layer);
+    double viaRadius = viaShape == null ? 0 : 0.5 * viaShape.maxWidth();
+    double requiredRadius = Math.max(viaRadius, ctrl.traceHalfWidth[layer]);
+    return ForcedViaInserter.checkLayer(
+        requiredRadius,
+        viaInfo.getClearanceClassIndex(),
+        ctrl.viaAttachAllowed(viaInfo),
+        roomShape,
+        drill.location,
+        layer,
+        netNumbers,
+        ctrl.maxShoveTraceRecursionDepth,
+        0,
+        search.autorouteEngine.board,
+        ctrl.traceHalfWidth[layer],
+        ctrl.traceClearanceClassIndex,
+        viaShape instanceof Circle);
   }
 }

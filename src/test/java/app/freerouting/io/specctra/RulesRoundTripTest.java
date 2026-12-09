@@ -53,6 +53,10 @@ class RulesRoundTripTest {
     settings.setViaCosts(75);
     settings.setPlaneViaCosts(8);
     settings.setStartRipupCosts(120);
+    settings.setBlindViasAllowed(false);
+    settings.setBlindViaCosts(85);
+    settings.setBuriedViasAllowed(false);
+    settings.setBuriedViaCosts(95);
     settings.setLayerActive(0, true);
     settings.setLayerActive(1, true);
     settings.setPreferredDirectionIsHorizontal(0, true);
@@ -81,6 +85,10 @@ class RulesRoundTripTest {
     assertEquals(75, targetSettings.getViaCosts());
     assertEquals(8, targetSettings.getPlaneViaCosts());
     assertEquals(120, targetSettings.getStartRipupCosts());
+    assertFalse(targetSettings.getBlindViasAllowed());
+    assertEquals(85, targetSettings.getBlindViaCosts());
+    assertFalse(targetSettings.getBuriedViasAllowed());
+    assertEquals(95, targetSettings.getBuriedViaCosts());
     assertTrue(targetSettings.getPreferredDirectionIsHorizontal(0));
     assertFalse(targetSettings.getPreferredDirectionIsHorizontal(1));
     assertEquals(1.2, targetSettings.getPreferredDirectionTraceCosts(0));

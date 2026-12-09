@@ -11,7 +11,6 @@ import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.trace.PolylineTrace;
-import app.freerouting.core.library.Padstack;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Point;
@@ -96,6 +95,8 @@ public final class FoundConnectionInserter {
       return null;
     }
     int currentLayer = targetLayer;
+    Integer preferredViaFromLayer = null;
+    Integer preferredViaToLayer = null;
     for (PlannedConnection.Segment currentNewItem : segments) {
       if (true) {
         Point startCorner = currentNewItem.corners.length > 0 ? currentNewItem.corners[0] : null;
@@ -115,15 +116,27 @@ public final class FoundConnectionInserter {
                 + ", end="
                 + formatPoint(endCorner));
       }
-      if (!newInstance.insertVia(currentNewItem.corners[0], currentLayer, currentNewItem.layer)) {
+      if (!newInstance.insertVia(
+          currentNewItem.corners[0],
+          currentLayer,
+          currentNewItem.layer,
+          preferredViaFromLayer,
+          preferredViaToLayer)) {
         return null;
       }
       currentLayer = currentNewItem.layer;
       if (!newInstance.insertTrace(currentNewItem)) {
         return null;
       }
+      preferredViaFromLayer = currentNewItem.viaFromLayer;
+      preferredViaToLayer = currentNewItem.viaToLayer;
     }
-    if (!newInstance.insertVia(newInstance.lastCorner, currentLayer, startLayer)) {
+    if (!newInstance.insertVia(
+        newInstance.lastCorner,
+        currentLayer,
+        startLayer,
+        preferredViaFromLayer,
+        preferredViaToLayer)) {
       return null;
     }
     if (targetItem instanceof PolylineTrace toTrace
@@ -894,31 +907,32 @@ public final class FoundConnectionInserter {
    * possible at location with this mask and inserts the via. Returns false, if no suitable via mask
    * was found or if the algorithm failed.
    */
-  private boolean insertVia(Point location, int inputFromLayer, int inputToLayer) {
+  private boolean insertVia(
+      Point location,
+      int inputFromLayer,
+      int inputToLayer,
+      Integer preferredFromLayer,
+      Integer preferredToLayer) {
     if (inputFromLayer == inputToLayer) {
       return true; // no via necessary
     }
-    int fromLayer;
-    int toLayer;
-    // sort the input layers
-    if (inputFromLayer < inputToLayer) {
-      fromLayer = inputFromLayer;
-      toLayer = inputToLayer;
-    } else {
-      fromLayer = inputToLayer;
-      toLayer = inputFromLayer;
-    }
-    int[] netNumbers = new int[1];
-    netNumbers[0] = ctrl.netNumber;
+    int fromLayer = Math.min(inputFromLayer, inputToLayer);
+    int toLayer = Math.max(inputFromLayer, inputToLayer);
+    int[] netNumbers = new int[] {ctrl.netNumber};
+    java.util.List<ViaInfo> candidates =
+        ViaSelectionPolicy.orderedCandidates(
+            this.ctrl.viaRule,
+            fromLayer,
+            toLayer,
+            this.ctrl.blindViasAllowed,
+            this.ctrl.buriedViasAllowed,
+            this.board.getLayerCount(),
+            preferredFromLayer,
+            preferredToLayer,
+            via -> this.ctrl.viaCostForInfo(via, fromLayer, toLayer));
     ViaInfo viaInfo = null;
-    boolean foundSuitableSpan = false;
-    for (int i = 0; i < this.ctrl.viaRule.viaCount(); i++) {
-      ViaInfo currentViaInfo = this.ctrl.viaRule.getVia(i);
-      Padstack currentViaPadstack = currentViaInfo.getPadstack();
-      if (currentViaPadstack.fromLayer() > fromLayer || currentViaPadstack.toLayer() < toLayer) {
-        continue;
-      }
-      foundSuitableSpan = true;
+    boolean foundSuitableSpan = !candidates.isEmpty();
+    for (ViaInfo currentViaInfo : candidates) {
       // Check with the same attach rule the maze search and the insert below use: with
       // via_in_pad or via_touching_pad the via may attach to an SMD pad of its own net.
       if (ForcedViaInserter.check(

@@ -102,7 +102,7 @@ public final class KiCadJsonWriter {
         ViaInfo viaInfo = viaRule.getVia(0);
         if (viaInfo != null && viaInfo.getPadstack() != null) {
           Padstack viaPad = viaInfo.getPadstack();
-          ConvexShape shape = viaPad.getShape(0);
+          ConvexShape shape = viaPad.getShape(viaPad.fromLayer());
           if (shape != null) {
             ncJson.viaDiameter = shape.boundingBox().width() / scaleFactor;
           }
