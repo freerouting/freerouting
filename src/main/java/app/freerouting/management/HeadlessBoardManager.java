@@ -1626,14 +1626,30 @@ public class HeadlessBoardManager implements BoardManager {
   boolean conductionAreasOverlap(
       app.freerouting.board.model.items.ConductionArea ca1,
       app.freerouting.board.model.items.ConductionArea ca2) {
+    // Pours split into thousands of tiles make the pairwise test quadratic. Boxes widened by one
+    // unit absorb corner rounding, so skipping disjoint boxes cannot miss a 2D intersection.
+    app.freerouting.geometry.planar.IntBox areaBox2 = ca2.getArea().boundingBox().offset(1);
+    if (!ca1.getArea().boundingBox().offset(1).intersects(areaBox2)) {
+      return false;
+    }
     app.freerouting.geometry.planar.TileShape[] pieces1 = ca1.getArea().splitToConvex();
     app.freerouting.geometry.planar.TileShape[] pieces2 = ca2.getArea().splitToConvex();
     if (pieces1 == null || pieces2 == null) {
       return false;
     }
+    app.freerouting.geometry.planar.IntBox[] pieceBoxes2 =
+        new app.freerouting.geometry.planar.IntBox[pieces2.length];
+    for (int i = 0; i < pieces2.length; i++) {
+      pieceBoxes2[i] = pieces2[i].boundingBox().offset(1);
+    }
     for (app.freerouting.geometry.planar.TileShape p1 : pieces1) {
-      for (app.freerouting.geometry.planar.TileShape p2 : pieces2) {
-        if (p1.intersects(p2)) {
+      app.freerouting.geometry.planar.IntBox pieceBox1 = p1.boundingBox().offset(1);
+      if (!pieceBox1.intersects(areaBox2)) {
+        continue;
+      }
+      for (int i = 0; i < pieces2.length; i++) {
+        app.freerouting.geometry.planar.TileShape p2 = pieces2[i];
+        if (pieceBox1.intersects(pieceBoxes2[i]) && p1.intersects(p2)) {
           app.freerouting.geometry.planar.TileShape intersection = p1.intersection(p2);
           if (intersection != null && !intersection.isEmpty() && intersection.dimension() == 2) {
             return true;

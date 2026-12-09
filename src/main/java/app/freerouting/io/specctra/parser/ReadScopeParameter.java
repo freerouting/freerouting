@@ -58,6 +58,13 @@ public class ReadScopeParameter {
    */
   public boolean wiringIsRead = true;
 
+  /**
+   * When true, the structure scope still reads layers, rules and autoroute settings but does not
+   * insert keepouts and planes into the board. Splitting large pours into convex tiles dominates
+   * the load time and no metadata depends on it.
+   */
+  public boolean metadataOnly;
+
   /** Planes whose inherited clearance must follow their net class after network rules are read. */
   final Collection<ConductionArea> planesWithInheritedClearance = new ArrayList<>();
 

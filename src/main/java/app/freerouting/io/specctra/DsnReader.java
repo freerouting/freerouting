@@ -321,6 +321,7 @@ public final class DsnReader {
     // The wiring is never read here: power layers whose copper comes as wire polygons cannot be
     // told apart from empty ones, so the layer types are not final.
     scopeParameter.wiringIsRead = false;
+    scopeParameter.metadataOnly = true;
     Object nextToken = null;
     outer:
     for (; ; ) {

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.Freerouting;
 import app.freerouting.io.BoardMetadata;
@@ -61,5 +62,23 @@ class DsnReaderMetadataTest {
     assertInstanceOf(BoardReadResult.Success.class, result);
     BoardMetadata meta = ((BoardReadResult.Success) result).metadata();
     assertNotNull(meta.unit(), "unit must be set from (resolution ...) scope");
+  }
+
+  /**
+   * The metadata read stops building the board after the layers and rules: keepouts and planes,
+   * whose split into convex tiles dominates the load of large pours, are left out.
+   */
+  @Test
+  void readMetadataLeavesOutThePlanes() {
+    InputStream in = DsnTestFixtures.openResource("Plane-fill-like-kicad-2layer.dsn");
+    BoardReadResult result = DsnReader.readMetadata(in);
+
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    BoardReadResult.Success success = (BoardReadResult.Success) result;
+    assertEquals(2, success.metadata().layerCount());
+    assertNotNull(success.board(), "the board is created from the structure scope");
+    assertTrue(
+        success.board().getConductionAreas().isEmpty(),
+        "no plane is inserted by the metadata read");
   }
 }
