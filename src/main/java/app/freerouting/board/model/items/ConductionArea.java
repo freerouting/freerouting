@@ -194,6 +194,11 @@ public class ConductionArea extends ObstacleArea implements Connectable {
 
   private transient int cachedBoardRevision = -1;
   private transient app.freerouting.geometry.planar.PlanarArea cachedBoardFillArea;
+  private transient long cachedFillNetAssignmentStamp = -1;
+
+  /** This pour without clearances; changes only with the pour itself. */
+  private transient app.freerouting.geometry.planar.PlanarArea cachedBaseFillArea;
+
   private transient int cachedFractureRevision = -1;
   private transient long cachedNetAssignmentStamp = -1;
   private transient FastPlaneConnectivityGrid.PlaneFractureResult cachedFractureResult;
@@ -235,6 +240,8 @@ public class ConductionArea extends ObstacleArea implements Connectable {
     super.clearDerivedData();
     this.cachedBoardRevision = -1;
     this.cachedBoardFillArea = null;
+    this.cachedFillNetAssignmentStamp = -1;
+    this.cachedBaseFillArea = null;
     this.cachedFractureRevision = -1;
     this.cachedNetAssignmentStamp = -1;
     this.cachedFractureResult = null;
@@ -281,16 +288,31 @@ public class ConductionArea extends ObstacleArea implements Connectable {
   }
 
   private void ensureDetailedFillCache(double maxClearanceLookupBoard, int layerIndex) {
-    boolean boardChanged = this.board.getRevision() != cachedBoardRevision;
-    if (cachedBoardFillArea != null && !boardChanged) {
-      return;
+    int currentRevision = this.board.getRevision();
+    long currentNetAssignmentStamp = this.board.getNetAssignmentChangeCount();
+    if (cachedBoardFillArea != null && cachedFillNetAssignmentStamp == currentNetAssignmentStamp) {
+      if (currentRevision == cachedBoardRevision) {
+        return;
+      }
+      // Most autorouter edits happen away from this pour or on other layers. The doubled margin
+      // covers tree shapes enlarged beyond the bounding box of the changed item.
+      int margin = 2 * (int) Math.round(maxClearanceLookupBoard);
+      if (!this.board.changedSince(
+          cachedBoardRevision, layerIndex, this.boundingBox().offset(margin))) {
+        cachedBoardRevision = currentRevision;
+        return;
+      }
     }
 
-    app.freerouting.geometry.planar.PlanarArea fillArea =
-        app.freerouting.geometry.planar.PlanarArea.fromArea(this.getArea());
-    if (fillArea == null) {
-      fillArea = app.freerouting.geometry.planar.PlanarArea.empty();
+    app.freerouting.geometry.planar.PlanarArea baseFillArea = cachedBaseFillArea;
+    if (baseFillArea == null) {
+      baseFillArea = app.freerouting.geometry.planar.PlanarArea.fromArea(this.getArea());
+      if (baseFillArea == null) {
+        baseFillArea = app.freerouting.geometry.planar.PlanarArea.empty();
+      }
+      cachedBaseFillArea = baseFillArea;
     }
+    app.freerouting.geometry.planar.PlanarArea fillArea = baseFillArea;
     if (!fillArea.isEmpty()) {
       IntBox bbox = this.boundingBox();
       double spokeWidth = 400.0 * this.board.communication.getResolution(Unit.UM);
@@ -376,7 +398,9 @@ public class ConductionArea extends ObstacleArea implements Connectable {
             for (int i = 0; i < shapeCount; i++) {
               if (currentItem.shapeLayer(i) == layerIndex) {
                 TileShape tileShape = currentItem.getTileShape(i);
-                if (tileShape != null) {
+                // Large pours and keepouts overlap the box as a whole but most of their tiles lie
+                // farther away than any clearance, so they cannot reach this fill.
+                if (tileShape != null && tileShape.boundingBox().intersects(inflatedBbox)) {
                   Shape enlargedShape = tileShape.enlarge(clearanceDist);
                   app.freerouting.geometry.planar.PlanarArea clearanceArea =
                       app.freerouting.geometry.planar.PlanarArea.fromShape(enlargedShape);
@@ -394,7 +418,8 @@ public class ConductionArea extends ObstacleArea implements Connectable {
       fillArea = fillArea.subtractAll(sameNetClearances);
     }
     cachedBoardFillArea = fillArea;
-    cachedBoardRevision = this.board.getRevision();
+    cachedBoardRevision = currentRevision;
+    cachedFillNetAssignmentStamp = currentNetAssignmentStamp;
   }
 
   @Override
