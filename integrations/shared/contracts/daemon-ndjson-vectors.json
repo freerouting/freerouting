@@ -1,0 +1,108 @@
+{
+  "protocol_version": 1,
+  "daemon_to_client": [
+    {
+      "type": "ready",
+      "protocol_version": 1,
+      "freerouting_version": "2.7.0",
+      "transport": "stdio",
+      "capabilities": [
+        "route",
+        "drc",
+        "pause",
+        "resume",
+        "soft_cancel",
+        "hard_cancel",
+        "checkpoints",
+        "routing_scope",
+        "ses",
+        "kicad_json",
+        "fusion_scr",
+        "schema",
+        "update_check"
+      ]
+    },
+    {
+      "type": "schema",
+      "id": "schema-1",
+      "protocol_version": 1,
+      "freerouting_version": "2.7.0",
+      "schema_version": 1,
+      "router_settings_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "router_settings_defaults": {},
+      "plugin_settings_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "plugin_settings_defaults": {}
+    },
+    {
+      "type": "update_available",
+      "current_version": "v2.7.0",
+      "latest_version": "v2.7.1",
+      "release_url": "https://github.com/freerouting/freerouting/releases/tag/v2.7.1"
+    },
+    {
+      "type": "progress",
+      "id": "job-1",
+      "event": "board_updated",
+      "stage": "routing",
+      "pass": 1,
+      "unrouted": 4,
+      "clearance_violations": 0,
+      "vias": 6,
+      "trace_length_mm": 42.5,
+      "board_score": 120.5,
+      "elapsed_seconds": 1.2
+    },
+    {
+      "type": "checkpoint",
+      "id": "job-1",
+      "stage": "routing",
+      "pass": 1,
+      "unrouted": 4,
+      "vias": 6,
+      "trace_length_mm": 42.5,
+      "format": "kicad_json",
+      "encoding": "utf8",
+      "content_utf8": "{\"traces\":[],\"vias\":[]}"
+    },
+    {
+      "type": "result",
+      "id": "job-1",
+      "command": "route",
+      "status": "completed",
+      "completed": true,
+      "drc_clean": true,
+      "unrouted_connections": 0,
+      "clearance_violation_count": 0,
+      "vias": 6,
+      "trace_length_mm": 42.5,
+      "execution_time_ms": 1500,
+      "outputs": {
+        "kicad_json": {
+          "encoding": "utf8",
+          "content_utf8": "{\"traces\":[],\"vias\":[]}"
+        }
+      }
+    },
+    {
+      "type": "error",
+      "id": "job-1",
+      "code": "BUSY",
+      "message": "Another job is already running."
+    }
+  ],
+  "client_to_daemon": [
+    { "type": "ping", "id": "p1" },
+    { "type": "get_schema", "id": "schema-1" },
+    { "type": "pause", "id": "pa1", "target_id": "job-1" },
+    { "type": "resume", "id": "re1", "target_id": "job-1" },
+    { "type": "soft_cancel", "id": "sc1", "target_id": "job-1" },
+    { "type": "hard_cancel", "id": "hc1", "target_id": "job-1" },
+    { "type": "shutdown", "id": "sd1", "cancel_mode": "hard" }
+  ]
+}

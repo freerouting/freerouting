@@ -1,0 +1,105 @@
+{
+  "protocol_version": 1,
+  "host_to_ui": [
+    {
+      "type": "host.init",
+      "payload": {
+        "protocol_version": 1,
+        "host_eda": "KiCad",
+        "host_version": "10.0.2",
+        "freerouting_version": "2.7.0",
+        "theme": "dark",
+        "state": "idle",
+        "board": {
+          "name": "sample_board",
+          "layers": [
+            { "index": 0, "name": "F.Cu", "type": "signal" },
+            { "index": 1, "name": "B.Cu", "type": "signal" }
+          ],
+          "nets": ["GND", "VCC", "SDA", "SCL"],
+          "components": ["U1", "R1"],
+          "selected_nets": ["SDA"],
+          "selected_components": []
+        },
+        "router_settings_schema": {
+          "type": "object",
+          "properties": {}
+        },
+        "router_settings_defaults": {},
+        "saved_settings": {},
+        "plugin_settings": {
+          "dev_mode": false,
+          "live_preview": true,
+          "preview_max_hz": 5
+        }
+      }
+    },
+    {
+      "type": "host.state",
+      "payload": {
+        "state": "routing",
+        "message": "Routing in progress...",
+        "can_apply": false,
+        "can_discard": false
+      }
+    },
+    {
+      "type": "host.progress",
+      "payload": {
+        "stage": "routing",
+        "pass": 1,
+        "unrouted": 3,
+        "clearance_violations": 0,
+        "vias": 4,
+        "trace_length_mm": 38.2,
+        "elapsed_seconds": 1.1
+      }
+    },
+    {
+      "type": "host.completed",
+      "payload": {
+        "status": "completed",
+        "completed": true,
+        "drc_clean": true,
+        "unrouted_connections": 0,
+        "clearance_violation_count": 0,
+        "vias": 4,
+        "trace_length_mm": 38.2,
+        "execution_time_ms": 1400,
+        "auto_applied": false
+      }
+    },
+    {
+      "type": "host.update_available",
+      "payload": {
+        "current_version": "v2.7.0",
+        "latest_version": "v2.7.1",
+        "release_url": "https://github.com/freerouting/freerouting/releases/tag/v2.7.1"
+      }
+    }
+  ],
+  "ui_to_host": [
+    { "type": "ui.ready", "payload": {} },
+    {
+      "type": "route.start",
+      "payload": {
+        "settings": { "autorouter": { "max_passes": 10 } },
+        "routing_scope": {
+          "mode": "all",
+          "include_net_names": [],
+          "include_component_refs": [],
+          "lock_unscoped_traces": true
+        }
+      }
+    },
+    { "type": "route.pause", "payload": {} },
+    { "type": "route.resume", "payload": {} },
+    { "type": "route.stop_keep_best", "payload": {} },
+    { "type": "route.abort", "payload": {} },
+    { "type": "route.apply", "payload": {} },
+    { "type": "route.discard", "payload": {} },
+    { "type": "settings.save", "payload": { "settings": {} } },
+    { "type": "settings.reset", "payload": {} },
+    { "type": "diagnostics.export", "payload": {} }
+  ]
+}
