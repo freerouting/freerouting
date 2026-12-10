@@ -126,7 +126,7 @@ public final class DaemonConnectionSession {
   }
 
   private void startAsyncUpdateCheckIfEnabled(AtomicBoolean sessionOpen) {
-    if (globalSettings.pluginSettings == null || !globalSettings.pluginSettings.checkForUpdates) {
+    if (!globalSettings.pluginSettings.checkForUpdates) {
       return;
     }
     VersionChecker checker =
