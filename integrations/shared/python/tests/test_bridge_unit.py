@@ -31,7 +31,7 @@ from freerouting_bridge.binary_resolver import (
 )
 from freerouting_bridge.session_controller import SessionController
 from freerouting_bridge.settings_store import ProjectSettingsStore, load_plugin_env_settings
-from freerouting_bridge.webui_host import WebUiHost
+from freerouting_bridge.webui_host import WebUiHost, try_focus_running_instance
 
 
 def _ws_connect_and_exchange(port: int, token: str, send_obj: dict) -> list[dict]:
@@ -194,6 +194,19 @@ def test_webui_host_enforces_token_and_websocket_roundtrip():
         # Favicon returns 200 without query token
         with urllib.request.urlopen(f"http://127.0.0.1:{host.port}/favicon.ico") as fav_resp:
             assert fav_resp.status == 200
+
+        # Singleton focus endpoint returns 200 for live instance
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lock_path = Path(tmpdir) / "instance.json"
+            lock_path.write_text(json.dumps({"port": host.port, "token": host.token}), "utf-8")
+            assert try_focus_running_instance(lock_path, ui_mode="docked") is True
+
+            # Stale lockfile is cleaned up and returns False
+            stale_path = Path(tmpdir) / "stale.json"
+            stale_path.write_text(json.dumps({"port": 1, "token": "bad"}), "utf-8")
+            assert try_focus_running_instance(stale_path, ui_mode="docked") is False
+            assert not stale_path.exists()
 
         # WebSocket round-trip
         replies = _ws_connect_and_exchange(

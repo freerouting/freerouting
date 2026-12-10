@@ -77,8 +77,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     from freerouting_bridge.daemon_client import DaemonClient
     from freerouting_bridge.session_controller import SessionController
     from freerouting_bridge.settings_store import ProjectSettingsStore
-    from freerouting_bridge.webui_host import WebUiHost, launch_ui_url
+    from freerouting_bridge.webui_host import (
+        WebUiHost,
+        launch_ui_url,
+        try_focus_running_instance,
+    )
     from kicad_adapter import KiCadBoardAdapter
+
+    ui_mode_hint = args.ui_mode or "app_window"
+    lock_file = log_dir.parent / "run" / "kicad_ui_instance.json"
+    if try_focus_running_instance(lock_file, ui_mode=ui_mode_hint):
+        logger.info("Existing Freerouting Web UI instance focused; exiting secondary launcher.")
+        return 0
 
     adapter = KiCadBoardAdapter(socket_path=args.socket, record_path=args.record)
 
@@ -179,7 +189,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
             controller.bind_emitter(host.broadcast)
 
+        import json
+
         url = host.start()
+        lock_file.parent.mkdir(parents=True, exist_ok=True)
+        lock_file.write_text(
+            json.dumps({"pid": os.getpid(), "port": host.port, "token": host.token}),
+            encoding="utf-8",
+        )
         ui_mode = args.ui_mode or str(plugin_settings.get("ui_mode", "app_window"))
         launch_ui_url(url, ui_mode=ui_mode)
 
@@ -188,6 +205,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         except KeyboardInterrupt:
             pass
         finally:
+            try:
+                lock_file.unlink(missing_ok=True)
+            except Exception:
+                pass
             host.stop()
 
     return 0

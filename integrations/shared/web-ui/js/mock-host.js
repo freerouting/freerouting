@@ -184,9 +184,7 @@ export class MockBridgeHost {
         stage: "routing",
         pass: this.pass,
         unrouted,
-        clearance_violations: 0,
-        vias: this.pass * 2,
-        trace_length_mm: 24.5 + this.pass * 3.1,
+        board_score: 750.0 + this.pass * 41.25,
         elapsed_seconds: this.pass * 0.6,
       });
       this.emit("host.log", {

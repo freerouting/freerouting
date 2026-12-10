@@ -252,6 +252,7 @@ class SessionController:
                         "clearance_violation_count": result.get("clearance_violation_count", 0),
                         "vias": result.get("vias", 0),
                         "trace_length_mm": result.get("trace_length_mm", 0.0),
+                        "board_score": result.get("board_score"),
                         "execution_time_ms": result.get("execution_time_ms", 0),
                         "auto_applied": True,
                     },

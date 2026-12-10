@@ -19,8 +19,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <span class="pill" id="state-pill" data-state="idle">Idle</span>
-        <a class="donate-link" id="donate-link" href="https://www.freerouting.app/donate.html?utm_source=plugin&amp;utm_medium=plugin_footer&amp;utm_campaign=donate" target="_blank" rel="noopener noreferrer">
+        <a class="donate-link" id="donate-link" href="https://www.freerouting.app/donate.html?utm_source=plugin&amp;utm_medium=plugin_footer&amp;utm_campaign=donate" target="_blank" rel="noopener noreferrer" title="Support Freerouting development">
           <span class="heart-icon" aria-hidden="true">&#10084;</span> Support Freerouting
         </a>
       </div>
@@ -44,13 +43,16 @@
 
     <section class="card">
       <div class="controls-row">
-        <button type="button" class="btn-primary" id="btn-start">Start Routing</button>
-        <button type="button" id="btn-pause" disabled>Pause</button>
-        <button type="button" id="btn-stop-keep" disabled>Stop &amp; Keep Best</button>
-        <button type="button" class="btn-danger" id="btn-abort" disabled>Abort</button>
-        <button type="button" id="btn-discard" disabled>Discard</button>
+        <button type="button" class="btn-primary" id="btn-start" title="Start autorouting with the current settings">Start Routing</button>
+        <button type="button" id="btn-pause" title="Pause or resume routing at the next pass boundary" disabled>Pause</button>
+        <button type="button" id="btn-stop-keep" title="Stop routing cleanly and keep the best result achieved so far" disabled>Stop &amp; Keep Best</button>
+        <button type="button" class="btn-danger" id="btn-abort" title="Abort routing immediately and restore the original board" disabled>Abort</button>
+        <button type="button" id="btn-discard" title="Discard routed changes and reload the original board" disabled>Reload</button>
       </div>
-      <div class="status-line" id="status-line">Ready to route.</div>
+      <div class="status-line-row">
+        <span class="status-spinner hidden" id="status-spinner" aria-hidden="true"></span>
+        <div class="status-line" id="status-line">Ready to route.</div>
+      </div>
 
       <div class="metrics-grid">
         <div class="metric-box">
@@ -66,16 +68,8 @@
           <div class="metric-value" id="metric-unrouted">—</div>
         </div>
         <div class="metric-box">
-          <div class="metric-label">Violations</div>
-          <div class="metric-value" id="metric-violations">—</div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Vias</div>
-          <div class="metric-value" id="metric-vias">—</div>
-        </div>
-        <div class="metric-box">
-          <div class="metric-label">Trace Length</div>
-          <div class="metric-value" id="metric-length">—</div>
+          <div class="metric-label">Quality Score</div>
+          <div class="metric-value" id="metric-score">—</div>
         </div>
         <div class="metric-box">
           <div class="metric-label">Elapsed</div>
@@ -84,7 +78,7 @@
       </div>
 
       <details class="log-drawer" open>
-        <summary>Routing Log &amp; Failure Summary</summary>
+        <summary>Routing Log</summary>
         <pre class="log-output" id="log-output"></pre>
       </details>
     </section>
@@ -115,10 +109,9 @@
 
     <footer class="card app-footer">
       <div class="footer-actions">
-        <button type="button" class="btn-ghost" id="btn-reset-settings">Reset to Defaults</button>
-        <button type="button" class="btn-ghost" id="btn-copy-diagnostics">Copy Diagnostics</button>
+        <button type="button" class="btn-ghost" id="btn-reset-settings" title="Reset all router settings back to Freerouting defaults">Reset to Defaults</button>
+        <button type="button" class="btn-ghost" id="btn-copy-diagnostics" title="Copy diagnostic info and recent daemon logs to clipboard">Copy Diagnostics</button>
       </div>
-      <span class="brand-subtitle">Settings are saved automatically per project.</span>
     </footer>
   </div>
 

@@ -50,9 +50,9 @@ body {
 }
 
 .brand-logo {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
+  width: 45px;
+  height: 45px;
+  border-radius: 8px;
   object-fit: contain;
 }
 
@@ -195,10 +195,36 @@ button.btn-ghost {
   align-items: center;
 }
 
-.status-line {
+.status-line-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 8px;
+}
+
+.status-line {
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+.status-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--border-medium);
+  border-top-color: var(--gold-primary);
+  animation: fr-spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+.status-spinner.hidden {
+  display: none;
+}
+
+@keyframes fr-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .metrics-grid {
@@ -252,10 +278,35 @@ button.btn-ghost {
   height: calc(5 * 1.4em + 16px);
   min-height: calc(5 * 1.4em + 16px);
   max-height: calc(5 * 1.4em + 16px);
+  overflow-x: auto;
   overflow-y: scroll;
-  white-space: pre-wrap;
-  word-break: break-word;
+  white-space: pre;
   color: var(--text-secondary);
+  scrollbar-color: var(--gold-dark) var(--bg-input);
+  scrollbar-width: thin;
+}
+
+.log-output::-webkit-scrollbar,
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.log-output::-webkit-scrollbar-track,
+::-webkit-scrollbar-track {
+  background: var(--bg-input);
+}
+
+.log-output::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb {
+  background: var(--gold-dark);
+  border-radius: 5px;
+  border: 2px solid var(--bg-input);
+}
+
+.log-output::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gold-primary);
 }
 
 /* Tabs */

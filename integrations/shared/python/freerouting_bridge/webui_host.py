@@ -103,6 +103,66 @@ def launch_ui_url(url: str, ui_mode: str = "auto") -> str:
     return "browser"
 
 
+def focus_existing_app_window(title_prefix: str = "Freerouting") -> bool:
+    """Brings an existing Freerouting companion window to the foreground on Windows."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        matched: list[int] = []
+        enum_proc_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def _cb(hwnd: int, _lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value.startswith(title_prefix):
+                matched.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(enum_proc_type(_cb), 0)
+        if matched:
+            hwnd = matched[0]
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def try_focus_running_instance(lock_file: Path, ui_mode: str = "app_window") -> bool:
+    """Checks an instance lockfile; focuses existing UI if alive, else removes stale lock."""
+    import urllib.request
+
+    if not lock_file.is_file():
+        return False
+    try:
+        info = json.loads(lock_file.read_text(encoding="utf-8"))
+        port = int(info["port"])
+        token = str(info["token"])
+        url = (
+            f"http://127.0.0.1:{port}/focus?token={urllib.parse.quote(token)}"
+            f"&ui_mode={urllib.parse.quote(ui_mode)}"
+        )
+        with urllib.request.urlopen(url, timeout=1.5) as resp:
+            if resp.status == 200:
+                return True
+    except Exception:
+        try:
+            lock_file.unlink(missing_ok=True)
+        except Exception:
+            pass
+    return False
+
+
 class _WebSocketClient:
     """Minimal RFC 6455 text-frame WebSocket connection."""
 
@@ -285,6 +345,27 @@ class WebUiHost:
                         self.send_error(HTTPStatus.UNAUTHORIZED, "Invalid token")
                         return
                     self._handle_ws_upgrade()
+                    return
+
+                if parsed.path == "/focus":
+                    q_tok = (query.get("token") or [""])[0]
+                    if not hmac.compare_digest(q_tok, host_ref.token):
+                        self.send_error(HTTPStatus.UNAUTHORIZED, "Invalid token")
+                        return
+                    with host_ref._clients_lock:
+                        has_clients = len(host_ref._clients) > 0
+                    if has_clients:
+                        focus_existing_app_window()
+                        host_ref.broadcast("host.focus", {})
+                    else:
+                        ui_mode = (query.get("ui_mode") or ["app_window"])[0]
+                        launch_ui_url(host_ref.url, ui_mode=ui_mode)
+                    body = b'{"focused":true}'
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
                     return
 
                 if parsed.path == "/favicon.ico":

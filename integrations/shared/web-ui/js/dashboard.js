@@ -29,8 +29,8 @@ export class DashboardController {
     this.doc = doc;
     this.state = "idle";
     this.el = {
-      pill: doc.getElementById("state-pill"),
       statusLine: doc.getElementById("status-line"),
+      spinner: doc.getElementById("status-spinner"),
       btnStart: doc.getElementById("btn-start"),
       btnPause: doc.getElementById("btn-pause"),
       btnStopKeep: doc.getElementById("btn-stop-keep"),
@@ -39,9 +39,7 @@ export class DashboardController {
       stage: doc.getElementById("metric-stage"),
       pass: doc.getElementById("metric-pass"),
       unrouted: doc.getElementById("metric-unrouted"),
-      violations: doc.getElementById("metric-violations"),
-      vias: doc.getElementById("metric-vias"),
-      length: doc.getElementById("metric-length"),
+      score: doc.getElementById("metric-score"),
       elapsed: doc.getElementById("metric-elapsed"),
       logOutput: doc.getElementById("log-output"),
     };
@@ -49,10 +47,16 @@ export class DashboardController {
 
   setState(state, message, flags = {}) {
     this.state = state || "idle";
-    this.el.pill.dataset.state = this.state;
-    this.el.pill.textContent = STATE_LABELS[this.state] || this.state;
     if (message) {
       this.el.statusLine.textContent = message;
+    }
+    const showSpinner =
+      this.state === "extracting" ||
+      this.state === "routing" ||
+      this.state === "stopping" ||
+      this.state === "applying";
+    if (this.el.spinner) {
+      this.el.spinner.classList.toggle("hidden", !showSpinner);
     }
 
     const btns = computeButtonStates(this.state, flags);
@@ -74,14 +78,8 @@ export class DashboardController {
     if (p.unrouted !== undefined) {
       this.el.unrouted.textContent = String(p.unrouted);
     }
-    if (p.clearance_violations !== undefined) {
-      this.el.violations.textContent = String(p.clearance_violations);
-    }
-    if (p.vias !== undefined) {
-      this.el.vias.textContent = String(p.vias);
-    }
-    if (p.trace_length_mm !== undefined) {
-      this.el.length.textContent = `${Number(p.trace_length_mm).toFixed(1)} mm`;
+    if (p.board_score !== undefined && p.board_score !== null) {
+      this.el.score.textContent = Number(p.board_score).toFixed(2);
     }
     if (p.elapsed_seconds !== undefined) {
       this.el.elapsed.textContent = `${Number(p.elapsed_seconds).toFixed(1)} s`;
@@ -92,14 +90,8 @@ export class DashboardController {
     if (c.unrouted_connections !== undefined) {
       this.el.unrouted.textContent = String(c.unrouted_connections);
     }
-    if (c.clearance_violation_count !== undefined) {
-      this.el.violations.textContent = String(c.clearance_violation_count);
-    }
-    if (c.vias !== undefined) {
-      this.el.vias.textContent = String(c.vias);
-    }
-    if (c.trace_length_mm !== undefined) {
-      this.el.length.textContent = `${Number(c.trace_length_mm).toFixed(1)} mm`;
+    if (c.board_score !== undefined && c.board_score !== null) {
+      this.el.score.textContent = Number(c.board_score).toFixed(2);
     }
     if (c.execution_time_ms !== undefined) {
       this.el.elapsed.textContent = `${(Number(c.execution_time_ms) / 1000).toFixed(1)} s`;

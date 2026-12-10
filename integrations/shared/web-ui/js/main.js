@@ -206,6 +206,9 @@ function initApp() {
         dashboard.appendLog("ERROR", `${payload.message} ${payload.details || ""}`.trim());
         break;
       }
+      case "host.focus":
+        window.focus();
+        break;
       case "host.diagnostics":
         copyDiagnosticsBundle(payload.bundle || {}).then((copied) => {
           dashboard.appendLog(
