@@ -47,7 +47,7 @@ flowchart TD
     end
 
     subgraph pycore ["Layer 2: Shared Python Bridge Core (KiCad + Fusion)"]
-        PYBRIDGE["integrations/shared/python/freerouting_bridge/\n• BinaryResolver (offline bundled + FREEROUTING__PLUGIN__CLI_PATH)\n• DaemonClient (stdio NDJSON async framing)\n• EdaBoardAdapter ABC + SessionController\n• Loopback WebUiHost (127.0.0.1 HTTP + WS, --app window / browser fallback)\n• Per-project freerouting.json + diagnostics"]
+        PYBRIDGE["integrations/shared/python/freerouting_bridge/\n• BinaryResolver (offline bundled + FREEROUTING__PLUGIN__CLI_PATH)\n• DaemonClient (stdio NDJSON async framing)\n• EdaBoardAdapter ABC + SessionController\n• Loopback WebUiHost (127.0.0.1 HTTP + WS, --app window / browser fallback)\n• Session-only settings (read-only freerouting.json if present) + diagnostics"]
     end
 
     subgraph webui ["Layer 1: Shared Web UI (100% Shared Across All EDAs)"]

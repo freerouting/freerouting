@@ -40,6 +40,7 @@ class SessionController:
         self._last_preview_ts: float = 0.0
         self._cached_schema: Optional[Dict[str, Any]] = None
         self._emit_fn: Optional[Callable[[str, Dict[str, Any]], None]] = None
+        self.session_settings: Dict[str, Any] = self.settings_store.load_router_settings()
 
     def bind_emitter(self, emit_fn: Callable[[str, Dict[str, Any]], None]) -> None:
         self._emit_fn = emit_fn
@@ -78,7 +79,6 @@ class SessionController:
         host_info = self.adapter.get_host_info()
         self.board_context = self.adapter.get_board_context()
         schema_resp = self.ensure_schema()
-        saved_settings = self.settings_store.load_router_settings()
 
         return {
             "protocol_version": 1,
@@ -90,7 +90,7 @@ class SessionController:
             "board": self.board_context.to_ui_dict(),
             "router_settings_schema": schema_resp.get("router_settings_schema", {}),
             "router_settings_defaults": schema_resp.get("router_settings_defaults", {}),
-            "saved_settings": saved_settings,
+            "saved_settings": self.session_settings,
             "plugin_settings": self.plugin_settings,
         }
 
@@ -125,11 +125,10 @@ class SessionController:
         elif msg_type == "route.discard":
             self.discard_pending()
         elif msg_type == "settings.save":
-            self.settings_store.save_router_settings(payload.get("settings") or {})
-            self._emit("host.log", {"level": "INFO", "message": "Saved project settings."})
+            self.session_settings = dict(payload.get("settings") or {})
         elif msg_type == "settings.reset":
-            self.settings_store.reset_router_settings()
-            self._emit("host.log", {"level": "INFO", "message": "Reset project settings."})
+            self.session_settings = {}
+            self._emit("host.log", {"level": "INFO", "message": "Reset settings to defaults."})
         elif msg_type == "diagnostics.export":
             host_info = self.adapter.get_host_info()
             self._emit(
@@ -143,7 +142,7 @@ class SessionController:
                         ),
                         "state": self.state,
                         "plugin_settings": self.plugin_settings,
-                        "saved_settings": self.settings_store.load_router_settings(),
+                        "saved_settings": self.session_settings,
                         "recent_logs": self.daemon.recent_stderr()[-100:],
                     }
                 },
@@ -169,8 +168,7 @@ class SessionController:
             self._initial_snapshot = None
             self._can_discard = False
 
-        if settings:
-            self.settings_store.save_router_settings(settings)
+        self.session_settings = dict(settings)
 
         threading.Thread(
             target=self._run_route_worker,

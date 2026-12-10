@@ -322,6 +322,7 @@ def test_session_controller_throttles_previews_and_buffers_apply_discard(tmp_pat
     assert done.wait(timeout=3.0)
     assert adapter.applied == 1
     assert controller.state == "idle"
+    assert not (tmp_path / "freerouting.json").exists()
 
     # Verify discard path restores initial snapshot
     controller.handle_ui_message("route.discard", {})
