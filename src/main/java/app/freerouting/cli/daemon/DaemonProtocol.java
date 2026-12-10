@@ -11,6 +11,7 @@ import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.io.FileFormat;
 import app.freerouting.io.kicad.KiCadDrcReport;
 import app.freerouting.io.kicad.KiCadJsonWriter;
+import app.freerouting.io.specctra.SesReader;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.util.gson.GsonProvider;
 import com.google.gson.Gson;
@@ -20,6 +21,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashSet;
@@ -35,6 +40,8 @@ import java.util.Set;
 public final class DaemonProtocol {
 
   public static final int PROTOCOL_VERSION = 1;
+  private static final String SETTINGS_SCHEMA_RESOURCE =
+      "META-INF/freerouting/router-settings-schema.json";
   private static final Gson COMPACT_GSON = new GsonBuilder().disableHtmlEscaping().create();
 
   private DaemonProtocol() {}
@@ -59,6 +66,7 @@ public final class DaemonProtocol {
   /** Parsed incoming daemon command. */
   public sealed interface Command
       permits PingCommand,
+          GetSchemaCommand,
           RouteCommand,
           DrcCommand,
           CancelCommand,
@@ -69,6 +77,8 @@ public final class DaemonProtocol {
   }
 
   public record PingCommand(String id) implements Command {}
+
+  public record GetSchemaCommand(String id) implements Command {}
 
   public record PauseCommand(String id, String targetId) implements Command {}
 
@@ -148,6 +158,7 @@ public final class DaemonProtocol {
 
     return switch (type.trim().toLowerCase(Locale.ROOT)) {
       case "ping" -> new PingCommand(id);
+      case "get_schema" -> new GetSchemaCommand(id);
       case "pause" -> new PauseCommand(id, optionalString(root, "target_id"));
       case "resume" -> new ResumeCommand(id, optionalString(root, "target_id"));
       case "soft_cancel" -> new CancelCommand(id, optionalString(root, "target_id"), false);
@@ -327,7 +338,8 @@ public final class DaemonProtocol {
       outputFormat = "auto";
     } else {
       outputFormat = outputFormat.trim().toLowerCase(Locale.ROOT);
-      if (!Set.of("auto", "ses", "kicad_json", "both", "none").contains(outputFormat)) {
+      if (!Set.of("auto", "ses", "kicad_json", "fusion_scr", "both", "none")
+          .contains(outputFormat)) {
         throw new ProtocolException(
             id, "INVALID_REQUEST", "Unsupported options.output_format: '" + outputFormat + "'");
       }
@@ -398,8 +410,67 @@ public final class DaemonProtocol {
     caps.add("routing_scope");
     caps.add("ses");
     caps.add("kicad_json");
+    caps.add("fusion_scr");
+    caps.add("schema");
+    caps.add("update_check");
     obj.add("capabilities", caps);
     return COMPACT_GSON.toJson(obj);
+  }
+
+  /** Serializes a {@code schema} response from the build-time generated schema resource. */
+  public static String schemaFrame(String id) {
+    JsonObject schemaBundle = loadSchemaBundle();
+    if (schemaBundle == null) {
+      return errorFrame(
+          id, "SCHEMA_UNAVAILABLE", "Embedded settings schema resource could not be loaded.");
+    }
+    JsonObject obj = new JsonObject();
+    obj.addProperty("type", "schema");
+    if (id != null) {
+      obj.addProperty("id", id);
+    }
+    obj.addProperty("protocol_version", PROTOCOL_VERSION);
+    obj.addProperty("freerouting_version", Constants.FREEROUTING_VERSION);
+    for (String key : schemaBundle.keySet()) {
+      obj.add(key, schemaBundle.get(key));
+    }
+    return COMPACT_GSON.toJson(obj);
+  }
+
+  /** Serializes an asynchronous {@code update_available} notification. */
+  public static String updateAvailableFrame(
+      String currentVersion, String latestVersion, String releaseUrl) {
+    JsonObject obj = new JsonObject();
+    obj.addProperty("type", "update_available");
+    obj.addProperty("current_version", currentVersion);
+    obj.addProperty("latest_version", latestVersion);
+    if (releaseUrl != null && !releaseUrl.isBlank()) {
+      obj.addProperty("release_url", releaseUrl);
+    }
+    return COMPACT_GSON.toJson(obj);
+  }
+
+  private static JsonObject loadSchemaBundle() {
+    return SchemaBundleHolder.BUNDLE;
+  }
+
+  private static final class SchemaBundleHolder {
+    static final JsonObject BUNDLE = readBundle();
+
+    private static JsonObject readBundle() {
+      ClassLoader cl = DaemonProtocol.class.getClassLoader();
+      try (InputStream stream = cl.getResourceAsStream(SETTINGS_SCHEMA_RESOURCE)) {
+        if (stream == null) {
+          return null;
+        }
+        try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+          JsonElement parsed = JsonParser.parseReader(reader);
+          return parsed != null && parsed.isJsonObject() ? parsed.getAsJsonObject() : null;
+        }
+      } catch (Exception _) {
+        return null;
+      }
+    }
   }
 
   /** Serializes a {@code pong} response. */
@@ -609,11 +680,25 @@ public final class DaemonProtocol {
         "ses".equals(fmt) || "both".equals(fmt) || ("auto".equals(fmt) && !isKiCadInput);
     boolean wantKiCad =
         "kicad_json".equals(fmt) || "both".equals(fmt) || ("auto".equals(fmt) && isKiCadInput);
+    boolean wantFusionScr = "fusion_scr".equals(fmt);
 
     if (wantSes) {
       byte[] sesBytes = result.sesBytes();
       if (sesBytes != null && sesBytes.length > 0) {
         outputs.add("ses", encodeOutputBlob(sesBytes, options.encoding()));
+      }
+    }
+    if (wantFusionScr && result.board() != null) {
+      byte[] sesBytes = result.sesBytes();
+      if (sesBytes != null && sesBytes.length > 0) {
+        ByteArrayOutputStream scrOut = new ByteArrayOutputStream();
+        boolean ok =
+            SesReader.saveSpecctraSessionSesAsFusionScriptScr(
+                new ByteArrayInputStream(sesBytes), scrOut, result.board());
+        byte[] scrBytes = scrOut.toByteArray();
+        if (ok && scrBytes.length > 0) {
+          outputs.add("fusion_scr", encodeOutputBlob(scrBytes, options.encoding()));
+        }
       }
     }
     if (wantKiCad && result.board() != null) {
