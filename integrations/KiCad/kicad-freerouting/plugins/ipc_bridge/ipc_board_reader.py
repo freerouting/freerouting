@@ -127,16 +127,18 @@ class KiCadIpcBoardReader:
                 p = Path(str(proj_path))
                 if p.is_dir():
                     return p
-        except Exception:
-            pass
+        except Exception as exc:
+            # Fall back to board path lookup if IPC project path is unavailable.
+            logger.debug("Could not resolve KiCad project path: %s", exc)
         try:
             board_name = getattr(self.board, "name", None)
             if board_name:
                 p = Path(str(board_name))
                 if p.parent.is_dir():
                     return p.parent
-        except Exception:
-            pass
+        except Exception as exc:
+            # Project directory is optional; return None if board path cannot be inspected.
+            logger.debug("Could not resolve KiCad board parent directory: %s", exc)
         return None
 
     def read_sidecar_files(self) -> Dict[str, Dict[str, str]]:

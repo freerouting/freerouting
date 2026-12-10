@@ -278,6 +278,7 @@ class KiCadIpcBoardWriter:
         except Exception:
             try:
                 self.board.drop_commit(commit)
-            except Exception:
-                pass
+            except Exception as drop_exc:
+                # Best-effort rollback before re-raising the original commit failure.
+                logger.debug("Failed to drop preview discard commit: %s", drop_exc)
             raise

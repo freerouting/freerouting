@@ -66,6 +66,7 @@ def load_plugin_env_settings(env: Optional[Dict[str, str]] = None) -> Dict[str, 
             if hz > 0:
                 result["preview_max_hz"] = hz
         except ValueError:
+            # Ignore invalid integer env var and retain the default preview rate.
             pass
 
     return result

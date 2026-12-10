@@ -134,7 +134,8 @@ def focus_existing_app_window(title_prefix: str = "Freerouting") -> bool:
             user32.SetForegroundWindow(hwnd)
             return True
     except Exception:
-        pass
+        # Window focusing via Win32 EnumWindows is best-effort; caller falls back to browser/app launch.
+        return False
     return False
 
 
@@ -158,7 +159,8 @@ def try_focus_running_instance(lock_file: Path, ui_mode: str = "app_window") -> 
     except Exception:
         try:
             lock_file.unlink(missing_ok=True)
-        except Exception:
+        except OSError:
+            # Best-effort stale lockfile cleanup before launching a fresh UI instance.
             pass
     return False
 
@@ -259,6 +261,7 @@ class _WebSocketClient:
         try:
             self.sock.close()
         except OSError:
+            # Socket may already be closed or reset by the browser client.
             pass
 
 
