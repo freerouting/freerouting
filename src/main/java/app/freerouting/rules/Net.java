@@ -201,7 +201,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    * @return the effective meander constraint, never null
    */
   public NetMeanderConstraint getMeanderConstraint() {
-    if (this.meanderConstraint != null && this.meanderConstraint.isConstrained()) {
+    if (this.meanderConstraint != null && this.meanderConstraint.hasAnyConstraint()) {
       return this.meanderConstraint;
     }
     if (this.netClass != null && this.netClass.hasMeanderConstraint()) {
@@ -232,7 +232,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    * @return true if an explicit constraint is configured on this net
    */
   public boolean hasExplicitMeanderConstraint() {
-    return this.meanderConstraint != null && this.meanderConstraint.isConstrained();
+    return this.meanderConstraint != null && this.meanderConstraint.hasAnyConstraint();
   }
 
   /**
@@ -311,6 +311,83 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
       }
     }
     return cumulativeTraceLength;
+  }
+
+  /**
+   * Returns the total vertical via barrel length in internal board units for all vias on this net,
+   * using {@link app.freerouting.board.model.structure.LayerStructure#viaLengthMm(int, int)} when
+   * layer Z positions are present and falling back to {@link BoardRules#getEffectiveViaLength()}
+   * otherwise.
+   */
+  public double getViaVerticalLengthBoardUnits() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    if (board == null) {
+      return 0.0;
+    }
+    double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
+    double viaLengthBoardUnits = 0.0;
+    Collection<Item> netItems = board.getConnectableItems(this.netNumber);
+    for (Item currentItem : netItems) {
+      if (currentItem instanceof Via via) {
+        double spanMm =
+            (board.layerStructure != null)
+                ? board.layerStructure.viaLengthMm(via.firstLayer(), via.lastLayer())
+                : 0.0;
+        if (spanMm > 0.0) {
+          viaLengthBoardUnits += PhysicalLengthUnits.mmToBoard(spanMm, board.communication);
+        } else if (fallbackBoardUnits > 0.0) {
+          viaLengthBoardUnits += fallbackBoardUnits;
+        }
+      }
+    }
+    return viaLengthBoardUnits;
+  }
+
+  /**
+   * Returns the effective length of this net (2D copper traces plus vertical via barrel Z-length)
+   * in internal board coordinate units.
+   */
+  public double getEffectiveLengthBoardUnits() {
+    return getTraceLength() + getViaVerticalLengthBoardUnits();
+  }
+
+  /**
+   * Returns the effective length of this net (2D copper traces plus vertical via barrel Z-length)
+   * in millimeters.
+   */
+  public double getEffectiveLengthMm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToMm(
+        getEffectiveLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
+   * Returns the effective length of this net (2D copper traces plus vertical via barrel Z-length)
+   * in physical nanometers.
+   */
+  public long getEffectiveLengthNm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToNm(
+        getEffectiveLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
+   * Returns the effective length across all subnets sharing {@link #name} in internal board units,
+   * useful for multi-subnet ({@code fromto}/{@code order}) logical net totals.
+   */
+  public double getLogicalEffectiveLengthBoardUnits() {
+    if (this.netList == null) {
+      return getEffectiveLengthBoardUnits();
+    }
+    Collection<Net> subnets = this.netList.get(this.name);
+    if (subnets.size() <= 1) {
+      return getEffectiveLengthBoardUnits();
+    }
+    double total = 0.0;
+    for (Net subnet : subnets) {
+      total += subnet.getEffectiveLengthBoardUnits();
+    }
+    return total;
   }
 
   /** Returns the count of vias on the board belonging to this net. */

@@ -40,7 +40,7 @@ flowchart TD
         IO["**io.specctra**\nDSN / SES reader-writer"]
         BOARD["**board.model/facade/state/actions/trace + searchtree + optimize**\nLive board model · search trees · optimization"]
         RULES["**rules**\nNets · clearances"]
-        AR["**autoroute.pipeline + maze + expansion + drill + path + decoupling + plane + fanout**\nRouting stages · maze · expansion · path · decoupling · plane · BGA fanout"]
+        AR["**autoroute.pipeline + maze + expansion + drill + path + decoupling + plane + fanout + tuning**\nRouting stages · maze · expansion · path · decoupling · plane · BGA fanout · length tuning"]
         DRC["**drc**\nDesign-rule checking"]
         GEO["**geometry.planar**\nShapes · points · math"]
     end
@@ -110,7 +110,7 @@ Use the table below to jump to the package most likely to own the behavior you a
 | --- | --- |
 | DSN / SES file loading or writing | `app.freerouting.io.specctra` |
 | Board items, board state, or board-level helpers | `app.freerouting.board.model.items`, `app.freerouting.board.model.structure`, `app.freerouting.board.facade`, `app.freerouting.board.state`, `app.freerouting.board.actions`, and `app.freerouting.board.trace` |
-| Routing decisions, fanout, maze search, or optimization | `app.freerouting.autoroute.pipeline`, `app.freerouting.autoroute.maze`, `app.freerouting.autoroute.expansion`, `app.freerouting.autoroute.drill`, `app.freerouting.autoroute.path`, and `app.freerouting.board.optimize` |
+| Routing decisions, fanout, maze search, optimization, or length tuning | `app.freerouting.autoroute.pipeline`, `app.freerouting.autoroute.maze`, `app.freerouting.autoroute.expansion`, `app.freerouting.autoroute.drill`, `app.freerouting.autoroute.path`, `app.freerouting.autoroute.tuning`, and `app.freerouting.board.optimize` |
 | Nets, vias, clearance classes, or board rules | `app.freerouting.rules` |
 | Clearance violations or design-rule checks | `app.freerouting.drc` |
 | GUI windows, panels, menus, editor state, accessibility locators, or drawing | `app.freerouting.gui.windows.board`, `app.freerouting.gui.windows.routing`, `app.freerouting.gui.menus`, `app.freerouting.gui.board`, `app.freerouting.gui.controls`, `app.freerouting.gui.support`, `app.freerouting.gui.workspace`, `app.freerouting.gui.interactive`, `app.freerouting.gui.a11y`, and `app.freerouting.gui.rendering` |
@@ -302,7 +302,7 @@ algorithmic board mutation helpers and has no GUI dependency.
 
 ### `app.freerouting.autoroute.pipeline`
 
-Routing orchestration and stage implementations: fanout, batch autorouting, optimization, pipeline
+Routing orchestration and stage implementations: fanout, batch autorouting, coupled differential-pair routing (`CoupledDiffPairRouter`), optimization, post-route length tuning, pipeline
 lifecycle, and per-pass autorouter workers.
 
 ### `app.freerouting.autoroute.maze`
@@ -341,6 +341,15 @@ Deterministic CPU multi-layer BGA footprint analysis and escape fanout preproces
 - `BgaEscapeSolver` — Deterministic ring-staged CPU wavefront solver that assigns surface-layer escapes and 4-quadrant interstitial dogbone via proposals using a pitch-harmonic quantized cell grid.
 - `BgaEscapeCommitter` — Authoritative continuous host DRC verification (`RoutingBoard.checkTraceSegment`, `HoleSpacing.clear`, search-tree clearances), 4-corner interstitial fallback, continuous `okLength` truncation, and transactional board insertion with `USER_FIXED` tail-removal protection.
 
+### `app.freerouting.autoroute.tuning`
+
+Deterministic post-route serpentine meander length equalization and differential-pair skew compensation (`RoutingStage.LENGTH_TUNING`, gated by `--router.length_tuning=true`):
+
+- `DifferentialPairSkewTuner` & `PostRouteLengthTuner` — Runs after optimization, exit-stub release, and dangling-copper cleanup. Evaluates net effective electrical lengths (`Net.getEffectiveLengthBoardUnits()`, including Via Z propagation) against `NetLengthConstraint` and `DifferentialPair` skew limits, enforces `meander_self_spacing_factor` (`3W` default) plus same-net clearance floors, validates replacements read-only via `BasicBoard.checkPolylineTraceIgnoring` before mutating the board, and promotes newly tuned traces to `FixedState.SHOVE_FIXED` (protecting meanders from optimizer passes while keeping `.ses` exports unfixed).
+- `TraceCorridorScanner` (`app.freerouting.board.trace`) — Extracts non-user-fixed octilinear trace corridors with an O(1) expanded bounding-box pre-filter and pitch-adaptive obstacle probing, sorting candidates deterministically by `(capacity, length, id, segmentIndex)`.
+- `StepSlider`, `ViaNudger`, `ViaOptimizer`, & `TraceTightener` (`app.freerouting.board.optimize`) — Skip traces and vias belonging to differential pairs with explicit `coupledSpacing > 0` (`DifferentialPairs.isCoupledNet`) so single-leg optimization and asymmetric via motion never uncouple routed pairs.
+- `MeanderGenerator` & `PolylineFillet` (`app.freerouting.geometry.planar`) — Synthesizes 45-degree chamfered or any-angle filleted accordion patterns using closed-loop 6-step binary amplitude search and exact integer axial/diagonal setbacks.
+
 ### `app.freerouting.autoroute`
 
 Remaining autoroute support types and routing diagnostics. The implementation families are kept in
@@ -350,21 +359,24 @@ the dedicated subpackages above; `app.freerouting.autoroute.events` remains the 
 
 The rule model that defines nets, clearance classes, via rules, layer constraints, trace length bounds, and meander pattern tuning constraints.
 
-- `NetLengthConstraint` — Immutable record representing minimum and maximum trace length bounds (`minLength`, `maxLength`), target length calculation (midpoint or single bound), and boundary checks (`isSatisfied(traceLength)`).
-- Trace length bounds are supported at both the `NetClass` level and as explicit overrides at the `Net` level (parsed from Specctra DSN `(circuit (length <max> [<min>]))` or `(rule (length <max> [<min>]))` scopes). When unconstrained at the net level, a net transparently falls back to its net class constraint.
-- `NetMeanderConstraint` — Immutable record representing trace length tuning meander (accordion) constraints: excursion bounds (`minAmplitude`, `maxAmplitude`), segment spacing (`spacing`), corner geometry (`CornerStyle`: `FILLET` or `CHAMFER`), corner radius percentage (`radiusPercentage`), and baseline side restriction (`singleSided`).
+- `NetLengthConstraint` — Immutable record representing minimum and maximum trace length bounds (`minLength`, `maxLength`), target length calculation (midpoint or single bound), boundary checks (`isSatisfied(traceLength)`), and canonical nanometer conversions via `PhysicalLengthUnits` (`fromNanometers`, `minLengthNm`, `maxLengthNm`, `targetLengthNm`).
+- Trace length bounds are supported at both the `NetClass` level and as explicit overrides at the `Net` level (parsed from Specctra DSN `(circuit (length ...))` / `(length_limit ...)` or `(rule ...)` scopes, supporting `actual` and `ratio` types). When unconstrained at the net level, a net transparently falls back to its net class constraint.
+- `NetMeanderConstraint` — Immutable record representing trace length tuning meander (accordion) constraints: excursion bounds (`minAmplitude`, `maxAmplitude`), segment spacing (`spacing`), corner geometry (`CornerStyle`: `FILLET` or `CHAMFER`), corner radius percentage (`radiusPercentage`), baseline side restriction (`singleSided`), and `fromNanometers` / `*Nm` conversions.
 - Meander pattern constraints are resolved across a 4-tier fallback hierarchy: explicit `Net` override → `NetClass` constraint → `BoardRules` default preset → `RouterSettings` / `DefaultSettings`.
-- Specctra DSN grammar support includes standard Specctra descriptors (`length_amplitude`, `length_gap`), extension descriptors (`corner_style`, `radius`, `single_sided`), and grouped scopes (`meander_pattern`), supporting both reading and lossless round-trip serialization.
-- `DifferentialPair` — Immutable record representing a differential signal pair linking two complementary nets (`positiveNet`, `negativeNet`) with a common logical base name (`baseName`), target coupled spacing (`coupledSpacing`), and maximum allowable intra-pair skew (`maxSkew`).
-- `DifferentialPairs` — Thread-safe collection and bidirectional index for differential signal pairs on a board, facilitating $O(1)$ lookups by base name (case-insensitive) or by net reference/number.
+- Specctra DSN grammar support includes standard Specctra descriptors (`length_amplitude`, `length_gap`, `length_limit`, `match_net_length`, `effective_via_length`, `(pair (nets ...))` with `?` wildcards), extension descriptors (`corner_style`, `radius`, `single_sided`, `max_skew`, `max_uncoupled_length`), and grouped scopes (`meander_pattern`), supporting both reading and lossless round-trip serialization.
+- `DifferentialPair` — Immutable record representing a differential signal pair linking two complementary nets (`positiveNet`, `negativeNet`) with a common logical base name (`baseName`), target coupled spacing (`coupledSpacing`), maximum allowable intra-pair skew (`maxSkew`), and maximum uncoupled length (`maxUncoupledLength`), with nanometer conversions.
+- `DifferentialPairs` — Thread-safe collection and bidirectional index for differential signal pairs on a board, facilitating $O(1)$ lookups by base name (case-insensitive) or by net reference/number, plus user-exclusion tracking so removed pairs are not re-detected automatically.
+- `MatchedLengthGroup` / `MatchedLengthGroups` — Canonical nanometer-based matched-length group model and thread-safe registry populated from Specctra `(match_net_length ...)` class rules.
+- `Net.getEffectiveLengthMm()` / `getEffectiveLengthBoardUnits()` — Computes total net length combining 2D trace lengths with vertical via barrel Z-length from `LayerStructure.viaLengthMm(...)` (falling back to Specctra `effective_via_length`).
 - `DifferentialPairDetector` — Automated detector recognizing standard EDA differential pair suffix conventions (`_P`/`_N`, `_DP`/`_DM`, `_D+`/`_D-`, `_+`/`_-`, `_POS`/`_NEG`, `.P`/`.N`, and scoped `D+`/`D-` USB fallback), requiring `_` or `.` delimiters to eliminate false positives on terminal polarities (`LED+`, `MOTOR+`, `SPK+`), excluding power/battery/ground rails (`GND`, `VCC`, `+5V`, `BAT+`, `V+`, etc.), and registering complementary pairs during post-load board processing in `HeadlessBoardManager`.
 - Differential pair nets integrate into the meander constraint fallback hierarchy: when unconstrained at the net or net-class level, nets belonging to a registered differential pair automatically inherit the `DIFF_PAIR` meander preset rather than `SINGLE_TRACK`.
-- **Future Extension Point:** Net length, meander pattern constraints, and differential pair models are structured for forward compatibility with future post-routing Net Length Tuning and differential pair routing phases, providing the geometric and topological envelope without coupling to active routing search heuristics.
+- **Future Extension Point:** Net length, meander pattern constraints, matched groups, and differential pair models are structured for forward compatibility with post-routing Net Length Tuning (#716), coupled differential-pair routing (#1255), and phase-matched groups (#1254), as well as future `ps/cm` tuning profiles (#1025).
 
 ### `app.freerouting.drc`
 
 Design-rule checking and violation reporting. Use this package when you need to understand why a routed board is still invalid.
 
+- `DesignRulesChecker` — Computes clearance violations, unconnected nets, zone islands, via-Z-aware net effective-length violations (`NetLengthViolation`), and differential-pair intra-pair skew violations (`DiffPairSkewViolation`) for `KiCadDrcReport` and `DrcSummaryResponse`.
 - `NetRoutingLedger` — Incremental incomplete-connection ledger and net tracker. Dynamically tracks conduction areas and invalidates plane net caches whenever items on their layers are inserted or removed, ensuring real-time DRC accuracy for severed and bridged plane islands.
 
 ### Precise component placement

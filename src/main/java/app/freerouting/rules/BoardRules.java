@@ -26,6 +26,7 @@ public class BoardRules implements Serializable {
   public final Vector<ViaRule> viaRules = new Vector<>();
   public final NetClasses netClasses = new NetClasses();
   public final DifferentialPairs differentialPairs = new DifferentialPairs();
+  public final MatchedLengthGroups matchedLengthGroups = new MatchedLengthGroups();
   private final LayerStructure layerStructure;
 
   /** The angle restriction for traces: 90 degree, 45 degree or none. */
@@ -45,6 +46,12 @@ public class BoardRules implements Serializable {
    * restricted exit directions. If the value is {@literal <}= 0, there are no exit restrictions.
    */
   private double pinEdgeToTurnDist;
+
+  /**
+   * Optional Specctra (effective_via_length ...) fallback per via in board units ({@code <= 0} if
+   * unset).
+   */
+  private double effectiveViaLength;
 
   private static final long serialVersionUID = 3029478744858107286L;
 
@@ -70,9 +77,15 @@ public class BoardRules implements Serializable {
     initDefaultMeanderConstraints(1000.0);
   }
 
+  /** Returns the board layer structure used for clearance and stackup calculations. */
+  public LayerStructure getLayerStructure() {
+    return this.layerStructure;
+  }
+
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =
       new java.util.EnumMap<>(MeanderPatternType.class);
   private java.util.Set<MeanderPatternType> explicitMeanderConstraints = new java.util.HashSet<>();
+  private transient double meanderSelfSpacingFactor = 3.0;
 
   /**
    * Initializes default length-tuning meander constraints for all pattern types using the given
@@ -164,6 +177,24 @@ public class BoardRules implements Serializable {
             ? MeanderPatternType.DIFF_PAIR
             : MeanderPatternType.SINGLE_TRACK;
     return getMeanderConstraint(net, defaultType);
+  }
+
+  /**
+   * Returns the minimum meander leg center-to-center self-spacing multiplier in multiples of trace
+   * width (default {@code 3.0}).
+   */
+  public double getMeanderSelfSpacingFactor() {
+    return meanderSelfSpacingFactor;
+  }
+
+  /**
+   * Sets the minimum meander leg center-to-center self-spacing multiplier in multiples of trace
+   * width.
+   */
+  public void setMeanderSelfSpacingFactor(double factor) {
+    if (Double.isFinite(factor) && factor >= 1.0) {
+      this.meanderSelfSpacingFactor = factor;
+    }
   }
 
   /** Gets the default item clearance class. */
@@ -598,6 +629,19 @@ public class BoardRules implements Serializable {
     useSlowAutorouteAlgorithm = value;
   }
 
+  /**
+   * Returns the Specctra flat {@code effective_via_length} fallback in board units ({@code <= 0} if
+   * unset).
+   */
+  public double getEffectiveViaLength() {
+    return this.effectiveViaLength;
+  }
+
+  /** Sets the Specctra flat {@code effective_via_length} fallback in board units. */
+  public void setEffectiveViaLength(double value) {
+    this.effectiveViaLength = (Double.isFinite(value) && value > 0.0) ? value : 0.0;
+  }
+
   /** Returns the maximum diameter of the default via on its first and last layer. */
   public double getDefaultViaDiameter() {
     ViaRule defaultViaRule = this.getDefaultViaRule();
@@ -634,6 +678,9 @@ public class BoardRules implements Serializable {
           (this.explicitMeanderConstraints != null)
               ? new java.util.HashSet<>(this.explicitMeanderConstraints)
               : new java.util.HashSet<>();
+    }
+    if (!Double.isFinite(this.meanderSelfSpacingFactor) || this.meanderSelfSpacingFactor <= 0.0) {
+      this.meanderSelfSpacingFactor = 3.0;
     }
   }
 }

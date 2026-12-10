@@ -25,6 +25,10 @@ import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.ClearanceMatrix;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import app.freerouting.rules.DefaultItemClearanceClasses.ItemClass;
+import app.freerouting.rules.DifferentialPair;
+import app.freerouting.rules.DifferentialPairDetector;
+import app.freerouting.rules.MatchedLengthGroup;
+import app.freerouting.rules.PhysicalLengthUnits;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
 import java.io.IOException;
@@ -68,7 +72,53 @@ public class Network extends ScopeKeyword {
     writeViaInfos(scopeParameter.board.rules, scopeParameter.file, scopeParameter.identifierType);
     writeViaRules(scopeParameter.board.rules, scopeParameter.file, scopeParameter.identifierType);
     writeNetClasses(scopeParameter);
+    writeDifferentialPairs(scopeParameter);
     scopeParameter.file.endScope();
+  }
+
+  private static void writeDifferentialPairs(WriteScopeParameter scopeParameter)
+      throws IOException {
+    if (scopeParameter.board.rules.differentialPairs == null
+        || scopeParameter.board.rules.differentialPairs.isEmpty()) {
+      return;
+    }
+    for (DifferentialPair pair : scopeParameter.board.rules.differentialPairs.all()) {
+      if (pair == null || pair.positiveNet() == null || pair.negativeNet() == null) {
+        continue;
+      }
+      scopeParameter.file.startScope();
+      scopeParameter.file.write("pair");
+      scopeParameter.file.newLine();
+      scopeParameter.file.startScope();
+      scopeParameter.file.write("nets ");
+      scopeParameter.identifierType.write(pair.positiveNet().name, scopeParameter.file);
+      scopeParameter.file.write(" ");
+      scopeParameter.identifierType.write(pair.negativeNet().name, scopeParameter.file);
+      if (pair.hasCoupledSpacing()) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(gap ");
+        scopeParameter.file.write(
+            String.valueOf(scopeParameter.coordinateTransform.boardToDsn(pair.coupledSpacing())));
+        scopeParameter.file.write(")");
+      }
+      if (pair.hasMaxSkew()) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(max_skew ");
+        scopeParameter.file.write(
+            String.valueOf(scopeParameter.coordinateTransform.boardToDsn(pair.maxSkew())));
+        scopeParameter.file.write(")");
+      }
+      if (pair.hasMaxUncoupledLength()) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(max_uncoupled_length ");
+        scopeParameter.file.write(
+            String.valueOf(
+                scopeParameter.coordinateTransform.boardToDsn(pair.maxUncoupledLength())));
+        scopeParameter.file.write(")");
+      }
+      scopeParameter.file.endScope();
+      scopeParameter.file.endScope();
+    }
   }
 
   public static void writeViaInfos(
@@ -120,15 +170,16 @@ public class Network extends ScopeKeyword {
     scopeParameter.identifierType.write(netClass.getName(), scopeParameter.file);
     final int netsPerRow = 8;
     int netCounter = 0;
+    Set<String> writtenNetNames = new LinkedHashSet<>();
     for (int i = 1; i <= scopeParameter.board.rules.nets.maxNetNumber(); i++) {
-      if (scopeParameter.board.rules.nets.get(i).getNetClass() == netClass) {
+      app.freerouting.rules.Net net = scopeParameter.board.rules.nets.get(i);
+      if (net != null && net.getNetClass() == netClass && writtenNetNames.add(net.name)) {
         if (netCounter % netsPerRow == 0) {
           scopeParameter.file.newLine();
         } else {
           scopeParameter.file.write(" ");
         }
-        scopeParameter.identifierType.write(
-            scopeParameter.board.rules.nets.get(i).name, scopeParameter.file);
+        scopeParameter.identifierType.write(net.name, scopeParameter.file);
         ++netCounter;
       }
     }
@@ -204,6 +255,26 @@ public class Network extends ScopeKeyword {
     }
     if (netClass.hasMeanderConstraint()) {
       Net.writeMeanderProperties(netClass.getMeanderConstraint(), scopeParameter);
+    }
+    MatchedLengthGroup matchedGroup =
+        scopeParameter.board.rules.matchedLengthGroups.get(netClass.getName());
+    if (matchedGroup != null) {
+      scopeParameter.file.newLine();
+      scopeParameter.file.write("(match_net_length on");
+      if (matchedGroup.toleranceNm() > 0L) {
+        double tolBoard =
+            PhysicalLengthUnits.nmToBoard(
+                matchedGroup.toleranceNm(), scopeParameter.board.communication);
+        scopeParameter.file.write(" (tolerance ");
+        scopeParameter.file.write(
+            String.valueOf(scopeParameter.coordinateTransform.boardToDsn(tolBoard)));
+        scopeParameter.file.write(")");
+      } else if (matchedGroup.ratioTolerance() > 0.0) {
+        scopeParameter.file.write(" (ratio_tolerance ");
+        scopeParameter.file.write(String.valueOf(matchedGroup.ratioTolerance()));
+        scopeParameter.file.write(")");
+      }
+      scopeParameter.file.write(")");
     }
     scopeParameter.file.endScope();
   }
@@ -494,6 +565,11 @@ public class Network extends ScopeKeyword {
     if (netClass.minTraceLength > 0) {
       boardNetClass.setMinimumTraceLength(coordinateTransform.dsnToBoard(netClass.minTraceLength));
     }
+    if (netClass.maxTraceLength > 0
+        && netClass.minTraceLength > 0
+        && netClass.maxTraceLength < netClass.minTraceLength) {
+      boardNetClass.setMaximumTraceLength(0.0);
+    }
     for (String currentNetName : netClass.netList) {
       Collection<app.freerouting.rules.Net> currentNetList = board.rules.nets.get(currentNetName);
       for (app.freerouting.rules.Net currentNet : currentNetList) {
@@ -513,12 +589,26 @@ public class Network extends ScopeKeyword {
         addClearanceRule(board.rules, boardNetClass, rule, -1, coordinateTransform);
         clearanceRuleFound = true;
       } else if (currentRule instanceof Rule.LengthRule rule) {
-        if (rule.maxLength > 0) {
-          boardNetClass.setMaximumTraceLength(coordinateTransform.dsnToBoard(rule.maxLength));
+        if (!rule.isRatio) {
+          app.freerouting.rules.NetLengthConstraint lc =
+              app.freerouting.rules.NetLengthConstraint.fromDsn(
+                  rule.maxLength, rule.minLength, coordinateTransform);
+          if (lc.hasMax()) {
+            boardNetClass.setMaximumTraceLength(lc.maxLength());
+          }
+          if (lc.hasMin()) {
+            boardNetClass.setMinimumTraceLength(lc.minLength());
+          }
         }
-        if (rule.minLength > 0) {
-          boardNetClass.setMinimumTraceLength(coordinateTransform.dsnToBoard(rule.minLength));
-        }
+      } else if (currentRule instanceof Rule.MatchNetLengthRule rule) {
+        registerMatchedLengthGroup(
+            board,
+            boardNetClass.getName(),
+            netClass.netList,
+            rule.enabled,
+            rule.tolerance,
+            rule.ratioTolerance,
+            coordinateTransform);
       } else if (currentRule instanceof Rule.MeanderRule rule) {
         boardNetClass.setMeanderConstraint(
             rule.applyTo(boardNetClass.getMeanderConstraint(), coordinateTransform));
@@ -563,6 +653,16 @@ public class Network extends ScopeKeyword {
       boardNetClass.setMeanderConstraint(
           netClass.circuit.toMeanderConstraint(
               app.freerouting.rules.MeanderPatternType.SINGLE_TRACK, coordinateTransform));
+    }
+    if (netClass.circuit != null && netClass.circuit.matchNetLength != null) {
+      registerMatchedLengthGroup(
+          board,
+          boardNetClass.getName(),
+          netClass.netList,
+          netClass.circuit.matchNetLength.enabled,
+          netClass.circuit.matchNetLength.tolerance,
+          netClass.circuit.matchNetLength.ratioTolerance,
+          coordinateTransform);
     }
     boolean viaInfosCreated = false;
 
@@ -1432,12 +1532,55 @@ public class Network extends ScopeKeyword {
     }
   }
 
+  private record PairSpec(
+      String baseName,
+      String netPatternA,
+      String netPatternB,
+      Double gapDsn,
+      Double maxSkewDsn,
+      Double maxUncoupledDsn) {}
+
+  private record RatioLengthSpec(app.freerouting.rules.Net net, double maxRatio, double minRatio) {}
+
+  private static void registerMatchedLengthGroup(
+      BasicBoard board,
+      String groupName,
+      Collection<String> netNames,
+      boolean enabled,
+      Double toleranceDsn,
+      Double ratioTolerance,
+      CoordinateTransform coordinateTransform) {
+    if (board == null || board.rules == null || groupName == null || groupName.isBlank()) {
+      return;
+    }
+    if (!enabled) {
+      board.rules.matchedLengthGroups.remove(groupName);
+      return;
+    }
+    long tolNm = 0L;
+    if (toleranceDsn != null && toleranceDsn > 0.0) {
+      double tolBoard =
+          coordinateTransform != null ? coordinateTransform.dsnToBoard(toleranceDsn) : toleranceDsn;
+      tolNm = PhysicalLengthUnits.boardToNm(tolBoard, board.communication);
+    }
+    double ratio = (ratioTolerance != null && ratioTolerance > 0.0) ? ratioTolerance : 0.0;
+    if (tolNm <= 0L && ratio <= 0.0) {
+      // Specctra v10 default match_net_length tolerance is 1 inch (25.4 mm).
+      tolNm = 25_400_000L;
+    }
+    List<String> names = (netNames != null) ? List.copyOf(netNames) : List.of();
+    board.rules.matchedLengthGroups.add(
+        new MatchedLengthGroup(groupName, names, tolNm, ratio, 0L, 3.0));
+  }
+
   @Override
   public boolean readScope(ReadScopeParameter scopeParameter) {
     Collection<NetClass> classes = new LinkedList<>();
     Collection<NetClass.ClassClass> classClassList = new LinkedList<>();
     Collection<ViaInfo> viaInfos = new LinkedList<>();
     Collection<Collection<String>> viaRules = new LinkedList<>();
+    List<PairSpec> pairSpecs = new ArrayList<>();
+    List<RatioLengthSpec> ratioLengthSpecs = new ArrayList<>();
     Object nextToken = null;
     for (; ; ) {
       Object prevToken = nextToken;
@@ -1465,7 +1608,12 @@ public class Network extends ScopeKeyword {
               scopeParameter.netlist,
               scopeParameter.boardHandling.getRoutingBoard(),
               scopeParameter.coordinateTransform,
-              scopeParameter.layerStructure);
+              scopeParameter.layerStructure,
+              ratioLengthSpecs);
+        } else if (Keyword.matches(nextToken, Keyword.PAIR)) {
+          readPairScope(scopeParameter.scanner, pairSpecs);
+        } else if (Keyword.matches(nextToken, Keyword.DIFF_PAIR)) {
+          readDiffPairScope(scopeParameter.scanner, pairSpecs);
         } else if (nextToken == Keyword.VIA) {
           ViaInfo currentViaInfo =
               readViaInfo(scopeParameter.scanner, scopeParameter.boardHandling.getRoutingBoard());
@@ -1551,6 +1699,8 @@ public class Network extends ScopeKeyword {
     insertClassPairs(classClassList, scopeParameter);
     insertComponents(scopeParameter);
     insertLogicalParts(scopeParameter);
+    resolveRatioLengthSpecs(ratioLengthSpecs);
+    resolvePairSpecs(pairSpecs, board, scopeParameter.coordinateTransform);
     // The outline was cut before the net classes existed; a narrower class needs finer slices.
     BoardOutline outline = scopeParameter.boardHandling.getRoutingBoard().getOutline();
     if (outline != null) {
@@ -1559,12 +1709,283 @@ public class Network extends ScopeKeyword {
     return true;
   }
 
+  private static void readPairScope(IJFlexScanner scanner, List<PairSpec> pairSpecs) {
+    try {
+      Object nextToken = null;
+      for (; ; ) {
+        Object prevToken = nextToken;
+        nextToken = scanner.nextToken();
+        if (nextToken == null || nextToken == CLOSED_BRACKET) {
+          break;
+        }
+        if (prevToken == OPEN_BRACKET) {
+          if (Keyword.matches(nextToken, Keyword.NETS)) {
+            PairSpec spec = readNetPairDescriptor(scanner, null);
+            if (spec != null) {
+              pairSpecs.add(spec);
+            }
+          } else {
+            skipScope(scanner);
+          }
+        }
+      }
+    } catch (IOException e) {
+      FRLogger.error("Network.readPairScope: IO error scanning file", e);
+    }
+  }
+
+  private static void readDiffPairScope(IJFlexScanner scanner, List<PairSpec> pairSpecs) {
+    try {
+      String baseName = null;
+      String netA = null;
+      String netB = null;
+      Double gap = null;
+      Double maxSkew = null;
+      Double maxUncoupled = null;
+      Object nextToken = null;
+      for (; ; ) {
+        Object prevToken = nextToken;
+        nextToken = scanner.nextToken();
+        if (nextToken == null || nextToken == CLOSED_BRACKET) {
+          break;
+        }
+        if (prevToken == OPEN_BRACKET) {
+          if (Keyword.matches(nextToken, Keyword.NETS)) {
+            PairSpec spec = readNetPairDescriptor(scanner, baseName);
+            if (spec != null) {
+              netA = spec.netPatternA();
+              netB = spec.netPatternB();
+              if (spec.gapDsn() != null) {
+                gap = spec.gapDsn();
+              }
+              if (spec.maxSkewDsn() != null) {
+                maxSkew = spec.maxSkewDsn();
+              }
+              if (spec.maxUncoupledDsn() != null) {
+                maxUncoupled = spec.maxUncoupledDsn();
+              }
+            }
+          } else if (Keyword.matches(nextToken, Keyword.GAP)) {
+            gap = Circuit.readNumberScope(scanner);
+          } else if (Keyword.matches(nextToken, Keyword.MAX_SKEW)
+              || Keyword.matches(nextToken, Keyword.DIFF_PAIR_SKEW)) {
+            maxSkew = Circuit.readNumberScope(scanner);
+          } else if (Keyword.matches(nextToken, Keyword.MAX_UNCOUPLED_LENGTH)) {
+            maxUncoupled = Circuit.readNumberScope(scanner);
+          } else {
+            skipScope(scanner);
+          }
+        } else if (nextToken instanceof String str && baseName == null) {
+          baseName = str;
+        }
+      }
+      if (netA != null && netB != null) {
+        pairSpecs.add(new PairSpec(baseName, netA, netB, gap, maxSkew, maxUncoupled));
+      }
+    } catch (IOException e) {
+      FRLogger.error("Network.readDiffPairScope: IO error scanning file", e);
+    }
+  }
+
+  private static PairSpec readNetPairDescriptor(IJFlexScanner scanner, String baseName)
+      throws IOException {
+    String netA = null;
+    String netB = null;
+    Double gap = null;
+    Double maxSkew = null;
+    Double maxUncoupled = null;
+    Object nextToken = null;
+    for (; ; ) {
+      Object prevToken = nextToken;
+      nextToken = scanner.nextToken();
+      if (nextToken == null || nextToken == CLOSED_BRACKET) {
+        break;
+      }
+      if (prevToken == OPEN_BRACKET) {
+        if (Keyword.matches(nextToken, Keyword.GAP)) {
+          gap = readGapNumber(scanner);
+        } else if (Keyword.matches(nextToken, Keyword.MAX_SKEW)
+            || Keyword.matches(nextToken, Keyword.DIFF_PAIR_SKEW)) {
+          maxSkew = Circuit.readNumberScope(scanner);
+        } else if (Keyword.matches(nextToken, Keyword.MAX_UNCOUPLED_LENGTH)) {
+          maxUncoupled = Circuit.readNumberScope(scanner);
+        } else {
+          skipScope(scanner);
+        }
+      } else if (nextToken instanceof String str) {
+        if (netA == null) {
+          netA = str;
+        } else if (netB == null) {
+          netB = str;
+        }
+      }
+    }
+    return (netA != null && netB != null)
+        ? new PairSpec(baseName, netA, netB, gap, maxSkew, maxUncoupled)
+        : null;
+  }
+
+  private static Double readGapNumber(IJFlexScanner scanner) throws IOException {
+    Double gap = null;
+    Object nextToken = null;
+    for (; ; ) {
+      Object prevToken = nextToken;
+      nextToken = scanner.nextToken();
+      if (nextToken == null || nextToken == CLOSED_BRACKET) {
+        break;
+      }
+      if (prevToken == OPEN_BRACKET) {
+        skipScope(scanner);
+      } else if (gap == null) {
+        gap = Circuit.parseDouble(nextToken);
+      }
+    }
+    return gap;
+  }
+
+  private static void resolvePairSpecs(
+      List<PairSpec> pairSpecs, RoutingBoard board, CoordinateTransform transform) {
+    if (pairSpecs.isEmpty() || board == null || board.rules == null) {
+      return;
+    }
+    for (PairSpec spec : pairSpecs) {
+      double gapBoard =
+          (spec.gapDsn() != null && spec.gapDsn() > 0.0)
+              ? transform.dsnToBoard(spec.gapDsn())
+              : 0.0;
+      double skewBoard =
+          (spec.maxSkewDsn() != null && spec.maxSkewDsn() > 0.0)
+              ? transform.dsnToBoard(spec.maxSkewDsn())
+              : 0.0;
+      double uncoupledBoard =
+          (spec.maxUncoupledDsn() != null && spec.maxUncoupledDsn() > 0.0)
+              ? transform.dsnToBoard(spec.maxUncoupledDsn())
+              : 0.0;
+
+      String patA = spec.netPatternA();
+      String patB = spec.netPatternB();
+      if (patA.indexOf('?') >= 0 && patB.indexOf('?') >= 0) {
+        int queryIndexA = patA.indexOf('?');
+        int queryIndexB = patB.indexOf('?');
+        String prefixA = patA.substring(0, queryIndexA);
+        String suffixA = patA.substring(queryIndexA + 1);
+        String prefixB = patB.substring(0, queryIndexB);
+        String suffixB = patB.substring(queryIndexB + 1);
+        for (int netNo = 1; netNo <= board.rules.nets.maxNetNumber(); netNo++) {
+          app.freerouting.rules.Net netA = board.rules.nets.get(netNo);
+          if (netA == null || !netA.name.startsWith(prefixA) || !netA.name.endsWith(suffixA)) {
+            continue;
+          }
+          String wildcard =
+              netA.name.substring(prefixA.length(), netA.name.length() - suffixA.length());
+          if (wildcard.length() != 1) {
+            continue;
+          }
+          String targetB = prefixB + wildcard + suffixB;
+          registerSinglePair(
+              board, spec.baseName(), netA.name, targetB, gapBoard, skewBoard, uncoupledBoard);
+        }
+      } else {
+        registerSinglePair(board, spec.baseName(), patA, patB, gapBoard, skewBoard, uncoupledBoard);
+      }
+    }
+  }
+
+  private static void registerSinglePair(
+      RoutingBoard board,
+      String explicitBaseName,
+      String netNameA,
+      String netNameB,
+      double gapBoard,
+      double skewBoard,
+      double uncoupledBoard) {
+    Collection<app.freerouting.rules.Net> netsA = board.rules.nets.get(netNameA);
+    Collection<app.freerouting.rules.Net> netsB = board.rules.nets.get(netNameB);
+    if (netsA.isEmpty() || netsB.isEmpty()) {
+      return;
+    }
+    app.freerouting.rules.Net netA = netsA.iterator().next();
+    app.freerouting.rules.Net netB = netsB.iterator().next();
+    if (netA.equals(netB)) {
+      return;
+    }
+    var infoA = DifferentialPairDetector.extract(netA.name);
+    app.freerouting.rules.Net pos =
+        (infoA != null && infoA.polarity() == DifferentialPairDetector.Polarity.NEGATIVE)
+            ? netB
+            : netA;
+    app.freerouting.rules.Net neg = (pos == netA) ? netB : netA;
+    String baseName =
+        (explicitBaseName != null && !explicitBaseName.isBlank())
+            ? explicitBaseName.trim()
+            : (infoA != null ? infoA.baseName() : derivePairBaseName(netA.name, netB.name));
+    if (board.rules.differentialPairs.findForNet(pos) != null
+        || board.rules.differentialPairs.findForNet(neg) != null) {
+      return;
+    }
+    board.rules.differentialPairs.add(
+        new DifferentialPair(pos, neg, baseName, gapBoard, skewBoard, uncoupledBoard));
+  }
+
+  private static String derivePairBaseName(String nameA, String nameB) {
+    int minLen = Math.min(nameA.length(), nameB.length());
+    int prefixEnd = 0;
+    while (prefixEnd < minLen
+        && Character.toLowerCase(nameA.charAt(prefixEnd))
+            == Character.toLowerCase(nameB.charAt(prefixEnd))) {
+      prefixEnd++;
+    }
+    while (prefixEnd > 0
+        && (nameA.charAt(prefixEnd - 1) == '_'
+            || nameA.charAt(prefixEnd - 1) == '-'
+            || nameA.charAt(prefixEnd - 1) == '.')) {
+      prefixEnd--;
+    }
+    return prefixEnd > 0 ? nameA.substring(0, prefixEnd) : (nameA + "_" + nameB);
+  }
+
+  private static void resolveRatioLengthSpecs(List<RatioLengthSpec> specs) {
+    for (RatioLengthSpec spec : specs) {
+      Collection<app.freerouting.board.model.items.Item> terminals = spec.net().getTerminalItems();
+      if (terminals.size() < 2) {
+        continue;
+      }
+      double minX = Double.POSITIVE_INFINITY;
+      double minY = Double.POSITIVE_INFINITY;
+      double maxX = Double.NEGATIVE_INFINITY;
+      double maxY = Double.NEGATIVE_INFINITY;
+      for (app.freerouting.board.model.items.Item item : terminals) {
+        if (item instanceof Pin pin) {
+          FloatPoint center = pin.getCenter().toFloat();
+          minX = Math.min(minX, center.x);
+          minY = Math.min(minY, center.y);
+          maxX = Math.max(maxX, center.x);
+          maxY = Math.max(maxY, center.y);
+        }
+      }
+      double manhattan = (maxX - minX) + (maxY - minY);
+      if (manhattan > 0.0 && Double.isFinite(manhattan)) {
+        double maxBoard = (spec.maxRatio() > 0.0) ? spec.maxRatio() * manhattan : 0.0;
+        double minBoard = (spec.minRatio() > 0.0) ? spec.minRatio() * manhattan : 0.0;
+        if (maxBoard > 0.0 && minBoard > 0.0 && maxBoard < minBoard) {
+          maxBoard = 0.0;
+        }
+        if (maxBoard > 0.0 || minBoard > 0.0) {
+          spec.net()
+              .setLengthConstraint(
+                  new app.freerouting.rules.NetLengthConstraint(minBoard, maxBoard));
+        }
+      }
+    }
+  }
+
   private boolean readNetScope(
       IJFlexScanner scanner,
       NetList netList,
       RoutingBoard board,
       CoordinateTransform coordinateTransform,
-      LayerStructure layerStructure) {
+      LayerStructure layerStructure,
+      List<RatioLengthSpec> ratioLengthSpecs) {
     // read the net name
     final String netName = scanner.nextString();
 
@@ -1668,12 +2089,18 @@ public class Network extends ScopeKeyword {
       app.freerouting.rules.Net boardNet =
           board.rules.nets.get(currentSubnet.id.name, currentSubnet.id.subnetNumber);
       if (boardNet != null && netCircuit != null) {
-        double max =
-            (netCircuit.maxLength > 0) ? coordinateTransform.dsnToBoard(netCircuit.maxLength) : 0.0;
-        double min =
-            (netCircuit.minLength > 0) ? coordinateTransform.dsnToBoard(netCircuit.minLength) : 0.0;
-        if (max > 0 || min > 0) {
-          boardNet.setLengthConstraint(new app.freerouting.rules.NetLengthConstraint(min, max));
+        if (netCircuit.lengthIsRatio) {
+          if (netCircuit.maxLength > 0 || netCircuit.minLength > 0) {
+            ratioLengthSpecs.add(
+                new RatioLengthSpec(boardNet, netCircuit.maxLength, netCircuit.minLength));
+          }
+        } else {
+          app.freerouting.rules.NetLengthConstraint lc =
+              app.freerouting.rules.NetLengthConstraint.fromDsn(
+                  netCircuit.maxLength, netCircuit.minLength, coordinateTransform);
+          if (lc.isConstrained()) {
+            boardNet.setLengthConstraint(lc);
+          }
         }
         if (netCircuit.hasMeanderConstraint()) {
           boardNet.setMeanderConstraint(
@@ -1707,12 +2134,17 @@ public class Network extends ScopeKeyword {
             netRule.setTraceHalfWidth(traceHalfwidth);
             boardNet.setClass(netRule);
           } else if (currentObject instanceof Rule.LengthRule rule) {
-            double max =
-                (rule.maxLength > 0) ? coordinateTransform.dsnToBoard(rule.maxLength) : 0.0;
-            double min =
-                (rule.minLength > 0) ? coordinateTransform.dsnToBoard(rule.minLength) : 0.0;
-            if (max > 0 || min > 0) {
-              boardNet.setLengthConstraint(new app.freerouting.rules.NetLengthConstraint(min, max));
+            if (rule.isRatio) {
+              if (rule.maxLength > 0 || rule.minLength > 0) {
+                ratioLengthSpecs.add(new RatioLengthSpec(boardNet, rule.maxLength, rule.minLength));
+              }
+            } else {
+              app.freerouting.rules.NetLengthConstraint lc =
+                  app.freerouting.rules.NetLengthConstraint.fromDsn(
+                      rule.maxLength, rule.minLength, coordinateTransform);
+              if (lc.isConstrained()) {
+                boardNet.setLengthConstraint(lc);
+              }
             }
           } else if (currentObject instanceof Rule.MeanderRule rule) {
             boardNet.setMeanderConstraint(

@@ -852,6 +852,10 @@ public final class BatchOptimizer extends NamedAlgorithm {
       PriorityQueue<ItemRouteResult> pq = new PriorityQueue<>();
 
       for (Item item = sortedRouteItems.next(); item != null; item = sortedRouteItems.next()) {
+        if (this.settings.isCoupledDiffPairRoutingEnabled()
+            && isCoupledDiffPairItem(this.board, item)) {
+          continue;
+        }
         ItemRouteResult r = resultMap.get(item.getId());
         if (r != null) {
           pq.add(r);
@@ -866,6 +870,10 @@ public final class BatchOptimizer extends NamedAlgorithm {
       itemIds.addAll(nonPrioritized);
     } else {
       for (Item item = sortedRouteItems.next(); item != null; item = sortedRouteItems.next()) {
+        if (this.settings.isCoupledDiffPairRoutingEnabled()
+            && isCoupledDiffPairItem(this.board, item)) {
+          continue;
+        }
         itemIds.add(item.getId());
       }
     }
@@ -1111,6 +1119,21 @@ public final class BatchOptimizer extends NamedAlgorithm {
     return routeImproved;
   }
 
+  private static boolean isCoupledDiffPairItem(RoutingBoard board, Item item) {
+    if (board == null
+        || board.rules == null
+        || board.rules.differentialPairs == null
+        || item == null) {
+      return false;
+    }
+    for (int i = 0; i < item.netCount(); i++) {
+      if (board.rules.differentialPairs.isCoupledNet(item.getNetNumber(i))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Try to improve the route by re-routing the connections containing item.
    *
@@ -1177,7 +1200,11 @@ public final class BatchOptimizer extends NamedAlgorithm {
     double baseline =
         baselineTraceLength > 0 ? baselineTraceLength : metricsBefore.totalWeightedLength();
     RouterCounters routerCountersBefore = new RouterCounters();
-    if (item.hasIgnoredNets()) {
+    if (item.hasIgnoredNets()
+        || (job != null
+            && job.routerSettings != null
+            && job.routerSettings.isCoupledDiffPairRoutingEnabled()
+            && isCoupledDiffPairItem(routingBoard, item))) {
       return new ItemRouteResult(item.getId());
     }
     routerCountersBefore.incompleteCount = calculateIncompleteCount(routingBoard);

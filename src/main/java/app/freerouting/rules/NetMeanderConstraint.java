@@ -1,5 +1,6 @@
 package app.freerouting.rules;
 
+import app.freerouting.board.state.Communication;
 import java.io.Serializable;
 import java.util.Objects;
 
@@ -194,6 +195,65 @@ public record NetMeanderConstraint(
         resolvedCorner,
         resolvedRadius,
         resolvedSingleSided);
+  }
+
+  /**
+   * Creates a {@link NetMeanderConstraint} from canonical physical nanometer dimensions.
+   *
+   * @param minAmpNm minimum amplitude in nanometers
+   * @param maxAmpNm maximum amplitude in nanometers
+   * @param spacingNm spacing in nanometers
+   * @param cornerStyle corner style
+   * @param radiusPercentage radius percentage (0-100)
+   * @param singleSided single-sided flag
+   * @param communication board communication context for unit conversion
+   * @return new NetMeanderConstraint in board coordinate units
+   */
+  public static NetMeanderConstraint fromNanometers(
+      long minAmpNm,
+      long maxAmpNm,
+      long spacingNm,
+      CornerStyle cornerStyle,
+      double radiusPercentage,
+      boolean singleSided,
+      Communication communication) {
+    return new NetMeanderConstraint(
+        PhysicalLengthUnits.nmToBoard(minAmpNm, communication),
+        PhysicalLengthUnits.nmToBoard(maxAmpNm, communication),
+        PhysicalLengthUnits.nmToBoard(spacingNm, communication),
+        cornerStyle != null ? cornerStyle : DEFAULT_CORNER_STYLE,
+        radiusPercentage,
+        singleSided);
+  }
+
+  /** Returns minimum excursion amplitude in nanometers. */
+  public long minAmplitudeNm(Communication communication) {
+    return PhysicalLengthUnits.boardToNm(this.minAmplitude, communication);
+  }
+
+  /** Returns maximum excursion amplitude in nanometers. */
+  public long maxAmplitudeNm(Communication communication) {
+    return PhysicalLengthUnits.boardToNm(this.maxAmplitude, communication);
+  }
+
+  /** Returns parallel segment spacing in nanometers. */
+  public long spacingNm(Communication communication) {
+    return PhysicalLengthUnits.boardToNm(this.spacing, communication);
+  }
+
+  /**
+   * Returns true if corner style, radius percentage, or single-sided flag differs from defaults,
+   * ensuring style-only DSN overrides are preserved on export.
+   */
+  public boolean hasExplicitStyleOverride() {
+    return this.cornerStyle != DEFAULT_CORNER_STYLE
+        || Math.abs(this.radiusPercentage - DEFAULT_RADIUS_PERCENTAGE) > 1e-6
+        || this.singleSided != DEFAULT_SINGLE_SIDED;
+  }
+
+  /** Returns true if this meander constraint has active geometric or style restrictions. */
+  public boolean hasAnyConstraint() {
+    return isConstrained() || hasExplicitStyleOverride();
   }
 
   /** Returns true if a maximum amplitude constraint is defined. */

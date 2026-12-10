@@ -1435,6 +1435,241 @@ public class BasicBoard implements Serializable {
     return true;
   }
 
+  /**
+   * Checks whether a candidate polyline trace can be placed on the board without clearance
+   * violations or self-intersection, while ignoring specified trace IDs (typically the trace
+   * currently being replaced in a read-only pre-flight check) and same-net traces that join cleanly
+   * at the candidate's splice endpoints.
+   *
+   * @param polyline candidate trace centerline
+   * @param layer board layer index
+   * @param penHalfWidth trace half-width in board units
+   * @param netNumbers owning net numbers
+   * @param clearanceClassIndex clearance class index
+   * @param ignoreTraceIds optional trace IDs to ignore during search-tree overlap checks
+   * @return true if the candidate polyline is clear of foreign obstacles, board outline violations,
+   *     unrelated same-net shorts, and self-clearance collisions
+   */
+  public boolean checkPolylineTraceIgnoring(
+      Polyline polyline,
+      int layer,
+      int penHalfWidth,
+      int[] netNumbers,
+      int clearanceClassIndex,
+      int[] ignoreTraceIds) {
+    if (polyline == null || polyline.cornerCount() < 2) {
+      return false;
+    }
+    PolylineTrace tmpTrace =
+        new PolylineTrace(
+            polyline,
+            layer,
+            penHalfWidth,
+            netNumbers,
+            clearanceClassIndex,
+            0,
+            0,
+            FixedState.UNFIXED,
+            this);
+    Set<Pin> contactPins = tmpTrace.touchingPinsAtEndCorners();
+    int shapeCount = tmpTrace.tileShapeCount();
+    TileShape[] candidateShapes = new TileShape[shapeCount];
+    IntBox[] candidateBoxes = new IntBox[shapeCount];
+    for (int i = 0; i < shapeCount; i++) {
+      candidateShapes[i] = tmpTrace.getTileShape(i);
+      candidateBoxes[i] = candidateShapes[i].boundingBox();
+    }
+
+    Point candidateStart = polyline.firstCorner();
+    Point candidateEnd = polyline.lastCorner();
+    Collection<TreeEntry> treeEntries = new LinkedList<>();
+    for (int i = 0; i < shapeCount; i++) {
+      treeEntries.clear();
+      if (!this.checkTraceShapeIgnoring(
+          candidateShapes[i],
+          layer,
+          netNumbers,
+          clearanceClassIndex,
+          contactPins,
+          ignoreTraceIds,
+          candidateStart,
+          candidateEnd,
+          treeEntries)) {
+        return false;
+      }
+    }
+
+    return checkCandidateSelfClearance(
+        polyline,
+        candidateShapes,
+        candidateBoxes,
+        penHalfWidth,
+        clearanceValue(clearanceClassIndex, clearanceClassIndex, layer));
+  }
+
+  private boolean checkTraceShapeIgnoring(
+      TileShape shape,
+      int layer,
+      int[] netNumbers,
+      int clearanceClassIndex,
+      Set<Pin> contactPins,
+      int[] ignoreTraceIds,
+      Point candidateStart,
+      Point candidateEnd,
+      Collection<TreeEntry> treeEntries) {
+    if (!shape.isContainedIn(boundingBox)) {
+      return false;
+    }
+    ShapeSearchTree defaultTree = this.searchTreeManager.getDefaultTree();
+    int[] ignoreNetNos = new int[0];
+    defaultTree.overlappingTreeEntriesWithClearance(
+        shape, layer, ignoreNetNos, clearanceClassIndex, treeEntries);
+    for (TreeEntry currentTreeEntry : treeEntries) {
+      if (!(currentTreeEntry.object instanceof Item currentItem)) {
+        continue;
+      }
+      if (containsIntId(ignoreTraceIds, currentItem.getId())) {
+        continue;
+      }
+      if (contactPins != null) {
+        if (contactPins.contains(currentItem)) {
+          continue;
+        }
+        if (currentItem instanceof Pin) {
+          return false;
+        }
+      }
+      boolean isObstacle = true;
+      if (currentItem instanceof BoardOutline outline) {
+        isObstacle = !outline.exemptsTrace(currentTreeEntry.shapeIndexInObject, netNumbers);
+      } else {
+        for (int netNo : netNumbers) {
+          if (!currentItem.isTraceObstacle(netNo, currentTreeEntry.shapeIndexInObject)) {
+            isObstacle = false;
+          }
+        }
+      }
+      if (isObstacle && (currentItem instanceof PolylineTrace) && contactPins != null) {
+        TileShape intersection = null;
+        for (Pin currentContactPin : contactPins) {
+          if (currentContactPin.netCount() <= 1 || !currentContactPin.sharesNet(currentItem)) {
+            continue;
+          }
+          if (intersection == null) {
+            TileShape obstacleTraceShape =
+                currentItem.getTileShape(currentTreeEntry.shapeIndexInObject);
+            intersection = shape.intersection(obstacleTraceShape);
+          }
+          TileShape pinShape = currentContactPin.getTileShapeOnLayer(layer);
+          if (pinShape.containsApprox(intersection)) {
+            isObstacle = false;
+            break;
+          }
+        }
+      }
+      if (isObstacle) {
+        return false;
+      }
+      if (currentItem instanceof Trace sameNetTrace) {
+        Point otherStart = sameNetTrace.firstCorner();
+        Point otherEnd = sameNetTrace.lastCorner();
+        if (otherStart.equals(candidateStart)
+            || otherStart.equals(candidateEnd)
+            || otherEnd.equals(candidateStart)
+            || otherEnd.equals(candidateEnd)) {
+          continue;
+        }
+        TileShape otherShape = sameNetTrace.getTileShape(currentTreeEntry.shapeIndexInObject);
+        if (otherShape != null
+            && shape.intersects(otherShape)
+            && !isInsidePin(shape, otherShape, contactPins, layer)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static boolean isInsidePin(
+      TileShape shape, TileShape otherShape, Set<Pin> contactPins, int layer) {
+    if (contactPins == null || contactPins.isEmpty()) {
+      return false;
+    }
+    TileShape intersection = shape.intersection(otherShape);
+    if (intersection == null || intersection.isEmpty()) {
+      return false;
+    }
+    for (Pin pin : contactPins) {
+      if (pin.getTileShapeOnLayer(layer).containsApprox(intersection)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean checkCandidateSelfClearance(
+      Polyline polyline,
+      TileShape[] shapes,
+      IntBox[] boxes,
+      int penHalfWidth,
+      int sameNetClearance) {
+    int count = shapes.length;
+    if (count < 3) {
+      return true;
+    }
+    double[] cumLen = new double[count + 1];
+    double[] segUx = new double[count];
+    double[] segUy = new double[count];
+    for (int i = 0; i < count; i++) {
+      var a = polyline.corner(i).toFloat();
+      var b = polyline.corner(i + 1).toFloat();
+      double dx = b.x - a.x;
+      double dy = b.y - a.y;
+      double len = Math.hypot(dx, dy);
+      cumLen[i + 1] = cumLen[i] + len;
+      if (len > 0.0) {
+        segUx[i] = dx / len;
+        segUy[i] = dy / len;
+      }
+    }
+    double cornerSpanThreshold = 2.0 * penHalfWidth + Math.max(0, sameNetClearance);
+    for (int i = 0; i < count - 2; i++) {
+      IntBox expandedBoxI = boxes[i].offset(Math.max(1, sameNetClearance));
+      TileShape expandedShapeI = null;
+      for (int j = i + 2; j < count; j++) {
+        if (!expandedBoxI.intersects(boxes[j])) {
+          continue;
+        }
+        double arcGap = cumLen[j] - cumLen[i + 1];
+        double dirDot = segUx[i] * segUx[j] + segUy[i] * segUy[j];
+        // Skip closely spaced adjacent corner bevels/chords unless legs actually reverse (hairpin)
+        if (arcGap < cornerSpanThreshold && dirDot > -0.5) {
+          continue;
+        }
+        if (expandedShapeI == null) {
+          expandedShapeI =
+              sameNetClearance > 0 ? (TileShape) shapes[i].offset(sameNetClearance) : shapes[i];
+        }
+        if (expandedShapeI.intersects(shapes[j])) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static boolean containsIntId(int[] ids, int targetId) {
+    if (ids == null) {
+      return false;
+    }
+    for (int id : ids) {
+      if (id == targetId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Returns the layer count of this board. */
   public int getLayerCount() {
     return layerStructure.layers.length;

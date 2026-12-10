@@ -2,11 +2,14 @@ package app.freerouting.autoroute.pipeline;
 
 import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.events.TaskStateChangedEventListener;
+import app.freerouting.autoroute.tuning.DifferentialPairSkewTuner;
+import app.freerouting.autoroute.tuning.PostRouteLengthTuner;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingStage;
 import app.freerouting.settings.RouterSettings;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /** Sequences the shared fanout, autoroute, and optimization stages for a routing job. */
@@ -22,6 +25,12 @@ public final class RoutingPipeline {
 
     /** Invoked after optimization has completed. */
     default void afterOptimization(BatchOptimizer optimizer) {}
+
+    /** Invoked immediately before post-route length tuning starts. */
+    default void beforeLengthTuning() {}
+
+    /** Invoked after post-route length tuning completes. */
+    default void afterLengthTuning() {}
   }
 
   private final RoutingJob job;
@@ -100,6 +109,7 @@ public final class RoutingPipeline {
     runOptimizationStage();
     releaseExitStubs();
     removeDanglingCopper();
+    runLengthTuningStage();
     this.job.stage = RoutingStage.IDLE;
   }
 
@@ -195,6 +205,43 @@ public final class RoutingPipeline {
     this.optimizer.runBatchLoop();
     for (StageListener listener : this.stageListeners) {
       listener.afterOptimization(this.optimizer);
+    }
+  }
+
+  private void runLengthTuningStage() {
+    if (this.job == null
+        || this.job.board == null
+        || this.job.routerSettings == null
+        || !this.job.routerSettings.isLengthTuningEnabled()) {
+      return;
+    }
+    BooleanSupplier stopRequested =
+        () -> this.job.thread != null && this.job.thread.isStopRequested();
+    if (stopRequested.getAsBoolean()) {
+      return;
+    }
+
+    this.job.stage = RoutingStage.LENGTH_TUNING;
+    for (StageListener listener : this.stageListeners) {
+      listener.beforeLengthTuning();
+    }
+
+    var skewReport = DifferentialPairSkewTuner.tune(this.job.board, stopRequested);
+    var lengthReport = PostRouteLengthTuner.tune(this.job.board, stopRequested);
+
+    if (skewReport.bumpsInserted() > 0 || lengthReport.totalMeandersInserted() > 0) {
+      this.job.logInfo(
+          String.format(
+              "Length tuning completed: inserted %d diff-pair skew bump(s) (%.3f mm) "
+                  + "and %d single-net meander(s) (%.3f mm).",
+              skewReport.bumpsInserted(),
+              skewReport.totalSkewCompensatedMm(),
+              lengthReport.totalMeandersInserted(),
+              lengthReport.totalLengthAddedMm()));
+    }
+
+    for (StageListener listener : this.stageListeners) {
+      listener.afterLengthTuning();
     }
   }
 

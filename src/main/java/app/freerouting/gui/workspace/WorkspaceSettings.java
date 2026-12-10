@@ -61,6 +61,8 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
   public static final String PROP_TRACE_PULL_TIGHT_ACCURACY = "tracePullTightAccuracy";
   public static final String PROP_AUTOMATIC_NECKDOWN = "automaticNeckdown";
   public static final String PROP_MANUAL_TRACE_HALF_WIDTH = "manual_trace_half_width";
+  public static final String PROP_COUPLED_DIFF_PAIR_ROUTING = "coupledDiffPairRouting";
+  public static final String PROP_LENGTH_TUNING = "lengthTuning";
 
   /** The single GUI-session instance; {@code null} when running headless. */
   private static volatile WorkspaceSettings instance;
@@ -82,6 +84,12 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
 
   /** Router parameter: enables automatic neckdown in interactive routing. */
   private boolean automaticNeckdown = true;
+
+  /** Router parameter: coupled differential-pair routing override, or null when unset. */
+  private Boolean coupledDiffPairRouting;
+
+  /** Router parameter: post-route length tuning override, or null when unset. */
+  private Boolean lengthTuning;
 
   /** The current layer index. */
   private int layer;
@@ -354,11 +362,19 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
       RouterSettings clone = baseSettings.clone();
       clone.tracePullTightAccuracy = this.getTracePullTightAccuracy();
       clone.automaticNeckdown = this.getAutomaticNeckdown();
+      if (this.coupledDiffPairRouting != null) {
+        clone.coupledDiffPairRouting = this.coupledDiffPairRouting;
+      }
+      if (this.lengthTuning != null) {
+        clone.lengthTuning = this.lengthTuning;
+      }
       return clone;
     }
     RouterSettings snapshot = new RouterSettings();
     snapshot.tracePullTightAccuracy = this.tracePullTightAccuracy;
     snapshot.automaticNeckdown = this.automaticNeckdown;
+    snapshot.coupledDiffPairRouting = this.coupledDiffPairRouting;
+    snapshot.lengthTuning = this.lengthTuning;
     return snapshot;
   }
 
@@ -383,6 +399,12 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     }
     if (settings.automaticNeckdown != null) {
       this.automaticNeckdown = settings.automaticNeckdown;
+    }
+    if (settings.coupledDiffPairRouting != null) {
+      this.coupledDiffPairRouting = settings.coupledDiffPairRouting;
+    }
+    if (settings.lengthTuning != null) {
+      this.lengthTuning = settings.lengthTuning;
     }
   }
 
@@ -443,6 +465,40 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     boolean old = this.automaticNeckdown;
     automaticNeckdown = value;
     pcs.firePropertyChange(PROP_AUTOMATIC_NECKDOWN, old, value);
+  }
+
+  /** Returns whether coupled differential-pair routing is enabled (defaults to true). */
+  public boolean getCoupledDiffPairRouting() {
+    return coupledDiffPairRouting == null || coupledDiffPairRouting;
+  }
+
+  /**
+   * Sets whether coupled differential-pair routing is enabled and fires {@link
+   * #PROP_COUPLED_DIFF_PAIR_ROUTING}.
+   */
+  public void setCoupledDiffPairRouting(boolean value) {
+    if (readOnly) {
+      return;
+    }
+    Boolean old = this.coupledDiffPairRouting;
+    this.coupledDiffPairRouting = value;
+    pcs.firePropertyChange(
+        PROP_COUPLED_DIFF_PAIR_ROUTING, (Object) old, (Object) Boolean.valueOf(value));
+  }
+
+  /** Returns whether post-route length tuning is enabled (defaults to true). */
+  public boolean getLengthTuning() {
+    return lengthTuning == null || lengthTuning;
+  }
+
+  /** Sets whether post-route length tuning is enabled and fires {@link #PROP_LENGTH_TUNING}. */
+  public void setLengthTuning(boolean value) {
+    if (readOnly) {
+      return;
+    }
+    Boolean old = this.lengthTuning;
+    this.lengthTuning = value;
+    pcs.firePropertyChange(PROP_LENGTH_TUNING, (Object) old, (Object) Boolean.valueOf(value));
   }
 
   /** Allows pushing obstacles aside. */

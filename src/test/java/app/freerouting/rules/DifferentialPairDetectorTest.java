@@ -504,4 +504,81 @@ class DifferentialPairDetectorTest {
     assertTrue(pair.contains(dN1));
     assertTrue(pair.contains(dN2));
   }
+
+  @Test
+  void testQuotedSlashPlusMinusAndAlternateSuffixes() {
+    app.freerouting.board.facade.RoutingBoard board = createTestBoard();
+    board.rules.nets.add("\"/LANE0+\"", 1, false);
+    board.rules.nets.add("\"/LANE0-\"", 1, false);
+    board.rules.nets.add("CAN_H", 1, false);
+    board.rules.nets.add("CAN_L", 1, false);
+    board.rules.nets.add("RS485_A", 1, false);
+    board.rules.nets.add("RS485_B", 1, false);
+    board.rules.nets.add("CLK_T", 1, false);
+    board.rules.nets.add("CLK_C", 1, false);
+    board.rules.nets.add("LED+", 1, false);
+    board.rules.nets.add("LED-", 1, false);
+
+    java.util.List<DifferentialPair> detected =
+        DifferentialPairDetector.detectAndRegister(board.rules);
+    assertEquals(4, detected.size());
+    assertNotNull(board.rules.differentialPairs.get("/LANE0"));
+    assertNotNull(board.rules.differentialPairs.get("CAN"));
+    assertNotNull(board.rules.differentialPairs.get("RS485"));
+    assertNotNull(board.rules.differentialPairs.get("CLK"));
+    assertNull(board.rules.differentialPairs.get("LED"));
+  }
+
+  @Test
+  void testRejectsSinglePinAndUnrelatedCrossBoardNetsWhenPinsExist() {
+    app.freerouting.board.facade.RoutingBoard board = createTestBoard();
+    board.library.padstacks = new app.freerouting.core.library.Padstacks(board.layerStructure);
+    board.library.packages = new app.freerouting.core.library.Packages(board.library.padstacks);
+    var padShape =
+        new app.freerouting.geometry.planar.Circle(app.freerouting.geometry.planar.Point.ZERO, 100);
+    var padShapes = new app.freerouting.geometry.planar.ConvexShape[] {padShape, null};
+    var padstack = board.library.padstacks.add("SMD", padShapes, true, false);
+    var pkgPins =
+        new app.freerouting.core.library.Package.Pin[] {
+          new app.freerouting.core.library.Package.Pin(
+              "1", padstack.id, new app.freerouting.geometry.planar.FloatPoint(0, 0), 0),
+          new app.freerouting.core.library.Package.Pin(
+              "2", padstack.id, new app.freerouting.geometry.planar.FloatPoint(0, 500), 0)
+        };
+    var pkg = board.library.packages.add(pkgPins);
+    for (int c = 1; c <= 6; c++) {
+      board.components.add(
+          new app.freerouting.geometry.planar.IntPoint(c * 2000, 0), 0.0, true, pkg);
+    }
+
+    Net realP = board.rules.nets.add("USB_P", 1, false);
+    Net realN = board.rules.nets.add("USB_N", 1, false);
+    Net onePinP = board.rules.nets.add("FAKE_1PIN_P", 1, false);
+    Net onePinN = board.rules.nets.add("FAKE_1PIN_N", 1, false);
+    Net decoyP = board.rules.nets.add("DECOY_CROSS_P", 1, false);
+    Net decoyN = board.rules.nets.add("DECOY_CROSS_N", 1, false);
+
+    var unfixed = app.freerouting.board.model.structure.FixedState.UNFIXED;
+    board.insertPin(1, 0, new int[] {realP.netNumber}, 0, unfixed);
+    board.insertPin(2, 0, new int[] {realP.netNumber}, 0, unfixed);
+    board.insertPin(1, 1, new int[] {realN.netNumber}, 0, unfixed);
+    board.insertPin(2, 1, new int[] {realN.netNumber}, 0, unfixed);
+
+    // 1-pin disconnected nets
+    board.insertPin(3, 0, new int[] {onePinP.netNumber}, 0, unfixed);
+    board.insertPin(4, 0, new int[] {onePinN.netNumber}, 0, unfixed);
+
+    // Unrelated 2-pin nets on completely separate components
+    board.insertPin(3, 1, new int[] {decoyP.netNumber}, 0, unfixed);
+    board.insertPin(4, 1, new int[] {decoyP.netNumber}, 0, unfixed);
+    board.insertPin(5, 0, new int[] {decoyN.netNumber}, 0, unfixed);
+    board.insertPin(6, 0, new int[] {decoyN.netNumber}, 0, unfixed);
+
+    java.util.List<DifferentialPair> detected =
+        DifferentialPairDetector.detectAndRegister(board.rules);
+    assertEquals(1, detected.size());
+    assertNotNull(board.rules.differentialPairs.get("USB"));
+    assertNull(board.rules.differentialPairs.get("FAKE_1PIN"));
+    assertNull(board.rules.differentialPairs.get("DECOY_CROSS"));
+  }
 }

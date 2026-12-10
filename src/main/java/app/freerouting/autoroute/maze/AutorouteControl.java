@@ -116,6 +116,15 @@ public class AutorouteControl {
   /** The currently used net number in the autoroute algorithm. */
   public int netNumber;
 
+  /** Partner net number when routing a differential pair member, or -1 if single-ended. */
+  public int coupledPartnerNetNumber = -1;
+
+  /** Target edge-to-edge coupled gap in board units, or 0 if unconstrained. */
+  public int coupledGapBoardUnits = 0;
+
+  /** Maximum allowed uncoupled breakout length in board units, or 0 if unconstrained. */
+  public double coupledMaxUncoupledLengthBoardUnits = 0.0;
+
   /** The currently used clearance class for vias in the autoroute algorithm. */
   public int viaClearanceClass;
 

@@ -1,5 +1,7 @@
 package app.freerouting.rules;
 
+import app.freerouting.board.state.Communication;
+import app.freerouting.io.CoordinateTransform;
 import java.io.Serializable;
 
 /**
@@ -17,6 +19,62 @@ public record NetLengthConstraint(double minLength, double maxLength) implements
 
   /** Unconstrained length instance with no minimum and no maximum limit. */
   public static final NetLengthConstraint UNCONSTRAINED = new NetLengthConstraint(0.0, 0.0);
+
+  /**
+   * Creates a {@link NetLengthConstraint} from canonical physical nanometer bounds.
+   *
+   * @param minLengthNm minimum length in nanometers ({@code <= 0} if unconstrained)
+   * @param maxLengthNm maximum length in nanometers ({@code <= 0} if unconstrained)
+   * @param communication board coordinate communication context
+   * @return length constraint in board units
+   */
+  public static NetLengthConstraint fromNanometers(
+      long minLengthNm, long maxLengthNm, Communication communication) {
+    double minBoard = PhysicalLengthUnits.nmToBoard(minLengthNm, communication);
+    double maxBoard = PhysicalLengthUnits.nmToBoard(maxLengthNm, communication);
+    if (maxBoard > 0.0 && maxBoard < minBoard) {
+      maxBoard = 0.0;
+    }
+    return new NetLengthConstraint(minBoard, maxBoard);
+  }
+
+  /**
+   * Creates a {@link NetLengthConstraint} from Specctra DSN values, normalizing Specctra's rule
+   * that a positive {@code maxLength < minLength} ignores {@code maxLength}.
+   */
+  public static NetLengthConstraint fromDsn(
+      double maxLengthDsn, double minLengthDsn, CoordinateTransform transform) {
+    double maxBoard =
+        (maxLengthDsn > 0.0)
+            ? (transform != null ? transform.dsnToBoard(maxLengthDsn) : maxLengthDsn)
+            : 0.0;
+    double minBoard =
+        (minLengthDsn > 0.0)
+            ? (transform != null ? transform.dsnToBoard(minLengthDsn) : minLengthDsn)
+            : 0.0;
+    if (maxBoard > 0.0 && maxBoard < minBoard) {
+      maxBoard = 0.0;
+    }
+    return (maxBoard > 0.0 || minBoard > 0.0)
+        ? new NetLengthConstraint(minBoard, maxBoard)
+        : UNCONSTRAINED;
+  }
+
+  /** Returns the minimum length in nanometers, or {@code 0} if unconstrained. */
+  public long minLengthNm(Communication communication) {
+    return hasMin() ? PhysicalLengthUnits.boardToNm(this.minLength, communication) : 0L;
+  }
+
+  /** Returns the maximum length in nanometers, or {@code 0} if unconstrained. */
+  public long maxLengthNm(Communication communication) {
+    return hasMax() ? PhysicalLengthUnits.boardToNm(this.maxLength, communication) : 0L;
+  }
+
+  /** Returns the target length in nanometers, or {@code 0} if unconstrained. */
+  public long targetLengthNm(Communication communication) {
+    double target = targetLength();
+    return target > 0.0 ? PhysicalLengthUnits.boardToNm(target, communication) : 0L;
+  }
 
   /**
    * Returns true if a minimum trace length constraint is defined.

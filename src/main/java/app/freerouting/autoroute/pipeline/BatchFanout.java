@@ -74,7 +74,8 @@ public final class BatchFanout {
       if (pin.netCount() > 0
           && !pin.hasIgnoredNets()
           && (bgaCommittedPins == null || !bgaCommittedPins.contains(pin))
-          && !leftToPlaneRouting(routingBoard, settings, pin)) {
+          && !leftToPlaneRouting(routingBoard, settings, pin)
+          && !leftToCoupledDiffPairRouting(routingBoard, settings, pin)) {
         boardSmdPinListWithNets.add(pin);
       }
     }
@@ -104,6 +105,21 @@ public final class BatchFanout {
     }
     this.totalSmdPinCount = pinCount;
     this.alreadyConnectedPinCount = alreadyConnected;
+  }
+
+  /**
+   * coupled_diff_pair_routing: leaves SMD pads belonging to a coupled differential pair for
+   * symmetric coupled breakout by {@link CoupledDiffPairRouter} instead of single-ended fanout.
+   */
+  private static boolean leftToCoupledDiffPairRouting(
+      RoutingBoard board, RouterSettings settings, app.freerouting.board.model.items.Pin pin) {
+    return settings != null
+        && settings.isCoupledDiffPairRoutingEnabled()
+        && board != null
+        && board.rules != null
+        && board.rules.differentialPairs != null
+        && pin.netCount() == 1
+        && board.rules.differentialPairs.isCoupledNet(pin.getNetNumber(0));
   }
 
   /**

@@ -10,11 +10,13 @@ import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
+import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.drc.ClearanceBaseline;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.Net;
 import java.util.List;
 import java.util.Map;
@@ -145,7 +147,11 @@ final class AutorouteConnectionRouter {
 
       AutorouteControl autorouteControl =
           new AutorouteControl(
-              router.board, routeNetNo, router.settings, currentViaCosts, router.getTraceCosts());
+              router.board,
+              routeNetNo,
+              router.settings,
+              currentViaCosts,
+              traceCostsWithPartnerLayerBias(routeNetNo));
       autorouteControl.ripupAllowed = true;
       autorouteControl.ripupCosts = router.getStartRipupCosts() * ripupPassNo;
       autorouteControl.netsNotToRip =
@@ -473,5 +479,55 @@ final class AutorouteConnectionRouter {
       router.board.clearanceBaseline = baseline;
     }
     return rejection;
+  }
+
+  /**
+   * Returns trace costs biased toward signal layers already occupied by the coupled partner net so
+   * single-ended fallback routing keeps both legs on the same reference plane.
+   */
+  private AutorouteControl.ExpansionCostFactor[] traceCostsWithPartnerLayerBias(int routeNetNo) {
+    AutorouteControl.ExpansionCostFactor[] base = router.getTraceCosts();
+    if (base == null
+        || router.settings == null
+        || !router.settings.isCoupledDiffPairRoutingEnabled()
+        || router.board.rules == null
+        || router.board.rules.differentialPairs == null) {
+      return base;
+    }
+    DifferentialPair pair = router.board.rules.differentialPairs.findForNet(routeNetNo);
+    if (pair == null || !pair.hasCoupledSpacing()) {
+      return base;
+    }
+    Net routeNet = router.board.rules.nets.get(routeNetNo);
+    Net partnerNet = routeNet != null ? pair.getPartner(routeNet) : null;
+    if (partnerNet == null) {
+      return base;
+    }
+    boolean[] partnerLayers = new boolean[base.length];
+    boolean hasPartnerTrace = false;
+    for (Item partnerItem : router.board.getConnectableItems(partnerNet.netNumber)) {
+      if (partnerItem instanceof Trace trace && trace.isOnTheBoard()) {
+        int layer = trace.getLayer();
+        if (layer >= 0 && layer < base.length) {
+          partnerLayers[layer] = true;
+          hasPartnerTrace = true;
+        }
+      }
+    }
+    if (!hasPartnerTrace) {
+      return base;
+    }
+    AutorouteControl.ExpansionCostFactor[] biased = base.clone();
+    for (int layer = 0; layer < biased.length; layer++) {
+      if (layer < router.board.layerStructure.layers.length
+          && router.board.layerStructure.layers[layer].isSignal
+          && !partnerLayers[layer]
+          && biased[layer] != null) {
+        biased[layer] =
+            new AutorouteControl.ExpansionCostFactor(
+                biased[layer].horizontal() * 8.0, biased[layer].vertical() * 8.0);
+      }
+    }
+    return biased;
   }
 }

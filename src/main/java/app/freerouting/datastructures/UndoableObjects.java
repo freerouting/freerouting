@@ -195,12 +195,14 @@ public class UndoableObjects implements Serializable {
       }
     }
     // restore the deleted objects
-    Collection<UndoableObjectNode> currentDeleteList =
-        deletedObjectsStack.elementAt(stackLevel - 1);
-    for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
-      this.objects.put(currentDeletedNode.object, currentDeletedNode);
-      if (restoredObjects != null) {
-        restoredObjects.add(currentDeletedNode.object);
+    if (stackLevel - 1 >= 0 && stackLevel - 1 < deletedObjectsStack.size()) {
+      Collection<UndoableObjectNode> currentDeleteList =
+          deletedObjectsStack.elementAt(stackLevel - 1);
+      for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
+        this.objects.put(currentDeletedNode.object, currentDeletedNode);
+        if (restoredObjects != null) {
+          restoredObjects.add(currentDeletedNode.object);
+        }
       }
     }
     --this.stackLevel;
@@ -244,20 +246,22 @@ public class UndoableObjects implements Serializable {
       }
     }
     // Delete the objects, which were deleted on the current level, again.
-    Collection<UndoableObjectNode> currentDeleteList =
-        deletedObjectsStack.elementAt(stackLevel - 1);
-    for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
-      while (currentDeletedNode.redoObject != null
-          && currentDeletedNode.redoObject.level <= this.stackLevel) {
-        currentDeletedNode = currentDeletedNode.redoObject;
-      }
-      if (this.objects.remove(currentDeletedNode.object) == null) {
-        FRLogger.warn("previous deleted object not found");
-      }
-      if (restoredObjects == null || !restoredObjects.remove(currentDeletedNode.object)) {
-        // the object needs only be cancelled if it is already in the board
-        if (cancelledObjects != null) {
-          cancelledObjects.add(currentDeletedNode.object);
+    if (stackLevel - 1 >= 0 && stackLevel - 1 < deletedObjectsStack.size()) {
+      Collection<UndoableObjectNode> currentDeleteList =
+          deletedObjectsStack.elementAt(stackLevel - 1);
+      for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
+        while (currentDeletedNode.redoObject != null
+            && currentDeletedNode.redoObject.level <= this.stackLevel) {
+          currentDeletedNode = currentDeletedNode.redoObject;
+        }
+        if (this.objects.remove(currentDeletedNode.object) == null) {
+          FRLogger.warn("previous deleted object not found");
+        }
+        if (restoredObjects == null || !restoredObjects.remove(currentDeletedNode.object)) {
+          // the object needs only be cancelled if it is already in the board
+          if (cancelledObjects != null) {
+            cancelledObjects.add(currentDeletedNode.object);
+          }
         }
       }
     }
@@ -284,8 +288,10 @@ public class UndoableObjects implements Serializable {
         before.add(node.undoObject.object);
       }
     }
-    for (UndoableObjectNode deleted : deletedObjectsStack.get(stackLevel - 1)) {
-      before.add(deleted.object);
+    if (stackLevel - 1 >= 0 && stackLevel - 1 < deletedObjectsStack.size()) {
+      for (UndoableObjectNode deleted : deletedObjectsStack.get(stackLevel - 1)) {
+        before.add(deleted.object);
+      }
     }
     return true;
   }

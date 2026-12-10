@@ -46,6 +46,9 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JCheckBox settingsAutorouterFanoutButton;
   private final JCheckBox settingsAutorouterAutoroutePassButton;
   private final JCheckBox settingsAutorouterOptimizationButton;
+  private final JCheckBox settingsCoupledDiffPairButton;
+  private final JCheckBox settingsLengthTuningButton;
+  private final JLabel highSpeedRulesSummaryLabel;
   private final String horizontal;
   private final String vertical;
   private final JFormattedTextField viaCostField;
@@ -242,6 +245,36 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     mainPanel.add(settingsAutorouterAutoroutePassButton, gridbagConstraints);
     gridbag.setConstraints(settingsAutorouterOptimizationButton, gridbagConstraints);
     mainPanel.add(settingsAutorouterOptimizationButton, gridbagConstraints);
+
+    JLabel highSpeedLabel = new JLabel();
+    tm.setText(highSpeedLabel, "high_speed_tuning");
+    gridbagConstraints.gridwidth = 2;
+    gridbagConstraints.gridheight = 3;
+    gridbag.setConstraints(highSpeedLabel, gridbagConstraints);
+    mainPanel.add(highSpeedLabel);
+
+    this.settingsCoupledDiffPairButton = new JCheckBox();
+    tm.setText(this.settingsCoupledDiffPairButton, "coupled_diff_pairs");
+    this.settingsCoupledDiffPairButton.setToolTipText(tm.getText("coupled_diff_pairs_tooltip"));
+    this.settingsCoupledDiffPairButton.setSelected(true);
+    this.settingsCoupledDiffPairButton.addActionListener(new CoupledDiffPairListener());
+
+    this.settingsLengthTuningButton = new JCheckBox();
+    tm.setText(this.settingsLengthTuningButton, "length_tuning");
+    this.settingsLengthTuningButton.setToolTipText(tm.getText("length_tuning_tooltip"));
+    this.settingsLengthTuningButton.setSelected(true);
+    this.settingsLengthTuningButton.addActionListener(new LengthTuningListener());
+
+    this.highSpeedRulesSummaryLabel = new JLabel();
+
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    gridbagConstraints.gridheight = 1;
+    gridbag.setConstraints(settingsCoupledDiffPairButton, gridbagConstraints);
+    mainPanel.add(settingsCoupledDiffPairButton, gridbagConstraints);
+    gridbag.setConstraints(settingsLengthTuningButton, gridbagConstraints);
+    mainPanel.add(settingsLengthTuningButton, gridbagConstraints);
+    gridbag.setConstraints(highSpeedRulesSummaryLabel, gridbagConstraints);
+    mainPanel.add(highSpeedRulesSummaryLabel, gridbagConstraints);
 
     separator = new JLabel("––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––  ");
 
@@ -741,6 +774,14 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.settingsAutorouterAutoroutePassButton.setSelected(settings.getRunRouter());
     this.settingsAutorouterOptimizationButton.setSelected(settings.getRunOptimizer());
     updateOptimizerControlsState(settings.getRunOptimizer());
+    this.isUpdatingFromSettings = true;
+    try {
+      this.settingsCoupledDiffPairButton.setSelected(settings.isCoupledDiffPairRoutingEnabled());
+      this.settingsLengthTuningButton.setSelected(settings.isLengthTuningEnabled());
+    } finally {
+      this.isUpdatingFromSettings = false;
+    }
+    updateHighSpeedSummaryLabel();
 
     for (int i = 0; i < settingsAutorouterLayerActiveArr.length; i++) {
       this.settingsAutorouterLayerActiveArr[i].setSelected(settings.getLayerActive(i));
@@ -935,6 +976,40 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     syncSettingsToWorkspace();
   }
 
+  private void updateHighSpeedSummaryLabel() {
+    if (this.boardHandling == null || this.boardHandling.getRoutingBoard() == null) {
+      this.highSpeedRulesSummaryLabel.setText("");
+      return;
+    }
+    var rules = this.boardHandling.getRoutingBoard().rules;
+    int coupledPairs = 0;
+    if (rules != null && rules.differentialPairs != null) {
+      for (var pair : rules.differentialPairs.all()) {
+        if (pair.hasCoupledSpacing()) {
+          coupledPairs++;
+        }
+      }
+    }
+    int lengthNets = 0;
+    if (rules != null && rules.nets != null) {
+      for (int i = 1; i <= rules.nets.maxNetNumber(); i++) {
+        var net = rules.nets.get(i);
+        if (net != null && net.getLengthConstraint().isConstrained()) {
+          lengthNets++;
+        }
+      }
+    }
+    if (coupledPairs == 0 && lengthNets == 0) {
+      this.highSpeedRulesSummaryLabel.setText(tm.getText("high_speed_rules_none"));
+    } else {
+      this.highSpeedRulesSummaryLabel.setText(
+          tm.getText(
+              "high_speed_rules_summary",
+              String.valueOf(coupledPairs),
+              String.valueOf(lengthNets)));
+    }
+  }
+
   private void syncSettingsToWorkspace() {
     if (boardHandling != null) {
       var workspaceSettings = boardHandling.getWorkspaceSettings();
@@ -1066,6 +1141,52 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
       isUpdatingFromSettings = true;
       try {
         applyOptimizerEnabledSelection(autorouteSettings, selected);
+        syncSettingsToWorkspace();
+      } finally {
+        isUpdatingFromSettings = false;
+      }
+    }
+  }
+
+  private class CoupledDiffPairListener implements ActionListener {
+
+    @Override
+    public void actionPerformed(ActionEvent evt) {
+      if (isUpdatingFromSettings) {
+        return;
+      }
+      boolean selected = settingsCoupledDiffPairButton.isSelected();
+      RouterSettings autorouteSettings = boardHandling.getCurrentRoutingJob().routerSettings;
+      isUpdatingFromSettings = true;
+      try {
+        autorouteSettings.setCoupledDiffPairRoutingEnabled(selected);
+        var workspaceSettings = boardHandling.getWorkspaceSettings();
+        if (workspaceSettings != null) {
+          workspaceSettings.setCoupledDiffPairRouting(selected);
+        }
+        syncSettingsToWorkspace();
+      } finally {
+        isUpdatingFromSettings = false;
+      }
+    }
+  }
+
+  private class LengthTuningListener implements ActionListener {
+
+    @Override
+    public void actionPerformed(ActionEvent evt) {
+      if (isUpdatingFromSettings) {
+        return;
+      }
+      boolean selected = settingsLengthTuningButton.isSelected();
+      RouterSettings autorouteSettings = boardHandling.getCurrentRoutingJob().routerSettings;
+      isUpdatingFromSettings = true;
+      try {
+        autorouteSettings.setLengthTuningEnabled(selected);
+        var workspaceSettings = boardHandling.getWorkspaceSettings();
+        if (workspaceSettings != null) {
+          workspaceSettings.setLengthTuning(selected);
+        }
         syncSettingsToWorkspace();
       } finally {
         isUpdatingFromSettings = false;

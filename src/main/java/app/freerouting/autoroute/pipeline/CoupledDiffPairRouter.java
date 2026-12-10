@@ -1,0 +1,1365 @@
+package app.freerouting.autoroute.pipeline;
+
+import app.freerouting.autoroute.maze.AutorouteControl;
+import app.freerouting.autoroute.maze.AutorouteEngine;
+import app.freerouting.autoroute.path.PlannedConnection;
+import app.freerouting.board.actions.ForcedViaInserter;
+import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.items.DrillItem;
+import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.Pin;
+import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.AngleRestriction;
+import app.freerouting.board.model.structure.FixedState;
+import app.freerouting.board.model.structure.Unit;
+import app.freerouting.board.trace.PolylineTrace;
+import app.freerouting.core.library.Padstack;
+import app.freerouting.datastructures.TimeLimit;
+import app.freerouting.geometry.planar.Direction;
+import app.freerouting.geometry.planar.FloatPoint;
+import app.freerouting.geometry.planar.IntPoint;
+import app.freerouting.geometry.planar.Point;
+import app.freerouting.geometry.planar.Polyline;
+import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.DifferentialPair;
+import app.freerouting.rules.Net;
+import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaRule;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
+
+/**
+ * Thread-confined coupled differential-pair router using virtual-trunk maze search followed by
+ * parallel offset rail splitting, octilinear breakout leads, and symmetric via insertion.
+ */
+final class CoupledDiffPairRouter {
+
+  private static final double SQRT2 = Math.sqrt(2.0);
+  private static final int[][] OCT_DIRS = {
+    {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}
+  };
+
+  private CoupledDiffPairRouter() {}
+
+  /**
+   * Attempts coupled virtual-trunk routing for eligible registered differential pairs before
+   * single-ended pass routing runs. Returns the count of pair connections routed (2 per pair).
+   */
+  static int routeEligiblePairs(BatchAutorouter router, int passNo) {
+    if (router == null
+        || router.board == null
+        || router.board.rules == null
+        || router.board.rules.differentialPairs == null
+        || router.board.rules.differentialPairs.isEmpty()
+        || !router.settings.isCoupledDiffPairRoutingEnabled()) {
+      return 0;
+    }
+
+    List<DifferentialPair> pairs = new ArrayList<>(router.board.rules.differentialPairs.all());
+    pairs.sort(Comparator.comparing(DifferentialPair::baseName));
+
+    int routedConnections = 0;
+    for (DifferentialPair pair : pairs) {
+      if (router.thread != null && router.thread.isStopAutoRouterRequested()) {
+        break;
+      }
+      if (!isEligibleForCoupledAttempt(router, pair)) {
+        continue;
+      }
+      if (hasReachedMaxItems(router)) {
+        break;
+      }
+      if (tryRoutePair(router, pair, passNo)) {
+        routedConnections += 2;
+        router.totalItemsRouted += 2;
+      }
+    }
+    return routedConnections;
+  }
+
+  private static boolean hasReachedMaxItems(BatchAutorouter router) {
+    Integer maxItems =
+        router.settings != null && router.settings.autorouter != null
+            ? router.settings.autorouter.maxItems
+            : null;
+    return maxItems != null && maxItems > 0 && router.totalItemsRouted + 1 >= maxItems;
+  }
+
+  private static boolean isEligibleForCoupledAttempt(
+      BatchAutorouter router, DifferentialPair pair) {
+    if (pair == null || !pair.hasCoupledSpacing()) {
+      return false;
+    }
+    Net posNet = pair.positiveNet();
+    Net negNet = pair.negativeNet();
+    if (posNet == null || negNet == null || posNet.containsPlane() || negNet.containsPlane()) {
+      return false;
+    }
+    RoutingBoard board = router.board;
+    if (board.routingLedger() == null) {
+      return false;
+    }
+    int incPos = board.routingLedger().incompleteCount(posNet.netNumber);
+    int incNeg = board.routingLedger().incompleteCount(negNet.netNumber);
+    if (incPos <= 0 || incNeg <= 0) {
+      return false;
+    }
+    return true;
+  }
+
+  private static boolean tryRoutePair(BatchAutorouter router, DifferentialPair pair, int passNo) {
+    RoutingBoard board = router.board;
+    Net posNet = pair.positiveNet();
+    Net negNet = pair.negativeNet();
+    int posNetNo = posNet.netNumber;
+    int negNetNo = negNet.netNumber;
+
+    EndpointMatch match = findEndpointMatch(board, posNetNo, negNetNo, pair);
+    if (match == null) {
+      FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: no endpoint match");
+      return false;
+    }
+
+    boolean fortyFiveOnly = board.rules.getTraceAngleRestriction() != AngleRestriction.NONE;
+    int startLayer = chooseSharedLayer(match.startPos, match.startNeg, router);
+    int targetLayer = chooseSharedLayer(match.endPos, match.endNeg, router);
+    if (startLayer < 0 || targetLayer < 0) {
+      FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: no shared layer");
+      return false;
+    }
+
+    PairGeometry geom = computePairGeometry(board, posNet, negNet, pair, startLayer, targetLayer);
+    if (geom == null) {
+      FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: null geometry");
+      return false;
+    }
+
+    FloatPoint startMidApprox =
+        midpoint(itemCenter(match.startPos, startLayer), itemCenter(match.startNeg, startLayer));
+    FloatPoint endMidApprox =
+        midpoint(itemCenter(match.endPos, targetLayer), itemCenter(match.endNeg, targetLayer));
+
+    BreakoutCandidate startBreak =
+        findBreakout(
+            board,
+            match.startPos,
+            match.startNeg,
+            posNetNo,
+            negNetNo,
+            startLayer,
+            geom.clPos,
+            geom.clNeg,
+            geom.halfWidthPos[startLayer],
+            geom.halfWidthNeg[startLayer],
+            geom.railOffset(startLayer),
+            geom.intraClearance(startLayer),
+            geom.virtualHalfWidth[startLayer],
+            endMidApprox,
+            fortyFiveOnly);
+    if (startBreak == null) {
+      FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: startBreak null");
+      return false;
+    }
+
+    BreakoutCandidate endBreak =
+        findBreakout(
+            board,
+            match.endPos,
+            match.endNeg,
+            posNetNo,
+            negNetNo,
+            targetLayer,
+            geom.clPos,
+            geom.clNeg,
+            geom.halfWidthPos[targetLayer],
+            geom.halfWidthNeg[targetLayer],
+            geom.railOffset(targetLayer),
+            geom.intraClearance(targetLayer),
+            geom.virtualHalfWidth[targetLayer],
+            startMidApprox,
+            fortyFiveOnly);
+    if (endBreak == null) {
+      FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: endBreak null");
+      return false;
+    }
+
+    if (pair.hasMaxUncoupledLength()) {
+      double uncoupledStart = Math.max(startBreak.posLen, startBreak.negLen);
+      double uncoupledEnd = Math.max(endBreak.posLen, endBreak.negLen);
+      if (uncoupledStart + uncoupledEnd > pair.maxUncoupledLength()) {
+        FRLogger.debug(
+            "CoupledDiffPairRouter["
+                + pair.baseName()
+                + "]: uncoupledLen exceeded "
+                + (uncoupledStart + uncoupledEnd)
+                + " > "
+                + pair.maxUncoupledLength());
+        return false;
+      }
+    }
+
+    PlannedConnection trunkPlan = null;
+    board.generateSnapshot();
+    try {
+      trunkPlan = searchVirtualTrunk(router, pair, geom, startBreak, endBreak, passNo);
+    } catch (Exception e) {
+      FRLogger.debug(
+          "CoupledDiffPairRouter virtual trunk search exception on pair '"
+              + pair.baseName()
+              + "': "
+              + e.getMessage());
+    } finally {
+      board.undo(null);
+      board.clearTransientAutorouteState();
+    }
+
+    if (trunkPlan == null || trunkPlan.segments == null || trunkPlan.segments.length == 0) {
+      FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: trunkPlan null/empty");
+      return false;
+    }
+
+    board.generateSnapshot();
+    boolean committed = false;
+    try {
+      committed =
+          commitSplitPair(board, pair, geom, match, startBreak, endBreak, trunkPlan, fortyFiveOnly);
+      if (!committed) {
+        FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: commitSplitPair false");
+        return false;
+      }
+      board.popSnapshot();
+      board.clearTransientAutorouteState();
+      FRLogger.info(
+          String.format(
+              "CoupledDiffPairRouter: routed coupled pair '%s' (%s, %s) on pass #%d.",
+              pair.baseName(), posNet.name, negNet.name, passNo));
+      return true;
+    } catch (Exception e) {
+      FRLogger.debug(
+          "CoupledDiffPairRouter commit fallback on pair '"
+              + pair.baseName()
+              + "': "
+              + e.getMessage());
+      return false;
+    } finally {
+      if (!committed) {
+        board.undo(null);
+        board.clearTransientAutorouteState();
+      }
+    }
+  }
+
+  private static PlannedConnection searchVirtualTrunk(
+      BatchAutorouter router,
+      DifferentialPair pair,
+      PairGeometry geom,
+      BreakoutCandidate startBreak,
+      BreakoutCandidate endBreak,
+      int passNo) {
+    RoutingBoard board = router.board;
+    int posNetNo = pair.positiveNet().netNumber;
+    int[] virtualNetArr = new int[] {posNetNo};
+
+    int stubLen = 2;
+    Polyline seedPoly = buildTinyStub(startBreak.anchorMid, startBreak.dirVec, stubLen);
+    Polyline goalPoly = buildTinyStub(endBreak.anchorMid, endBreak.dirVec, stubLen);
+    if (seedPoly == null || goalPoly == null) {
+      return null;
+    }
+
+    int hwStart = Math.max(1, geom.halfWidthPos[startBreak.layer]);
+    int hwEnd = Math.max(1, geom.halfWidthPos[endBreak.layer]);
+    if (!board.checkPolylineTrace(seedPoly, startBreak.layer, hwStart, virtualNetArr, geom.clPos)
+        || !board.checkPolylineTrace(goalPoly, endBreak.layer, hwEnd, virtualNetArr, geom.clPos)) {
+      return null;
+    }
+
+    board.insertTrace(
+        seedPoly, startBreak.layer, hwStart, virtualNetArr, geom.clPos, FixedState.UNFIXED);
+    PolylineTrace seedTrace =
+        findTraceAtEndpoint(board, posNetNo, startBreak.layer, seedPoly.firstCorner());
+
+    board.insertTrace(
+        goalPoly, endBreak.layer, hwEnd, virtualNetArr, geom.clPos, FixedState.UNFIXED);
+    PolylineTrace goalTrace =
+        findTraceAtEndpoint(board, posNetNo, endBreak.layer, goalPoly.firstCorner());
+    if (seedTrace == null || goalTrace == null) {
+      return null;
+    }
+
+    boolean routedFirst = pair.positiveNet().isRoutedFirst() || pair.negativeNet().isRoutedFirst();
+    int viaCost =
+        routedFirst ? router.settings.getPriorityViaCosts() : router.settings.getViaCosts();
+    AutorouteControl ctrl =
+        new AutorouteControl(board, posNetNo, router.settings, viaCost, router.getTraceCosts());
+    ctrl.coupledPartnerNetNumber = pair.negativeNet().netNumber;
+    ctrl.coupledGapBoardUnits = (int) Math.ceil(pair.coupledSpacing());
+    ctrl.coupledMaxUncoupledLengthBoardUnits = pair.maxUncoupledLength();
+    ctrl.ripupAllowed = passNo > 1;
+    ctrl.ripupCosts = router.getStartRipupCosts() * passNo;
+    ctrl.removeUnconnectedVias = router.isRemoveUnconnectedVias();
+
+    for (int layer = 0; layer < ctrl.layerCount; layer++) {
+      int origHw = ctrl.traceHalfWidth[layer];
+      int comp = ctrl.compensatedTraceHalfWidth[layer] - origHw;
+      ctrl.traceHalfWidth[layer] = geom.virtualHalfWidth[layer];
+      ctrl.compensatedTraceHalfWidth[layer] = geom.virtualHalfWidth[layer] + comp;
+      ctrl.updateTraceClearanceOffset(layer, board);
+      if (layer < ctrl.viaRadii.length) {
+        ctrl.viaRadii[layer] += geom.railOffset(layer);
+      }
+    }
+
+    TimeLimit timeLimit = new TimeLimit(20_000);
+    AutorouteEngine engine =
+        board.initAutoroute(
+            posNetNo, ctrl.traceClearanceClassIndex, router.thread, timeLimit, false);
+    SortedSet<Item> rippedItems = new TreeSet<>();
+    Map<Item, Integer> ripupCosts = new LinkedHashMap<>();
+    return engine.findConnectionPlan(
+        Set.of(seedTrace), Set.of(goalTrace), ctrl, rippedItems, ripupCosts);
+  }
+
+  private static PolylineTrace findTraceAtEndpoint(
+      RoutingBoard board, int netNo, int layer, Point pt) {
+    for (Item item : board.getConnectableItems(netNo)) {
+      if (item instanceof PolylineTrace trace && trace.getLayer() == layer) {
+        if (trace.firstCorner().equals(pt) || trace.lastCorner().equals(pt)) {
+          return trace;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static boolean commitSplitPair(
+      RoutingBoard board,
+      DifferentialPair pair,
+      PairGeometry geom,
+      EndpointMatch match,
+      BreakoutCandidate startBreak,
+      BreakoutCandidate endBreak,
+      PlannedConnection trunkPlan,
+      boolean fortyFiveOnly) {
+    int posNetNo = pair.positiveNet().netNumber;
+    int negNetNo = pair.negativeNet().netNumber;
+    int[] posNetArr = new int[] {posNetNo};
+    int[] negNetArr = new int[] {negNetNo};
+
+    // PlannedConnection segments are stored target -> start; reverse to start -> end.
+    List<PlannedConnection.Segment> forwardSegments = new ArrayList<>();
+    for (int i = trunkPlan.segments.length - 1; i >= 0; i--) {
+      PlannedConnection.Segment src = trunkPlan.segments[i];
+      if (src.corners == null || src.corners.length < 2) {
+        continue;
+      }
+      IntPoint[] rev = new IntPoint[src.corners.length];
+      for (int c = 0; c < src.corners.length; c++) {
+        rev[c] = src.corners[src.corners.length - 1 - c];
+      }
+      IntPoint[] cleaned = removeMicroSegments(rev, 10.0);
+      if (cleaned.length >= 2) {
+        forwardSegments.add(new PlannedConnection.Segment(cleaned, src.layer));
+      }
+    }
+    if (forwardSegments.isEmpty()) {
+      return false;
+    }
+
+    int maxItemIdBefore = board.communication.idGenerator.maxGeneratedId();
+
+    Point prevPosEnd = startBreak.posLaunch;
+    Point prevNegEnd = startBreak.negLaunch;
+    int prevLayer = startBreak.layer;
+    boolean startLeadConsumed = false;
+
+    for (int segIndex = 0; segIndex < forwardSegments.size(); segIndex++) {
+      PlannedConnection.Segment seg = forwardSegments.get(segIndex);
+      int layer = seg.layer;
+      if (layer != prevLayer) {
+        if (!startLeadConsumed) {
+          List<Point> initPos = new ArrayList<>();
+          Collections.addAll(initPos, startBreak.posLead);
+          List<Point> initNeg = new ArrayList<>();
+          Collections.addAll(initNeg, startBreak.negLead);
+          if (!insertCheckedTrace(
+                  board, initPos, prevLayer, geom.halfWidthPos[prevLayer], posNetArr, geom.clPos)
+              || !insertCheckedTrace(
+                  board, initNeg, prevLayer, geom.halfWidthNeg[prevLayer], negNetArr, geom.clNeg)) {
+            return false;
+          }
+          startLeadConsumed = true;
+        }
+        Point viaCenter = seg.corners[0];
+        FloatPoint outTan = segDirection(seg.corners[0], seg.corners[1]);
+        FloatPoint bisectorTan = outTan;
+        if (segIndex > 0) {
+          var prevCorners = forwardSegments.get(segIndex - 1).corners;
+          FloatPoint inTan =
+              segDirection(
+                  prevCorners[prevCorners.length - 2], prevCorners[prevCorners.length - 1]);
+          double bx = inTan.x + outTan.x;
+          double by = inTan.y + outTan.y;
+          double bisectorLen = Math.hypot(bx, by);
+          if (bisectorLen > 1e-3) {
+            bisectorTan = new FloatPoint(bx / bisectorLen, by / bisectorLen);
+          }
+        }
+        if (!insertSymmetricViaPair(
+            board,
+            geom,
+            posNetArr,
+            negNetArr,
+            viaCenter,
+            bisectorTan,
+            prevLayer,
+            layer,
+            prevPosEnd,
+            prevNegEnd)) {
+          return false;
+        }
+        ViaPairTips tips = lastViaPairLocations(board, posNetNo, negNetNo, viaCenter);
+        if (tips == null) {
+          return false;
+        }
+        if (!prevPosEnd.equals(tips.posTip)) {
+          List<Point> bridgePos = new ArrayList<>();
+          bridgePos.add(prevPosEnd);
+          appendJoined(bridgePos, prevPosEnd, tips.posTip, fortyFiveOnly);
+          if (!insertCheckedTrace(
+              board, bridgePos, prevLayer, geom.halfWidthPos[prevLayer], posNetArr, geom.clPos)) {
+            return false;
+          }
+        }
+        if (!prevNegEnd.equals(tips.negTip)) {
+          List<Point> bridgeNeg = new ArrayList<>();
+          bridgeNeg.add(prevNegEnd);
+          appendJoined(bridgeNeg, prevNegEnd, tips.negTip, fortyFiveOnly);
+          if (!insertCheckedTrace(
+              board, bridgeNeg, prevLayer, geom.halfWidthNeg[prevLayer], negNetArr, geom.clNeg)) {
+            return false;
+          }
+        }
+        prevPosEnd = tips.posTip;
+        prevNegEnd = tips.negTip;
+        prevLayer = layer;
+      }
+
+      double offset = geom.railOffset(layer);
+      FloatPoint firstTan = segDirection(seg.corners[0], seg.corners[1]);
+      boolean positiveOnLeft = isPositiveOnLeft(prevPosEnd, prevNegEnd, firstTan);
+
+      Point[] posTrunk =
+          buildParallelOffsetPolyline(
+              seg.corners, positiveOnLeft ? offset : -offset, fortyFiveOnly);
+      Point[] negTrunk =
+          buildParallelOffsetPolyline(
+              seg.corners, positiveOnLeft ? -offset : offset, fortyFiveOnly);
+      if (posTrunk == null || negTrunk == null) {
+        return false;
+      }
+
+      List<Point> posCorners = new ArrayList<>();
+      if (!startLeadConsumed) {
+        spliceLeadToTrunkStart(posCorners, startBreak.posLead, posTrunk, offset, fortyFiveOnly);
+      } else {
+        connectTipToTrunkStart(posCorners, prevPosEnd, posTrunk, fortyFiveOnly);
+      }
+
+      List<Point> negCorners = new ArrayList<>();
+      if (!startLeadConsumed) {
+        spliceLeadToTrunkStart(negCorners, startBreak.negLead, negTrunk, offset, fortyFiveOnly);
+      } else {
+        connectTipToTrunkStart(negCorners, prevNegEnd, negTrunk, fortyFiveOnly);
+      }
+      startLeadConsumed = true;
+
+      if (segIndex == forwardSegments.size() - 1) {
+        if (layer != endBreak.layer) {
+          Point endViaCenter = seg.corners[seg.corners.length - 1];
+          Point endPos = posCorners.get(posCorners.size() - 1);
+          Point endNeg = negCorners.get(negCorners.size() - 1);
+          if (!insertSymmetricViaPair(
+              board,
+              geom,
+              posNetArr,
+              negNetArr,
+              endViaCenter,
+              segDirection(
+                  seg.corners[seg.corners.length - 2], seg.corners[seg.corners.length - 1]),
+              layer,
+              endBreak.layer,
+              endPos,
+              endNeg)) {
+            return false;
+          }
+          ViaPairTips endTips = lastViaPairLocations(board, posNetNo, negNetNo, endViaCenter);
+          if (endTips == null) {
+            return false;
+          }
+          appendJoined(posCorners, endPos, endTips.posTip, fortyFiveOnly);
+          appendJoined(negCorners, endNeg, endTips.negTip, fortyFiveOnly);
+          if (!insertCheckedTrace(
+                  board, posCorners, layer, geom.halfWidthPos[layer], posNetArr, geom.clPos)
+              || !insertCheckedTrace(
+                  board, negCorners, layer, geom.halfWidthNeg[layer], negNetArr, geom.clNeg)) {
+            return false;
+          }
+          if (!insertBreakoutFinish(
+                  board,
+                  endTips.posTip,
+                  endBreak.posLead,
+                  endBreak.layer,
+                  geom.halfWidthPos[endBreak.layer],
+                  posNetArr,
+                  geom.clPos,
+                  fortyFiveOnly)
+              || !insertBreakoutFinish(
+                  board,
+                  endTips.negTip,
+                  endBreak.negLead,
+                  endBreak.layer,
+                  geom.halfWidthNeg[endBreak.layer],
+                  negNetArr,
+                  geom.clNeg,
+                  fortyFiveOnly)) {
+            return false;
+          }
+          break;
+        } else {
+          spliceTrunkEndToLead(posCorners, endBreak.posLead, offset, fortyFiveOnly);
+          spliceTrunkEndToLead(negCorners, endBreak.negLead, offset, fortyFiveOnly);
+        }
+      }
+
+      if (!insertCheckedTrace(
+              board, posCorners, layer, geom.halfWidthPos[layer], posNetArr, geom.clPos)
+          || !insertCheckedTrace(
+              board, negCorners, layer, geom.halfWidthNeg[layer], negNetArr, geom.clNeg)) {
+        return false;
+      }
+
+      prevPosEnd = posCorners.get(posCorners.size() - 1);
+      prevNegEnd = negCorners.get(negCorners.size() - 1);
+      prevLayer = layer;
+    }
+
+    if (!match.startPos.getConnectedSet(posNetNo).contains(match.endPos)
+        || !match.startNeg.getConnectedSet(negNetNo).contains(match.endNeg)) {
+      FRLogger.info("CoupledDiffPairRouter post-insert NOT CONNECTED pair=" + pair.baseName());
+      return false;
+    }
+
+    if (!hasSameLayerCoupling(board, posNetNo, negNetNo, maxItemIdBefore)) {
+      FRLogger.info("CoupledDiffPairRouter post-insert LAYER MISMATCH pair=" + pair.baseName());
+      return false;
+    }
+
+    boolean okViol =
+        hasZeroNewViolations(board, posNetNo, maxItemIdBefore)
+            && hasZeroNewViolations(board, negNetNo, maxItemIdBefore);
+    if (!okViol) {
+      FRLogger.info("CoupledDiffPairRouter post-insert VIOLATION pair=" + pair.baseName());
+    }
+    return okViol;
+  }
+
+  private static boolean insertBreakoutFinish(
+      RoutingBoard board,
+      Point fromPt,
+      Point[] endLeadReversed,
+      int layer,
+      int halfWidth,
+      int[] netArr,
+      int clClass,
+      boolean fortyFiveOnly) {
+    List<Point> corners = new ArrayList<>();
+    corners.add(fromPt);
+    Point launchPt = endLeadReversed[endLeadReversed.length - 1];
+    appendJoined(corners, fromPt, launchPt, fortyFiveOnly);
+    for (int i = endLeadReversed.length - 2; i >= 0; i--) {
+      appendUnique(corners, endLeadReversed[i]);
+    }
+    return insertCheckedTrace(board, corners, layer, halfWidth, netArr, clClass);
+  }
+
+  private static boolean hasSameLayerCoupling(
+      RoutingBoard board, int posNetNo, int negNetNo, int maxItemIdBefore) {
+    Set<Integer> posLayers = new TreeSet<>();
+    Set<Integer> negLayers = new TreeSet<>();
+    for (Item item : board.getConnectableItems(posNetNo)) {
+      if (item instanceof PolylineTrace trace && item.getId() > maxItemIdBefore) {
+        posLayers.add(trace.getLayer());
+      }
+    }
+    for (Item item : board.getConnectableItems(negNetNo)) {
+      if (item instanceof PolylineTrace trace && item.getId() > maxItemIdBefore) {
+        negLayers.add(trace.getLayer());
+      }
+    }
+    return !posLayers.isEmpty() && posLayers.equals(negLayers);
+  }
+
+  private static boolean hasZeroNewViolations(RoutingBoard board, int netNo, int maxItemIdBefore) {
+    for (Item item : board.getConnectableItems(netNo)) {
+      if (item.getId() > maxItemIdBefore && !item.clearanceViolations().isEmpty()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean insertCheckedTrace(
+      RoutingBoard board,
+      List<Point> cornerList,
+      int layer,
+      int halfWidth,
+      int[] netArr,
+      int clClass) {
+    if (cornerList.size() < 2) {
+      return false;
+    }
+    Polyline poly = new Polyline(cornerList.toArray(new Point[0]));
+    if (poly.cornerCount() < 2 || poly.lengthApprox() < 1.0) {
+      return true;
+    }
+    if (!board.checkPolylineTraceIgnoring(poly, layer, halfWidth, netArr, clClass, new int[0])) {
+      FRLogger.debug(
+          "CoupledDiffPairRouter insertCheckedTrace rejected net="
+              + netArr[0]
+              + " layer="
+              + layer
+              + " corners="
+              + cornerList);
+      return false;
+    }
+    board.insertTrace(poly, layer, halfWidth, netArr, clClass, FixedState.UNFIXED);
+    return true;
+  }
+
+  private record ViaPairTips(Point posTip, Point negTip) {}
+
+  private static ViaPairTips lastViaPairLocations(
+      RoutingBoard board, int posNetNo, int negNetNo, Point nearCenter) {
+    Point posBest = findClosestViaCenter(board, posNetNo, nearCenter);
+    Point negBest = findClosestViaCenter(board, negNetNo, nearCenter);
+    return (posBest != null && negBest != null) ? new ViaPairTips(posBest, negBest) : null;
+  }
+
+  private static Point findClosestViaCenter(RoutingBoard board, int netNo, Point refPt) {
+    Point best = null;
+    double bestDistSq = Double.MAX_VALUE;
+    FloatPoint ref = refPt.toFloat();
+    for (Item item : board.getConnectableItems(netNo)) {
+      if (item instanceof Via via) {
+        double distSq = via.getCenter().toFloat().distanceSquare(ref);
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          best = via.getCenter();
+        }
+      }
+    }
+    return best;
+  }
+
+  private static boolean insertSymmetricViaPair(
+      RoutingBoard board,
+      PairGeometry geom,
+      int[] posNetArr,
+      int[] negNetArr,
+      Point center,
+      FloatPoint tan,
+      int fromLayer,
+      int toLayer,
+      Point prevPosEnd,
+      Point prevNegEnd) {
+    int minLayer = Math.min(fromLayer, toLayer);
+    int maxLayer = Math.max(fromLayer, toLayer);
+    Padstack padstack = findPadstack(board, geom, minLayer, maxLayer);
+    if (padstack == null) {
+      return false;
+    }
+
+    int viaDiameter = Math.max(1, board.clearanceValue(geom.clPos, geom.clNeg, minLayer));
+    for (int l = minLayer; l <= maxLayer; l++) {
+      var shape = padstack.getShape(l);
+      if (shape != null) {
+        viaDiameter =
+            Math.max(
+                viaDiameter, Math.max(shape.boundingBox().width(), shape.boundingBox().height()));
+      }
+    }
+    int clr = board.clearanceValue(geom.clPos, geom.clNeg, minLayer);
+    int maxHw = Math.max(geom.halfWidthPos[minLayer], geom.halfWidthNeg[minLayer]);
+    double minRailToOppositeVia = 0.5 * viaDiameter + maxHw + clr;
+    double viaHalfPitch =
+        Math.max(
+            Math.max(geom.railOffset(minLayer), 0.5 * (viaDiameter + clr) + 6.0),
+            (minRailToOppositeVia - geom.railOffset(minLayer)) / 0.92 + 50.0);
+
+    FloatPoint leftNormal = new FloatPoint(-tan.y, tan.x);
+    boolean posLeft = isPositiveOnLeft(prevPosEnd, prevNegEnd, tan);
+    double sign = posLeft ? 1.0 : -1.0;
+
+    FloatPoint cf = center.toFloat();
+    IntPoint viaPosPt =
+        new IntPoint(
+            (int) Math.round(cf.x + sign * viaHalfPitch * leftNormal.x),
+            (int) Math.round(cf.y + sign * viaHalfPitch * leftNormal.y));
+    IntPoint viaNegPt =
+        new IntPoint(
+            (int) Math.round(cf.x - sign * viaHalfPitch * leftNormal.x),
+            (int) Math.round(cf.y - sign * viaHalfPitch * leftNormal.y));
+
+    if (viaPosPt.equals(viaNegPt)) {
+      return false;
+    }
+
+    ViaInfo dummyInfo = findViaInfo(board, geom, padstack);
+    if (dummyInfo == null) {
+      return false;
+    }
+    if (!ForcedViaInserter.check(
+            dummyInfo, viaPosPt, posNetArr, 0, 0, board, geom.halfWidthPos, geom.clPos, false)
+        || !ForcedViaInserter.check(
+            dummyInfo, viaNegPt, negNetArr, 0, 0, board, geom.halfWidthNeg, geom.clNeg, false)) {
+      return false;
+    }
+
+    board.insertVia(padstack, viaPosPt, posNetArr, geom.clPos, FixedState.UNFIXED, false);
+    board.insertVia(padstack, viaNegPt, negNetArr, geom.clNeg, FixedState.UNFIXED, false);
+    return viaPosPt.toFloat().distance(viaNegPt.toFloat()) >= viaHalfPitch;
+  }
+
+  private static ViaInfo findViaInfo(RoutingBoard board, PairGeometry geom, Padstack padstack) {
+    ViaRule rule = geom.viaRule;
+    if (rule != null) {
+      for (int i = 0; i < rule.viaCount(); i++) {
+        ViaInfo info = rule.getVia(i);
+        if (info.getPadstack() == padstack) {
+          return info;
+        }
+      }
+    }
+    return new ViaInfo("coupled_via", padstack, geom.clPos, false, board.rules);
+  }
+
+  private static Padstack findPadstack(
+      RoutingBoard board, PairGeometry geom, int minLayer, int maxLayer) {
+    if (geom.viaRule != null) {
+      for (int i = 0; i < geom.viaRule.viaCount(); i++) {
+        Padstack ps = geom.viaRule.getVia(i).getPadstack();
+        if (ps != null && ps.fromLayer() <= minLayer && ps.toLayer() >= maxLayer) {
+          return ps;
+        }
+      }
+    }
+    if (board.library != null && board.library.viaPadstackCount() > 0) {
+      for (int i = 0; i < board.library.viaPadstackCount(); i++) {
+        Padstack ps = board.library.getViaPadstack(i);
+        if (ps != null && ps.fromLayer() <= minLayer && ps.toLayer() >= maxLayer) {
+          return ps;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static Point[] buildParallelOffsetPolyline(
+      IntPoint[] corners, double signedOffset, boolean fortyFiveOnly) {
+    int count = corners.length;
+    if (count < 2) {
+      return null;
+    }
+
+    double[] px = new double[count - 1];
+    double[] py = new double[count - 1];
+    double[] ux = new double[count - 1];
+    double[] uy = new double[count - 1];
+
+    for (int i = 0; i < count - 1; i++) {
+      FloatPoint a = corners[i].toFloat();
+      FloatPoint b = corners[i + 1].toFloat();
+      double dx = b.x - a.x;
+      double dy = b.y - a.y;
+      double len = Math.hypot(dx, dy);
+      if (len < 1e-6) {
+        return null;
+      }
+      ux[i] = dx / len;
+      uy[i] = dy / len;
+
+      double nx = -uy[i];
+      double ny = ux[i];
+      double shiftX = signedOffset * nx;
+      double shiftY = signedOffset * ny;
+      if (fortyFiveOnly) {
+        shiftX = Math.round(shiftX);
+        shiftY = Math.round(shiftY);
+      }
+      px[i] = a.x + shiftX;
+      py[i] = a.y + shiftY;
+    }
+
+    List<Point> shifted = new ArrayList<>(count);
+    shifted.add(new IntPoint((int) Math.round(px[0]), (int) Math.round(py[0])));
+
+    for (int i = 0; i < count - 2; i++) {
+      double det = ux[i] * uy[i + 1] - uy[i] * ux[i + 1];
+      if (Math.abs(det) < 1e-4) {
+        continue;
+      }
+      double diffX = px[i + 1] - px[i];
+      double diffY = py[i + 1] - py[i];
+      double t = (diffX * uy[i + 1] - diffY * ux[i + 1]) / det;
+      IntPoint corner =
+          new IntPoint((int) Math.round(px[i] + t * ux[i]), (int) Math.round(py[i] + t * uy[i]));
+      Point prev = shifted.get(shifted.size() - 1);
+      FloatPoint pf = prev.toFloat();
+      FloatPoint cf = corner.toFloat();
+      if ((cf.x - pf.x) * ux[i] + (cf.y - pf.y) * uy[i] < -1.0) {
+        return null;
+      }
+      if (!prev.equals(corner)) {
+        shifted.add(corner);
+      }
+    }
+
+    FloatPoint lastOrig = corners[count - 1].toFloat();
+    double lastShiftX = signedOffset * (-uy[count - 2]);
+    double lastShiftY = signedOffset * ux[count - 2];
+    if (fortyFiveOnly) {
+      lastShiftX = Math.round(lastShiftX);
+      lastShiftY = Math.round(lastShiftY);
+    }
+    IntPoint endPt =
+        new IntPoint(
+            (int) Math.round(lastOrig.x + lastShiftX), (int) Math.round(lastOrig.y + lastShiftY));
+    if (!shifted.get(shifted.size() - 1).equals(endPt)) {
+      shifted.add(endPt);
+    }
+    return shifted.toArray(new Point[0]);
+  }
+
+  private static boolean isPositiveOnLeft(Point posPt, Point negPt, FloatPoint tanVec) {
+    FloatPoint pos = posPt.toFloat();
+    FloatPoint neg = negPt.toFloat();
+    double dx = pos.x - neg.x;
+    double dy = pos.y - neg.y;
+    double leftX = -tanVec.y;
+    double leftY = tanVec.x;
+    return (dx * leftX + dy * leftY) >= 0.0;
+  }
+
+  private static FloatPoint segDirection(Point a, Point b) {
+    FloatPoint fa = a.toFloat();
+    FloatPoint fb = b.toFloat();
+    double dx = fb.x - fa.x;
+    double dy = fb.y - fa.y;
+    double len = Math.hypot(dx, dy);
+    return len > 0.0 ? new FloatPoint(dx / len, dy / len) : new FloatPoint(1.0, 0.0);
+  }
+
+  private static void connectTipToTrunkStart(
+      List<Point> dst, Point tip, Point[] trunk, boolean fortyFiveOnly) {
+    dst.add(tip);
+    int startIdx = 0;
+    if (trunk.length >= 2) {
+      FloatPoint tf = tip.toFloat();
+      FloatPoint t0 = trunk[0].toFloat();
+      FloatPoint t1 = trunk[1].toFloat();
+      double dx = t1.x - t0.x;
+      double dy = t1.y - t0.y;
+      // If tip is already ahead of trunk[0] along trunk[0]->trunk[1], skip trunk[0] so the fan-in
+      // doesn't double back over the via pad.
+      if ((t0.x - tf.x) * dx + (t0.y - tf.y) * dy < 0.0
+          && (t1.x - tf.x) * dx + (t1.y - tf.y) * dy > 0.0) {
+        startIdx = 1;
+      }
+    }
+    appendJoined(dst, tip, trunk[startIdx], fortyFiveOnly);
+    for (int c = startIdx + 1; c < trunk.length; c++) {
+      appendUnique(dst, trunk[c]);
+    }
+  }
+
+  private static IntPoint[] removeMicroSegments(IntPoint[] corners, double minLen) {
+    if (corners.length <= 2) {
+      return corners;
+    }
+    List<IntPoint> out = new ArrayList<>(corners.length);
+    out.add(corners[0]);
+    for (int i = 1; i < corners.length - 1; i++) {
+      if (out.get(out.size() - 1).toFloat().distance(corners[i].toFloat()) >= minLen) {
+        out.add(corners[i]);
+      }
+    }
+    IntPoint last = corners[corners.length - 1];
+    if (out.size() >= 2 && out.get(out.size() - 1).toFloat().distance(last.toFloat()) < minLen) {
+      out.set(out.size() - 1, last);
+    } else if (!out.get(out.size() - 1).equals(last)) {
+      out.add(last);
+    }
+    return out.toArray(new IntPoint[0]);
+  }
+
+  private static void spliceLeadToTrunkStart(
+      List<Point> dst, Point[] lead, Point[] trunk, double offset, boolean fortyFiveOnly) {
+    if (lead.length >= 2 && trunk.length >= 2) {
+      Point a1 = lead[lead.length - 2];
+      Point a2 = lead[lead.length - 1];
+      IntPoint miter = computeForwardMiter(a1, a2, trunk[0], trunk[1], 4.0 * offset);
+      int skipIdx = 1;
+      if (miter == null && trunk.length >= 3) {
+        miter = computeForwardMiter(a1, a2, trunk[1], trunk[2], 4.0 * offset);
+        skipIdx = 2;
+      }
+      if (miter != null) {
+        for (int i = 0; i < lead.length - 1; i++) {
+          appendUnique(dst, lead[i]);
+        }
+        appendJoined(dst, a1, miter, fortyFiveOnly);
+        appendJoined(dst, miter, trunk[skipIdx], fortyFiveOnly);
+        for (int c = skipIdx + 1; c < trunk.length; c++) {
+          appendUnique(dst, trunk[c]);
+        }
+        return;
+      }
+    }
+    Collections.addAll(dst, lead);
+    appendJoined(dst, lead[lead.length - 1], trunk[0], fortyFiveOnly);
+    for (int c = 1; c < trunk.length; c++) {
+      appendUnique(dst, trunk[c]);
+    }
+  }
+
+  private static void spliceTrunkEndToLead(
+      List<Point> dst, Point[] endLead, double offset, boolean fortyFiveOnly) {
+    if (dst.size() >= 2 && endLead.length >= 2) {
+      Point t1 = dst.get(dst.size() - 2);
+      Point t2 = dst.get(dst.size() - 1);
+      Point leadLaunch = endLead[endLead.length - 1];
+      Point leadNext = endLead[endLead.length - 2];
+      IntPoint miter = computeForwardMiter(t1, t2, leadLaunch, leadNext, 4.0 * offset);
+      if (miter != null) {
+        dst.remove(dst.size() - 1);
+        appendJoined(dst, t1, miter, fortyFiveOnly);
+        appendJoined(dst, miter, leadNext, fortyFiveOnly);
+        for (int c = endLead.length - 3; c >= 0; c--) {
+          appendUnique(dst, endLead[c]);
+        }
+        return;
+      }
+      if (dst.size() >= 3) {
+        Point t0 = dst.get(dst.size() - 3);
+        IntPoint prevMiter = computeForwardMiter(t0, t1, leadLaunch, leadNext, 4.0 * offset);
+        if (prevMiter != null) {
+          dst.remove(dst.size() - 1);
+          dst.remove(dst.size() - 1);
+          appendJoined(dst, t0, prevMiter, fortyFiveOnly);
+          appendJoined(dst, prevMiter, leadNext, fortyFiveOnly);
+          for (int c = endLead.length - 3; c >= 0; c--) {
+            appendUnique(dst, endLead[c]);
+          }
+          return;
+        }
+      }
+    }
+    appendJoined(dst, dst.get(dst.size() - 1), endLead[endLead.length - 1], fortyFiveOnly);
+    for (int c = endLead.length - 2; c >= 0; c--) {
+      appendUnique(dst, endLead[c]);
+    }
+  }
+
+  private static IntPoint computeForwardMiter(
+      Point seg1A, Point seg1B, Point seg2A, Point seg2B, double maxSnapDist) {
+    FloatPoint a1 = seg1A.toFloat();
+    FloatPoint a2 = seg1B.toFloat();
+    FloatPoint b1 = seg2A.toFloat();
+    FloatPoint b2 = seg2B.toFloat();
+    double dax = a2.x - a1.x;
+    double day = a2.y - a1.y;
+    double dbx = b2.x - b1.x;
+    double dby = b2.y - b1.y;
+    double det = dax * dby - day * dbx;
+    if (Math.abs(det) < 1e-6) {
+      return null;
+    }
+    double t = ((b1.x - a1.x) * dby - (b1.y - a1.y) * dbx) / det;
+    double u = ((b1.x - a1.x) * day - (b1.y - a1.y) * dax) / det;
+    if (t <= 0.0 || u >= 1.0) {
+      return null;
+    }
+    FloatPoint hit = new FloatPoint(a1.x + t * dax, a1.y + t * day);
+    if (hit.distance(a2) > maxSnapDist && hit.distance(b1) > maxSnapDist) {
+      return null;
+    }
+    return new IntPoint((int) Math.round(hit.x), (int) Math.round(hit.y));
+  }
+
+  private static void appendJoined(List<Point> dst, Point from, Point to, boolean fortyFiveOnly) {
+    if (from.equals(to)) {
+      return;
+    }
+    if (!fortyFiveOnly) {
+      appendUnique(dst, to);
+      return;
+    }
+    Direction direct = Direction.getInstance(from, to);
+    if (direct != null && direct.isMultipleOf45Degree()) {
+      appendUnique(dst, to);
+      return;
+    }
+    IntPoint fp = (IntPoint) from;
+    IntPoint tp = (IntPoint) to;
+    int dx = tp.x - fp.x;
+    int dy = tp.y - fp.y;
+    int diag = Math.min(Math.abs(dx), Math.abs(dy));
+    IntPoint elbow =
+        new IntPoint(fp.x + Integer.signum(dx) * diag, fp.y + Integer.signum(dy) * diag);
+    appendUnique(dst, elbow);
+    appendUnique(dst, to);
+  }
+
+  private static void appendUnique(List<Point> dst, Point pt) {
+    if (dst.isEmpty() || !dst.get(dst.size() - 1).equals(pt)) {
+      dst.add(pt);
+    }
+  }
+
+  private static Polyline buildTinyStub(IntPoint anchor, int[] dirVec, int stubLen) {
+    IntPoint end = new IntPoint(anchor.x + dirVec[0] * stubLen, anchor.y + dirVec[1] * stubLen);
+    return new Polyline(new Point[] {anchor, end});
+  }
+
+  private static BreakoutCandidate findBreakout(
+      RoutingBoard board,
+      Item posItem,
+      Item negItem,
+      int posNetNo,
+      int negNetNo,
+      int layer,
+      int clPos,
+      int clNeg,
+      int hwPos,
+      int hwNeg,
+      double railOffset,
+      int intraClearance,
+      int virtualHalfWidth,
+      FloatPoint targetPoint,
+      boolean fortyFiveOnly) {
+    FloatPoint posCenter = itemCenter(posItem, layer);
+    FloatPoint negCenter = itemCenter(negItem, layer);
+    if (posCenter == null || negCenter == null) {
+      return null;
+    }
+
+    double midX = 0.5 * (posCenter.x + negCenter.x);
+    double midY = 0.5 * (posCenter.y + negCenter.y);
+    double toTargetX = targetPoint.x - midX;
+    double toTargetY = targetPoint.y - midY;
+
+    List<int[]> sortedDirs = new ArrayList<>();
+    Collections.addAll(sortedDirs, OCT_DIRS);
+    sortedDirs.sort(
+        Comparator.comparingDouble(
+                (int[] dir) -> {
+                  double len = Math.hypot(dir[0], dir[1]);
+                  return (dir[0] * toTargetX + dir[1] * toTargetY) / len;
+                })
+            .reversed());
+
+    double padSpan =
+        0.5
+            * Math.max(
+                Math.max(posItem.boundingBox().width(), posItem.boundingBox().height()),
+                Math.max(negItem.boundingBox().width(), negItem.boundingBox().height()));
+    double minDist = Math.max(2.0 * railOffset, padSpan + virtualHalfWidth + intraClearance);
+    double[] distSteps = {minDist * 1.2, minDist, minDist * 1.8, minDist * 2.8, minDist * 4.0};
+    int stubLen = Math.max(50, hwPos);
+
+    int[] posArr = new int[] {posNetNo};
+    int[] negArr = new int[] {negNetNo};
+
+    for (int[] dir : sortedDirs) {
+      double dirLen = Math.hypot(dir[0], dir[1]);
+      double ux = dir[0] / dirLen;
+      double uy = dir[1] / dirLen;
+      double nx = -uy;
+      double ny = ux;
+
+      double posSideDot = (posCenter.x - midX) * nx + (posCenter.y - midY) * ny;
+      double sign = (posSideDot >= 0.0) ? 1.0 : -1.0;
+
+      for (double dist : distSteps) {
+        IntPoint anchorMid =
+            new IntPoint((int) Math.round(midX + dist * ux), (int) Math.round(midY + dist * uy));
+        Polyline anchorCheckStub = buildTinyStub(anchorMid, dir, stubLen);
+        if (!board.checkPolylineTrace(anchorCheckStub, layer, virtualHalfWidth, posArr, clPos)
+            || !board.checkPolylineTrace(anchorCheckStub, layer, virtualHalfWidth, negArr, clNeg)) {
+          continue;
+        }
+        double stepScale = (dir[0] != 0 && dir[1] != 0) ? SQRT2 : 1.0;
+        int offStep =
+            fortyFiveOnly
+                ? Math.max(1, (int) Math.ceil((railOffset + 2.0) / stepScale))
+                : (int) Math.ceil(railOffset + 2.0);
+        int perpX = (int) Math.round(nx * stepScale);
+        int perpY = (int) Math.round(ny * stepScale);
+        IntPoint posLaunch =
+            new IntPoint(
+                anchorMid.x + (int) sign * offStep * perpX,
+                anchorMid.y + (int) sign * offStep * perpY);
+        IntPoint negLaunch =
+            new IntPoint(
+                anchorMid.x - (int) sign * offStep * perpX,
+                anchorMid.y - (int) sign * offStep * perpY);
+
+        Point[] posLead = buildLead(posCenter, posLaunch, fortyFiveOnly);
+        Point[] negLead = buildLead(negCenter, negLaunch, fortyFiveOnly);
+        if (posLead == null || negLead == null) {
+          continue;
+        }
+
+        Polyline posPoly = new Polyline(posLead);
+        Polyline negPoly = new Polyline(negLead);
+        if (!board.checkPolylineTrace(posPoly, layer, hwPos, posArr, clPos)
+            || !board.checkPolylineTrace(negPoly, layer, hwNeg, negArr, clNeg)
+            || !leadsClearEachOther(board, posPoly, hwPos, clPos, negPoly, hwNeg, clNeg, layer)) {
+          continue;
+        }
+
+        return new BreakoutCandidate(
+            layer,
+            anchorMid,
+            dir,
+            posLaunch,
+            negLaunch,
+            posLead,
+            negLead,
+            posPoly.lengthApprox(),
+            negPoly.lengthApprox());
+      }
+    }
+    return null;
+  }
+
+  private static boolean leadsClearEachOther(
+      RoutingBoard board,
+      Polyline posPoly,
+      int hwPos,
+      int clPos,
+      Polyline negPoly,
+      int hwNeg,
+      int clNeg,
+      int layer) {
+    int requiredGap = board.clearanceValue(clPos, clNeg, layer);
+    PolylineTrace tmpPos =
+        new PolylineTrace(
+            posPoly, layer, hwPos, new int[] {1}, clPos, 0, 0, FixedState.UNFIXED, board);
+    PolylineTrace tmpNeg =
+        new PolylineTrace(
+            negPoly, layer, hwNeg, new int[] {2}, clNeg, 0, 0, FixedState.UNFIXED, board);
+    for (int i = 0; i < tmpPos.tileShapeCount(); i++) {
+      var inflatedPos = tmpPos.getTileShape(i).offset(requiredGap);
+      for (int j = 0; j < tmpNeg.tileShapeCount(); j++) {
+        if (inflatedPos.intersects(tmpNeg.getTileShape(j))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static Point[] buildLead(FloatPoint startFloat, IntPoint endPt, boolean fortyFiveOnly) {
+    IntPoint startPt = new IntPoint((int) Math.round(startFloat.x), (int) Math.round(startFloat.y));
+    if (startPt.equals(endPt)) {
+      return new Point[] {startPt, endPt};
+    }
+    if (!fortyFiveOnly) {
+      return new Point[] {startPt, endPt};
+    }
+    Direction dir = Direction.getInstance(startPt, endPt);
+    if (dir != null && dir.isMultipleOf45Degree()) {
+      return new Point[] {startPt, endPt};
+    }
+    int dx = endPt.x - startPt.x;
+    int dy = endPt.y - startPt.y;
+    int diag = Math.min(Math.abs(dx), Math.abs(dy));
+    IntPoint elbow =
+        new IntPoint(startPt.x + Integer.signum(dx) * diag, startPt.y + Integer.signum(dy) * diag);
+    return new Point[] {startPt, elbow, endPt};
+  }
+
+  private static FloatPoint itemCenter(Item item, int layer) {
+    if (item instanceof DrillItem drill) {
+      return drill.getCenter().toFloat();
+    }
+    if (item instanceof Trace trace && trace.getLayer() == layer) {
+      return trace.firstCorner().toFloat();
+    }
+    return item.boundingBox().centreOfGravity();
+  }
+
+  private static int chooseSharedLayer(Item a, Item b, BatchAutorouter router) {
+    int count = router.board.getLayerCount();
+    for (int l = 0; l < count; l++) {
+      if (router.settings.getLayerActive(l)
+          && router.board.layerStructure.layers[l].isSignal
+          && a.isOnLayer(l)
+          && b.isOnLayer(l)) {
+        return l;
+      }
+    }
+    return -1;
+  }
+
+  private static EndpointMatch findEndpointMatch(
+      RoutingBoard board, int posNetNo, int negNetNo, DifferentialPair pair) {
+    List<Item> posItems = collectTerminals(board, posNetNo);
+    List<Item> negItems = collectTerminals(board, negNetNo);
+    if (posItems.size() < 2 || negItems.size() < 2) {
+      return null;
+    }
+
+    double oneMm =
+        board.communication != null ? board.communication.getResolution(Unit.MM) : 10000.0;
+    double centerPitchEstimate =
+        2.0 * board.rules.getTraceHalfWidth(posNetNo, 0) + pair.coupledSpacing();
+    double maxAnchorSpread = Math.max(5.0 * oneMm, 12.0 * centerPitchEstimate);
+
+    EndpointMatch best = null;
+    double bestScore = Double.MAX_VALUE;
+
+    for (int i = 0; i < posItems.size(); i++) {
+      Item posA = posItems.get(i);
+      Set<Item> posConnA = posA.getConnectedSet(posNetNo);
+      for (int j = i + 1; j < posItems.size(); j++) {
+        Item posB = posItems.get(j);
+        if (posConnA.contains(posB)) {
+          continue;
+        }
+        for (int k = 0; k < negItems.size(); k++) {
+          Item negA = negItems.get(k);
+          double spreadA =
+              posA.boundingBox().centreOfGravity().distance(negA.boundingBox().centreOfGravity());
+          if (spreadA > maxAnchorSpread) {
+            continue;
+          }
+          Set<Item> negConnA = negA.getConnectedSet(negNetNo);
+          for (int m = 0; m < negItems.size(); m++) {
+            if (m == k) {
+              continue;
+            }
+            Item negB = negItems.get(m);
+            if (negConnA.contains(negB)) {
+              continue;
+            }
+            double spreadB =
+                posB.boundingBox().centreOfGravity().distance(negB.boundingBox().centreOfGravity());
+            if (spreadB > maxAnchorSpread) {
+              continue;
+            }
+            double score = spreadA + spreadB;
+            if (score < bestScore) {
+              bestScore = score;
+              best = new EndpointMatch(posA, negA, posB, negB);
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private static List<Item> collectTerminals(RoutingBoard board, int netNo) {
+    List<Item> result = new ArrayList<>();
+    for (Item item : board.getConnectableItems(netNo)) {
+      if (item instanceof Pin) {
+        result.add(item);
+      }
+    }
+    result.sort(Comparator.comparingInt(Item::getId));
+    return result;
+  }
+
+  private static FloatPoint midpoint(FloatPoint fa, FloatPoint fb) {
+    return new FloatPoint(0.5 * (fa.x + fb.x), 0.5 * (fa.y + fb.y));
+  }
+
+  private static PairGeometry computePairGeometry(
+      RoutingBoard board,
+      Net posNet,
+      Net negNet,
+      DifferentialPair pair,
+      int startLayer,
+      int targetLayer) {
+    int layerCount = board.getLayerCount();
+    int[] hwPos = new int[layerCount];
+    int[] hwNeg = new int[layerCount];
+    int[] intraClr = new int[layerCount];
+    int[] virtualHw = new int[layerCount];
+
+    int clPos = posNet.getNetClass() != null ? posNet.getNetClass().getTraceClearanceClass() : 1;
+    int clNeg = negNet.getNetClass() != null ? negNet.getNetClass().getTraceClearanceClass() : 1;
+    ViaRule viaRule = posNet.getNetClass() != null ? posNet.getNetClass().getViaRule() : null;
+    if (viaRule == null) {
+      viaRule = board.rules.getDefaultViaRule();
+    }
+
+    for (int l = 0; l < layerCount; l++) {
+      hwPos[l] = Math.max(1, board.rules.getTraceHalfWidth(posNet.netNumber, l));
+      hwNeg[l] = Math.max(1, board.rules.getTraceHalfWidth(negNet.netNumber, l));
+      int matrixClr = board.clearanceValue(clPos, clNeg, l);
+      // +4 board units absorbs integer/45-degree rounding so parallel rails never touch <=
+      // clearance.
+      intraClr[l] = Math.max(matrixClr, (int) Math.ceil(pair.coupledSpacing())) + 4;
+      double pitch = hwPos[l] + intraClr[l] + hwNeg[l];
+      double offset = 0.5 * pitch;
+      virtualHw[l] = (int) Math.ceil(offset + Math.max(hwPos[l], hwNeg[l])) + 1;
+    }
+    if (hwPos[startLayer] <= 0 || hwNeg[targetLayer] <= 0) {
+      return null;
+    }
+    return new PairGeometry(clPos, clNeg, viaRule, hwPos, hwNeg, intraClr, virtualHw);
+  }
+
+  private record EndpointMatch(Item startPos, Item startNeg, Item endPos, Item endNeg) {}
+
+  private record BreakoutCandidate(
+      int layer,
+      IntPoint anchorMid,
+      int[] dirVec,
+      IntPoint posLaunch,
+      IntPoint negLaunch,
+      Point[] posLead,
+      Point[] negLead,
+      double posLen,
+      double negLen) {}
+
+  private record PairGeometry(
+      int clPos,
+      int clNeg,
+      ViaRule viaRule,
+      int[] halfWidthPos,
+      int[] halfWidthNeg,
+      int[] intraClearanceByLayer,
+      int[] virtualHalfWidth) {
+
+    double railOffset(int layer) {
+      return 0.5 * (halfWidthPos[layer] + intraClearanceByLayer[layer] + halfWidthNeg[layer]);
+    }
+
+    int intraClearance(int layer) {
+      return intraClearanceByLayer[layer];
+    }
+  }
+}
