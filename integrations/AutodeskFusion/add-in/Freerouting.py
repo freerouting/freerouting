@@ -1,0 +1,185 @@
+"""Autodesk Fusion Electronics Add-In entrypoint hosting the Shared Web UI Palette."""
+
+from __future__ import annotations
+
+import logging
+import sys
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+logger = logging.getLogger("freerouting.fusion_addin")
+
+_PALETTE_ID = "app_freerouting_palette"
+_CMD_ID = "app_freerouting_route_cmd"
+
+_STATE: Dict[str, Any] = {
+    "daemon": None,
+    "host": None,
+    "controller": None,
+    "handlers": [],
+}
+
+
+def _resolve_shared_paths(here: Path) -> tuple[Path, Path]:
+    add_in_root = here
+    shared_py_candidates = [
+        add_in_root / "_shared" / "python",
+        add_in_root.parents[1] / "shared" / "python",
+    ]
+    web_ui_candidates = [
+        add_in_root / "_shared" / "web-ui",
+        add_in_root.parents[1] / "shared" / "web-ui",
+    ]
+    for p in (add_in_root, *shared_py_candidates):
+        if p.is_dir() and str(p) not in sys.path:
+            sys.path.insert(0, str(p))
+    web_ui_dir = next((p for p in web_ui_candidates if p.is_dir()), web_ui_candidates[0])
+    return add_in_root, web_ui_dir
+
+
+def open_freerouting_panel(app: Any, ui: Any) -> None:
+    """Starts daemon + loopback WebUiHost and opens the Shared Web UI in a docked Palette."""
+    here = Path(__file__).resolve().parent
+    add_in_root, web_ui_dir = _resolve_shared_paths(here)
+
+    from freerouting_bridge.binary_resolver import resolve_cli_binary
+    from freerouting_bridge.daemon_client import DaemonClient
+    from freerouting_bridge.session_controller import SessionController
+    from freerouting_bridge.settings_store import ProjectSettingsStore
+    from freerouting_bridge.webui_host import WebUiHost, launch_ui_url
+    from fusion_adapter import FusionBoardAdapter
+
+    stop_runtime()
+
+    adapter = FusionBoardAdapter(app=app)
+    store = ProjectSettingsStore(adapter.get_board_context().project_dir)
+    plugin_settings = store.load_plugin_settings()
+    cli_bin = resolve_cli_binary(
+        plugin_root=add_in_root,
+        explicit_path=plugin_settings.get("cli_path"),
+    )
+
+    controller_ref: list[SessionController] = []
+
+    def on_progress(msg: Dict[str, Any]) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_progress(msg)
+
+    def on_checkpoint(msg: Dict[str, Any]) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_checkpoint(msg)
+
+    def on_update(msg: Dict[str, Any]) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_update_available(msg)
+
+    daemon = DaemonClient(
+        cli_bin,
+        check_for_updates=bool(plugin_settings.get("check_for_updates", True)),
+        on_progress=on_progress,
+        on_checkpoint=on_checkpoint,
+        on_update_available=on_update,
+    )
+    daemon.start()
+
+    controller = SessionController(
+        adapter,
+        daemon,
+        settings_store=store,
+        plugin_settings=plugin_settings,
+    )
+    controller_ref.append(controller)
+
+    host = WebUiHost(
+        web_ui_dir,
+        controller.handle_ui_message,
+        dev_mode=bool(plugin_settings.get("dev_mode", False)),
+        disconnect_grace_s=0,
+    )
+    controller.bind_emitter(host.broadcast)
+    url = host.start()
+
+    _STATE["daemon"] = daemon
+    _STATE["host"] = host
+    _STATE["controller"] = controller
+
+    ui_mode = str(plugin_settings.get("ui_mode", "docked")).lower()
+    if ui_mode in ("auto", "docked") and ui is not None and hasattr(ui, "palettes"):
+        existing = ui.palettes.itemById(_PALETTE_ID)
+        if existing:
+            existing.deleteMe()
+        palette = ui.palettes.add(
+            _PALETTE_ID,
+            "Freerouting",
+            url,
+            True,
+            True,
+            True,
+            420,
+            680,
+        )
+        palette.isVisible = True
+    else:
+        launch_ui_url(url, ui_mode=ui_mode)
+
+
+def stop_runtime() -> None:
+    if _STATE["host"] is not None:
+        try:
+            _STATE["host"].stop()
+        except Exception:
+            pass
+        _STATE["host"] = None
+    if _STATE["daemon"] is not None:
+        try:
+            _STATE["daemon"].shutdown()
+        except Exception:
+            pass
+        _STATE["daemon"] = None
+    _STATE["controller"] = None
+
+
+def run(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
+    import adsk.core
+
+    app = adsk.core.Application.get()
+    ui = app.userInterface
+
+    existing_cmd = ui.commandDefinitions.itemById(_CMD_ID)
+    if existing_cmd:
+        existing_cmd.deleteMe()
+
+    cmd_def = ui.commandDefinitions.addButtonDefinition(
+        _CMD_ID,
+        "Freerouting",
+        "Auto-route active PCB with Freerouting",
+    )
+
+    class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
+        def notify(self, _args: Any) -> None:
+            open_freerouting_panel(app, ui)
+
+    on_created = CommandCreatedHandler()
+    cmd_def.commandCreated.add(on_created)
+    _STATE["handlers"].append(on_created)
+
+    workspace = ui.workspaces.itemById("FusionElectronicsPCBWorkspace")
+    if workspace:
+        panel = workspace.toolbarPanels.itemById("SolidScriptsAddinsPanel")
+        if panel and not panel.controls.itemById(_CMD_ID):
+            panel.controls.addCommand(cmd_def)
+
+
+def stop(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
+    import adsk.core
+
+    stop_runtime()
+    app = adsk.core.Application.get()
+    ui = app.userInterface
+    palette = ui.palettes.itemById(_PALETTE_ID)
+    if palette:
+        palette.deleteMe()
+    cmd_def = ui.commandDefinitions.itemById(_CMD_ID)
+    if cmd_def:
+        cmd_def.deleteMe()
+    _STATE["handlers"].clear()

@@ -102,3 +102,5 @@ jobs:
         run: node --test integrations/shared/web-ui/tests/webui.test.mjs
       - name: Run Shared Python Bridge tests
         run: pytest integrations/shared/python/tests -v
+      - name: Run Autodesk Fusion Add-In tests
+        run: python integrations/AutodeskFusion/tests/test_fusion_adapter.py

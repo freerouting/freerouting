@@ -9,7 +9,17 @@ Download the latest version of the plugin package:
 
 Extract the contents of the zip archive (including `freerouting_fusion_plugin.ulp` and the `include/` directory) into your Autodesk Fusion ULP directory or any folder on your machine.
 
-## Workflow Overview
+## Docked Python Add-In (v2.7+, Zero Java Required)
+
+The `add-in/` directory provides a native docked **Autodesk Fusion Electronics** Python Add-In that bundles `freerouting-cli`, `freerouting_bridge`, and the Shared Web UI inside a Fusion `Palette`:
+
+1. Download or build the offline Add-In bundle (`scripts/packaging/build-fusion-plugin.py`).
+2. In Fusion, open **Utilities > Add-Ins > Scripts and Add-Ins**, click **+** under **My Add-Ins**, and select the `Freerouting/` folder (containing `Freerouting.manifest`).
+3. Run **Freerouting** from the Electronics PCB toolbar to open the docked panel with live progress, Pause/Stop/Apply/Discard, and full `RouterSettings` configuration.
+
+---
+
+## Legacy ULP Workflow (Fallback)
 
 The integration follows a seamless two-step workflow between Autodesk Fusion Electronics and Freerouting:
 
