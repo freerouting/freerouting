@@ -379,99 +379,61 @@ class TestMockIpcCi(unittest.TestCase):
             self.assertEqual(len(mock_board.commits_pushed), 0)
 
 
-class TestIpcDialogAndClient(unittest.TestCase):
-    """Tests multi-line log queuing and client completion event signaling."""
+class TestPureIpcEntryAndPreview(unittest.TestCase):
+    """Tests pure-IPC entry path resolution and preview/discard tracking."""
 
-    def test_three_line_log_display(self):
-        plugins_dir = here / "plugins"
+    def test_entry_resolves_shared_web_ui_and_bridge_paths(self):
+        plugins_dir = kicad_root / "plugins"
         if str(plugins_dir) not in sys.path:
             sys.path.insert(0, str(plugins_dir))
-        from ipc_dialog import IpcRoutingDialog
+        import entry
 
-        dialog = IpcRoutingDialog()
-        # Mock UI elements without opening a real window
-        dialog._root = MagicMock()
-        dialog._log_line_var = MagicMock()
+        resolved_plugins, web_ui_dir = entry._resolve_paths(plugins_dir)
+        self.assertEqual(resolved_plugins, plugins_dir)
+        self.assertTrue((web_ui_dir / "index.html").is_file())
 
-        lines = [
-            "Pass #1: 20 unrouted",
-            "Pass #2: 10 unrouted",
-            "Pass #3: 5 unrouted",
-            "Pass #4: 1 unrouted",
-            "Job finished with state: COMPLETED",
-        ]
-        for line in lines:
-            dialog.set_log_line(line)
+    def test_writer_apply_preview_and_discard_preview(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
 
-        dialog._poll_queue()
+        mock_board = MockBoard()
+        mock_board_types = MagicMock()
+        mock_board_types.Track = MockTrack
+        mock_board_types.Via = MockVia
+        mock_board_types.ViaType = MagicMock()
+        mock_geometry = MagicMock()
+        mock_geometry.Vector2 = MockProtoVec2
 
-        self.assertEqual(len(dialog._log_lines), 3)
-        self.assertEqual(
-            dialog._log_lines,
-            [
-                "Pass #3: 5 unrouted",
-                "Pass #4: 1 unrouted",
-                "Job finished with state: COMPLETED",
+        payload = {
+            "layers": [{"index": 0, "name": "F.Cu"}],
+            "traces": [
+                {
+                    "netName": "GND",
+                    "layerIndex": 0,
+                    "width": 0.25,
+                    "points": [{"x": 0.0, "y": 0.0}, {"x": 5.0, "y": 0.0}],
+                }
             ],
-        )
-        dialog._log_line_var.set.assert_called_with(
-            "Pass #3: 5 unrouted\nPass #4: 1 unrouted\nJob finished with state: COMPLETED"
-        )
+            "vias": [],
+        }
 
-    def test_completion_event_triggers_output_download(self):
-        import threading
-        plugins_dir = here / "plugins"
-        if str(plugins_dir) not in sys.path:
-            sys.path.insert(0, str(plugins_dir))
-        from api_client import FreeroutingApiClient
-
-        client = FreeroutingApiClient()
-        client.download_json_output = MagicMock(return_value='{"tracks": []}')
-
-        completion_event = threading.Event()
-        completion_event.set()
-        terminal_state_holder = ["COMPLETED"]
-
-        ok, out = client.wait_for_job_completion(
-            "fake-job-id",
-            completion_event=completion_event,
-            terminal_state_holder=terminal_state_holder,
-        )
-        self.assertTrue(ok)
-        self.assertEqual(out, '{"tracks": []}')
-        client.download_json_output.assert_called_once_with("fake-job-id")
-
-    def test_success_shows_support_link_and_button(self):
-        from ipc_dialog import IpcRoutingDialog
-
-        dialog = IpcRoutingDialog()
-        dialog._root = MagicMock()
-        dialog._progressbar = MagicMock()
-        dialog._status_var = MagicMock()
-        dialog._detail_var = MagicMock()
-        dialog._cancel_btn = MagicMock()
-        dialog._support_btn = MagicMock()
-        dialog._support_lbl = MagicMock()
-        dialog._support_note_var = MagicMock()
-
-        dialog.complete_success("Committed 10 tracks and 2 vias to KiCad.")
-        dialog._poll_queue()
-
-        dialog._status_var.set.assert_called_with("✓ Routing Completed Successfully")
-        dialog._detail_var.set.assert_called_with("Committed 10 tracks and 2 vias to KiCad.")
-        dialog._support_note_var.set.assert_called_with(
-            "Freerouting is an open-source project supported by community donations."
-        )
-        dialog._support_btn.pack.assert_called_once()
-        dialog._cancel_btn.config.assert_called_once()
-
-    @patch("webbrowser.open")
-    def test_open_support_url_invokes_webbrowser(self, mock_webbrowser):
-        from ipc_dialog import IpcRoutingDialog
-
-        dialog = IpcRoutingDialog()
-        dialog._open_support_url()
-        mock_webbrowser.assert_called_once_with("https://www.freerouting.app/donate.html")
+        with patch.dict(
+            sys.modules,
+            {
+                "kipy": MagicMock(),
+                "kipy.board_types": mock_board_types,
+                "kipy.geometry": mock_geometry,
+                "kipy.proto": MagicMock(),
+                "kipy.proto.board": MagicMock(),
+                "kipy.proto.board.board_types_pb2": MagicMock(),
+            },
+        ):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            initial_tracks = len(mock_board.tracks)
+            writer.apply_preview(payload)
+            self.assertEqual(len(mock_board.tracks), initial_tracks + 1)
+            removed = writer.discard_preview()
+            self.assertEqual(removed, 1)
+            self.assertEqual(len(mock_board.tracks), initial_tracks)
 
 
 if __name__ == "__main__":

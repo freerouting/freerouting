@@ -1,0 +1,183 @@
+"""Pure-IPC entrypoint for the KiCad v2.7+ Freerouting plugin."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+
+def _hide_windows_console() -> None:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            hwnd = ctypes.windll.kernel32.GetConsoleWindow()
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(hwnd, 0)
+        except Exception:
+            pass
+
+
+def _resolve_paths(here: Path) -> Tuple[Path, Path]:
+    """Configures sys.path and returns (plugin_root, web_ui_dir)."""
+    plugins_dir = here / "plugins" if (here / "plugins").is_dir() else here
+    plugin_root = plugins_dir.parent
+    ipc_bridge_dir = plugins_dir / "ipc_bridge"
+
+    # Packaged layout: plugins/_shared/python + plugins/_shared/web-ui
+    # Repo dev layout: integrations/shared/python + integrations/shared/web-ui
+    shared_py_candidates = [
+        plugins_dir / "_shared" / "python",
+        plugin_root.parent.parent / "shared" / "python",
+    ]
+    web_ui_candidates = [
+        plugins_dir / "_shared" / "web-ui",
+        plugin_root.parent.parent / "shared" / "web-ui",
+    ]
+
+    for p in (plugins_dir, ipc_bridge_dir, *shared_py_candidates):
+        if p.is_dir() and str(p) not in sys.path:
+            sys.path.insert(0, str(p))
+
+    web_ui_dir = next((p for p in web_ui_candidates if p.is_dir()), web_ui_candidates[0])
+    return plugins_dir, web_ui_dir
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    _hide_windows_console()
+    here = Path(__file__).resolve().parent
+    plugin_root, web_ui_dir = _resolve_paths(here)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    logger = logging.getLogger("freerouting.kicad_entry")
+
+    parser = argparse.ArgumentParser(description="Freerouting Pure-IPC KiCad Plugin")
+    parser.add_argument("--socket", type=str, default=None, help="KiCad IPC socket path")
+    parser.add_argument("--record", type=Path, default=None, help="Record extracted board JSON")
+    parser.add_argument("--ui-mode", type=str, default=None, help="auto|app_window|browser|docked")
+    args = parser.parse_args(argv)
+
+    from freerouting_bridge.binary_resolver import resolve_cli_binary
+    from freerouting_bridge.daemon_client import DaemonClient
+    from freerouting_bridge.session_controller import SessionController
+    from freerouting_bridge.settings_store import ProjectSettingsStore
+    from freerouting_bridge.webui_host import WebUiHost, launch_ui_url
+    from kicad_adapter import KiCadBoardAdapter
+
+    adapter = KiCadBoardAdapter(socket_path=args.socket, record_path=args.record)
+
+    # Probe project dir if IPC is up; otherwise still launch UI with an actionable error.
+    project_dir = None
+    ipc_error: Optional[str] = None
+    try:
+        ctx = adapter.get_board_context()
+        project_dir = ctx.project_dir
+    except Exception as exc:
+        ipc_error = str(exc)
+        logger.warning("KiCad IPC preflight failed: %s", ipc_error)
+
+    store = ProjectSettingsStore(project_dir)
+    plugin_settings = store.load_plugin_settings()
+    cli_binary = resolve_cli_binary(
+        plugin_root=plugin_root,
+        explicit_path=plugin_settings.get("cli_path"),
+    )
+
+    stop_event = threading.Event()
+    controller_ref: list[SessionController] = []
+
+    def on_progress(msg: Dict[str, Any]) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_progress(msg)
+
+    def on_checkpoint(msg: Dict[str, Any]) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_checkpoint(msg)
+
+    def on_update(msg: Dict[str, Any]) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_update_available(msg)
+
+    with DaemonClient(
+        cli_binary,
+        check_for_updates=bool(plugin_settings.get("check_for_updates", True)),
+        on_progress=on_progress,
+        on_checkpoint=on_checkpoint,
+        on_update_available=on_update,
+    ) as daemon:
+        if ipc_error is not None:
+            # Serve UI with clear IPC enablement guidance
+            def on_error_ui_msg(msg_type: str, _payload: Dict[str, Any]) -> None:
+                if msg_type == "ui.ready":
+                    host.broadcast(
+                        "host.init",
+                        {
+                            "protocol_version": 1,
+                            "host_eda": "KiCad",
+                            "host_version": "",
+                            "freerouting_version": (daemon.ready_info or {}).get(
+                                "freerouting_version", ""
+                            ),
+                            "theme": "dark",
+                            "state": "error",
+                            "board": {"name": "Disconnected", "layers": []},
+                            "router_settings_schema": {"type": "object", "properties": {}},
+                            "router_settings_defaults": {},
+                            "saved_settings": {},
+                            "plugin_settings": plugin_settings,
+                        },
+                    )
+                    host.broadcast(
+                        "host.error",
+                        {
+                            "code": "IPC_UNAVAILABLE",
+                            "message": "KiCad IPC API is not available.",
+                            "details": ipc_error,
+                        },
+                    )
+
+            host = WebUiHost(
+                web_ui_dir,
+                on_error_ui_msg,
+                dev_mode=bool(plugin_settings.get("dev_mode", False)),
+                on_idle_disconnect=stop_event.set,
+            )
+        else:
+            controller = SessionController(
+                adapter,
+                daemon,
+                settings_store=store,
+                plugin_settings=plugin_settings,
+            )
+            controller_ref.append(controller)
+            host = WebUiHost(
+                web_ui_dir,
+                controller.handle_ui_message,
+                dev_mode=bool(plugin_settings.get("dev_mode", False)),
+                on_idle_disconnect=stop_event.set,
+            )
+            controller.bind_emitter(host.broadcast)
+
+        url = host.start()
+        ui_mode = args.ui_mode or str(plugin_settings.get("ui_mode", "app_window"))
+        launch_ui_url(url, ui_mode=ui_mode)
+
+        try:
+            stop_event.wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            host.stop()
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

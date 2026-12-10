@@ -2,7 +2,7 @@
   "$schema": "https://go.kicad.org/pcm/schemas/v1",
   "name": "Freerouting",
   "description": "Freerouting KiCad integration",
-  "description_full": "This is the official KiCad integration for Freerouting, an advanced autorouter.\nIt needs Java JRE 25, download it from https://adoptium.net/temurin/releases .\n",
+  "description_full": "This is the official pure-IPC KiCad integration for Freerouting, an advanced PCB autorouter.\nBundles native freerouting-cli with zero Java prerequisite.\n",
   "identifier": "app.freerouting.kicad-plugin",
   "type": "plugin",
   "author": {
