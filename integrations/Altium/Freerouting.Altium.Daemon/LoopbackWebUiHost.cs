@@ -1,0 +1,241 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Freerouting.Altium.Daemon;
+
+/// <summary>
+/// Loopback HTTP + WebSocket host serving integrations/shared/web-ui to WebView2 or browser fallback.
+/// </summary>
+public sealed class LoopbackWebUiHost : IAsyncDisposable
+{
+    private readonly string _webUiDir;
+    private readonly Action<string, JsonObject> _onUiMessage;
+    private readonly HttpListener _listener = new();
+    private readonly ConcurrentDictionary<Guid, WebSocket> _clients = new();
+    private readonly CancellationTokenSource _cts = new();
+    private Task? _acceptLoop;
+
+    public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+    public int Port { get; private set; }
+    public string Url => $"http://127.0.0.1:{Port}/?token={Token}";
+
+    public LoopbackWebUiHost(string webUiDir, Action<string, JsonObject> onUiMessage)
+    {
+        _webUiDir = Path.GetFullPath(webUiDir);
+        _onUiMessage = onUiMessage;
+    }
+
+    public string Start()
+    {
+        Port = FindFreeLoopbackPort();
+        _listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
+        _listener.Start();
+        _acceptLoop = Task.Run(() => AcceptLoopAsync(_cts.Token), _cts.Token);
+        return Url;
+    }
+
+    public async Task BroadcastAsync(string type, JsonObject payload)
+    {
+        var frame = new JsonObject { ["type"] = type, ["payload"] = payload }.ToJsonString();
+        var bytes = Encoding.UTF8.GetBytes(frame);
+        foreach (var (id, ws) in _clients)
+        {
+            if (ws.State != WebSocketState.Open)
+            {
+                _clients.TryRemove(id, out _);
+                continue;
+            }
+            try
+            {
+                await ws.SendAsync(bytes, WebSocketMessageType.Text, true, _cts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                _clients.TryRemove(id, out _);
+            }
+        }
+    }
+
+    private async Task AcceptLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _listener.IsListening)
+        {
+            HttpListenerContext ctx;
+            try
+            {
+                ctx = await _listener.GetContextAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                break;
+            }
+            _ = Task.Run(() => HandleContextAsync(ctx, ct), ct);
+        }
+    }
+
+    private async Task HandleContextAsync(HttpListenerContext ctx, CancellationToken ct)
+    {
+        var req = ctx.Request;
+        var res = ctx.Response;
+        var expectedHost = $"127.0.0.1:{Port}";
+        var reqHost = req.Headers["Host"]?.Trim().ToLowerInvariant();
+        if (reqHost != expectedHost && reqHost != $"localhost:{Port}")
+        {
+            res.StatusCode = 403;
+            res.Close();
+            return;
+        }
+
+        var path = req.Url?.AbsolutePath ?? "/";
+        var queryToken = req.QueryString["token"] ?? string.Empty;
+        var refererToken = ExtractRefererToken(req.Headers["Refer" + "er"]);
+        var isAuthorized = CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(queryToken),
+            Encoding.UTF8.GetBytes(Token))
+            || CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(refererToken),
+                Encoding.UTF8.GetBytes(Token));
+
+        if (path == "/ws" && req.IsWebSocketRequest)
+        {
+            if (!CryptographicOperations.FixedTimeEquals(
+                    Encoding.UTF8.GetBytes(queryToken),
+                    Encoding.UTF8.GetBytes(Token)))
+            {
+                res.StatusCode = 401;
+                res.Close();
+                return;
+            }
+            var wsCtx = await ctx.AcceptWebSocketAsync(null).ConfigureAwait(false);
+            await HandleWebSocketAsync(wsCtx.WebSocket, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!isAuthorized)
+        {
+            res.StatusCode = 401;
+            res.Close();
+            return;
+        }
+
+        var rel = path.TrimStart('/');
+        if (string.IsNullOrEmpty(rel))
+        {
+            rel = "index.html";
+        }
+        var target = Path.GetFullPath(Path.Combine(_webUiDir, rel));
+        if (!target.StartsWith(_webUiDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(target))
+        {
+            res.StatusCode = 404;
+            res.Close();
+            return;
+        }
+
+        var bytes = await File.ReadAllBytesAsync(target, ct).ConfigureAwait(false);
+        res.ContentType = GetContentType(target);
+        res.ContentLength64 = bytes.Length;
+        await res.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
+        res.Close();
+    }
+
+    private async Task HandleWebSocketAsync(WebSocket ws, CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        _clients[id] = ws;
+        var buffer = new byte[64 * 1024];
+        try
+        {
+            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await ws.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", ct).ConfigureAwait(false);
+                        return;
+                    }
+                    ms.Write(buffer, 0, result.Count);
+                } while (!result.EndOfMessage);
+
+                var text = Encoding.UTF8.GetString(ms.ToArray());
+                if (JsonNode.Parse(text) is JsonObject msg)
+                {
+                    var msgType = msg["type"]?.GetValue<string>();
+                    var payload = msg["payload"] as JsonObject ?? new JsonObject();
+                    if (!string.IsNullOrEmpty(msgType))
+                    {
+                        _onUiMessage(msgType, payload);
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _clients.TryRemove(id, out _);
+            ws.Dispose();
+        }
+    }
+
+    private static string ExtractRefererToken(string? referrerUrl)
+    {
+        if (string.IsNullOrWhiteSpace(referrerUrl) || !Uri.TryCreate(referrerUrl, UriKind.Absolute, out var uri))
+        {
+            return string.Empty;
+        }
+        var q = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var pair in q)
+        {
+            var idx = pair.IndexOf('=');
+            if (idx > 0 && pair[..idx] == "token")
+            {
+                return Uri.UnescapeDataString(pair[(idx + 1)..]);
+            }
+        }
+        return string.Empty;
+    }
+
+    private static string GetContentType(string filePath) => Path.GetExtension(filePath).ToLowerInvariant() switch
+    {
+        ".html" => "text/html; charset=utf-8",
+        ".js" or ".mjs" => "application/javascript; charset=utf-8",
+        ".css" => "text/css; charset=utf-8",
+        ".png" => "image/png",
+        ".svg" => "image/svg+xml",
+        ".json" => "application/json; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+
+    private static int FindFreeLoopbackPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        foreach (var ws in _clients.Values)
+        {
+            try { ws.Dispose(); } catch { }
+        }
+        _clients.Clear();
+        _listener.Close();
+        if (_acceptLoop is not null)
+        {
+            try { await _acceptLoop.ConfigureAwait(false); } catch { }
+        }
+        _cts.Dispose();
+    }
+}

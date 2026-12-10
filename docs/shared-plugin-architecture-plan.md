@@ -143,7 +143,7 @@ To avoid slow manual GUI edit-zip-reinstall-restart cycles, testing is built on 
 | **Phase 3 (PR 3)** | [#1318](https://github.com/freerouting/freerouting/issues/1318) | Shared Python bridge core (`integrations/shared/python/freerouting_bridge/`) + dev server + `pytest` suite against real daemon | **Done (Local)** | `feat/daemon-schema-plugin-settings` |
 | **Phase 4 (PR 4)** | [#1319](https://github.com/freerouting/freerouting/issues/1319) | Clean pure-IPC KiCad v2.7 plugin (no SWIG/DSN/SES/Tkinter/JRE), dev symlink script, per-OS offline PCM packaging | **Done (Local)** | `feat/daemon-schema-plugin-settings` |
 | **Phase 5 (PR 5)** | [#1320](https://github.com/freerouting/freerouting/issues/1320) | Autodesk Fusion Python Add-In + docked `Palette` reusing `freerouting_bridge` and Shared Web UI | **Done (Local)** | `feat/daemon-schema-plugin-settings` |
-| **Phase 6 (PR 6)** | [#1321](https://github.com/freerouting/freerouting/issues/1321) | Altium Designer migration (PR #1207 -> WebView2/loopback + Named Pipe daemon + bundled `freerouting-cli.exe`) | **Not Started** | — |
+| **Phase 6 (PR 6)** | [#1321](https://github.com/freerouting/freerouting/issues/1321) | Altium Designer migration (PR #1207 -> WebView2/loopback + Named Pipe daemon + bundled `freerouting-cli.exe`) | **Done (Daemon + Loopback Host; ready for PR #1207)** | `feat/daemon-schema-plugin-settings` |
 
 ---
 
