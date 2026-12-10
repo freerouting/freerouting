@@ -131,6 +131,15 @@ public class DefaultSettings implements SettingsSource {
   /** Default coupled differential-pair routing enabled flag. */
   public static final boolean DEFAULT_COUPLED_DIFF_PAIR_ROUTING = true;
 
+  /** Default differential-pair auto-detection flag (opt-in via CLI/settings). */
+  public static final boolean DEFAULT_AUTO_DETECT_DIFF_PAIRS = false;
+
+  /** Default target differential impedance in ohms (unset/null by default). */
+  public static final Double DEFAULT_DIFF_PAIR_TARGET_IMPEDANCE_OHMS = null;
+
+  /** Default stackup assumption used for impedance solving ({@code auto}). */
+  public static final String DEFAULT_STACKUP_PROFILE = "auto";
+
   /** Current default router score formula. */
   public static final RouterScoringVersion DEFAULT_ROUTER_SCORING_VERSION =
       RouterScoringVersion.V2_CONTINUOUS;
@@ -236,6 +245,9 @@ public class DefaultSettings implements SettingsSource {
     settings.lengthTuning = DEFAULT_LENGTH_TUNING;
     settings.meanderSelfSpacingFactor = DEFAULT_MEANDER_SELF_SPACING_FACTOR;
     settings.coupledDiffPairRouting = DEFAULT_COUPLED_DIFF_PAIR_ROUTING;
+    settings.autoDetectDiffPairs = DEFAULT_AUTO_DETECT_DIFF_PAIRS;
+    settings.diffPairTargetImpedanceOhms = DEFAULT_DIFF_PAIR_TARGET_IMPEDANCE_OHMS;
+    settings.stackupProfile = DEFAULT_STACKUP_PROFILE;
     settings.planeNets = new String[0];
     settings.planeAsObstacle = false;
     settings.neckWidthUm = DEFAULT_NECK_WIDTH_UM;

@@ -206,7 +206,7 @@ final class CoupledDiffPairRouter {
       }
     }
 
-    PlannedConnection trunkPlan;
+    PlannedConnection trunkPlan = null;
     board.generateSnapshot();
     try {
       trunkPlan = searchVirtualTrunk(router, pair, geom, startBreak, endBreak, passNo);
@@ -216,12 +216,10 @@ final class CoupledDiffPairRouter {
               + pair.baseName()
               + "': "
               + e.getMessage());
+    } finally {
       board.undo(null);
       board.clearTransientAutorouteState();
-      return false;
     }
-    board.undo(null);
-    board.clearTransientAutorouteState();
 
     if (trunkPlan == null || trunkPlan.segments == null || trunkPlan.segments.length == 0) {
       FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: trunkPlan null/empty");
@@ -229,13 +227,12 @@ final class CoupledDiffPairRouter {
     }
 
     board.generateSnapshot();
+    boolean committed = false;
     try {
-      boolean committed =
+      committed =
           commitSplitPair(board, pair, geom, match, startBreak, endBreak, trunkPlan, fortyFiveOnly);
       if (!committed) {
         FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: commitSplitPair false");
-        board.undo(null);
-        board.clearTransientAutorouteState();
         return false;
       }
       board.popSnapshot();
@@ -251,9 +248,12 @@ final class CoupledDiffPairRouter {
               + pair.baseName()
               + "': "
               + e.getMessage());
-      board.undo(null);
-      board.clearTransientAutorouteState();
       return false;
+    } finally {
+      if (!committed) {
+        board.undo(null);
+        board.clearTransientAutorouteState();
+      }
     }
   }
 
@@ -558,6 +558,11 @@ final class CoupledDiffPairRouter {
       return false;
     }
 
+    if (!hasSameLayerCoupling(board, posNetNo, negNetNo, maxItemIdBefore)) {
+      FRLogger.info("CoupledDiffPairRouter post-insert LAYER MISMATCH pair=" + pair.baseName());
+      return false;
+    }
+
     boolean okViol =
         hasZeroNewViolations(board, posNetNo, maxItemIdBefore)
             && hasZeroNewViolations(board, negNetNo, maxItemIdBefore);
@@ -584,6 +589,23 @@ final class CoupledDiffPairRouter {
       appendUnique(corners, endLeadReversed[i]);
     }
     return insertCheckedTrace(board, corners, layer, halfWidth, netArr, clClass);
+  }
+
+  private static boolean hasSameLayerCoupling(
+      RoutingBoard board, int posNetNo, int negNetNo, int maxItemIdBefore) {
+    Set<Integer> posLayers = new TreeSet<>();
+    Set<Integer> negLayers = new TreeSet<>();
+    for (Item item : board.getConnectableItems(posNetNo)) {
+      if (item instanceof PolylineTrace trace && item.getId() > maxItemIdBefore) {
+        posLayers.add(trace.getLayer());
+      }
+    }
+    for (Item item : board.getConnectableItems(negNetNo)) {
+      if (item instanceof PolylineTrace trace && item.getId() > maxItemIdBefore) {
+        negLayers.add(trace.getLayer());
+      }
+    }
+    return !posLayers.isEmpty() && posLayers.equals(negLayers);
   }
 
   private static boolean hasZeroNewViolations(RoutingBoard board, int netNo, int maxItemIdBefore) {

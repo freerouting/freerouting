@@ -325,6 +325,10 @@ public final class DifferentialPairSkewTuner {
           if (bumpPoints == null || bumpPoints.length < 3) {
             continue;
           }
+          if (doesBumpCrossPartnerXy(
+              board, partnerNet, bumpPoints, traceHalfWidth + traceClearance)) {
+            continue;
+          }
 
           Polyline newPolyline =
               PostRouteLengthTuner.spliceMeanderIntoTrace(
@@ -443,7 +447,7 @@ public final class DifferentialPairSkewTuner {
     if (outwardClear >= minOutwardClearance) {
       return outwardDir;
     }
-    return corridor.preferredNormal();
+    return null;
   }
 
   private static Point findNearestPointOnNet(RoutingBoard board, Net net, Point queryPoint) {
@@ -497,6 +501,72 @@ public final class DifferentialPairSkewTuner {
       }
     }
     return bestPoint;
+  }
+
+  private static boolean doesBumpCrossPartnerXy(
+      RoutingBoard board, Net partnerNet, Point[] bumpPoints, double minXyClearance) {
+    if (board == null || partnerNet == null || bumpPoints == null || bumpPoints.length < 2) {
+      return false;
+    }
+    double thresholdSq = minXyClearance * minXyClearance;
+    Collection<Item> partnerItems = board.getConnectableItems(partnerNet.netNumber);
+    for (Item item : partnerItems) {
+      if (!(item instanceof PolylineTrace trace) || !trace.isOnTheBoard()) {
+        continue;
+      }
+      Polyline poly = trace.polyline();
+      int count = poly.cornerCount();
+      for (int i = 0; i < count - 1; i++) {
+        FloatPoint a0 = poly.corner(i).toFloat();
+        FloatPoint a1 = poly.corner(i + 1).toFloat();
+        for (int j = 0; j < bumpPoints.length - 1; j++) {
+          FloatPoint b0 = bumpPoints[j].toFloat();
+          FloatPoint b1 = bumpPoints[j + 1].toFloat();
+          if (segmentsDistanceSq(a0, a1, b0, b1) <= thresholdSq) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private static double segmentsDistanceSq(
+      FloatPoint a0, FloatPoint a1, FloatPoint b0, FloatPoint b1) {
+    if (segmentsIntersect(a0, a1, b0, b1)) {
+      return 0.0;
+    }
+    double d1 = pointToSegmentDistSq(a0, b0, b1);
+    double d2 = pointToSegmentDistSq(a1, b0, b1);
+    double d3 = pointToSegmentDistSq(b0, a0, a1);
+    double d4 = pointToSegmentDistSq(b1, a0, a1);
+    return Math.min(Math.min(d1, d2), Math.min(d3, d4));
+  }
+
+  private static boolean segmentsIntersect(
+      FloatPoint a0, FloatPoint a1, FloatPoint b0, FloatPoint b1) {
+    double d1 = cross(b0, b1, a0);
+    double d2 = cross(b0, b1, a1);
+    double d3 = cross(a0, a1, b0);
+    double d4 = cross(a0, a1, b1);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  }
+
+  private static double cross(FloatPoint o, FloatPoint a, FloatPoint b) {
+    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  }
+
+  private static double pointToSegmentDistSq(FloatPoint p, FloatPoint s0, FloatPoint s1) {
+    double dx = s1.x - s0.x;
+    double dy = s1.y - s0.y;
+    double lenSq = dx * dx + dy * dy;
+    if (lenSq <= 0.0) {
+      return p.distanceSquare(s0);
+    }
+    double t = Math.max(0.0, Math.min(1.0, ((p.x - s0.x) * dx + (p.y - s0.y) * dy) / lenSq));
+    double px = s0.x + t * dx;
+    double py = s0.y + t * dy;
+    return (p.x - px) * (p.x - px) + (p.y - py) * (p.y - py);
   }
 
   private static double getOneMm(RoutingBoard board) {

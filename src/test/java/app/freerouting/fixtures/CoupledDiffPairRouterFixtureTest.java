@@ -232,6 +232,102 @@ class CoupledDiffPairRouterFixtureTest {
         "Fallback after virtual-trunk rollback must leave zero DRC violations");
   }
 
+  @Test
+  @DisplayName(
+      "Multi-layer obstacle forces matched via pair transitions while keeping both legs on same layers")
+  void multiLayerTransitionKeepsBothLegsOnSameLayersWithMatchedViasAndZeroDrcViolations(
+      @TempDir Path tempDir) throws IOException {
+    String multiLayerDsn =
+        """
+        (pcb multi_layer_pair.dsn
+          (parser (string_quote ") (space_in_quoted_tokens on))
+          (resolution um 10)
+          (unit um)
+          (structure
+            (layer F.Cu (type signal) (property (index 0) (z_mm 0.0)))
+            (layer In1.Cu (type signal) (property (index 1) (z_mm 0.2)))
+            (layer In2.Cu (type signal) (property (index 2) (z_mm 1.4)))
+            (layer B.Cu (type signal) (property (index 3) (z_mm 1.6)))
+            (boundary (path pcb 0  0 0  80000 0  80000 40000  0 40000  0 0))
+            (keepout "" (polygon F.Cu 0  30000 0  50000 0  50000 40000  30000 40000))
+            (via ViaDefault)
+            (rule (width 200) (clearance 200) (effective_via_length 1600))
+          )
+          (placement
+            (component PAIR_HEADER
+              (place U1 8000 18000 front 0)
+              (place U2 70000 18000 front 0)
+            )
+          )
+          (library
+            (image PAIR_HEADER
+              (pin CirclePad 1 0 0)
+              (pin CirclePad 2 0 1200)
+            )
+            (padstack CirclePad
+              (shape (circle F.Cu 500))
+              (attach off)
+            )
+            (padstack ViaDefault
+              (shape (circle F.Cu 600))
+              (shape (circle In1.Cu 600))
+              (shape (circle In2.Cu 600))
+              (shape (circle B.Cu 600))
+              (attach off)
+            )
+          )
+          (network
+            (net USB_P (pins U1-1 U2-1))
+            (net USB_N (pins U1-2 U2-2))
+            (pair (nets USB_P USB_N) (coupled_spacing 200) (max_skew 1000))
+            (class default "" (circuit (use_via ViaDefault)) (rule (width 200) (clearance 200))
+              (nets USB_P USB_N))
+          )
+          (wiring)
+        )
+        """;
+    Path dsnFile = tempDir.resolve("multi_layer_pair.dsn");
+    Files.writeString(dsnFile, multiLayerDsn, StandardCharsets.UTF_8);
+
+    RoutingJob job = runTempDsnJob(dsnFile, 1, true, true);
+    assertEquals(RoutingJobState.COMPLETED, job.state);
+    RoutingBoard board = job.board;
+    assertNotNull(board);
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    assertEquals(0, drc.getIncompleteCount(), "Multi-layer diff pair must route completely");
+    assertEquals(
+        0,
+        drc.getAllClearanceViolations().size(),
+        "Multi-layer diff pair must have zero DRC clearance violations");
+
+    DifferentialPair pair = board.rules.differentialPairs.get("USB");
+    assertNotNull(pair);
+
+    java.util.Set<Integer> posLayers = new java.util.TreeSet<>();
+    java.util.Set<Integer> negLayers = new java.util.TreeSet<>();
+    int posVias = 0;
+    int negVias = 0;
+    for (var item : board.getConnectableItems(pair.positiveNet().netNumber)) {
+      if (item instanceof PolylineTrace trace) {
+        posLayers.add(trace.getLayer());
+      } else if (item instanceof app.freerouting.board.model.items.Via) {
+        posVias++;
+      }
+    }
+    for (var item : board.getConnectableItems(pair.negativeNet().netNumber)) {
+      if (item instanceof PolylineTrace trace) {
+        negLayers.add(trace.getLayer());
+      } else if (item instanceof app.freerouting.board.model.items.Via) {
+        negVias++;
+      }
+    }
+    assertTrue(posLayers.size() >= 2, "F.Cu keepout must force a layer transition");
+    assertEquals(posLayers, negLayers, "Both legs must occupy the exact same signal layers");
+    assertTrue(posVias >= 2 && posVias == negVias, "Layer transitions must use matched via pairs");
+  }
+
   private static double measureMedianRailDistance(RoutingBoard board, int posNetNo, int negNetNo) {
     List<Point> negSamplePoints = new ArrayList<>();
     for (var item : board.getConnectableItems(negNetNo)) {

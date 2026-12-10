@@ -19,6 +19,8 @@ import app.freerouting.autoroute.path.FoundConnectionLocator;
 import app.freerouting.autoroute.path.PlannedConnection;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
 import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.board.searchtree.ShapeSearchTree;
 import app.freerouting.datastructures.Stoppable;
@@ -28,6 +30,8 @@ import app.freerouting.geometry.planar.Line;
 import app.freerouting.geometry.planar.Simplex;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.DifferentialPair;
+import app.freerouting.rules.Net;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
@@ -360,9 +364,20 @@ public class AutorouteEngine {
             : Item.StopConnectionOption.FANOUT_VIA;
     if (rippedItems != null) {
       for (Item currentRippedItem : rippedItems) {
+        if (currentRippedItem == null || !currentRippedItem.isOnTheBoard()) {
+          continue;
+        }
         rippedConnections.addAll(currentRippedItem.getConnectionItems(stopConnectionOption));
         for (int i = 0; i < currentRippedItem.netCount(); i++) {
-          changedNets.add(currentRippedItem.getNetNumber(i));
+          int netNo = currentRippedItem.getNetNumber(i);
+          changedNets.add(netNo);
+          addCoupledPartnerConnections(
+              board,
+              netNo,
+              currentRippedItem,
+              stopConnectionOption,
+              rippedConnections,
+              changedNets);
         }
       }
     }
@@ -371,6 +386,44 @@ public class AutorouteEngine {
       board.removeTraceTails(currentNetNumber, stopConnectionOption);
     }
     return changedNets;
+  }
+
+  private static void addCoupledPartnerConnections(
+      RoutingBoard board,
+      int netNo,
+      Item rippedItem,
+      Item.StopConnectionOption stopConnectionOption,
+      SortedSet<Item> rippedConnections,
+      Set<Integer> changedNets) {
+    if (board.rules == null || board.rules.differentialPairs == null) {
+      return;
+    }
+    DifferentialPair pair = board.rules.differentialPairs.findForNet(netNo);
+    if (pair == null || !pair.hasCoupledSpacing()) {
+      return;
+    }
+    Net routeNet = board.rules.nets.get(netNo);
+    Net partnerNet = routeNet != null ? pair.getPartner(routeNet) : null;
+    if (partnerNet == null) {
+      return;
+    }
+    int partnerNetNo = partnerNet.netNumber;
+    IntBox box = rippedItem.boundingBox();
+    int pad = (int) Math.ceil(pair.coupledSpacing() * 4.0) + 100;
+    IntBox searchBox = box != null ? box.offset(pad) : null;
+    for (Item partnerItem : board.getConnectableItems(partnerNetNo)) {
+      if (!(partnerItem instanceof Trace || partnerItem instanceof Via)
+          || !partnerItem.isOnTheBoard()
+          || rippedConnections.contains(partnerItem)) {
+        continue;
+      }
+      if (searchBox == null
+          || (partnerItem.boundingBox() != null
+              && partnerItem.boundingBox().intersects(searchBox))) {
+        rippedConnections.addAll(partnerItem.getConnectionItems(stopConnectionOption));
+        changedNets.add(partnerNetNo);
+      }
+    }
   }
 
   /**

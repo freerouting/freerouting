@@ -10,9 +10,12 @@ import app.freerouting.geometry.planar.Circle;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.CornerStyle;
 import app.freerouting.rules.DefaultItemClearanceClasses;
+import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetMeanderConstraint;
+import app.freerouting.rules.StackupProfile;
+import app.freerouting.rules.TuningRuleAdvisor;
 import app.freerouting.settings.AutorouterSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import java.util.ArrayList;
@@ -59,6 +62,7 @@ public final class BoardSettingsApplier {
     applyPlaneAsObstacleOverride(board, routingJob);
     applyClearanceToleranceOverride(board, routingJob);
     applyMeanderSettingsOverride(board, routingJob);
+    applyDiffPairAdvisorSettings(board, routingJob);
   }
 
   /** Applies {@code router.hole_to_hole_um} to board rules. */
@@ -573,5 +577,63 @@ public final class BoardSettingsApplier {
               + ": "
               + constraint);
     }
+  }
+
+  /**
+   * Runs headless differential-pair auto-detection and optional target-impedance solving when
+   * requested via {@code router.auto_detect_diff_pairs} or {@code
+   * router.diff_pair_target_impedance_ohms}.
+   */
+  public void applyDiffPairAdvisorSettings(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null
+        || board.rules == null
+        || routingJob == null
+        || routingJob.routerSettings == null) {
+      return;
+    }
+    var settings = routingJob.routerSettings;
+    StackupProfile stackup = resolveStackupProfile(settings.stackupProfile, board);
+
+    if (settings.isAutoDetectDiffPairsEnabled()) {
+      TuningRuleAdvisor.detectAndApplyMissingPairs(board.rules, board.communication, stackup);
+    }
+
+    Double targetZdiff = settings.diffPairTargetImpedanceOhms;
+    if (targetZdiff != null
+        && Double.isFinite(targetZdiff)
+        && targetZdiff > 0.0
+        && board.rules.differentialPairs != null) {
+      List<DifferentialPair> pairs = new ArrayList<>(board.rules.differentialPairs.all());
+      for (DifferentialPair pair : pairs) {
+        var advice =
+            TuningRuleAdvisor.evaluatePair(
+                board.rules, board.communication, pair, stackup, targetZdiff);
+        TuningRuleAdvisor.applyPairOverride(
+            board.rules,
+            board.communication,
+            pair,
+            stackup,
+            targetZdiff,
+            advice.gapUm(),
+            advice.maxSkewUm());
+      }
+    }
+  }
+
+  private static StackupProfile resolveStackupProfile(String profileName, RoutingBoard board) {
+    if (profileName != null) {
+      String normalized = profileName.trim().toLowerCase(java.util.Locale.ROOT);
+      if (normalized.equals("2layer") || normalized.equals("2-layer")) {
+        return StackupProfile.TWO_LAYER_FR4;
+      }
+      if (normalized.equals("4layer") || normalized.equals("4-layer")) {
+        return StackupProfile.FOUR_LAYER_FR4;
+      }
+      if (normalized.equals("6layer") || normalized.equals("6-layer")) {
+        return StackupProfile.SIX_LAYER_HIGH_SPEED;
+      }
+    }
+    return StackupProfile.inferDefault(
+        board.rules != null ? board.rules.getLayerStructure() : null);
   }
 }

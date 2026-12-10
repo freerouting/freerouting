@@ -1,5 +1,6 @@
 package app.freerouting.rules;
 
+import app.freerouting.board.model.items.Pin;
 import app.freerouting.logger.FRLogger;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -37,10 +38,14 @@ public final class DifferentialPairDetector {
     D_PLUS_MINUS,
     PLUS_MINUS,
     POS_NEG,
+    H_L,
+    A_B,
+    T_C,
     BARE_D_PLUS_MINUS,
     /**
-     * {@code P}/{@code N} right after the base name ({@code ETH_TXP}/{@code ETH_TXN}), as KiCad
-     * pairs them. Only used by {@link #detect}, where both nets must exist.
+     * {@code P}/{@code N} (or hierarchical {@code +}/{@code -}) right after the base name, e.g.
+     * {@code ETH_TXP}/{@code ETH_TXN} or {@code "/LANE0+"}/{@code "/LANE0-"}. Only used by {@link
+     * #detect}, where both nets must exist.
      */
     P_N_UNDELIMITED
   }
@@ -66,7 +71,10 @@ public final class DifferentialPairDetector {
       return true;
     }
 
-    String trimmed = netName.trim();
+    String trimmed = stripQuotes(netName);
+    if (trimmed.isEmpty()) {
+      return true;
+    }
     String upper = trimmed.toUpperCase(Locale.ROOT);
 
     // Strip optional leading hierarchical slashes for name inspection
@@ -123,7 +131,7 @@ public final class DifferentialPairDetector {
       return null;
     }
 
-    String trimmed = netName.trim();
+    String trimmed = stripQuotes(netName);
     String upper = trimmed.toUpperCase(Locale.ROOT);
 
     for (SuffixTokenPattern pattern : DELIMITED_PATTERNS) {
@@ -153,13 +161,26 @@ public final class DifferentialPairDetector {
    * ETH_TXP}/{@code ETH_TXN}). On its own such a name says nothing ({@code STEP}, {@code OPEN}):
    * {@link #detect} only pairs it with a net of the same base and the opposite letter.
    */
+  private static String stripQuotes(String raw) {
+    if (raw == null) {
+      return "";
+    }
+    String trimmed = raw.trim();
+    if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+      return trimmed.substring(1, trimmed.length() - 1).trim();
+    }
+    return trimmed;
+  }
+
   private static ExtractedNetInfo extractUndelimited(String netName) {
     if (netName == null || isExcludedNet(netName)) {
       return null;
     }
-    String trimmed = netName.trim();
+    String trimmed = stripQuotes(netName);
     String upper = trimmed.toUpperCase(Locale.ROOT);
-    if (!upper.endsWith("P") && !upper.endsWith("N")) {
+    boolean slashPlusMinus =
+        trimmed.startsWith("/") && (upper.endsWith("+") || upper.endsWith("-"));
+    if (!upper.endsWith("P") && !upper.endsWith("N") && !slashPlusMinus) {
       return null;
     }
     String base = trimmed.substring(0, trimmed.length() - 1);
@@ -169,10 +190,9 @@ public final class DifferentialPairDetector {
         || isExcludedNet(base)) {
       return null;
     }
-    return new ExtractedNetInfo(
-        base,
-        upper.endsWith("P") ? Polarity.POSITIVE : Polarity.NEGATIVE,
-        SuffixStyle.P_N_UNDELIMITED);
+    Polarity polarity =
+        (upper.endsWith("P") || upper.endsWith("+")) ? Polarity.POSITIVE : Polarity.NEGATIVE;
+    return new ExtractedNetInfo(base, polarity, SuffixStyle.P_N_UNDELIMITED);
   }
 
   private record SuffixTokenPattern(String posToken, String negToken, SuffixStyle style) {}
@@ -182,6 +202,9 @@ public final class DifferentialPairDetector {
     new SuffixTokenPattern("DP", "DM", SuffixStyle.DP_DM),
     new SuffixTokenPattern("D+", "D-", SuffixStyle.D_PLUS_MINUS),
     new SuffixTokenPattern("P", "N", SuffixStyle.P_N),
+    new SuffixTokenPattern("H", "L", SuffixStyle.H_L),
+    new SuffixTokenPattern("A", "B", SuffixStyle.A_B),
+    new SuffixTokenPattern("T", "C", SuffixStyle.T_C),
     new SuffixTokenPattern("+", "-", SuffixStyle.PLUS_MINUS)
   };
 
@@ -242,9 +265,21 @@ public final class DifferentialPairDetector {
     Map<CandidateKey, CandidateEntry> candidates = new LinkedHashMap<>();
     int maxNetNumber = boardRules.nets.maxNetNumber();
 
+    boolean boardHasPins = false;
+    for (int i = 1; i <= maxNetNumber; i++) {
+      Net net = boardRules.nets.get(i);
+      if (net != null && !net.getPins().isEmpty()) {
+        boardHasPins = true;
+        break;
+      }
+    }
+
     for (int i = 1; i <= maxNetNumber; i++) {
       Net net = boardRules.nets.get(i);
       if (net == null || !Nets.isNormalNetNumber(net.netNumber)) {
+        continue;
+      }
+      if (boardHasPins && net.getPins().size() < 2) {
         continue;
       }
       if (boardRules.differentialPairs.findForNet(net) != null) {
@@ -303,6 +338,10 @@ public final class DifferentialPairDetector {
       if (takenNets.contains(entry.positiveNet) || takenNets.contains(entry.negativeNet)) {
         continue;
       }
+      if (boardHasPins
+          && !sharesComponentOrExplicitNetClass(boardRules, entry.positiveNet, entry.negativeNet)) {
+        continue;
+      }
       if (!boardRules.differentialPairs.isExcluded(
               entry.baseName, entry.positiveNet, entry.negativeNet)
           && boardRules.differentialPairs.findForNet(entry.positiveNet) == null
@@ -315,6 +354,28 @@ public final class DifferentialPairDetector {
     }
 
     return Collections.unmodifiableList(result);
+  }
+
+  private static boolean sharesComponentOrExplicitNetClass(
+      BoardRules boardRules, Net posNet, Net negNet) {
+    NetClass defaultNc = boardRules.getDefaultNetClass();
+    if (posNet.getNetClass() != null
+        && posNet.getNetClass().equals(negNet.getNetClass())
+        && !posNet.getNetClass().equals(defaultNc)) {
+      return true;
+    }
+    Set<Integer> posComponents = new HashSet<>();
+    for (Pin p : posNet.getPins()) {
+      if (p.getComponentId() > 0) {
+        posComponents.add(p.getComponentId());
+      }
+    }
+    for (Pin n : negNet.getPins()) {
+      if (n.getComponentId() > 0 && posComponents.contains(n.getComponentId())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

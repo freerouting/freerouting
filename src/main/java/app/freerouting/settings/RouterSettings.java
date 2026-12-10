@@ -134,6 +134,33 @@ public class RouterSettings implements Serializable, Cloneable {
   public Boolean coupledDiffPairRouting;
 
   /**
+   * Automatically detects differential pairs from net names (honoring exclusions) and applies
+   * DRC-clamped coupled spacing and {@code 3W} meander defaults during board setup.
+   */
+  @SerializedName(
+      value = "auto_detect_diff_pairs",
+      alternate = {"autoDetectDiffPairs"})
+  public Boolean autoDetectDiffPairs;
+
+  /**
+   * Optional target differential impedance in ohms (e.g. 90 or 100) solved against {@link
+   * #stackupProfile} into dedicated differential-pair net classes and {@code 3W} meander spacing.
+   */
+  @SerializedName(
+      value = "diff_pair_target_impedance_ohms",
+      alternate = {"diffPairTargetImpedanceOhms"})
+  public Double diffPairTargetImpedanceOhms;
+
+  /**
+   * Stackup preset name ({@code auto}, {@code 2layer}, {@code 4layer}, or {@code 6layer}) used when
+   * solving {@link #diffPairTargetImpedanceOhms}.
+   */
+  @SerializedName(
+      value = "stackup_profile",
+      alternate = {"stackupProfile"})
+  public String stackupProfile;
+
+  /**
    * Opt-in width necking: when a connection fails at its net-class trace width, retry it once with
    * all trace half-widths clamped to this width (in micrometers). Intended for fine-pitch regions
    * where the class width physically cannot exit the pads; supply a legal manufacturable width
@@ -810,6 +837,9 @@ public class RouterSettings implements Serializable, Cloneable {
     result.lengthTuning = this.lengthTuning;
     result.meanderSelfSpacingFactor = this.meanderSelfSpacingFactor;
     result.coupledDiffPairRouting = this.coupledDiffPairRouting;
+    result.autoDetectDiffPairs = this.autoDetectDiffPairs;
+    result.diffPairTargetImpedanceOhms = this.diffPairTargetImpedanceOhms;
+    result.stackupProfile = this.stackupProfile;
     result.planeNets = this.planeNets != null ? this.planeNets.clone() : null;
     result.planeAsObstacle = this.planeAsObstacle;
     result.neckWidthUm = this.neckWidthUm;
@@ -930,6 +960,11 @@ public class RouterSettings implements Serializable, Cloneable {
     if (pcs != null) {
       pcs.firePropertyChange("coupledDiffPairRouting", oldValue, value);
     }
+  }
+
+  /** Returns whether differential-pair auto-detection during board setup is enabled. */
+  public boolean isAutoDetectDiffPairsEnabled() {
+    return Boolean.TRUE.equals(this.autoDetectDiffPairs);
   }
 
   /** Returns the maximum number of optimizer passes, or null if not configured. */
