@@ -248,8 +248,11 @@ button.btn-ghost {
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 11.5px;
-  max-height: 150px;
-  overflow-y: auto;
+  line-height: 1.4;
+  height: calc(5 * 1.4em + 16px);
+  min-height: calc(5 * 1.4em + 16px);
+  max-height: calc(5 * 1.4em + 16px);
+  overflow-y: scroll;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text-secondary);
@@ -447,4 +450,10 @@ button.btn-ghost {
 
 .donate-link:hover {
   border-color: var(--gold-primary);
+}
+
+.heart-icon {
+  color: var(--accent-pink);
+  font-size: 13px;
+  line-height: 1;
 }

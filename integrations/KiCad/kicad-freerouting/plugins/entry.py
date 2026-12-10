@@ -114,12 +114,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         if controller_ref:
             controller_ref[0].handle_daemon_update_available(msg)
 
+    def on_log(level: str, line: str) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_log(level, line)
+
     with DaemonClient(
         cli_binary,
         check_for_updates=bool(plugin_settings.get("check_for_updates", True)),
         on_progress=on_progress,
         on_checkpoint=on_checkpoint,
         on_update_available=on_update,
+        on_log=on_log,
     ) as daemon:
         if ipc_error is not None:
             # Serve UI with clear IPC enablement guidance

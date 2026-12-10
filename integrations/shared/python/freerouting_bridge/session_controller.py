@@ -35,6 +35,8 @@ class SessionController:
         self.active_job_id: Optional[str] = None
         self.pending_output: Optional[tuple[str, str]] = None
         self.has_preview_changes: bool = False
+        self._initial_snapshot: Any = None
+        self._can_discard: bool = False
         self._last_preview_ts: float = 0.0
         self._cached_schema: Optional[Dict[str, Any]] = None
         self._emit_fn: Optional[Callable[[str, Dict[str, Any]], None]] = None
@@ -55,12 +57,8 @@ class SessionController:
         can_discard: Optional[bool] = None,
     ) -> None:
         self.state = state
-        apply_flag = (self.pending_output is not None) if can_apply is None else can_apply
-        discard_flag = (
-            (self.pending_output is not None or self.has_preview_changes)
-            if can_discard is None
-            else can_discard
-        )
+        apply_flag = False if can_apply is None else can_apply
+        discard_flag = self._can_discard if can_discard is None else can_discard
         self._emit(
             "host.state",
             {
@@ -168,6 +166,8 @@ class SessionController:
             self.active_job_id = job_id
             self.pending_output = None
             self.has_preview_changes = False
+            self._initial_snapshot = None
+            self._can_discard = False
 
         if settings:
             self.settings_store.save_router_settings(settings)
@@ -187,6 +187,7 @@ class SessionController:
     ) -> None:
         try:
             self._set_state("extracting", "Extracting board geometry and design rules...")
+            self._initial_snapshot = self.adapter.capture_snapshot()
             extracted: ExtractedDesign = self.adapter.extract_design()
 
             route_req: Dict[str, Any] = {
@@ -233,30 +234,49 @@ class SessionController:
                 self.active_job_id = None
                 self.pending_output = chosen
 
-            self._emit(
-                "host.completed",
-                {
-                    "status": result.get("status", "completed"),
-                    "completed": bool(result.get("completed", False)),
-                    "drc_clean": bool(result.get("drc_clean", False)),
-                    "unrouted_connections": result.get("unrouted_connections", 0),
-                    "clearance_violation_count": result.get("clearance_violation_count", 0),
-                    "vias": result.get("vias", 0),
-                    "trace_length_mm": result.get("trace_length_mm", 0.0),
-                    "execution_time_ms": result.get("execution_time_ms", 0),
-                    "auto_applied": False,
-                },
-            )
-
-            if chosen is not None:
+            if chosen is not None and result.get("cancel_mode") != "hard":
+                self._set_state("applying", "Applying routed tracks and vias to board...")
+                summary = self.adapter.apply_final(chosen[0], chosen[1])
+                with self._lock:
+                    self.pending_output = None
+                    self.has_preview_changes = False
+                    self._can_discard = True
+                self._emit("host.log", {"level": "INFO", "message": f"Applied to board: {summary}"})
+                self._emit(
+                    "host.completed",
+                    {
+                        "status": result.get("status", "completed"),
+                        "completed": bool(result.get("completed", False)),
+                        "drc_clean": bool(result.get("drc_clean", False)),
+                        "unrouted_connections": result.get("unrouted_connections", 0),
+                        "clearance_violation_count": result.get("clearance_violation_count", 0),
+                        "vias": result.get("vias", 0),
+                        "trace_length_mm": result.get("trace_length_mm", 0.0),
+                        "execution_time_ms": result.get("execution_time_ms", 0),
+                        "auto_applied": True,
+                    },
+                )
                 self._set_state(
-                    "pending_apply",
-                    "Routing finished. Click Apply to Board or Discard.",
-                    can_apply=True,
+                    "idle",
+                    "Routing finished and applied to board.",
                     can_discard=True,
                 )
             else:
-                self._set_state("idle", "Routing finished with no output to apply.")
+                self._emit(
+                    "host.completed",
+                    {
+                        "status": result.get("status", "completed"),
+                        "completed": bool(result.get("completed", False)),
+                        "drc_clean": bool(result.get("drc_clean", False)),
+                        "unrouted_connections": result.get("unrouted_connections", 0),
+                        "clearance_violation_count": result.get("clearance_violation_count", 0),
+                        "vias": result.get("vias", 0),
+                        "trace_length_mm": result.get("trace_length_mm", 0.0),
+                        "execution_time_ms": result.get("execution_time_ms", 0),
+                        "auto_applied": False,
+                    },
+                )
+                self._set_state("idle", "Routing finished.", can_discard=self._can_discard)
         except DaemonError as err:
             with self._lock:
                 self.active_job_id = None
@@ -312,6 +332,9 @@ class SessionController:
             },
         )
 
+    def handle_daemon_log(self, level: str, message: str) -> None:
+        self._emit("host.log", {"level": level, "message": message})
+
     def pause_route(self) -> None:
         if self.active_job_id:
             self.daemon.pause(self.active_job_id)
@@ -329,12 +352,22 @@ class SessionController:
 
     def abort_route(self) -> None:
         if self.active_job_id:
-            self._set_state("stopping", "Aborting routing...")
+            self._set_state("stopping", "Aborting routing and restoring original board...")
             self.daemon.hard_cancel(self.active_job_id)
-        if self.has_preview_changes:
-            self.adapter.discard_changes()
-            self.has_preview_changes = False
-        self.pending_output = None
+        self._restore_or_discard()
+
+    def _restore_or_discard(self) -> None:
+        try:
+            if self._initial_snapshot is not None:
+                self.adapter.restore_snapshot(self._initial_snapshot)
+            elif self.has_preview_changes:
+                self.adapter.discard_changes()
+        finally:
+            with self._lock:
+                self.pending_output = None
+                self.has_preview_changes = False
+                self._initial_snapshot = None
+                self._can_discard = False
 
     def apply_pending(self) -> None:
         with self._lock:
@@ -355,12 +388,6 @@ class SessionController:
             self._set_state("error", f"Failed to apply result: {exc}")
 
     def discard_pending(self) -> None:
-        try:
-            if self.has_preview_changes:
-                self.adapter.discard_changes()
-        finally:
-            with self._lock:
-                self.pending_output = None
-                self.has_preview_changes = False
-        self._emit("host.log", {"level": "INFO", "message": "Discarded pending routing."})
-        self._set_state("idle", "Discarded routing changes.", can_apply=False, can_discard=False)
+        self._restore_or_discard()
+        self._emit("host.log", {"level": "INFO", "message": "Restored original board."})
+        self._set_state("idle", "Restored original board.", can_discard=False)

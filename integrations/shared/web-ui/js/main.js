@@ -38,7 +38,7 @@ function initApp() {
     filterText: "",
   };
 
-  // Restore saved theme preference
+  // Restore saved theme preference if any
   try {
     const savedTheme = localStorage.getItem("freerouting.theme");
     if (savedTheme) {
@@ -47,11 +47,6 @@ function initApp() {
   } catch {
     // ignore
   }
-
-  document.getElementById("theme-toggle-btn").addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    applyTheme(next);
-  });
 
   // Tab switching
   const tabBtns = document.querySelectorAll(".tab-btn");
@@ -94,6 +89,7 @@ function initApp() {
           setNestedValue(state.values, path, newValue);
         }
         rerenderSettings();
+        transport.send("settings.save", { settings: state.values });
       },
     });
     renderLayerTable(
@@ -102,6 +98,7 @@ function initApp() {
       state.values,
       (layers) => {
         state.values.layers = layers;
+        transport.send("settings.save", { settings: state.values });
       }
     );
   }
@@ -127,16 +124,8 @@ function initApp() {
     transport.send("route.abort", {});
   });
 
-  document.getElementById("btn-apply").addEventListener("click", () => {
-    transport.send("route.apply", {});
-  });
-
   document.getElementById("btn-discard").addEventListener("click", () => {
     transport.send("route.discard", {});
-  });
-
-  document.getElementById("btn-save-settings").addEventListener("click", () => {
-    transport.send("settings.save", { settings: state.values });
   });
 
   document.getElementById("btn-reset-settings").addEventListener("click", () => {

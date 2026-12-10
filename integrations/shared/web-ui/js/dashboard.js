@@ -8,12 +8,11 @@ const STATE_LABELS = {
   routing: "Routing",
   paused: "Paused",
   stopping: "Stopping",
-  pending_apply: "Ready to Apply",
   applying: "Applying",
   error: "Error",
 };
 
-export function computeButtonStates(state, { canApply = false, canDiscard = false } = {}) {
+export function computeButtonStates(state, { canDiscard = false } = {}) {
   const isBusy = state === "extracting" || state === "routing" || state === "paused" || state === "stopping" || state === "applying";
   return {
     startDisabled: isBusy,
@@ -21,8 +20,7 @@ export function computeButtonStates(state, { canApply = false, canDiscard = fals
     pauseLabel: state === "paused" ? "Resume" : "Pause",
     stopKeepDisabled: state !== "routing" && state !== "paused",
     abortDisabled: state !== "extracting" && state !== "routing" && state !== "paused" && state !== "stopping",
-    applyDisabled: !(state === "pending_apply" || canApply),
-    discardDisabled: !(state === "pending_apply" || canDiscard),
+    discardDisabled: isBusy || !canDiscard,
   };
 }
 
@@ -37,7 +35,6 @@ export class DashboardController {
       btnPause: doc.getElementById("btn-pause"),
       btnStopKeep: doc.getElementById("btn-stop-keep"),
       btnAbort: doc.getElementById("btn-abort"),
-      btnApply: doc.getElementById("btn-apply"),
       btnDiscard: doc.getElementById("btn-discard"),
       stage: doc.getElementById("metric-stage"),
       pass: doc.getElementById("metric-pass"),
@@ -64,7 +61,6 @@ export class DashboardController {
     this.el.btnPause.textContent = btns.pauseLabel;
     this.el.btnStopKeep.disabled = btns.stopKeepDisabled;
     this.el.btnAbort.disabled = btns.abortDisabled;
-    this.el.btnApply.disabled = btns.applyDisabled;
     this.el.btnDiscard.disabled = btns.discardDisabled;
   }
 

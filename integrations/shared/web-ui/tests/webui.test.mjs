@@ -57,7 +57,7 @@ test("dashboard computeButtonStates enforces routing lifecycle state machine", (
   const idle = computeButtonStates("idle");
   assert.equal(idle.startDisabled, false);
   assert.equal(idle.pauseDisabled, true);
-  assert.equal(idle.applyDisabled, true);
+  assert.equal(idle.discardDisabled, true);
 
   const routing = computeButtonStates("routing");
   assert.equal(routing.startDisabled, true);
@@ -65,18 +65,18 @@ test("dashboard computeButtonStates enforces routing lifecycle state machine", (
   assert.equal(routing.pauseLabel, "Pause");
   assert.equal(routing.stopKeepDisabled, false);
   assert.equal(routing.abortDisabled, false);
+  assert.equal(routing.discardDisabled, true);
 
   const paused = computeButtonStates("paused");
   assert.equal(paused.pauseDisabled, false);
   assert.equal(paused.pauseLabel, "Resume");
 
-  const pending = computeButtonStates("pending_apply");
-  assert.equal(pending.startDisabled, false);
-  assert.equal(pending.applyDisabled, false);
-  assert.equal(pending.discardDisabled, false);
+  const done = computeButtonStates("idle", { canDiscard: true });
+  assert.equal(done.startDisabled, false);
+  assert.equal(done.discardDisabled, false);
 });
 
-test("mock-host simulates init, update_available, pause, resume, stop_keep_best, and apply", async () => {
+test("mock-host simulates init, update_available, pause, resume, stop_keep_best, and discard", async () => {
   const events = [];
   const host = new MockBridgeHost((msg) => events.push(msg));
   host.connect();
@@ -96,10 +96,12 @@ test("mock-host simulates init, update_available, pause, resume, stop_keep_best,
 
   host.send("route.stop_keep_best", {});
   assert.ok(events.some((e) => e.type === "host.completed"));
-  assert.equal(events.at(-1).payload.state, "pending_apply");
-
-  host.send("route.apply", {});
   assert.equal(events.at(-1).payload.state, "idle");
+  assert.equal(events.at(-1).payload.can_discard, true);
+
+  host.send("route.discard", {});
+  assert.equal(events.at(-1).payload.state, "idle");
+  assert.equal(events.at(-1).payload.can_discard, false);
 });
 
 test("web-ui is 100% offline-capable and includes branding and donation link", () => {

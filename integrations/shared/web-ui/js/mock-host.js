@@ -145,13 +145,9 @@ export class MockBridgeHost {
         this.clearTimer();
         this.emit("host.state", { state: "idle", message: "Routing aborted." });
         break;
-      case "route.apply":
-        this.emit("host.log", { level: "INFO", message: "Applied routed traces and vias." });
-        this.emit("host.state", { state: "idle", message: "Applied to board." });
-        break;
       case "route.discard":
-        this.emit("host.log", { level: "INFO", message: "Discarded pending routing." });
-        this.emit("host.state", { state: "idle", message: "Discarded changes." });
+        this.emit("host.log", { level: "INFO", message: "Restored original board." });
+        this.emit("host.state", { state: "idle", message: "Restored original board.", can_discard: false });
         break;
       case "settings.save":
         this.savedSettings = payload.settings || {};
@@ -209,12 +205,11 @@ export class MockBridgeHost {
           vias: this.pass * 2,
           trace_length_mm: 24.5 + this.pass * 3.1,
           execution_time_ms: this.pass * 600,
-          auto_applied: false,
+          auto_applied: true,
         });
         this.emit("host.state", {
-          state: "pending_apply",
-          message: "Routing complete. Click Apply to Board or Discard.",
-          can_apply: true,
+          state: "idle",
+          message: "Routing complete and applied to board.",
           can_discard: true,
         });
       }
@@ -232,12 +227,11 @@ export class MockBridgeHost {
       vias: this.pass * 2,
       trace_length_mm: 24.5 + this.pass * 3.1,
       execution_time_ms: this.pass * 600,
-      auto_applied: false,
+      auto_applied: true,
     });
     this.emit("host.state", {
-      state: "pending_apply",
-      message: "Stopped. Best checkpoint ready to Apply or Discard.",
-      can_apply: true,
+      state: "idle",
+      message: "Stopped. Best checkpoint applied to board.",
       can_discard: true,
     });
   }

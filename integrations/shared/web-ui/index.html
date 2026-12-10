@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Freerouting</title>
+  <link rel="icon" href="./assets/favicon.ico" type="image/x-icon" />
   <link rel="stylesheet" href="./styles/tokens.css" />
   <link rel="stylesheet" href="./styles/app.css" />
 </head>
@@ -19,9 +20,9 @@
       </div>
       <div class="header-actions">
         <span class="pill" id="state-pill" data-state="idle">Idle</span>
-        <button type="button" class="btn-ghost" id="theme-toggle-btn" title="Toggle Light/Dark Theme">
-          Theme
-        </button>
+        <a class="donate-link" id="donate-link" href="https://www.freerouting.app/donate.html?utm_source=plugin&amp;utm_medium=plugin_footer&amp;utm_campaign=donate" target="_blank" rel="noopener noreferrer">
+          <span class="heart-icon" aria-hidden="true">&#10084;</span> Support Freerouting
+        </a>
       </div>
     </header>
 
@@ -47,7 +48,6 @@
         <button type="button" id="btn-pause" disabled>Pause</button>
         <button type="button" id="btn-stop-keep" disabled>Stop &amp; Keep Best</button>
         <button type="button" class="btn-danger" id="btn-abort" disabled>Abort</button>
-        <button type="button" class="btn-success" id="btn-apply" disabled>Apply to Board</button>
         <button type="button" id="btn-discard" disabled>Discard</button>
       </div>
       <div class="status-line" id="status-line">Ready to route.</div>
@@ -83,7 +83,7 @@
         </div>
       </div>
 
-      <details class="log-drawer">
+      <details class="log-drawer" open>
         <summary>Routing Log &amp; Failure Summary</summary>
         <pre class="log-output" id="log-output"></pre>
       </details>
@@ -115,13 +115,10 @@
 
     <footer class="card app-footer">
       <div class="footer-actions">
-        <button type="button" class="btn-ghost" id="btn-save-settings">Save Settings</button>
-        <button type="button" class="btn-ghost" id="btn-reset-settings">Reset Defaults</button>
+        <button type="button" class="btn-ghost" id="btn-reset-settings">Reset to Defaults</button>
         <button type="button" class="btn-ghost" id="btn-copy-diagnostics">Copy Diagnostics</button>
       </div>
-      <a class="donate-link" id="donate-link" href="https://www.freerouting.app/donate.html?utm_source=plugin&amp;utm_medium=plugin_footer&amp;utm_campaign=donate" target="_blank" rel="noopener noreferrer">
-        Support Freerouting
-      </a>
+      <span class="brand-subtitle">Settings are saved automatically per project.</span>
     </footer>
   </div>
 

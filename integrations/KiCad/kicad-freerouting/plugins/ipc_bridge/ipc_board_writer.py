@@ -209,6 +209,7 @@ class KiCadIpcBoardWriter:
                 created_vias_count += 1
 
             # 6. Create items and push commit
+            created_items = None
             if items_to_create:
                 logger.info(
                     f"Creating {created_tracks_count} track segments and "
@@ -217,10 +218,15 @@ class KiCadIpcBoardWriter:
                 if logger.isEnabledFor(logging.DEBUG):
                     for idx, itm in enumerate(items_to_create):
                         logger.debug(f"Item {idx} before create: {itm.proto}")
-                self.board.create_items(items_to_create)
+                created_items = self.board.create_items(items_to_create)
 
             self.board.push_commit(commit, message=commit_message)
-            self._preview_items = list(items_to_create) if not replace_unfixed else []
+            if not replace_unfixed:
+                self._preview_items = (
+                    list(created_items) if created_items is not None else list(items_to_create)
+                )
+            else:
+                self._preview_items = []
             logger.info(f"Successfully committed changes: '{commit_message}'")
 
             return {

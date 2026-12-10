@@ -150,3 +150,19 @@ class KiCadBoardAdapter(EdaBoardAdapter):
     def discard_changes(self) -> None:
         if self._writer is not None:
             self._writer.discard_preview()
+
+    def capture_snapshot(self) -> Optional[Dict[str, Any]]:
+        reader = self._ensure_reader()
+        return reader.read_board_data()
+
+    def restore_snapshot(self, snapshot: Any) -> None:
+        if not isinstance(snapshot, dict):
+            self.discard_changes()
+            return
+        writer = self._ensure_writer()
+        writer.discard_preview()
+        writer.write_routed_board(
+            snapshot,
+            replace_unfixed=True,
+            commit_message="Freerouting Restore Original",
+        )

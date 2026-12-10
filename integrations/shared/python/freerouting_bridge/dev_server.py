@@ -110,12 +110,17 @@ def main(argv: list[str] | None = None) -> int:
         if controller_ref:
             controller_ref[0].handle_daemon_update_available(msg)
 
+    def on_log(level: str, line: str) -> None:
+        if controller_ref:
+            controller_ref[0].handle_daemon_log(level, line)
+
     with DaemonClient(
         cli_bin,
         check_for_updates=False,
         on_progress=on_progress,
         on_checkpoint=on_checkpoint,
         on_update_available=on_update,
+        on_log=on_log,
     ) as daemon:
         store = ProjectSettingsStore(args.fixture.parent, filename=".freerouting-dev.json")
         controller = SessionController(adapter, daemon, settings_store=store)

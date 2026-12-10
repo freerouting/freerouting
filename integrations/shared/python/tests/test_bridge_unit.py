@@ -191,6 +191,10 @@ def test_webui_host_enforces_token_and_websocket_roundtrip():
             assert js_resp.status == 200
             assert "BridgeTransport" in js_resp.read().decode("utf-8")
 
+        # Favicon returns 200 without query token
+        with urllib.request.urlopen(f"http://127.0.0.1:{host.port}/favicon.ico") as fav_resp:
+            assert fav_resp.status == 200
+
         # WebSocket round-trip
         replies = _ws_connect_and_exchange(
             host.port, host.token, {"type": "ui.ready", "payload": {}}
@@ -221,12 +225,19 @@ def test_session_controller_throttles_previews_and_buffers_apply_discard(tmp_pat
             self.previews = 0
             self.applied = 0
             self.discarded = 0
+            self.restored = 0
 
         def get_host_info(self) -> dict[str, str]:
             return {"host_eda": "Dummy", "host_version": "1.0", "theme": "dark"}
 
         def get_board_context(self) -> BoardContext:
             return BoardContext(name="dummy", project_dir=tmp_path)
+
+        def capture_snapshot(self):
+            return {"snapshot": True}
+
+        def restore_snapshot(self, snapshot) -> None:
+            self.restored += 1
 
         def extract_design(self) -> ExtractedDesign:
             return ExtractedDesign(design_name="d.dsn", design_content="(pcb d)")
@@ -279,12 +290,15 @@ def test_session_controller_throttles_previews_and_buffers_apply_discard(tmp_pat
 
     def emit(t: str, p: dict) -> None:
         events.append((t, p))
-        if t == "host.state" and p.get("state") == "pending_apply":
+        if t == "host.completed":
             done.set()
 
     controller.bind_emitter(emit)
     controller.handle_ui_message("ui.ready", {})
     assert events[0][0] == "host.init"
+
+    controller.handle_daemon_log("INFO", "hello log")
+    assert ("host.log", {"level": "INFO", "message": "hello log"}) in events
 
     # Rapid checkpoints should be throttled
     controller.handle_daemon_checkpoint({"format": "ses", "content_utf8": "cp1"})
@@ -293,14 +307,10 @@ def test_session_controller_throttles_previews_and_buffers_apply_discard(tmp_pat
 
     controller.handle_ui_message("route.start", {"settings": {"autorouter": {"max_passes": 1}}})
     assert done.wait(timeout=3.0)
-
-    controller.handle_ui_message("route.apply", {})
     assert adapter.applied == 1
     assert controller.state == "idle"
 
-    # Verify discard path
-    controller.has_preview_changes = True
-    controller.pending_output = ("ses", "(session d)")
+    # Verify discard path restores initial snapshot
     controller.handle_ui_message("route.discard", {})
-    assert adapter.discarded == 1
+    assert adapter.restored == 1
     assert controller.pending_output is None

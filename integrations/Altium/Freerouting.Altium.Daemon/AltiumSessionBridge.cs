@@ -38,6 +38,11 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
 
         _daemon.OnProgress += msg => _ = _webUiHost.BroadcastAsync("host.progress", msg);
         _daemon.OnUpdateAvailable += msg => _ = _webUiHost.BroadcastAsync("host.update_available", msg);
+        _daemon.OnLog += line => _ = _webUiHost.BroadcastAsync("host.log", new JsonObject
+        {
+            ["level"] = "INFO",
+            ["message"] = line,
+        });
     }
 
     public async Task<string> StartAsync(CancellationToken ct = default)
@@ -97,7 +102,13 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
                 await SetStateAsync("routing", "Routing in progress...").ConfigureAwait(false);
                 var result = await _daemon.RouteAsync(routeReq, _activeJobId).ConfigureAwait(false);
                 _activeJobId = null;
-                _pendingSes = result["outputs"]?["ses"]?["content_utf8"]?.GetValue<string>();
+                var sesOut = result["outputs"]?["ses"]?["content_utf8"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(sesOut))
+                {
+                    await SetStateAsync("applying", "Back-annotating Altium PCB...").ConfigureAwait(false);
+                    _boardBridge.ApplyRoutedSes(sesOut);
+                    _pendingSes = sesOut;
+                }
 
                 await _webUiHost.BroadcastAsync("host.completed", new JsonObject
                 {
@@ -109,10 +120,10 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
                     ["vias"] = result["vias"]?.DeepClone(),
                     ["trace_length_mm"] = result["trace_length_mm"]?.DeepClone(),
                     ["execution_time_ms"] = result["execution_time_ms"]?.DeepClone(),
-                    ["auto_applied"] = false,
+                    ["auto_applied"] = !string.IsNullOrEmpty(sesOut),
                 }).ConfigureAwait(false);
 
-                await SetStateAsync("pending_apply", "Routing complete. Click Apply to Board or Discard.")
+                await SetStateAsync("idle", "Routing complete and applied to board.")
                     .ConfigureAwait(false);
                 break;
             }

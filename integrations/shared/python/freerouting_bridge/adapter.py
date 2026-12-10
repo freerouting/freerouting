@@ -68,3 +68,11 @@ class EdaBoardAdapter(ABC):
 
     def discard_changes(self) -> None:
         """Reverts any preview items created during routing if the user discards."""
+
+    def capture_snapshot(self) -> Any:
+        """Optional hook to capture pre-routing board state for Abort/Discard restore."""
+        return None
+
+    def restore_snapshot(self, snapshot: Any) -> None:
+        """Optional hook to restore the pre-routing board state on Abort/Discard."""
+        self.discard_changes()

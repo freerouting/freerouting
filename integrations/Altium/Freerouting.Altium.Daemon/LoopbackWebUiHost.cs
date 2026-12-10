@@ -121,17 +121,24 @@ public sealed class LoopbackWebUiHost : IAsyncDisposable
             return;
         }
 
-        if (!isAuthorized)
+        string rel;
+        if (path == "/favicon.ico")
         {
-            res.StatusCode = 401;
-            res.Close();
-            return;
+            rel = Path.Combine("assets", "favicon.ico");
         }
-
-        var rel = path.TrimStart('/');
-        if (string.IsNullOrEmpty(rel))
+        else
         {
-            rel = "index.html";
+            if (!isAuthorized)
+            {
+                res.StatusCode = 401;
+                res.Close();
+                return;
+            }
+            rel = path.TrimStart('/');
+            if (string.IsNullOrEmpty(rel))
+            {
+                rel = "index.html";
+            }
         }
         var target = Path.GetFullPath(Path.Combine(_webUiDir, rel));
         if (!target.StartsWith(_webUiDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(target))

@@ -68,7 +68,9 @@ def test_real_daemon_get_schema_route_pause_resume_soft_cancel_and_apply(tmp_pat
 
         def emit(msg_type: str, payload: Dict[str, Any]) -> None:
             events.append((msg_type, payload))
-            if msg_type == "host.state" and payload.get("state") in ("pending_apply", "error"):
+            if msg_type == "host.completed" or (
+                msg_type == "host.state" and payload.get("state") == "error"
+            ):
                 done.set()
 
         controller.bind_emitter(emit)
@@ -87,10 +89,7 @@ def test_real_daemon_get_schema_route_pause_resume_soft_cancel_and_apply(tmp_pat
             },
         )
         assert done.wait(timeout=30.0), f"Timed out waiting for route completion. Events: {events}"
-        assert controller.state == "pending_apply"
-        assert any(t == "host.completed" for t, _ in events)
-
-        controller.handle_ui_message("route.apply", {})
         assert controller.state == "idle"
+        assert any(t == "host.completed" and p.get("auto_applied") is True for t, p in events)
         assert len(adapter.applied_outputs) == 1
         assert adapter.applied_outputs[0][0] == "ses"
