@@ -48,6 +48,7 @@ class KiCadIpcBoardWriter:
         board_data: Dict[str, Any],
         replace_unfixed: bool = True,
         commit_message: str = "Freerouting Autoroute",
+        scoped_net_names: Optional[set[str]] = None,
     ) -> Dict[str, int]:
         """Applies routed traces and vias to the board in an atomic commit.
 
@@ -117,6 +118,10 @@ class KiCadIpcBoardWriter:
                 try:
                     for t in self.board.get_tracks():
                         if not t.locked:
+                            if scoped_net_names is not None:
+                                net_name = getattr(getattr(t, "net", None), "name", None)
+                                if net_name not in scoped_net_names:
+                                    continue
                             to_remove.append(t)
                             removed_tracks_count += 1
                 except Exception as e:
@@ -125,6 +130,10 @@ class KiCadIpcBoardWriter:
                 try:
                     for v in self.board.get_vias():
                         if not v.locked:
+                            if scoped_net_names is not None:
+                                net_name = getattr(getattr(v, "net", None), "name", None)
+                                if net_name not in scoped_net_names:
+                                    continue
                             to_remove.append(v)
                             removed_vias_count += 1
                 except Exception as e:

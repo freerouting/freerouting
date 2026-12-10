@@ -375,8 +375,9 @@ class WebUiHost:
                         self.send_error(HTTPStatus.UNAUTHORIZED, "Missing or invalid token")
                         return
                     rel_path = parsed.path.lstrip("/") or "index.html"
-                target = (host_ref.web_ui_dir / rel_path).resolve()
-                if not str(target).startswith(str(host_ref.web_ui_dir)) or not target.is_file():
+                ui_root = host_ref.web_ui_dir.resolve()
+                target = (ui_root / rel_path).resolve()
+                if not target.is_relative_to(ui_root) or not target.is_file():
                     self.send_error(HTTPStatus.NOT_FOUND, "Not found")
                     return
 

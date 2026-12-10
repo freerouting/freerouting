@@ -868,6 +868,30 @@ public class GlobalSettings implements Serializable {
         pluginSettings.cliPath = (newValue == null || newValue.isBlank()) ? null : newValue.trim();
         return true;
       }
+      if ("plugin.dev_mode".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.devMode = parsed;
+        return true;
+      }
+      if ("plugin.check_for_updates".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.checkForUpdates = parsed;
+        return true;
+      }
+      if ("plugin.live_preview".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.livePreview = parsed;
+        return true;
+      }
       if (propertyName.startsWith("router.")) {
         String relative = propertyName.substring("router.".length());
         String canonical = LegacyRouterSettingsBridge.canonicalCliPath(relative);
@@ -891,6 +915,22 @@ public class GlobalSettings implements Serializable {
   /** Returns the locale currently selected for the application. */
   public Locale getCurrentLocale() {
     return currentLocale;
+  }
+
+  private static Boolean parseBooleanFlag(String newValue, String propertyName) {
+    if (newValue == null) {
+      FRLogger.warn("Invalid boolean value 'null' for '" + propertyName + "'.");
+      return null;
+    }
+    String normalized = newValue.trim().toLowerCase(Locale.ROOT);
+    if ("true".equals(normalized) || "1".equals(normalized)) {
+      return Boolean.TRUE;
+    }
+    if ("false".equals(normalized) || "0".equals(normalized)) {
+      return Boolean.FALSE;
+    }
+    FRLogger.warn("Invalid boolean value '" + newValue + "' for '" + propertyName + "'.");
+    return null;
   }
 
   /**

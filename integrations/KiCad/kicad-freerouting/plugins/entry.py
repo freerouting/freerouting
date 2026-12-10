@@ -105,8 +105,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     store = ProjectSettingsStore(project_dir)
     plugin_settings = store.load_plugin_settings()
+    plugins_dir = here / "plugins" if (here / "plugins").is_dir() else here
     cli_binary = resolve_cli_binary(
-        plugin_root=plugin_root,
+        plugin_root=plugins_dir,
         explicit_path=plugin_settings.get("cli_path"),
     )
 

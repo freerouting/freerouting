@@ -185,6 +185,7 @@ class SessionController:
     ) -> None:
         try:
             self._set_state("extracting", "Extracting board geometry and design rules...")
+            self.adapter.set_routing_scope(routing_scope)
             self._initial_snapshot = self.adapter.capture_snapshot()
             extracted: ExtractedDesign = self.adapter.extract_design()
 
@@ -238,7 +239,7 @@ class SessionController:
                 with self._lock:
                     self.pending_output = None
                     self.has_preview_changes = False
-                    self._can_discard = True
+                    self._can_discard = self._initial_snapshot is not None
                 self._emit("host.log", {"level": "INFO", "message": f"Applied to board: {summary}"})
                 self._emit(
                     "host.completed",

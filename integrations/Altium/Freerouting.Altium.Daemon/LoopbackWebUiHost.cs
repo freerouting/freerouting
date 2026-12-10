@@ -108,6 +108,18 @@ public sealed class LoopbackWebUiHost : IAsyncDisposable
 
         if (path == "/ws" && req.IsWebSocketRequest)
         {
+            var origin = req.Headers["Origin"];
+            if (!string.IsNullOrEmpty(origin))
+            {
+                if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
+                    || originUri.Port != Port
+                    || (originUri.Host != "127.0.0.1" && originUri.Host != "localhost"))
+                {
+                    res.StatusCode = 403;
+                    res.Close();
+                    return;
+                }
+            }
             if (!CryptographicOperations.FixedTimeEquals(
                     Encoding.UTF8.GetBytes(queryToken),
                     Encoding.UTF8.GetBytes(Token)))
@@ -140,8 +152,12 @@ public sealed class LoopbackWebUiHost : IAsyncDisposable
                 rel = "index.html";
             }
         }
-        var target = Path.GetFullPath(Path.Combine(_webUiDir, rel));
-        if (!target.StartsWith(_webUiDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(target))
+        var uiRoot = Path.GetFullPath(_webUiDir);
+        var target = Path.GetFullPath(Path.Combine(uiRoot, rel));
+        var relFromRoot = Path.GetRelativePath(uiRoot, target);
+        if (relFromRoot.StartsWith("..", StringComparison.Ordinal)
+            || Path.IsPathRooted(relFromRoot)
+            || !File.Exists(target))
         {
             res.StatusCode = 404;
             res.Close();

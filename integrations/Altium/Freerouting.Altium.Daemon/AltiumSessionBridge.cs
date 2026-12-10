@@ -105,8 +105,6 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
                 var sesOut = result["outputs"]?["ses"]?["content_utf8"]?.GetValue<string>();
                 if (!string.IsNullOrEmpty(sesOut))
                 {
-                    await SetStateAsync("applying", "Back-annotating Altium PCB...").ConfigureAwait(false);
-                    _boardBridge.ApplyRoutedSes(sesOut);
                     _pendingSes = sesOut;
                 }
 
@@ -120,10 +118,10 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
                     ["vias"] = result["vias"]?.DeepClone(),
                     ["trace_length_mm"] = result["trace_length_mm"]?.DeepClone(),
                     ["execution_time_ms"] = result["execution_time_ms"]?.DeepClone(),
-                    ["auto_applied"] = !string.IsNullOrEmpty(sesOut),
+                    ["auto_applied"] = false,
                 }).ConfigureAwait(false);
 
-                await SetStateAsync("idle", "Routing complete and applied to board.")
+                await SetStateAsync("idle", "Routing complete. Ready to apply to Altium PCB.")
                     .ConfigureAwait(false);
                 break;
             }

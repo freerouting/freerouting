@@ -63,11 +63,22 @@ def build_package(
         bin_dst_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(cli_binary, bin_dst_dir / cli_binary.name)
 
-        # Update in-archive metadata.json version
+        # Insert/update dedicated version entry in in-archive metadata.json without mutating historical releases
         meta_file = stage / "metadata.json"
         meta = json.loads(meta_file.read_text(encoding="utf-8"))
-        if meta.get("versions"):
-            meta["versions"][0]["version"] = version
+        install_size = sum(item.stat().st_size for item in stage.rglob("*") if item.is_file())
+        versions = [v for v in meta.get("versions", []) if v.get("version") != version]
+        versions.insert(
+            0,
+            {
+                "version": version,
+                "status": "testing",
+                "kicad_version": "9.0",
+                "platforms": [platform_id],
+                "install_size": install_size,
+            },
+        )
+        meta["versions"] = versions
         meta_file.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
         output_zip.parent.mkdir(parents=True, exist_ok=True)

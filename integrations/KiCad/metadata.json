@@ -26,6 +26,17 @@
   },
   "versions": [
     {
+      "version": "2.7.0",
+      "status": "testing",
+      "kicad_version": "9.0",
+      "platforms": [
+        "windows-amd64",
+        "linux-amd64",
+        "macos-arm64",
+        "macos-amd64"
+      ]
+    },
+    {
       "version": "1.6.2",
       "status": "stable",
       "kicad_version": "6.0",

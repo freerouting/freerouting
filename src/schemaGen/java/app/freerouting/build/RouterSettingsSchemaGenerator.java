@@ -36,6 +36,20 @@ public final class RouterSettingsSchemaGenerator {
 
   private static final int SCHEMA_VERSION = 1;
 
+  private static final Map<String, double[]> NUMERIC_BOUNDS =
+      Map.ofEntries(
+          Map.entry("layer_defaults[].bend_cost", new double[] {0.0, 9.9}),
+          Map.entry("plugin.preview_max_hz", new double[] {1, 60}),
+          Map.entry("max_passes", new double[] {1, 99999}),
+          Map.entry("max_items", new double[] {1, Double.NaN}),
+          Map.entry("max_threads", new double[] {1, Double.NaN}),
+          Map.entry("optimizer.max_threads", new double[] {1, Double.NaN}),
+          Map.entry("via_costs", new double[] {0, Double.NaN}),
+          Map.entry("plane_via_costs", new double[] {0, Double.NaN}),
+          Map.entry("start_ripup_costs", new double[] {0, Double.NaN}),
+          Map.entry("copper_to_edge_clearance_um", new double[] {0.0, Double.NaN}),
+          Map.entry("hole_to_hole_um", new double[] {0.0, Double.NaN}));
+
   private static final Set<String> BASIC_TIER_PATHS =
       Set.of(
           "max_threads",
@@ -186,6 +200,27 @@ public final class RouterSettingsSchemaGenerator {
     return prop;
   }
 
+  private static void applyNumericBounds(JsonObject prop, String path, boolean isInteger) {
+    double[] bounds = NUMERIC_BOUNDS.get(path);
+    if (bounds == null) {
+      return;
+    }
+    if (!Double.isNaN(bounds[0])) {
+      if (isInteger) {
+        prop.addProperty("minimum", (long) bounds[0]);
+      } else {
+        prop.addProperty("minimum", bounds[0]);
+      }
+    }
+    if (!Double.isNaN(bounds[1])) {
+      if (isInteger) {
+        prop.addProperty("maximum", (long) bounds[1]);
+      } else {
+        prop.addProperty("maximum", bounds[1]);
+      }
+    }
+  }
+
   private static void populateTypeSchema(
       JsonObject prop, Class<?> type, Type genericType, String path, String description) {
     if (description != null) {
@@ -199,11 +234,13 @@ public final class RouterSettingsSchemaGenerator {
         || type == Long.class
         || type == long.class) {
       prop.addProperty("type", "integer");
+      applyNumericBounds(prop, path, true);
     } else if (type == Double.class
         || type == double.class
         || type == Float.class
         || type == float.class) {
       prop.addProperty("type", "number");
+      applyNumericBounds(prop, path, false);
     } else if (type == String.class) {
       prop.addProperty("type", "string");
     } else if (type.isEnum()) {

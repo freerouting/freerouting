@@ -37,6 +37,15 @@ string get_full_scr_path(void) {
 	return to_ulp_path(log_dir + "/" + scr_display_name);
 }
 
+if (argc > 2 && argv[1] == "--export-dsn") {
+	string headless_dsn = to_ulp_path(argv[2]);
+	if (!do_export_dsn(headless_dsn)) {
+		log_error("Headless DSN export failed for: " + headless_dsn);
+		exit(1);
+	}
+	exit(0);
+}
+
 int selected_action = 0; // 0 = none, 1 = 1-click, 2 = export dsn, 3 = run router, 4 = import script
 
 dlgDialog("Freerouting Bridge for Autodesk Fusion") {

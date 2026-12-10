@@ -21,8 +21,10 @@ public class DaemonAndBridgeTests
     public void ResolveCliBinary_PrefersExplicitThenBundled()
     {
         var tempDir = Directory.CreateTempSubdirectory("fr_altium_bin_test");
+        var previousEnv = Environment.GetEnvironmentVariable("FREEROUTING__PLUGIN__CLI_PATH");
         try
         {
+            Environment.SetEnvironmentVariable("FREEROUTING__PLUGIN__CLI_PATH", null);
             var binDir = Path.Combine(tempDir.FullName, "bin", "windows-x64");
             Directory.CreateDirectory(binDir);
             var bundled = Path.Combine(binDir, "freerouting-cli.exe");
@@ -38,6 +40,7 @@ public class DaemonAndBridgeTests
         }
         finally
         {
+            Environment.SetEnvironmentVariable("FREEROUTING__PLUGIN__CLI_PATH", previousEnv);
             tempDir.Delete(recursive: true);
         }
     }

@@ -33,6 +33,14 @@ class KiCadBoardAdapter(EdaBoardAdapter):
         self._reader = reader
         self._writer = writer
         self.record_path = Path(record_path) if record_path else None
+        self._active_scoped_nets: Optional[set[str]] = None
+
+    def set_routing_scope(self, routing_scope: Optional[Dict[str, Any]]) -> None:
+        if not routing_scope or routing_scope.get("mode") != "selected":
+            self._active_scoped_nets = None
+            return
+        nets = routing_scope.get("include_net_names") or []
+        self._active_scoped_nets = {str(n) for n in nets if n} or None
 
     def _ensure_reader(self) -> KiCadIpcBoardReader:
         if self._reader is None:
@@ -145,6 +153,7 @@ class KiCadBoardAdapter(EdaBoardAdapter):
             json.loads(content),
             replace_unfixed=True,
             commit_message="Freerouting Autoroute",
+            scoped_net_names=self._active_scoped_nets,
         )
 
     def discard_changes(self) -> None:

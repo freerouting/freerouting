@@ -55,6 +55,9 @@ class EdaBoardAdapter(ABC):
     def get_board_context(self) -> BoardContext:
         """Returns current board metadata, selection, and project directory."""
 
+    def set_routing_scope(self, routing_scope: Optional[Dict[str, Any]]) -> None:
+        """Optional hook to inform the adapter of the active routing scope before extraction/apply."""
+
     @abstractmethod
     def extract_design(self) -> ExtractedDesign:
         """Extracts current board geometry and design rules in-memory."""
