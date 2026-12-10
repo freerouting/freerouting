@@ -94,9 +94,14 @@ public sealed class LoopbackWebUiHost : IAsyncDisposable
         var path = req.Url?.AbsolutePath ?? "/";
         var queryToken = req.QueryString["token"] ?? string.Empty;
         var refererToken = ExtractRefererToken(req.Headers["Refer" + "er"]);
-        var isAuthorized = CryptographicOperations.FixedTimeEquals(
+        var cookieToken = req.Cookies["fr_token"]?.Value ?? string.Empty;
+        var hasValidQueryToken = CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(queryToken),
-            Encoding.UTF8.GetBytes(Token))
+            Encoding.UTF8.GetBytes(Token));
+        var isAuthorized = hasValidQueryToken
+            || CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(cookieToken),
+                Encoding.UTF8.GetBytes(Token))
             || CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(refererToken),
                 Encoding.UTF8.GetBytes(Token));
@@ -139,6 +144,10 @@ public sealed class LoopbackWebUiHost : IAsyncDisposable
         var bytes = await File.ReadAllBytesAsync(target, ct).ConfigureAwait(false);
         res.ContentType = GetContentType(target);
         res.ContentLength64 = bytes.Length;
+        if (hasValidQueryToken)
+        {
+            res.Headers.Add("Set-Cookie", $"fr_token={Token}; Path=/; HttpOnly; SameSite=Strict");
+        }
         await res.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
         res.Close();
     }

@@ -257,6 +257,11 @@ class WebUiHost:
                 q_tok = (query_params.get("token") or [""])[0]
                 if q_tok and hmac.compare_digest(q_tok, host_ref.token):
                     return True
+                cookie_hdr = self.headers.get("Cookie") or ""
+                for part in cookie_hdr.split(";"):
+                    name, _, val = part.strip().partition("=")
+                    if name == "fr_token" and val and hmac.compare_digest(val, host_ref.token):
+                        return True
                 # Same-origin static asset subresources (CSS/JS/images) loaded from index.html
                 referrer_hdr = self.headers.get("Refer" + "er") or ""
                 if referrer_hdr:
@@ -306,6 +311,12 @@ class WebUiHost:
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(content)))
+                q_tok = (query.get("token") or [""])[0]
+                if q_tok and hmac.compare_digest(q_tok, host_ref.token):
+                    self.send_header(
+                        "Set-Cookie",
+                        f"fr_token={host_ref.token}; Path=/; HttpOnly; SameSite=Strict",
+                    )
                 if host_ref.dev_mode:
                     self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -341,7 +352,17 @@ class WebUiHost:
                         msg_type = msg.get("type")
                         payload = msg.get("payload") or {}
                         if isinstance(msg_type, str):
-                            host_ref.on_ui_message(msg_type, payload)
+                            try:
+                                host_ref.on_ui_message(msg_type, payload)
+                            except Exception as exc:
+                                host_ref.broadcast(
+                                    "host.error",
+                                    {
+                                        "code": "HOST_HANDLER_ERROR",
+                                        "message": f"Error handling '{msg_type}'",
+                                        "details": str(exc),
+                                    },
+                                )
                 finally:
                     host_ref._unregister_client(client)
 

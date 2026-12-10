@@ -52,9 +52,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     here = Path(__file__).resolve().parent
     plugin_root, web_ui_dir = _resolve_paths(here)
 
+    import os
+
+    log_dir = (
+        Path(os.environ.get("LOCALAPPDATA", Path.home())) / "freerouting" / "logs"
+        if sys.platform == "win32"
+        else Path.home() / ".local" / "share" / "freerouting" / "logs"
+    )
+    log_dir.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=[logging.FileHandler(log_dir / "kicad_plugin.log", encoding="utf-8")],
     )
     logger = logging.getLogger("freerouting.kicad_entry")
 

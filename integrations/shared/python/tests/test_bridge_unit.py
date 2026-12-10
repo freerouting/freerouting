@@ -171,11 +171,25 @@ def test_webui_host_enforces_token_and_websocket_roundtrip():
             )
         assert exc_info2.value.code == 404
 
-        # Authorized index.html succeeds
+        # Authorized index.html succeeds and sets fr_token cookie for nested ES modules
         with urllib.request.urlopen(url) as resp:
             assert resp.status == 200
             body = resp.read().decode("utf-8")
             assert "Freerouting" in body
+            set_cookie = resp.headers.get("Set-Cookie", "")
+            assert f"fr_token={host.token}" in set_cookie
+
+        # Nested ES module import (e.g. /js/transport.js imported by /js/main.js) succeeds with cookie
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{host.port}/js/transport.js",
+            headers={
+                "Cookie": f"fr_token={host.token}",
+                "Refer" + "er": f"http://127.0.0.1:{host.port}/js/main.js",
+            },
+        )
+        with urllib.request.urlopen(req) as js_resp:
+            assert js_resp.status == 200
+            assert "BridgeTransport" in js_resp.read().decode("utf-8")
 
         # WebSocket round-trip
         replies = _ws_connect_and_exchange(
