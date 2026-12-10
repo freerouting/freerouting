@@ -2,16 +2,6 @@
  * Live routing dashboard, state machine buttons, metrics, and log output.
  */
 
-const STATE_LABELS = {
-  idle: "Idle",
-  extracting: "Extracting Board",
-  routing: "Routing",
-  paused: "Paused",
-  stopping: "Stopping",
-  applying: "Applying",
-  error: "Error",
-};
-
 export function computeButtonStates(state, { canDiscard = false } = {}) {
   const isBusy = state === "extracting" || state === "routing" || state === "paused" || state === "stopping" || state === "applying";
   return {

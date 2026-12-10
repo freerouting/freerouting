@@ -142,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
             while not stop_event.is_set():
                 time.sleep(0.5)
         except KeyboardInterrupt:
-            pass
+            # Allow clean exit on Ctrl+C in the finally block.
+            stop_event.set()
         finally:
             host.stop()
     return 0

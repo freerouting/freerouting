@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 logger = logging.getLogger("freerouting.fusion_addin")
 
@@ -132,14 +132,14 @@ def stop_runtime() -> None:
     if _STATE["host"] is not None:
         try:
             _STATE["host"].stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ignoring host stop error during Fusion add-in shutdown: %s", exc)
         _STATE["host"] = None
     if _STATE["daemon"] is not None:
         try:
             _STATE["daemon"].shutdown()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ignoring daemon shutdown error during Fusion add-in shutdown: %s", exc)
         _STATE["daemon"] = None
     _STATE["controller"] = None
 

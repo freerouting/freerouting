@@ -10,7 +10,6 @@ import socket
 import struct
 import sys
 import threading
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path

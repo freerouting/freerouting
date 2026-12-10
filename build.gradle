@@ -520,7 +520,7 @@ processResources.dependsOn += 'generateSettingsSchema'
 // sourcesJar includes generated-src (from java.srcDirs); declare the dependency so that
 // writeVersionInfo runs first regardless of which plugin creates the sourcesJar task.
 tasks.matching { it.name == 'sourcesJar' }.configureEach {
-    dependsOn 'writeVersionInfo'
+    dependsOn 'writeVersionInfo', 'generateSettingsSchema'
 }
 
 

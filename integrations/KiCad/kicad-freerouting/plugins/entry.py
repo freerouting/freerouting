@@ -19,7 +19,8 @@ def _hide_windows_console() -> None:
             if hwnd:
                 ctypes.windll.user32.ShowWindow(hwnd, 0)
         except Exception:
-            pass
+            # Non-fatal: console hiding is purely cosmetic on Windows.
+            return
 
 
 def _resolve_paths(here: Path) -> Tuple[Path, Path]:
@@ -203,11 +204,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         try:
             stop_event.wait()
         except KeyboardInterrupt:
-            pass
+            # Allow normal cleanup on Ctrl+C.
+            stop_event.set()
         finally:
             try:
                 lock_file.unlink(missing_ok=True)
-            except Exception:
+            except OSError:
+                # Ignore lockfile cleanup failure on exit; stale PID checks handle leftovers.
                 pass
             host.stop()
 

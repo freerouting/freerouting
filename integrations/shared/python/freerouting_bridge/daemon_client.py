@@ -162,6 +162,7 @@ class DaemonClient:
             try:
                 self.request("shutdown", {"cancel_mode": cancel_mode}, timeout_s=timeout_s)
             except Exception:
+                # Best-effort graceful shutdown; fall through to process wait/terminate.
                 pass
             try:
                 self._proc.wait(timeout=timeout_s)
