@@ -100,7 +100,7 @@ public final class HoleSpacing {
   /**
    * The drilled items whose holes are closer than {@code minimum} to a hole of {@code radius} at
    * {@code center} through layers {@code fromLayer} to {@code toLayer}, with their gaps, in the
-   * default tree's order.
+   * items' natural order.
    */
   public static List<TooCloseItem> tooClose(
       BasicBoard board,
@@ -172,7 +172,7 @@ public final class HoleSpacing {
     IntBox box = new IntBox(c.x - reach, c.y - reach, c.x + reach, c.y + reach);
     // Only drilled items are read below. Asking the tree for them alone keeps every other item
     // around the hole (traces, areas, keep-outs) out of the exact intersection test with the box.
-    // The objects come in the order of the tree entries, each of them once.
+    // The objects come once each, in the items' natural order, not in the tree's order.
     Set<SearchTreeObject> drilledItems =
         board
             .searchTreeManager
