@@ -8,6 +8,8 @@ import app.freerouting.datastructures.ShapeTree.TreeEntry;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.Polyline;
+import app.freerouting.rules.DifferentialPair;
+import app.freerouting.rules.Net;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -115,6 +117,22 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
           || itemBox.ll.y > maxY) {
         continue;
       }
+      // 3. Pre-filter: skip differential-pairs
+      Net partner = null;
+      if (netNo > 0) {
+        Net net = board.rules.nets.get(netNo);
+        if (net != null) {
+          DifferentialPair pair = board.rules.differentialPairs.findForNet(net);
+          if (pair != null) {
+            partner = pair.getPartner(net);
+          }
+        }
+      }
+      if (partner != null && other.containsNet(partner.netNumber)) {
+        continue;
+      }
+
+      //Todo Add remaining trace tuning types (once added)
 
       int segIdx = entry.shapeIndexInObject;
       Polyline otherPoly = other.polyline();
