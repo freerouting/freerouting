@@ -660,6 +660,38 @@
     ],
     "ui_role": "tooltip"
   },
+  "physics": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
+    ],
+    "english_hash": "184c3bf4ae4ebacd87be52f2a0ebb54f87452a4c318407f3492b4d43acf7392e",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "physics_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [],
+    "english_hash": "1253c0f48368e2c5a028af506ad83e138a95593a28a9de1ddca6795b09310bf7",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "physics"
+    ],
+    "ui_role": "tooltip"
+  },
   "plane_via_costs": {
     "bundle_desc": "GUI (graphical user interface)",
     "code_references": [

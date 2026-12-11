@@ -46,6 +46,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JCheckBox settingsAutorouterFanoutButton;
   private final JCheckBox settingsAutorouterAutoroutePassButton;
   private final JCheckBox settingsAutorouterOptimizationButton;
+  private final JCheckBox settingsAutorouterPhysicsButton;
   private final String horizontal;
   private final String vertical;
   private final JFormattedTextField viaCostField;
@@ -200,7 +201,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     tm.setText(stagesLabel, "routing_stages");
 
     gridbagConstraints.gridwidth = 2;
-    gridbagConstraints.gridheight = 3;
+    gridbagConstraints.gridheight = 4;
     gridbag.setConstraints(stagesLabel, gridbagConstraints);
     mainPanel.add(stagesLabel);
 
@@ -210,6 +211,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     tm.setText(this.settingsAutorouterAutoroutePassButton, "autoroute");
     this.settingsAutorouterOptimizationButton = new JCheckBox();
     tm.setText(this.settingsAutorouterOptimizationButton, "optimization");
+    this.settingsAutorouterPhysicsButton = new JCheckBox();
+    tm.setText(this.settingsAutorouterPhysicsButton, "physics");
 
     settingsAutorouterFanoutButton.addActionListener(new FanoutListener());
     settingsAutorouterFanoutButton.addActionListener(
@@ -228,10 +231,16 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
             FRTelemetry.buttonClicked(
                 "settingsAutorouterOptimizationButton",
                 settingsAutorouterOptimizationButton.getText()));
+    settingsAutorouterPhysicsButton.addActionListener(new PhysicsListener());
+    settingsAutorouterPhysicsButton.addActionListener(
+        _ ->
+            FRAnalytics.buttonClicked(
+                "settingsAutorouterPhysicsButton", settingsAutorouterPhysicsButton.getText()));
 
     settingsAutorouterFanoutButton.setSelected(true);
     settingsAutorouterAutoroutePassButton.setSelected(true);
     settingsAutorouterOptimizationButton.setSelected(false);
+    settingsAutorouterPhysicsButton.setSelected(false);
 
     gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
     gridbagConstraints.gridheight = 1;
@@ -242,6 +251,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     mainPanel.add(settingsAutorouterAutoroutePassButton, gridbagConstraints);
     gridbag.setConstraints(settingsAutorouterOptimizationButton, gridbagConstraints);
     mainPanel.add(settingsAutorouterOptimizationButton, gridbagConstraints);
+    gridbag.setConstraints(settingsAutorouterPhysicsButton, gridbagConstraints);
+    mainPanel.add(settingsAutorouterPhysicsButton, gridbagConstraints);
 
     separator = new JLabel("––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––  ");
 
@@ -600,6 +611,10 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     settings.setOptimizerEnabled(selected);
   }
 
+  public static void applyPhysicsEnabledSelection(RouterSettings settings, boolean selected) {
+    settings.setPhysicsEnabled(selected);
+  }
+
   @Override
   public void setLanguage(Locale locale) {
     if (tm != null) {
@@ -627,6 +642,9 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   }
 
   private void updateOptimizerControlsState(boolean enabled) {
+    if (this.settingsAutorouterPhysicsButton != null) {
+      this.settingsAutorouterPhysicsButton.setEnabled(enabled);
+    }
     if (this.optimizerMaxPassesLabel != null) {
       this.optimizerMaxPassesLabel.setEnabled(enabled);
     }
@@ -712,6 +730,11 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
             updateOptimizerControlsState(bool);
           }
         }
+        case "optimizer.physics.enabled" -> {
+          if (newValue instanceof Boolean bool) {
+            settingsAutorouterPhysicsButton.setSelected(bool);
+          }
+        }
         case "optimizer.maxPasses" -> {
           if (newValue != null) {
             optimizerMaxPassesField.setValue(newValue);
@@ -740,6 +763,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.settingsAutorouterFanoutButton.setSelected(settings.getRunFanout());
     this.settingsAutorouterAutoroutePassButton.setSelected(settings.getRunRouter());
     this.settingsAutorouterOptimizationButton.setSelected(settings.getRunOptimizer());
+    this.settingsAutorouterPhysicsButton.setSelected(settings.getRunPhysics());
     updateOptimizerControlsState(settings.getRunOptimizer());
 
     for (int i = 0; i < settingsAutorouterLayerActiveArr.length; i++) {
@@ -1066,6 +1090,22 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
       isUpdatingFromSettings = true;
       try {
         applyOptimizerEnabledSelection(autorouteSettings, selected);
+        syncSettingsToWorkspace();
+      } finally {
+        isUpdatingFromSettings = false;
+      }
+    }
+  }
+
+  private class PhysicsListener implements ActionListener {
+
+    @Override
+    public void actionPerformed(ActionEvent evt) {
+      RouterSettings autorouteSettings = boardHandling.getCurrentRoutingJob().routerSettings;
+      boolean selected = settingsAutorouterPhysicsButton.isSelected();
+      isUpdatingFromSettings = true;
+      try {
+        applyPhysicsEnabledSelection(autorouteSettings, selected);
         syncSettingsToWorkspace();
       } finally {
         isUpdatingFromSettings = false;
