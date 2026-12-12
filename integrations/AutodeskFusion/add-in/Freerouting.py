@@ -10,7 +10,7 @@ from typing import Any, Dict
 
 logger = logging.getLogger("freerouting.fusion_addin")
 
-_PALETTE_ID = "app_freerouting_palette"
+_PALETTE_ID = "app_freerouting_palette_v2"
 _CMD_ID = "app_freerouting_route_cmd"
 _TEXT_CMD_EVENT_ID = "app_freerouting_text_cmd_event"
 
@@ -27,7 +27,9 @@ _STATE: Dict[str, Any] = {
 def _execute_fusion_text_command(app: Any, cmd: str) -> str:
     """Executes an Electronics command on Fusion's main thread, trying Electron.run if needed."""
     try:
-        return str(app.executeTextCommand(cmd))
+        res = str(app.executeTextCommand(cmd))
+        if res and "unknown" not in res.lower() and "error" not in res.lower():
+            return res
     except Exception as first_exc:
         if not cmd.lstrip().lower().startswith("electron."):
             try:
@@ -36,6 +38,13 @@ def _execute_fusion_text_command(app: Any, cmd: str) -> str:
                 # Re-raise original error if Electron.run fallback also fails.
                 raise first_exc
         raise
+    if not cmd.lstrip().lower().startswith("electron."):
+        try:
+            return str(app.executeTextCommand(f"Electron.run {cmd}"))
+        except Exception:
+            # Return original response if Electron.run also fails.
+            return res
+    return res
 
 
 def _make_main_thread_command_runner(app: Any):
@@ -119,6 +128,10 @@ def open_freerouting_panel(app: Any, ui: Any) -> None:
     here = Path(__file__).resolve().parent
     add_in_root, web_ui_dir = _resolve_shared_paths(here)
 
+    import importlib
+    import fusion_adapter
+
+    importlib.reload(fusion_adapter)
     from freerouting_bridge.binary_resolver import resolve_cli_binary
     from freerouting_bridge.daemon_client import DaemonClient
     from freerouting_bridge.session_controller import SessionController
