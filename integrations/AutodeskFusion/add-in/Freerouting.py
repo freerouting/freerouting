@@ -225,12 +225,18 @@ def open_freerouting_panel(app: Any, ui: Any) -> None:
             palette.width = 925
             palette.height = 970
         except Exception:
-            try:
-                palette.setMinimumSize(925, 970)
-            except Exception:
-                # Some Fusion builds do not allow resizing palettes programmatically.
-                pass
+            # Some Fusion builds expose width/height as read-only.
+            pass
         palette.isVisible = True
+        try:
+            palette.width = 925
+            palette.height = 970
+            if palette.width < 900 or palette.height < 900:
+                palette.setMinimumSize(925, 970)
+                palette.setMinimumSize(420, 480)
+        except Exception:
+            # Some Fusion builds do not allow resizing palettes programmatically.
+            pass
     else:
         launch_ui_url(url, ui_mode=ui_mode)
 
