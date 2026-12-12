@@ -240,7 +240,12 @@ foreach ($inst in $installations) {
             }
         }
 
-        # Copy bundled Shared Web UI and native freerouting-cli.exe when present
+        # Copy bundled Shared Web UI, toolbar icon, and native freerouting-cli.exe when present
+        $iconSrc = Join-Path $binDir "Freerouting.png"
+        if (Test-Path $iconSrc) {
+            Copy-Item -Path $iconSrc -Destination (Join-Path $targetDir "Freerouting.png") -Force
+            Write-Host "  [+] Copied: Freerouting.png" -ForegroundColor Gray
+        }
         $sharedUiSrc = Join-Path $binDir "_shared\web-ui"
         if (Test-Path $sharedUiSrc) {
             $sharedUiDest = Join-Path $targetDir "_shared\web-ui"

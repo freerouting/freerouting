@@ -104,3 +104,11 @@ jobs:
         run: pytest integrations/shared/python/tests -v
       - name: Run Autodesk Fusion Add-In tests
         run: python integrations/AutodeskFusion/tests/test_fusion_adapter.py
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build & Test Altium Designer .NET 8 Extension
+        run: |
+          dotnet test integrations/Altium/Freerouting.Altium.Daemon.Tests/Freerouting.Altium.Daemon.Tests.csproj -v normal
+          dotnet build integrations/Altium/Freerouting.Altium.Extension/Freerouting.Altium.Extension.csproj -c Release

@@ -472,6 +472,9 @@ jobs:
             freerouting-SNAPSHOT.tar.gz
             freerouting-SNAPSHOT-*.*
             freerouting-cli-SNAPSHOT-*.*
+            freerouting-kicad-plugin-*.*
+            freerouting-fusion-addin-*.*
+            freerouting-altium-extension-*.*
 
       # Upload assets in the defined popularity order:
       # 1. JAR
@@ -582,6 +585,22 @@ jobs:
           files: './staging/freerouting-cli-${{ needs.setup-snapshot.outputs.snapshot_version }}-checksums.txt'
           release-tag: SNAPSHOT
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout repository for plugin packaging
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12 and Pillow
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow for Fusion icon generation
+        run: pip install pillow
+
+      - name: Set up .NET 8 SDK for Altium extension packaging
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
       - name: Package Offline KiCad & Fusion EDA Plugins
         run: |

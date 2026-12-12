@@ -21,18 +21,18 @@ This document is the authoritative engineering plan and live implementation trac
 
 ---
 
-## 2. Current State Baseline (as of v2.7.0-RC4)
+## 2. Implementation Status (v2.7.0)
 
-| Layer | Current Status | Key Files & Gaps |
+| Layer | Current Status | Key Files |
 | :--- | :--- | :--- |
 | **Native `freerouting-cli` Binary** | **Done** | Oracle GraalVM 25 Native Image + PGO across 5 targets (`windows-x64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`) in `.github/workflows/create-release.yml` and `create-snapshot.yml`. |
-| **Daemon IPC Transport (NDJSON v1)** | **Mostly Done** | `app.freerouting.cli.daemon.*` (`--cli.daemon=stdio`, `--cli.daemon=pipe`). Supports `ready`, `ping`/`pong`, `route`, `drc`, `pause`, `resume`, `soft_cancel`, `hard_cancel`, `shutdown`, streaming `progress`, and `ses` / `kicad_json` checkpoints. **Gaps:** `get_schema` command, build-time `RouterSettings` schema resource, async semver `update_available` event, optional `fusion_scr` output format, `PluginSettings` sub-settings class. |
-| **Headless Session + KiCad Sidecars** | **Done** | `HeadlessRoutingSession` already loads `kicad_json` in memory alongside `.kicad_pro`, `.kicad_dru`, and `.kicad_pcb` sidecars and supports `routing_scope`. **Gap:** Dedicated end-to-end daemon tests covering `kicad_json` + all three sidecars + checkpoints + soft-cancel. |
-| **Shared Web UI (`HTML/CSS/JS`)** | **Not Started** | Needs `docs/plugin-ui-bridge-protocol.md`, `integrations/shared/contracts/`, and `integrations/shared/web-ui/`. |
-| **Shared Python Bridge Core** | **Not Started** | Needs `integrations/shared/python/freerouting_bridge/` shared by KiCad and Autodesk Fusion. |
-| **KiCad Plugin (`integrations/KiCad/`)** | **Legacy Hybrid** | `ipc_entry.py` still launches `java -jar` HTTP REST + Tkinter (`ipc_dialog.py`); `ipc_board_reader.py` / `ipc_board_writer.py` still carry SWIG `pcbnew` fallbacks and do not forward `.kicad_dru` / `.kicad_pro` / `.kicad_pcb` sidecars or support throttled previews / Discard. |
-| **Autodesk Fusion (`integrations/AutodeskFusion/`)** | **Legacy ULP** | `freerouting_fusion_plugin.ulp` uses Java + JAR + DSN/SCR file round-trip. Needs Python Add-In + docked `Palette` reusing `freerouting_bridge` and Shared Web UI. |
-| **Altium Designer (#856 / PR #1207)** | **WIP WinForms/JAR** | .NET 8 DXP extension with WinForms `SettingsDialog`/`RoutingProgressDialog` and Java JAR runner. Needs WebView2 (or loopback fallback) + Named Pipe daemon client + bundled `freerouting-cli.exe`. |
+| **Daemon IPC Transport & Schema (NDJSON v1)** | **Done** | `app.freerouting.cli.daemon.*` (`--cli.daemon=stdio\|pipe`), `PluginSettings` (`FREEROUTING__PLUGIN__*`), `RouterSettingsSchemaGenerator`, `get_schema`, `fusion_scr`, async semver `VersionChecker`. |
+| **Headless Session + KiCad Sidecars** | **Done** | `HeadlessRoutingSession` loads `kicad_json` + `.kicad_pro`/`.kicad_dru`/`.kicad_pcb` sidecars and supports `routing_scope`. |
+| **Shared Web UI (`HTML/CSS/JS`)** | **Done** | `docs/plugin-ui-bridge-protocol.md`, `integrations/shared/contracts/`, and `integrations/shared/web-ui/`. |
+| **Shared Python Bridge Core** | **Done** | `integrations/shared/python/freerouting_bridge/` shared by KiCad and Autodesk Fusion. |
+| **KiCad Plugin (`integrations/KiCad/`)** | **Done** | Pure Protobuf IPC (`entry.py`, `kicad_adapter.py`, `ipc_board_reader.py`, `ipc_board_writer.py`) + multi-platform `build-kicad-plugin.py`. |
+| **Autodesk Fusion (`integrations/AutodeskFusion/`)** | **Done** | Python Add-In (`Freerouting.py`, `fusion_adapter.py`) + Edge/Chrome `--app` companion UI + `build-fusion-plugin.py`. |
+| **Altium Designer (`integrations/Altium/`)** | **Done (Needs Live AD24–26 Test)** | `.NET 8` `Freerouting.Altium.Daemon` + `Freerouting.Altium.Core` + `Freerouting.Altium.Extension` (`ServerModule` single-command launcher + Edge/Chrome `--app` UI) + `build-altium-plugin.py`. |
 
 ---
 
@@ -69,9 +69,7 @@ flowchart TD
 ### 3.1 Single Universal Web UI Transport (Zero Per-EDA JS Shims)
 Every EDA host serves `integrations/shared/web-ui/` over a local loopback endpoint bound strictly to `127.0.0.1:0` (ephemeral port) with a cryptographically random per-session token:
 
-- **KiCad (and generic/fallback EDAs):** Opens a frameless companion window via Chromium/Edge/Brave `--app=http://127.0.0.1:<port>/?token=...` (zero extra Python dependencies, 100% offline), falling back to `webbrowser.open(...)` if no Chromium-based browser is installed.
-- **Autodesk Fusion:** Mounts `http://127.0.0.1:<port>/?token=...` directly inside a native docked Fusion `Palette` (or falls back to `--app` window / browser if configured via `plugin.ui_mode`).
-- **Altium Designer:** Navigates a docked `WebView2` panel to `http://127.0.0.1:<port>/?token=...` (or falls back to `--app` window / browser if WebView2 runtime is absent).
+- **KiCad, Autodesk Fusion, and Altium Designer:** All three open a frameless companion window via Chromium/Edge/Brave `--app=http://127.0.0.1:<port>/?token=...` (zero extra UI dependencies, 100% offline, identical DevTools & layout), falling back to the default system browser if no Chromium-based browser is installed. Each EDA sets a distinct `document.title` (`Freerouting — <host_eda>`) for singleton window focusing.
 
 Because every host serves the same loopback URL and WebSocket/HTTP contract, `integrations/shared/web-ui/` requires **zero** host-specific JS adapters (`pywebview`, `adsk.fusionSendData`, `chrome.webview.postMessage`).
 

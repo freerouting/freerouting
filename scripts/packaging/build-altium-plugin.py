@@ -73,6 +73,10 @@ def build_package(
         for script in ("install.ps1", "Install.cmd", "Uninstall.cmd"):
             shutil.copy2(altium_dir / script, stage / script)
 
+        icon_src = repo_root / "assets" / "icon" / "freerouting_icon_24x24_v3.png"
+        if icon_src.is_file():
+            shutil.copy2(icon_src, stage / "Freerouting.png")
+
         shutil.copytree(
             shared_ui,
             stage / "_shared" / "web-ui",

@@ -179,6 +179,7 @@ namespace RT_PCB
 
     public interface IPCB_ServerInterface
     {
+        IPCB_Board GetCurrentPCBBoard();
         IPCB_Primitive PCBObjectFactory(TObjectId objectId, TDimensionKind dimKind, TObjectCreationMode mode);
         void PreProcess();
         void PostProcess();
@@ -323,5 +324,13 @@ namespace RT_PCB
     public interface IPCB_HoleToHoleClearanceRule : IPCB_Rule
     {
         int GetState_Gap();
+    }
+}
+
+namespace PCB
+{
+    public static class GlobalVars
+    {
+        public static RT_PCB.IPCB_ServerInterface PCBServer { get; set; }
     }
 }
