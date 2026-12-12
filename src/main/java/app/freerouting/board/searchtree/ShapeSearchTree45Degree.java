@@ -11,7 +11,6 @@ import app.freerouting.datastructures.ArrayStack;
 import app.freerouting.geometry.planar.FortyfiveDegreeBoundingDirections;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntOctagon;
-import app.freerouting.geometry.planar.Line;
 import app.freerouting.geometry.planar.Shape;
 import app.freerouting.geometry.planar.Side;
 import app.freerouting.geometry.planar.Simplex;
@@ -20,6 +19,7 @@ import app.freerouting.logger.FRLogger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.concurrent.locks.Lock;
 
 /**
@@ -28,9 +28,108 @@ import java.util.concurrent.locks.Lock;
  */
 public class ShapeSearchTree45Degree extends ShapeSearchTree {
 
+  /** Reused room-piece lists for completeShape, one pair per thread. */
+  private static final ThreadLocal<RoomPieceLists> ROOM_PIECE_LISTS =
+      ThreadLocal.withInitial(RoomPieceLists::new);
+
+  /**
+   * Two piece lists that completeShape swaps per obstacle instead of allocating a new list. If a
+   * thread re-enters completeShape while they are in use, that call gets fresh lists.
+   */
+  private static final class RoomPieceLists {
+    private final ArrayList<IncompleteFreeSpaceExpansionRoom> first = new ArrayList<>();
+    private final ArrayList<IncompleteFreeSpaceExpansionRoom> second = new ArrayList<>();
+    private final OctagonUnion bounds = new OctagonUnion();
+    private boolean inUse;
+
+    static RoomPieceLists acquire() {
+      RoomPieceLists lists = ROOM_PIECE_LISTS.get();
+      if (lists.inUse) {
+        lists = new RoomPieceLists();
+      }
+      lists.inUse = true;
+      return lists;
+    }
+
+    void release() {
+      first.clear();
+      second.clear();
+      inUse = false;
+    }
+  }
+
   /** Creates a new instance of ShapeSearchTree45Degree. */
   public ShapeSearchTree45Degree(BasicBoard board, int compensatedClearanceClassNo) {
     super(FortyfiveDegreeBoundingDirections.INSTANCE, board, compensatedClearanceClassNo);
+  }
+
+  /**
+   * The union of several octagons, accumulated in eight ints with the same min/max as {@link
+   * IntOctagon#union(IntOctagon)}, starting from {@link IntOctagon#EMPTY}. Only {@link
+   * #toOctagon()} allocates.
+   */
+  static final class OctagonUnion {
+    private int leftX;
+    private int bottomY;
+    private int rightX;
+    private int topY;
+    private int upperLeftDiagonalX;
+    private int lowerRightDiagonalX;
+    private int lowerLeftDiagonalX;
+    private int upperRightDiagonalX;
+
+    OctagonUnion() {
+      reset();
+    }
+
+    /** Starts again from the empty octagon. */
+    OctagonUnion reset() {
+      IntOctagon empty = IntOctagon.EMPTY;
+      leftX = empty.leftX;
+      bottomY = empty.bottomY;
+      rightX = empty.rightX;
+      topY = empty.topY;
+      upperLeftDiagonalX = empty.upperLeftDiagonalX;
+      lowerRightDiagonalX = empty.lowerRightDiagonalX;
+      lowerLeftDiagonalX = empty.lowerLeftDiagonalX;
+      upperRightDiagonalX = empty.upperRightDiagonalX;
+      return this;
+    }
+
+    /** Same bounds as {@code union = union.union(other)}. */
+    void add(IntOctagon other) {
+      leftX = Math.min(leftX, other.leftX);
+      bottomY = Math.min(bottomY, other.bottomY);
+      rightX = Math.max(rightX, other.rightX);
+      topY = Math.max(topY, other.topY);
+      upperLeftDiagonalX = Math.min(upperLeftDiagonalX, other.upperLeftDiagonalX);
+      lowerRightDiagonalX = Math.max(lowerRightDiagonalX, other.lowerRightDiagonalX);
+      lowerLeftDiagonalX = Math.min(lowerLeftDiagonalX, other.lowerLeftDiagonalX);
+      upperRightDiagonalX = Math.max(upperRightDiagonalX, other.upperRightDiagonalX);
+    }
+
+    IntOctagon toOctagon() {
+      return new IntOctagon(
+          leftX,
+          bottomY,
+          rightX,
+          topY,
+          upperLeftDiagonalX,
+          lowerRightDiagonalX,
+          lowerLeftDiagonalX,
+          upperRightDiagonalX);
+    }
+  }
+
+  /**
+   * Same result as {@code shape.contains(octagon)}. When shape is an IntOctagon, the test runs on
+   * the raw bounds instead of allocating corner points and border lines.
+   */
+  private static boolean containsShape(TileShape shape, IntOctagon octagon) {
+    if (shape instanceof IntOctagon shapeOctagon) {
+      return shapeOctagon.containsCornersOf(octagon);
+    }
+    return shape.contains(octagon);
   }
 
   /**
@@ -159,8 +258,11 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
     int roomLayer = room.getLayer();
     boolean debugAnchor = isCompleteShapeDebugAnchor(netNumber, roomLayer, startShape);
     int debugStep = 0;
-    Collection<IncompleteFreeSpaceExpansionRoom> result = new ArrayList<>();
+    RoomPieceLists pieceLists = RoomPieceLists.acquire();
+    ArrayList<IncompleteFreeSpaceExpansionRoom> result = pieceLists.first;
+    ArrayList<IncompleteFreeSpaceExpansionRoom> newResult = pieceLists.second;
     result.add(new IncompleteFreeSpaceExpansionRoom(startShape, roomLayer, shapeToBeContained));
+    Collection<IncompleteFreeSpaceExpansionRoom> completed;
     ArrayStack<TreeNode> stack = acquireScratchStack();
     try {
       stack.push(this.root);
@@ -211,8 +313,9 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                   continue;
                 }
               }
-              Collection<IncompleteFreeSpaceExpansionRoom> newResult = new ArrayList<>();
-              IntOctagon newBoundingShape = IntOctagon.EMPTY;
+              newResult.clear();
+              // The union of the surviving pieces, kept as eight ints.
+              OctagonUnion newBounds = pieceLists.bounds.reset();
               boolean hadRoomsBeforeObstacle = !result.isEmpty();
               for (IncompleteFreeSpaceExpansionRoom currentRoom : result) {
                 IntOctagon currentShape = (IntOctagon) currentRoom.getShape();
@@ -221,7 +324,7 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                   if (currentObject instanceof CompleteFreeSpaceExpansionRoom
                       && ignoreShape != null) {
                     IntOctagon intersection = currentShape.intersection(currentObjectShape);
-                    if (ignoreShape.contains(intersection)) {
+                    if (containsShape(ignoreShape, intersection)) {
                       if (debugAnchor) {
                         traceCompleteShapeDecision(
                             debugStep,
@@ -234,9 +337,9 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                       }
                       // ignore also all objects, whose intersection is contained in the
                       // 2-dim overlap-door with the fromRoom.
-                      if (!ignoreShape.contains(currentShape)) {
+                      if (!containsShape(ignoreShape, currentShape)) {
                         newResult.add(currentRoom);
-                        newBoundingShape = newBoundingShape.union(currentShape);
+                        newBounds.add(currentShape);
                       }
                       continue;
                     }
@@ -251,12 +354,10 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                         currentShape,
                         currentObjectShape);
                   }
-                  Collection<IncompleteFreeSpaceExpansionRoom> newRestrainedShapes =
-                      restrainShape(currentRoom, currentObjectShape);
-                  newResult.addAll(newRestrainedShapes);
-
-                  for (IncompleteFreeSpaceExpansionRoom tmpShape : newRestrainedShapes) {
-                    newBoundingShape = newBoundingShape.union((IntOctagon) tmpShape.getShape());
+                  int firstRestrained = newResult.size();
+                  restrainShape(currentRoom, currentObjectShape, newResult);
+                  for (int i = firstRestrained; i < newResult.size(); i++) {
+                    newBounds.add((IntOctagon) newResult.get(i).getShape());
                   }
                 } else {
                   if (debugAnchor) {
@@ -270,7 +371,7 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                         currentObjectShape);
                   }
                   newResult.add(currentRoom);
-                  newBoundingShape = newBoundingShape.union(currentShape);
+                  newBounds.add(currentShape);
                 }
               }
               if (hadRoomsBeforeObstacle && newResult.isEmpty()) {
@@ -290,14 +391,16 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                           + describeBounds(currentObjectShape.boundingBox()));
                 }
               }
+              ArrayList<IncompleteFreeSpaceExpansionRoom> previousResult = result;
               result = newResult;
+              newResult = previousResult;
               if (result.isEmpty()) {
                 // Erik Gavriluk (freerouting.net): with no piece left, the empty union reaches no
                 // node.
                 // Stop the walk early rather than continuing to pop and reject remaining nodes.
                 break;
               }
-              boundingShape = newBoundingShape;
+              boundingShape = newBounds.toOctagon();
             }
             if (debugAnchor) {
               debugStep++;
@@ -314,15 +417,18 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
           }
         }
       }
+      // A fresh list for the caller: the piece lists are reused by the next call.
+      completed = new ArrayList<>(result);
     } finally {
       releaseScratchStack(stack);
+      pieceLists.release();
     }
 
-    result = divideLargeRoom(result, board.getBoundingBox());
+    completed = divideLargeRoom(completed, board.getBoundingBox());
     // remove rooms with shapes equal to the contained shape to prevent endless loop.
-    result.removeIf(
+    completed.removeIf(
         expansionRoom -> expansionRoom.getContainedShape().contains(expansionRoom.getShape()));
-    return result;
+    return completed;
   }
 
   /**
@@ -345,10 +451,12 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
   /**
    * Restrains the shape of incompleteRoom to an octagon shape, which does not intersect with the
    * interior of obstacleShape. incompleteRoom.getContainedShape() must be contained in the shape of
-   * the result room.
+   * the result room. The resulting rooms are appended to result, in order.
    */
-  private Collection<IncompleteFreeSpaceExpansionRoom> restrainShape(
-      IncompleteFreeSpaceExpansionRoom incompleteRoom, IntOctagon obstacleShape) {
+  static void restrainShape(
+      IncompleteFreeSpaceExpansionRoom incompleteRoom,
+      IntOctagon obstacleShape,
+      List<IncompleteFreeSpaceExpansionRoom> result) {
     // Search the edge line of obstacleShape, so that shapeToBeContained
     // are on the right side of this line, and that the line segment
     // intersects with the interior of shape.
@@ -357,12 +465,10 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
     // Then intersect shape with the halfplane defined by the
     // opposite of this line.
 
-    Collection<IncompleteFreeSpaceExpansionRoom> result = new ArrayList<>();
-
     TileShape containedShape = incompleteRoom.getContainedShape();
     if (containedShape == null || containedShape.isEmpty()) {
       FRLogger.debug("ShapeSearchTree45Degree.restrain_shape: shapeToBeContained is empty");
-      return result;
+      return;
     }
     IntOctagon shapeToBeContained;
     if (containedShape.isIntOctagon()) {
@@ -371,11 +477,11 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
       shapeToBeContained = containedShape.boundingOctagon();
       if (shapeToBeContained == null) {
         FRLogger.warn("restrain_shape: cannot convert Simplex to IntOctagon");
-        return new LinkedList<>();
+        return;
       }
     } else {
       FRLogger.warn("restrain_shape: incompatible shape type");
-      return new LinkedList<>();
+      return;
     }
 
     IntOctagon roomShape;
@@ -385,11 +491,11 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
       roomShape = incompleteRoom.getShape().boundingOctagon();
       if (roomShape == null) {
         FRLogger.warn("restrain_shape: cannot convert room shape Simplex to IntOctagon");
-        return new LinkedList<>();
+        return;
       }
     } else {
       FRLogger.warn("restrain_shape: unsupported room shape type");
-      return new LinkedList<>();
+      return;
     }
 
     double cutLineDistance = -1;
@@ -411,7 +517,7 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
       result.add(
           new IncompleteFreeSpaceExpansionRoom(
               restrainedShape, incompleteRoom.getLayer(), shapeToBeContained));
-      return result;
+      return;
     }
 
     // There is no cut line, so that all shapeToBeContained is
@@ -419,15 +525,16 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
     // at least part of shapeToBeContained is on the right side.
     if (shapeToBeContained.dimension() < 1) {
       // There is already a completed expansion room around shapeToBeContained.
-      return result;
+      return;
     }
 
     restrainingLineNo = -1;
     for (int obstacleLineNo = 0; obstacleLineNo < 8; obstacleLineNo++) {
       if (obstacleSegmentTouchesInside(obstacleShape, obstacleLineNo, roomShape)) {
-        Line currentLine = obstacleShape.borderLine(obstacleLineNo);
-        if (shapeToBeContained.sideOf(currentLine) == Side.COLLINEAR) {
-          // currentLine intersects with the interior of shapeToBeContained
+        // Same as shapeToBeContained.sideOf(obstacleShape.borderLine(obstacleLineNo))
+        // == Side.COLLINEAR, without allocating the line.
+        if (obstacleShape.borderLineCrossesInterior(obstacleLineNo, shapeToBeContained)) {
+          // the border line intersects with the interior of shapeToBeContained
           restrainingLineNo = obstacleLineNo;
           break;
         }
@@ -436,7 +543,7 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
     if (restrainingLineNo < 0) {
       // cut line not found, parts or the whole of shape may be already
       // occupied from somewhere else.
-      return result;
+      return;
     }
     IntOctagon restrainedShape =
         calcOutsideRestrainedShape(obstacleShape, restrainingLineNo, roomShape);
@@ -456,17 +563,16 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
         IncompleteFreeSpaceExpansionRoom restIncompleteRoom =
             new IncompleteFreeSpaceExpansionRoom(
                 restPiece, incompleteRoom.getLayer(), restShapeToBeContained);
-        result.addAll(restrainShape(restIncompleteRoom, obstacleShape));
+        restrainShape(restIncompleteRoom, obstacleShape, result);
       }
     }
-    return result;
   }
 
   /**
    * Intersects roomShape with the half plane defined by the outside of the borderline with index
    * obstacleLineNo of obstacleShape.
    */
-  IntOctagon calcOutsideRestrainedShape(
+  static IntOctagon calcOutsideRestrainedShape(
       IntOctagon obstacleShape, int obstacleLineNo, IntOctagon roomShape) {
     int lx = roomShape.leftX;
     int ly = roomShape.bottomY;
@@ -492,15 +598,14 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                   + " obstacleLineNo out of range");
     }
 
-    IntOctagon result = new IntOctagon(lx, ly, rx, uy, ulx, lrx, llx, urx);
-    return result.normalize();
+    return IntOctagon.normalized(lx, ly, rx, uy, ulx, lrx, llx, urx);
   }
 
   /**
    * Intersects roomShape with the half plane defined by the inside of the borderline with index
    * obstacleLineNo of obstacleShape.
    */
-  IntOctagon calcInsideRestrainedShape(
+  static IntOctagon calcInsideRestrainedShape(
       IntOctagon obstacleShape, int obstacleLineNo, IntOctagon roomShape) {
     int lx = roomShape.leftX;
     int ly = roomShape.bottomY;
@@ -526,8 +631,7 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
                   + " obstacleLineNo out of range");
     }
 
-    IntOctagon result = new IntOctagon(lx, ly, rx, uy, ulx, lrx, llx, urx);
-    return result.normalize();
+    return IntOctagon.normalized(lx, ly, rx, uy, ulx, lrx, llx, urx);
   }
 
   @Override
