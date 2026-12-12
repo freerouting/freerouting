@@ -461,7 +461,7 @@ namespace Freerouting.Altium.Extension.Extraction
                             if (isBottom) u = -u;
 
                             int localX = (int)Math.Round(u);
-                            int localY = (int)Math.Round(v);
+                            int localYCoord = (int)Math.Round(v);
 
                             // Calculate relative pad rotation within the footprint
                             double padRot = pad.GetState_Rotation();
@@ -512,7 +512,7 @@ namespace Freerouting.Altium.Extension.Extraction
 
                             string padstackName = GetOrCreatePadstack(pad, effW, effH, padstackRot, kind, model, seenPadstacks);
 
-                            img.Pins.Add(new ComponentPin(pad.GetState_Name(), padstackName, new Point2D(localX, localY), 0.0));
+                            img.Pins.Add(new ComponentPin(pad.GetState_Name(), padstackName, new Point2D(localX, localYCoord), 0.0));
 
                             // Accumulate bounding box of pads using effective dimensions
                             int hw = effW / 2;
@@ -520,8 +520,8 @@ namespace Freerouting.Altium.Extension.Extraction
 
                             if (localX - hw < minPadX) minPadX = localX - hw;
                             if (localX + hw > maxPadX) maxPadX = localX + hw;
-                            if (localY - hh < minPadY) minPadY = localY - hh;
-                            if (localY + hh > maxPadY) maxPadY = localY + hh;
+                            if (localYCoord - hh < minPadY) minPadY = localYCoord - hh;
+                            if (localYCoord + hh > maxPadY) maxPadY = localYCoord + hh;
                         }
 
                         // Extract physical courtyard boundary from Altium component body bounds

@@ -1,11 +1,43 @@
+#nullable enable
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using Freerouting.Altium.Daemon;
-using Freerouting.Altium.Extension.Sdk;
+using RT_PCB;
 
 namespace Freerouting.Altium.Extension.Commands
 {
+    internal interface IDxpDocumentView
+    {
+        IDxpDocument? GetOwnerDocument();
+    }
+
+    internal interface IDxpDocument
+    {
+        string? GetFileName();
+    }
+
+    internal interface IDxpHostClient
+    {
+        IDxpDocumentView? GetCurrentView();
+    }
+
+    internal static class FreeroutingServerModule
+    {
+        public static IDxpHostClient? HostClient { get; set; }
+
+        public static void LogTrace(string message)
+        {
+            Trace.WriteLine($"[Freerouting.Altium] {message}");
+        }
+
+        public static void LogError(string message, Exception? ex = null)
+        {
+            Trace.TraceError($"[Freerouting.Altium] {message}" + (ex != null ? $": {ex}" : ""));
+        }
+    }
+
     /// <summary>
     /// DXP Server entrypoint wiring Altium's Auto-Route command to the Shared Web UI + NamedPipeDaemonClient.
     /// </summary>
@@ -13,8 +45,9 @@ namespace Freerouting.Altium.Extension.Commands
     {
         private AltiumSessionBridge? _activeBridge;
 
-        public async Task LaunchAsync(IPCB_Board board, string hostVersion = "AD")
+        public async Task LaunchAsync(IPCB_ServerInterface pcbServer, IPCB_Board board, string hostVersion = "AD")
         {
+            if (pcbServer == null) throw new ArgumentNullException(nameof(pcbServer));
             if (board == null) throw new ArgumentNullException(nameof(board));
 
             if (_activeBridge != null)
@@ -33,7 +66,10 @@ namespace Freerouting.Altium.Extension.Commands
                 StringComparison.OrdinalIgnoreCase);
 
             var daemon = new NamedPipeDaemonClient(cliPath, checkForUpdates: checkUpdates);
-            var bridge = new AltiumSessionBridge(new AltiumBoardBridge(board, hostVersion), daemon, webUiDir);
+            var bridge = new AltiumSessionBridge(
+                new AltiumBoardBridge(pcbServer, board, hostVersion),
+                daemon,
+                webUiDir);
             await bridge.StartAsync().ConfigureAwait(false);
             _activeBridge = bridge;
             bridge.LaunchOrFocusCompanionUi();

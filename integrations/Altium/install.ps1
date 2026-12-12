@@ -68,6 +68,7 @@ if (-not $binDir) {
 $extensionFiles = @(
     "Freerouting.Altium.Extension.dll",
     "Freerouting.Altium.Core.dll",
+    "Freerouting.Altium.Daemon.dll",
     "Freerouting.ins",
     "Freerouting.rcs"
 )
@@ -208,6 +209,16 @@ foreach ($inst in $installations) {
         if (Test-Path $legacyExt) {
             Remove-Item -Path $legacyExt -Force -ErrorAction SilentlyContinue
         }
+        $sharedUiDest = Join-Path $targetDir "_shared\web-ui"
+        if (Test-Path $sharedUiDest) {
+            Remove-Item -Path $sharedUiDest -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Host "  [-] Removed: _shared\web-ui" -ForegroundColor Gray
+        }
+        $cliDestDir = Join-Path $targetDir "bin\windows-x64"
+        if (Test-Path (Join-Path $cliDestDir "freerouting-cli.exe")) {
+            Remove-Item -Path (Join-Path $cliDestDir "freerouting-cli.exe") -Force -ErrorAction SilentlyContinue
+            Write-Host "  [-] Removed: bin\windows-x64\freerouting-cli.exe" -ForegroundColor Gray
+        }
         Write-Host "Uninstallation complete for $($inst.DisplayName)." -ForegroundColor Green
     } else {
         Write-Host "Installing Freerouting into: $targetDir..." -ForegroundColor Cyan
@@ -227,6 +238,23 @@ foreach ($inst in $installations) {
                 Write-Host "  powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Force" -ForegroundColor Yellow
                 exit 1
             }
+        }
+
+        # Copy bundled Shared Web UI and native freerouting-cli.exe when present
+        $sharedUiSrc = Join-Path $binDir "_shared\web-ui"
+        if (Test-Path $sharedUiSrc) {
+            $sharedUiDest = Join-Path $targetDir "_shared\web-ui"
+            if (Test-Path $sharedUiDest) { Remove-Item -Path $sharedUiDest -Recurse -Force }
+            New-Item -ItemType Directory -Path (Split-Path $sharedUiDest -Parent) -Force | Out-Null
+            Copy-Item -Path $sharedUiSrc -Destination $sharedUiDest -Recurse -Force
+            Write-Host "  [+] Copied: _shared\web-ui" -ForegroundColor Gray
+        }
+        $cliSrc = Join-Path $binDir "bin\windows-x64\freerouting-cli.exe"
+        if (Test-Path $cliSrc) {
+            $cliDestDir = Join-Path $targetDir "bin\windows-x64"
+            New-Item -ItemType Directory -Path $cliDestDir -Force | Out-Null
+            Copy-Item -Path $cliSrc -Destination (Join-Path $cliDestDir "freerouting-cli.exe") -Force
+            Write-Host "  [+] Copied: bin\windows-x64\freerouting-cli.exe" -ForegroundColor Gray
         }
 
         # Clean up legacy Freerouting.ext if present in System directory

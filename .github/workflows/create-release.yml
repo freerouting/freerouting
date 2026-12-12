@@ -601,6 +601,10 @@ jobs:
             --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
             --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
             --output "./staging/freerouting-fusion-addin-${VER}.zip"
+          python3 scripts/packaging/build-altium-plugin.py \
+            --cli-binary "build/cli-bins/windows-x64/freerouting-cli.exe" \
+            --output "./staging/freerouting-altium-extension-${VER}-windows-x64.zip" \
+            --smoke-test --skip-cli-smoke
 
       - name: Upload KiCad Plugin ZIP
         uses: AButler/upload-release-assets@v4.0
@@ -613,5 +617,12 @@ jobs:
         uses: AButler/upload-release-assets@v4.0
         with:
           files: './staging/freerouting-fusion-addin-${{ needs.setup-release.outputs.version }}.zip'
+          release-tag: v${{ needs.setup-release.outputs.version }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Altium Designer Extension ZIP
+        uses: AButler/upload-release-assets@v4.0
+        with:
+          files: './staging/freerouting-altium-extension-${{ needs.setup-release.outputs.version }}-windows-x64.zip'
           release-tag: v${{ needs.setup-release.outputs.version }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
