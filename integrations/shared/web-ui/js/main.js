@@ -151,6 +151,7 @@ function initApp() {
     const { type, payload = {} } = msg || {};
     switch (type) {
       case "host.init": {
+        document.title = payload.host_eda ? `Freerouting — ${payload.host_eda}` : "Freerouting";
         const subtitle = document.getElementById("host-subtitle");
         const edaLabel = [payload.host_eda, payload.host_version].filter(Boolean).join(" ");
         const frLabel = payload.freerouting_version ? `Freerouting ${payload.freerouting_version}` : "";

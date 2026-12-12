@@ -34,6 +34,7 @@ class KiCadBoardAdapter(EdaBoardAdapter):
         self._writer = writer
         self.record_path = Path(record_path) if record_path else None
         self._active_scoped_nets: Optional[set[str]] = None
+        self._cached_snapshot: Optional[Dict[str, Any]] = None
 
     def set_routing_scope(self, routing_scope: Optional[Dict[str, Any]]) -> None:
         if not routing_scope or routing_scope.get("mode") != "selected":
@@ -116,7 +117,11 @@ class KiCadBoardAdapter(EdaBoardAdapter):
 
     def extract_design(self) -> ExtractedDesign:
         reader = self._ensure_reader()
-        board_data = reader.read_board_data()
+        if self._cached_snapshot is not None:
+            board_data = self._cached_snapshot
+            self._cached_snapshot = None
+        else:
+            board_data = reader.read_board_data()
         sidecars = reader.read_sidecar_files()
         board_json_str = json.dumps(board_data)
 
@@ -162,7 +167,8 @@ class KiCadBoardAdapter(EdaBoardAdapter):
 
     def capture_snapshot(self) -> Optional[Dict[str, Any]]:
         reader = self._ensure_reader()
-        return reader.read_board_data()
+        self._cached_snapshot = reader.read_board_data()
+        return self._cached_snapshot
 
     def restore_snapshot(self, snapshot: Any) -> None:
         if not isinstance(snapshot, dict):

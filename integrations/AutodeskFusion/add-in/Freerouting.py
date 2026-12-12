@@ -142,7 +142,16 @@ def open_freerouting_panel(app: Any, _ui: Any = None) -> None:
     )
     from fusion_adapter import FusionBoardAdapter
 
-    if _STATE["host"] is not None and focus_existing_app_window("Freerouting"):
+    daemon_alive = (
+        _STATE["daemon"] is not None
+        and getattr(_STATE["daemon"], "_proc", None) is not None
+        and _STATE["daemon"]._proc.poll() is None
+    )
+    if (
+        _STATE["host"] is not None
+        and daemon_alive
+        and focus_existing_app_window("Freerouting — Autodesk Fusion")
+    ):
         return
 
     stop_runtime()
