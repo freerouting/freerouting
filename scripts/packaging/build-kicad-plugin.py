@@ -14,12 +14,16 @@ from pathlib import Path
 
 
 PCM_PLATFORM_MAP = {
-    "windows-x64": "windows-amd64",
-    "linux-x64": "linux-amd64",
-    "linux-arm64": "linux-arm64",
-    "macos-arm64": "macos-arm64",
-    "macos-x64": "macos-amd64",
+    "windows-x64": "windows",
+    "linux-x64": "linux",
+    "linux-arm64": "linux",
+    "macos-arm64": "macos",
+    "macos-x64": "macos",
 }
+
+
+def _pcm_platforms(cli_platforms: list[str]) -> list[str]:
+    return list(dict.fromkeys(PCM_PLATFORM_MAP.get(p, p.split("-", 1)[0]) for p in cli_platforms))
 
 
 def _sha256(path: Path) -> str:
@@ -99,7 +103,7 @@ def build_package(
         meta_file = stage / "metadata.json"
         meta = json.loads(meta_file.read_text(encoding="utf-8"))
         install_size = sum(item.stat().st_size for item in stage.rglob("*") if item.is_file())
-        pcm_platforms = [PCM_PLATFORM_MAP.get(p, p) for p in cli_binaries]
+        pcm_platforms = _pcm_platforms(list(cli_binaries.keys()))
         meta["versions"] = [
             {
                 "version": version,
@@ -138,7 +142,7 @@ def update_repo_metadata(
     with zipfile.ZipFile(zip_path, "r") as zf:
         install_size = sum(info.file_size for info in zf.infolist() if not info.is_dir())
 
-    pcm_platforms = [PCM_PLATFORM_MAP.get(p, p) for p in cli_platforms]
+    pcm_platforms = _pcm_platforms(cli_platforms)
     status = "testing" if "-" in version else "stable"
     entry = {
         "version": version,
