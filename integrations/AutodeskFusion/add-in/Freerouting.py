@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict
 
@@ -11,13 +12,89 @@ logger = logging.getLogger("freerouting.fusion_addin")
 
 _PALETTE_ID = "app_freerouting_palette"
 _CMD_ID = "app_freerouting_route_cmd"
+_TEXT_CMD_EVENT_ID = "app_freerouting_text_cmd_event"
 
 _STATE: Dict[str, Any] = {
     "daemon": None,
     "host": None,
     "controller": None,
     "handlers": [],
+    "text_cmd_event": None,
+    "text_cmd_handler": None,
 }
+
+
+def _execute_fusion_text_command(app: Any, cmd: str) -> str:
+    """Executes an Electronics command on Fusion's main thread, trying Electron.run if needed."""
+    try:
+        return str(app.executeTextCommand(cmd))
+    except Exception as first_exc:
+        if not cmd.lstrip().lower().startswith("electron."):
+            try:
+                return str(app.executeTextCommand(f"Electron.run {cmd}"))
+            except Exception:
+                # Re-raise original error if Electron.run fallback also fails.
+                raise first_exc
+        raise
+
+
+def _make_main_thread_command_runner(app: Any):
+    """Creates a thread-safe executeTextCommand wrapper using a Fusion CustomEvent."""
+    import adsk.core
+
+    pending_lock = threading.Lock()
+    pending_box: Dict[str, Any] = {}
+
+    try:
+        app.unregisterCustomEvent(_TEXT_CMD_EVENT_ID)
+    except Exception:
+        # Event may not exist yet on first run.
+        pass
+
+    custom_event = app.registerCustomEvent(_TEXT_CMD_EVENT_ID)
+
+    class TextCmdHandler(adsk.core.CustomEventHandler):
+        def notify(self, args: Any) -> None:
+            cmd = getattr(args, "additionalInfo", "") or ""
+            with pending_lock:
+                done_evt = pending_box.get("done")
+            try:
+                res = _execute_fusion_text_command(app, cmd)
+                with pending_lock:
+                    pending_box["result"] = res
+                    pending_box["error"] = None
+            except Exception as exc:
+                with pending_lock:
+                    pending_box["result"] = ""
+                    pending_box["error"] = exc
+            finally:
+                if done_evt is not None:
+                    done_evt.set()
+
+    handler = TextCmdHandler()
+    custom_event.add(handler)
+    _STATE["text_cmd_event"] = custom_event
+    _STATE["text_cmd_handler"] = handler
+
+    def run_cmd(cmd: str) -> str:
+        if threading.current_thread() is threading.main_thread():
+            return _execute_fusion_text_command(app, cmd)
+        done = threading.Event()
+        with pending_lock:
+            pending_box["done"] = done
+            pending_box["result"] = ""
+            pending_box["error"] = None
+        app.fireCustomEvent(_TEXT_CMD_EVENT_ID, cmd)
+        if not done.wait(timeout=60.0):
+            raise TimeoutError(f"Timed out waiting for Fusion main thread to run: {cmd}")
+        with pending_lock:
+            err = pending_box.get("error")
+            res = str(pending_box.get("result", ""))
+        if err is not None:
+            raise err
+        return res
+
+    return run_cmd
 
 
 def _resolve_shared_paths(here: Path) -> tuple[Path, Path]:
@@ -51,7 +128,8 @@ def open_freerouting_panel(app: Any, ui: Any) -> None:
 
     stop_runtime()
 
-    adapter = FusionBoardAdapter(app=app)
+    cmd_runner = _make_main_thread_command_runner(app) if app is not None else None
+    adapter = FusionBoardAdapter(app=app, command_runner=cmd_runner)
     store = ProjectSettingsStore(adapter.get_board_context().project_dir)
     plugin_settings = store.load_plugin_settings()
     cli_bin = resolve_cli_binary(
@@ -120,8 +198,8 @@ def open_freerouting_panel(app: Any, ui: Any) -> None:
             True,
             True,
             True,
-            420,
-            680,
+            925,
+            970,
         )
         palette.isVisible = True
     else:

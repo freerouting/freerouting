@@ -13,6 +13,33 @@ import zipfile
 from pathlib import Path
 
 
+def _write_fusion_icons(logo_src: Path, res_dst: Path) -> None:
+    """Generates 16x16, 32x32, and 64x64 dark-green-backed PNG icons for Fusion's toolbar."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        shutil.copy2(logo_src, res_dst / "16x16.png")
+        shutil.copy2(logo_src, res_dst / "32x32.png")
+        return
+
+    src_img = Image.open(logo_src).convert("RGBA")
+    bg_color = (1, 36, 20, 255)  # --bg-base: #012414
+    for size in (16, 32, 64):
+        canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        mask = Image.new("L", (size, size), 0)
+        draw = ImageDraw.Draw(mask)
+        radius = max(2, size // 5)
+        draw.rounded_rectangle([(0, 0), (size - 1, size - 1)], radius=radius, fill=255)
+        bg = Image.new("RGBA", (size, size), bg_color)
+        canvas.paste(bg, (0, 0), mask)
+
+        pad = max(1, round(size * 0.12))
+        inner_size = max(4, size - 2 * pad)
+        resized_logo = src_img.resize((inner_size, inner_size), Image.Resampling.LANCZOS)
+        canvas.paste(resized_logo, (pad, pad), resized_logo)
+        canvas.save(res_dst / f"{size}x{size}.png", format="PNG")
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -56,13 +83,12 @@ def build_package(
             ignore=shutil.ignore_patterns("tests", "*.test.mjs"),
         )
 
-        # Stage toolbar button icon resources for Autodesk Fusion (16x16.png / 32x32.png)
+        # Stage toolbar button icon resources for Autodesk Fusion (16x16.png / 32x32.png / 64x64.png)
         logo_src = shared_ui / "assets" / "logo.png"
         if logo_src.is_file():
             res_dst = stage / "resources"
             res_dst.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(logo_src, res_dst / "16x16.png")
-            shutil.copy2(logo_src, res_dst / "32x32.png")
+            _write_fusion_icons(logo_src, res_dst)
 
         bin_dst = stage / "bin" / platform_id
         bin_dst.mkdir(parents=True, exist_ok=True)

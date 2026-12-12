@@ -23,7 +23,11 @@ class FusionBoardAdapter(EdaBoardAdapter):
         command_runner: Optional[Callable[[str], str]] = None,
     ):
         self._app = app
-        self.ulp_dir = Path(ulp_dir) if ulp_dir else Path(__file__).resolve().parents[1]
+        if ulp_dir is not None:
+            self.ulp_dir = Path(ulp_dir)
+        else:
+            here = Path(__file__).resolve().parent
+            self.ulp_dir = here if (here / "freerouting_fusion_plugin.ulp").is_file() else here.parent
         self._command_runner = command_runner
 
     def _run_text_command(self, cmd: str) -> str:
@@ -64,14 +68,18 @@ class FusionBoardAdapter(EdaBoardAdapter):
 
     def extract_design(self) -> ExtractedDesign:
         ulp_path = self.ulp_dir / "freerouting_fusion_plugin.ulp"
+        if not ulp_path.is_file():
+            raise RuntimeError(f"Fusion ULP not found at '{ulp_path}'.")
         with tempfile.TemporaryDirectory() as tmp:
             dsn_path = Path(tmp) / "fusion_export.dsn"
-            if ulp_path.is_file():
-                self._run_text_command(f'RUN "{ulp_path}" --export-dsn "{dsn_path}"')
+            cmd_out = self._run_text_command(
+                f"RUN '{ulp_path.as_posix()}' '--export-dsn' '{dsn_path.as_posix()}';"
+            )
             if not dsn_path.is_file():
                 raise RuntimeError(
                     "Fusion board export did not produce a DSN file. "
-                    "Ensure a 2D PCB document is active in Autodesk Fusion."
+                    "Ensure a 2D PCB document is active in Autodesk Fusion. "
+                    f"(Command output: {cmd_out!r})"
                 )
             content = dsn_path.read_text(encoding="utf-8")
 
@@ -88,5 +96,5 @@ class FusionBoardAdapter(EdaBoardAdapter):
         with tempfile.TemporaryDirectory() as tmp:
             scr_path = Path(tmp) / "freerouting_route.scr"
             scr_path.write_text(content, encoding="utf-8")
-            self._run_text_command(f'SCRIPT "{scr_path}"')
+            self._run_text_command(f'SCRIPT "{scr_path.as_posix()}";')
         return {"format": "fusion_scr", "bytes": len(content)}
