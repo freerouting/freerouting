@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  deleteNestedValue,
+  flattenSchemaFields,
+  getNestedValue,
+  setNestedValue,
+} from "../js/schema-form.js";
+import { computeButtonStates } from "../js/dashboard.js";
+import { MockBridgeHost } from "../js/mock-host.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const webUiRoot = path.resolve(__dirname, "..");
+const repoRoot = path.resolve(webUiRoot, "..", "..", "..");
+
+test("schema-form flattens generated router-settings-schema.json and mutates nested values", () => {
+  const schemaPath = path.join(
+    repoRoot,
+    "build",
+    "generated-resources",
+    "META-INF",
+    "freerouting",
+    "router-settings-schema.json"
+  );
+  assert.ok(fs.existsSync(schemaPath), `Expected generated schema at ${schemaPath}`);
+  const bundle = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  const fields = flattenSchemaFields(
+    bundle.router_settings_schema,
+    bundle.router_settings_defaults
+  );
+  assert.ok(fields.length > 30, "Expected at least 30 flattened RouterSettings fields");
+  assert.ok(
+    fields.some((f) => f.path === "autorouter.max_passes" && f.tier === "basic"),
+    "Expected autorouter.max_passes in basic tier"
+  );
+  assert.ok(
+    fields.some((f) => f.path === "copper_to_edge_clearance_um" && f.unit === "um"),
+    "Expected copper_to_edge_clearance_um with um unit"
+  );
+  assert.ok(
+    !fields.some((f) => f.path === "validation_warnings"),
+    "Read-only validation_warnings should be excluded from editable fields"
+  );
+
+  const obj = {};
+  setNestedValue(obj, "autorouter.max_passes", 42);
+  assert.equal(getNestedValue(obj, "autorouter.max_passes"), 42);
+  deleteNestedValue(obj, "autorouter.max_passes");
+  assert.equal(getNestedValue(obj, "autorouter.max_passes"), undefined);
+});
+
+test("dashboard computeButtonStates enforces routing lifecycle state machine", () => {
+  const idle = computeButtonStates("idle");
+  assert.equal(idle.startDisabled, false);
+  assert.equal(idle.pauseDisabled, true);
+  assert.equal(idle.discardDisabled, true);
+
+  const routing = computeButtonStates("routing");
+  assert.equal(routing.startDisabled, true);
+  assert.equal(routing.pauseDisabled, false);
+  assert.equal(routing.pauseLabel, "Pause");
+  assert.equal(routing.stopKeepDisabled, false);
+  assert.equal(routing.abortDisabled, false);
+  assert.equal(routing.discardDisabled, true);
+
+  const paused = computeButtonStates("paused");
+  assert.equal(paused.pauseDisabled, false);
+  assert.equal(paused.pauseLabel, "Resume");
+
+  const done = computeButtonStates("idle", { canDiscard: true });
+  assert.equal(done.startDisabled, false);
+  assert.equal(done.discardDisabled, false);
+});
+
+test("mock-host simulates init, update_available, pause, resume, stop_keep_best, and discard", async () => {
+  const events = [];
+  const host = new MockBridgeHost((msg) => events.push(msg));
+  host.connect();
+
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(events.some((e) => e.type === "host.init"));
+  assert.ok(events.some((e) => e.type === "host.update_available"));
+
+  host.send("route.start", {});
+  assert.equal(events.at(-1).payload.message, "Mock routing started.");
+
+  host.send("route.pause", {});
+  assert.equal(events.at(-1).payload.state, "paused");
+
+  host.send("route.resume", {});
+  assert.equal(events.at(-1).payload.state, "routing");
+
+  host.send("route.stop_keep_best", {});
+  assert.ok(events.some((e) => e.type === "host.completed"));
+  assert.equal(events.at(-1).payload.state, "idle");
+  assert.equal(events.at(-1).payload.can_discard, true);
+
+  host.send("route.discard", {});
+  assert.equal(events.at(-1).payload.state, "idle");
+  assert.equal(events.at(-1).payload.can_discard, false);
+});
+
+test("web-ui is 100% offline-capable and includes branding and donation link", () => {
+  const html = fs.readFileSync(path.join(webUiRoot, "index.html"), "utf8");
+  assert.ok(fs.existsSync(path.join(webUiRoot, "assets", "logo.png")));
+  assert.ok(html.includes("./assets/logo.png"));
+  assert.ok(html.includes("https://www.freerouting.app/donate.html"));
+  assert.ok(!html.includes("https://cdn."), "No external CDN scripts/styles allowed");
+  assert.ok(!html.includes("http://"), "No insecure http asset links allowed");
+});

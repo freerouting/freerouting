@@ -110,7 +110,10 @@ public final class DaemonJobRunner {
 
     String fmt = cmd.options().outputFormat();
     boolean computeSes =
-        "ses".equals(fmt) || "both".equals(fmt) || ("auto".equals(fmt) && !isKiCadInput);
+        "ses".equals(fmt)
+            || "fusion_scr".equals(fmt)
+            || "both".equals(fmt)
+            || ("auto".equals(fmt) && !isKiCadInput);
 
     HeadlessRoutingResult result =
         session.route(

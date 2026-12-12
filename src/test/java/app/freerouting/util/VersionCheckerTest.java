@@ -1,9 +1,14 @@
 package app.freerouting.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import java.net.http.HttpClient;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class VersionCheckerTest {
@@ -65,5 +70,35 @@ class VersionCheckerTest {
     checker.processResponse("");
     checker.processResponse("{invalid-json}");
     checker.processResponse("{}");
+  }
+
+  @Test
+  void comparesSemanticVersionsAndInvokesCallbackOnlyWhenLatestIsStrictlyNewer() {
+    assertTrue(VersionChecker.isNewerVersion("v2.7.1", "v2.7.0"));
+    assertTrue(VersionChecker.isNewerVersion("2.7.0", "2.7.0-SNAPSHOT"));
+    assertTrue(VersionChecker.isNewerVersion("v2.7.0", "2.7.0-RC4"));
+    assertFalse(VersionChecker.isNewerVersion("v2.6.0", "2.7.0-SNAPSHOT"));
+    assertFalse(VersionChecker.isNewerVersion("v2.7.0", "2.7.0"));
+    assertFalse(VersionChecker.isNewerVersion("not-a-version", "2.7.0"));
+
+    HttpClient mockClient = mock(HttpClient.class);
+    AtomicReference<VersionChecker.UpdateInfo> received = new AtomicReference<>();
+
+    // Older stable release compared against newer dev snapshot must NOT trigger callback
+    VersionChecker devChecker = new VersionChecker("2.7.0-SNAPSHOT", mockClient, received::set);
+    devChecker.processResponse(
+        "{\"tag_name\":\"v2.6.0\",\"html_url\":\"https://github.com/freerouting/freerouting/releases/tag/v2.6.0\"}");
+    assertNull(received.get());
+
+    // Newer stable release MUST trigger callback with releaseUrl
+    VersionChecker prodChecker = new VersionChecker("2.7.0", mockClient, received::set);
+    prodChecker.processResponse(
+        "{\"tag_name\":\"v2.7.1\",\"html_url\":\"https://github.com/freerouting/freerouting/releases/tag/v2.7.1\"}");
+    VersionChecker.UpdateInfo info = received.get();
+    assertNotNull(info);
+    assertEquals("v2.7.0", info.currentVersion());
+    assertEquals("v2.7.1", info.latestVersion());
+    assertEquals(
+        "https://github.com/freerouting/freerouting/releases/tag/v2.7.1", info.releaseUrl());
   }
 }

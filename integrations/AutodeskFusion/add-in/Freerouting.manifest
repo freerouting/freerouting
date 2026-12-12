@@ -1,0 +1,13 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "addin",
+  "id": "app.freerouting.fusion",
+  "author": "Andras Fuchs",
+  "description": {
+    "": "Freerouting PCB Autorouter for Autodesk Fusion Electronics (bundled native freerouting-cli, zero Java required)"
+  },
+  "version": "2.7.0",
+  "runOnStartup": false,
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

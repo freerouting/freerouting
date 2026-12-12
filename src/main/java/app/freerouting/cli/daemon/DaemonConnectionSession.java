@@ -2,9 +2,11 @@ package app.freerouting.cli.daemon;
 
 import app.freerouting.cli.daemon.transport.FrameTooLargeException;
 import app.freerouting.cli.daemon.transport.IpcChannel;
+import app.freerouting.constants.Constants;
 import app.freerouting.core.facade.CancellationToken;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.GlobalSettings;
+import app.freerouting.util.VersionChecker;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.UUID;
@@ -14,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -63,8 +66,10 @@ public final class DaemonConnectionSession {
             });
 
     boolean explicitShutdown = false;
+    AtomicBoolean sessionOpen = new AtomicBoolean(true);
     try {
       channel.writeLine(DaemonProtocol.readyFrame(transportName));
+      startAsyncUpdateCheckIfEnabled(sessionOpen);
 
       while (true) {
         String line;
@@ -94,6 +99,7 @@ public final class DaemonConnectionSession {
 
         switch (cmd) {
           case DaemonProtocol.PingCommand ping -> handlePing(ping);
+          case DaemonProtocol.GetSchemaCommand getSchema -> handleGetSchema(getSchema);
           case DaemonProtocol.PauseCommand pause -> handlePause(pause);
           case DaemonProtocol.ResumeCommand resume -> handleResume(resume);
           case DaemonProtocol.CancelCommand cancel -> handleCancel(cancel);
@@ -112,10 +118,36 @@ public final class DaemonConnectionSession {
     } catch (IOException e) {
       FRLogger.debug("Daemon connection read/write ended: " + e.getMessage());
     } finally {
+      sessionOpen.set(false);
       cancelActiveAndWait(true);
       worker.shutdownNow();
     }
     return explicitShutdown;
+  }
+
+  private void startAsyncUpdateCheckIfEnabled(AtomicBoolean sessionOpen) {
+    if (!globalSettings.pluginSettings.checkForUpdates) {
+      return;
+    }
+    VersionChecker checker =
+        new VersionChecker(
+            Constants.FREEROUTING_VERSION,
+            info -> {
+              if (!sessionOpen.get()) {
+                return;
+              }
+              DaemonJobRunner.safeWrite(
+                  channel,
+                  DaemonProtocol.updateAvailableFrame(
+                      info.currentVersion(), info.latestVersion(), info.releaseUrl()));
+            });
+    Thread updateThread = new Thread(checker, "cli-daemon-version-check");
+    updateThread.setDaemon(true);
+    updateThread.start();
+  }
+
+  private void handleGetSchema(DaemonProtocol.GetSchemaCommand getSchema) {
+    DaemonJobRunner.safeWrite(channel, DaemonProtocol.schemaFrame(getSchema.id()));
   }
 
   /** Requests immediate hard cancellation of any active job (e.g. on JVM shutdown). */

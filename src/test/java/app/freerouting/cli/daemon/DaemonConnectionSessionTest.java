@@ -36,6 +36,7 @@ class DaemonConnectionSessionTest {
   private static GlobalSettings createDaemonSettings() {
     GlobalSettings settings = new GlobalSettings();
     settings.cliSettings.daemon = CliApplicationSettings.DaemonMode.STDIO;
+    settings.pluginSettings.checkForUpdates = false;
     settings.settingsMergerProtype = new SettingsMerger(new DefaultSettings());
     return settings;
   }
@@ -436,6 +437,157 @@ class DaemonConnectionSessionTest {
       JsonObject shutdownAck = JsonParser.parseString(clientReader.readLine()).getAsJsonObject();
       assertEquals("shutdown", shutdownAck.get("command").getAsString());
       assertTrue(sessionFuture.get(10, TimeUnit.SECONDS));
+      exec.shutdownNow();
+    }
+  }
+
+  @Test
+  void supportsGetSchemaFusionScrAndKiCadJsonWithSidecarsOverStdio() throws Exception {
+    String dsn = readBm01Dsn();
+
+    try (PipedOutputStream clientToServerOut = new PipedOutputStream();
+        PipedInputStream serverIn = new PipedInputStream(clientToServerOut, 256 * 1024);
+        PipedOutputStream serverOutPipe = new PipedOutputStream();
+        PipedInputStream clientFromServerIn = new PipedInputStream(serverOutPipe, 256 * 1024);
+        PrintStream serverOut = new PrintStream(serverOutPipe, true, StandardCharsets.UTF_8);
+        PrintStream clientWriter =
+            new PrintStream(clientToServerOut, true, StandardCharsets.UTF_8);
+        BufferedReader clientReader =
+            new BufferedReader(new InputStreamReader(clientFromServerIn, StandardCharsets.UTF_8))) {
+
+      ExecutorService exec = Executors.newSingleThreadExecutor();
+      Future<Integer> exitFuture =
+          exec.submit(() -> DaemonRunner.run(createDaemonSettings(), serverIn, serverOut));
+
+      JsonObject ready = JsonParser.parseString(clientReader.readLine()).getAsJsonObject();
+      assertEquals("ready", ready.get("type").getAsString());
+      String caps = ready.getAsJsonArray("capabilities").toString();
+      assertTrue(caps.contains("schema"));
+      assertTrue(caps.contains("fusion_scr"));
+      assertTrue(caps.contains("update_check"));
+
+      // 1. get_schema
+      clientWriter.println("{\"type\":\"get_schema\",\"id\":\"schema-1\"}");
+      JsonObject schemaResp = JsonParser.parseString(clientReader.readLine()).getAsJsonObject();
+      assertEquals("schema", schemaResp.get("type").getAsString());
+      assertEquals("schema-1", schemaResp.get("id").getAsString());
+      assertTrue(
+          schemaResp
+              .getAsJsonObject("router_settings_schema")
+              .getAsJsonObject("properties")
+              .has("autorouter"));
+      assertTrue(
+          schemaResp
+              .getAsJsonObject("plugin_settings_schema")
+              .getAsJsonObject("properties")
+              .has("cli_path"));
+
+      // 2. fusion_scr output format
+      JsonObject fusionReq = new JsonObject();
+      fusionReq.addProperty("type", "route");
+      fusionReq.addProperty("id", "fusion-1");
+      JsonObject design1 = new JsonObject();
+      design1.addProperty("name", "bm01.dsn");
+      design1.addProperty("content_utf8", dsn);
+      fusionReq.add("design", design1);
+      fusionReq.add(
+          "settings",
+          JsonParser.parseString(
+              "{\"fanout\":{\"enabled\":false},\"optimizer\":{\"enabled\":false},\"autorouter\":{\"max_passes\":1,\"max_items\":5}}"));
+      fusionReq.add(
+          "options",
+          JsonParser.parseString(
+              "{\"output_format\":\"fusion_scr\",\"emit_checkpoints\":false,\"run_drc\":false}"));
+      clientWriter.println(GSON.toJson(fusionReq));
+
+      List<JsonObject> fusionEvents = readUntilResult(clientReader, "fusion-1");
+      JsonObject fusionResult = fusionEvents.get(fusionEvents.size() - 1);
+      assertEquals("incomplete", fusionResult.get("status").getAsString());
+      assertTrue(fusionResult.getAsJsonObject("outputs").has("fusion_scr"));
+      String scrContent =
+          fusionResult
+              .getAsJsonObject("outputs")
+              .getAsJsonObject("fusion_scr")
+              .get("content_utf8")
+              .getAsString();
+      assertTrue(scrContent.contains("GRID ") || scrContent.contains("WIRE "));
+
+      // 3. kicad_json + .kicad_pro + .kicad_dru sidecars
+      String kicadJson =
+          """
+          {
+            "designName": "SidecarTest",
+            "unit": "MM",
+            "resolution": 1000.0,
+            "layers": [
+              {"index": 0, "name": "F.Cu", "type": "signal"},
+              {"index": 1, "name": "B.Cu", "type": "signal"}
+            ],
+            "netClasses": [
+              {"name": "Default", "clearance": 0.2, "traceWidth": 0.25, "viaDiameter": 0.6, "viaDrill": 0.3, "netNames": ["SIG1"]}
+            ],
+            "nets": [{"id": 1, "name": "SIG1", "className": "Default", "containsPlane": false}],
+            "outline": {
+              "corners": [{"x": 0.0, "y": 0.0}, {"x": 20.0, "y": 0.0}, {"x": 20.0, "y": 20.0}, {"x": 0.0, "y": 20.0}],
+              "clearance": 0.25
+            },
+            "components": [
+              {
+                "reference": "R1",
+                "position": {"x": 5.0, "y": 10.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "pads": [{"name": "1", "netName": "SIG1", "shape": "rect", "size": {"x": 1.0, "y": 1.0}, "offset": {"x": 0.0, "y": 0.0}, "layers": ["F.Cu"]}]
+              },
+              {
+                "reference": "R2",
+                "position": {"x": 15.0, "y": 10.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "pads": [{"name": "1", "netName": "SIG1", "shape": "rect", "size": {"x": 1.0, "y": 1.0}, "offset": {"x": 0.0, "y": 0.0}, "layers": ["F.Cu"]}]
+              }
+            ],
+            "traces": [],
+            "vias": [],
+            "conductionAreas": []
+          }
+          """;
+      String kicadPro =
+          "{\"board\":{\"design_settings\":{\"rules\":{\"min_copper_edge_clearance\":0.3,\"min_track_width\":0.2}}}}";
+      String kicadDru = "(version 1)\n(rule \"MinClear\" (constraint clearance (min 0.22mm)))\n";
+
+      JsonObject kicadReq = new JsonObject();
+      kicadReq.addProperty("type", "route");
+      kicadReq.addProperty("id", "kicad-1");
+      JsonObject kDesign = new JsonObject();
+      kDesign.addProperty("name", "sidecar.json");
+      kDesign.addProperty("content_utf8", kicadJson);
+      kicadReq.add("design", kDesign);
+      JsonObject kPro = new JsonObject();
+      kPro.addProperty("name", "sidecar.kicad_pro");
+      kPro.addProperty("content_utf8", kicadPro);
+      kicadReq.add("kicad_project", kPro);
+      JsonObject kDru = new JsonObject();
+      kDru.addProperty("name", "sidecar.kicad_dru");
+      kDru.addProperty("content_utf8", kicadDru);
+      kicadReq.add("kicad_design_rules", kDru);
+      kicadReq.add(
+          "settings",
+          JsonParser.parseString(
+              "{\"fanout\":{\"enabled\":false},\"optimizer\":{\"enabled\":false},\"autorouter\":{\"max_passes\":2}}"));
+      clientWriter.println(GSON.toJson(kicadReq));
+
+      List<JsonObject> kicadEvents = readUntilResult(clientReader, "kicad-1");
+      JsonObject kicadResult = kicadEvents.get(kicadEvents.size() - 1);
+      assertEquals("completed", kicadResult.get("status").getAsString());
+      assertTrue(kicadResult.get("completed").getAsBoolean());
+      assertEquals(0, kicadResult.get("unrouted_connections").getAsInt());
+      assertTrue(kicadResult.getAsJsonObject("outputs").has("kicad_json"));
+
+      clientWriter.println("{\"type\":\"shutdown\",\"id\":\"s3\"}");
+      JsonObject shutdownAck = JsonParser.parseString(clientReader.readLine()).getAsJsonObject();
+      assertEquals("shutdown", shutdownAck.get("command").getAsString());
+      assertEquals(0, exitFuture.get(10, TimeUnit.SECONDS));
       exec.shutdownNow();
     }
   }

@@ -41,12 +41,14 @@ class KiCadIpcBoardWriter:
 
             self.kicad = kipy.KiCad(socket_path=socket_path, timeout_ms=timeout_ms)
             self.board = self.kicad.get_board()
+        self._preview_items: List[Any] = []
 
     def write_routed_board(
         self,
         board_data: Dict[str, Any],
         replace_unfixed: bool = True,
         commit_message: str = "Freerouting Autoroute",
+        scoped_net_names: Optional[set[str]] = None,
     ) -> Dict[str, int]:
         """Applies routed traces and vias to the board in an atomic commit.
 
@@ -102,24 +104,7 @@ class KiCadIpcBoardWriter:
 
         # 3. Begin atomic transaction
         logger.info("Beginning atomic commit on KiCad board...")
-        commit = None
-        try:
-            commit = self.board.begin_commit()
-        except Exception as e:
-            if "busy" in str(e).lower():
-                logger.warning(f"KiCad IPC server is busy during begin_commit: {e}. Falling back to in-process commit if available.")
-                try:
-                    from plugins.plugin import FreeroutingPlugin
-                    FreeroutingPlugin._apply_result_to_kicad(json.dumps(board_data))
-                    return {
-                        "created_tracks": len(board_data.get("traces", [])),
-                        "created_vias": len(board_data.get("vias", [])),
-                        "removed_tracks": 0,
-                        "removed_vias": 0,
-                    }
-                except Exception as fb_err:
-                    logger.error(f"Fallback to in-process write-back also failed: {fb_err}", exc_info=True)
-            raise
+        commit = self.board.begin_commit()
 
         removed_tracks_count = 0
         removed_vias_count = 0
@@ -133,6 +118,10 @@ class KiCadIpcBoardWriter:
                 try:
                     for t in self.board.get_tracks():
                         if not t.locked:
+                            if scoped_net_names is not None:
+                                net_name = getattr(getattr(t, "net", None), "name", None)
+                                if net_name not in scoped_net_names:
+                                    continue
                             to_remove.append(t)
                             removed_tracks_count += 1
                 except Exception as e:
@@ -141,6 +130,10 @@ class KiCadIpcBoardWriter:
                 try:
                     for v in self.board.get_vias():
                         if not v.locked:
+                            if scoped_net_names is not None:
+                                net_name = getattr(getattr(v, "net", None), "name", None)
+                                if net_name not in scoped_net_names:
+                                    continue
                             to_remove.append(v)
                             removed_vias_count += 1
                 except Exception as e:
@@ -225,6 +218,7 @@ class KiCadIpcBoardWriter:
                 created_vias_count += 1
 
             # 6. Create items and push commit
+            created_items = None
             if items_to_create:
                 logger.info(
                     f"Creating {created_tracks_count} track segments and "
@@ -233,9 +227,15 @@ class KiCadIpcBoardWriter:
                 if logger.isEnabledFor(logging.DEBUG):
                     for idx, itm in enumerate(items_to_create):
                         logger.debug(f"Item {idx} before create: {itm.proto}")
-                self.board.create_items(items_to_create)
+                created_items = self.board.create_items(items_to_create)
 
             self.board.push_commit(commit, message=commit_message)
+            if not replace_unfixed:
+                self._preview_items = (
+                    list(created_items) if created_items is not None else list(items_to_create)
+                )
+            else:
+                self._preview_items = []
             logger.info(f"Successfully committed changes: '{commit_message}'")
 
             return {
@@ -253,4 +253,32 @@ class KiCadIpcBoardWriter:
                     self.board.drop_commit(commit)
                 except Exception as drop_err:
                     logger.warning(f"Could not drop commit: {drop_err}")
+            raise
+
+    def apply_preview(self, board_data: Dict[str, Any]) -> Dict[str, int]:
+        """Applies a live preview checkpoint after clearing any prior preview items."""
+        self.discard_preview()
+        return self.write_routed_board(
+            board_data,
+            replace_unfixed=False,
+            commit_message="Freerouting Live Preview",
+        )
+
+    def discard_preview(self) -> int:
+        """Removes any items created during live preview without touching user copper."""
+        if not self._preview_items:
+            return 0
+        items = list(self._preview_items)
+        self._preview_items.clear()
+        commit = self.board.begin_commit()
+        try:
+            self.board.remove_items(items)
+            self.board.push_commit(commit, message="Discard Freerouting Preview")
+            return len(items)
+        except Exception:
+            try:
+                self.board.drop_commit(commit)
+            except Exception as drop_exc:
+                # Best-effort rollback before re-raising the original commit failure.
+                logger.debug("Failed to drop preview discard commit: %s", drop_exc)
             raise
