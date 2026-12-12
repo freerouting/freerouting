@@ -79,3 +79,11 @@ class EdaBoardAdapter(ABC):
     def restore_snapshot(self, snapshot: Any) -> None:
         """Optional hook to restore the pre-routing board state on Abort/Discard."""
         self.discard_changes()
+
+    def supports_rollback(self) -> bool:
+        """Whether Reload / Discard can revert routed board changes."""
+        return True
+
+    def rollback_unavailable_reason(self) -> Optional[str]:
+        """Optional explanation shown when supports_rollback() is False."""
+        return None

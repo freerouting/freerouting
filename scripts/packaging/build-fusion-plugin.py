@@ -36,19 +36,41 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _write_zip_entry(zf: zipfile.ZipFile, src_file: Path, arcname: str, *, executable: bool = False) -> None:
+    if executable:
+        info = zipfile.ZipInfo.from_file(src_file, arcname)
+        info.external_attr = (0o100755 & 0xFFFF) << 16
+        zf.writestr(info, src_file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+    else:
+        zf.write(src_file, arcname)
+
+
+def _parse_cli_binaries(raw_args: list[str], fallback_platform: str | None) -> dict[str, Path]:
+    mapping: dict[str, Path] = {}
+    for item in raw_args:
+        if "=" in item:
+            plat, path_str = item.split("=", 1)
+            mapping[plat.strip()] = Path(path_str.strip())
+        else:
+            if not fallback_platform:
+                raise ValueError("--platform is required when --cli-binary omits '<platform>='.")
+            mapping[fallback_platform] = Path(item)
+    return mapping
+
+
 def build_package(
     *,
     repo_root: Path,
-    platform_id: str,
-    cli_binary: Path,
+    cli_binaries: dict[str, Path],
     output_zip: Path,
 ) -> Path:
     fusion_src = repo_root / "integrations" / "AutodeskFusion"
     shared_py = repo_root / "integrations" / "shared" / "python" / "freerouting_bridge"
     shared_ui = repo_root / "integrations" / "shared" / "web-ui"
 
-    if not cli_binary.is_file():
-        raise FileNotFoundError(f"CLI binary not found: {cli_binary}")
+    for plat, cli_binary in cli_binaries.items():
+        if not cli_binary.is_file():
+            raise FileNotFoundError(f"CLI binary for '{plat}' not found: {cli_binary}")
 
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp) / "Freerouting"
@@ -80,15 +102,18 @@ def build_package(
             res_dst.mkdir(parents=True, exist_ok=True)
             _write_fusion_icons(logo_src, res_dst)
 
-        bin_dst = stage / "bin" / platform_id
-        bin_dst.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(cli_binary, bin_dst / cli_binary.name)
+        for plat, cli_binary in cli_binaries.items():
+            bin_dst = stage / "bin" / plat
+            bin_dst.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cli_binary, bin_dst / cli_binary.name)
 
         output_zip.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for item in sorted(stage.rglob("*")):
                 if item.is_file():
-                    zf.write(item, item.relative_to(stage.parent).as_posix())
+                    rel = item.relative_to(stage.parent).as_posix()
+                    is_unix_bin = rel.startswith("Freerouting/bin/") and item.suffix.lower() not in (".exe", ".jar", ".bat", ".cmd")
+                    _write_zip_entry(zf, item, rel, executable=is_unix_bin)
 
     print(f"Built {output_zip} ({output_zip.stat().st_size} bytes, sha256={_sha256(output_zip)})")
     return output_zip
@@ -103,9 +128,21 @@ def smoke_test_zip(zip_path: Path) -> None:
         assert (root / "Freerouting.manifest").is_file()
         assert (root / "Freerouting.py").is_file()
         assert (root / "_shared" / "web-ui" / "index.html").is_file()
+        import os
+        import platform
+        import sys
+
         bins = list((root / "bin").rglob("freerouting*"))
         assert bins
-        cli_bin = bins[0]
+        sys_plat = sys.platform.lower()
+        os_name = "windows" if sys_plat.startswith("win") else ("macos" if sys_plat == "darwin" else "linux")
+        mach = platform.machine().lower()
+        arch = "x64" if mach in ("x86_64", "amd64") else ("arm64" if mach in ("arm64", "aarch64") else mach)
+        host_dir = f"{os_name}-{arch}"
+        host_bins = [b for b in bins if b.parent.name == host_dir]
+        cli_bin = host_bins[0] if host_bins else bins[0]
+        if os.name != "nt" and cli_bin.suffix.lower() != ".jar":
+            os.chmod(cli_bin, cli_bin.stat().st_mode | 0o755)
         cmd = ["java", "-jar", str(cli_bin)] if cli_bin.suffix.lower() == ".jar" else [str(cli_bin)]
         cmd.extend(["--cli.daemon=stdio", "--plugin.check_for_updates=false"])
         proc = subprocess.run(
@@ -124,16 +161,21 @@ def smoke_test_zip(zip_path: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build offline Autodesk Fusion Add-In zip")
     parser.add_argument("--platform", default="windows-x64")
-    parser.add_argument("--cli-binary", type=Path, required=True)
+    parser.add_argument(
+        "--cli-binary",
+        action="append",
+        required=True,
+        help="Path to freerouting-cli binary or '<platform>=<path>' (repeatable for multi-platform zips).",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[2]
+    cli_binaries = _parse_cli_binaries(args.cli_binary, args.platform)
     zip_path = build_package(
         repo_root=repo_root,
-        platform_id=args.platform,
-        cli_binary=args.cli_binary,
+        cli_binaries=cli_binaries,
         output_zip=args.output,
     )
     if args.smoke_test:

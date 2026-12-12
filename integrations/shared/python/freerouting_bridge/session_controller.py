@@ -67,6 +67,8 @@ class SessionController:
                 "message": message,
                 "can_apply": apply_flag,
                 "can_discard": discard_flag,
+                "supports_rollback": self.adapter.supports_rollback(),
+                "rollback_unavailable_reason": self.adapter.rollback_unavailable_reason(),
             },
         )
 
@@ -92,6 +94,8 @@ class SessionController:
             "router_settings_defaults": schema_resp.get("router_settings_defaults", {}),
             "saved_settings": self.session_settings,
             "plugin_settings": self.plugin_settings,
+            "supports_rollback": self.adapter.supports_rollback(),
+            "rollback_unavailable_reason": self.adapter.rollback_unavailable_reason(),
         }
 
     def handle_ui_message(self, msg_type: str, payload: Dict[str, Any]) -> None:

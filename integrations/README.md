@@ -117,7 +117,7 @@ python scripts\packaging\build-kicad-plugin.py `
     --version 2.7.0 `
     --platform windows-x64 `
     --cli-binary build\native\nativeCompile\freerouting-cli.exe `
-    --output build\dist\kicad-freerouting-2.7.0-windows-x64.zip `
+    --output build\dist\freerouting-kicad-plugin-2.7.0-windows-x64.zip `
     --smoke-test
 ```
 
@@ -138,8 +138,8 @@ python integrations\AutodeskFusion\tests\test_fusion_adapter.py
 
 1. Ensure `$env:FREEROUTING__PLUGIN__CLI_PATH` is set (or build the offline Add-In package below so `bin\windows-x64\freerouting-cli.exe` is bundled).
 2. In **Autodesk Fusion** (Electronics PCB workspace), open **Utilities > Add-Ins > Scripts and Add-Ins**.
-3. Under **My Add-Ins**, click **+** and select `c:\Work\freerouting\integrations\AutodeskFusion\add-in`.
-4. Run the **Freerouting** add-in and click **Freerouting** on the PCB toolbar to open the docked `Palette` hosting the Shared Web UI.
+3. Click **`+` > `Script or add-in from device`** and select `c:\Work\freerouting\integrations\AutodeskFusion\add-in` (or the extracted `Freerouting` folder).
+4. Toggle **Freerouting** on and click **Freerouting** under **UTILITIES > ADD-INS** to open the Shared Web UI (`925 × 970` `--app` pop-up window).
 
 ### Build & Smoke-Test Offline Add-In Package
 
@@ -147,7 +147,7 @@ python integrations\AutodeskFusion\tests\test_fusion_adapter.py
 python scripts\packaging\build-fusion-plugin.py `
     --platform windows-x64 `
     --cli-binary build\native\nativeCompile\freerouting-cli.exe `
-    --output build\dist\fusion-freerouting-2.7.0-windows-x64.zip `
+    --output build\dist\freerouting-fusion-addin-2.7.0-windows-x64.zip `
     --smoke-test
 ```
 

@@ -166,15 +166,30 @@ function initApp() {
         state.schema = payload.router_settings_schema || null;
         state.defaults = payload.router_settings_defaults || {};
         state.values = structuredClone(payload.saved_settings || {});
+        state.supportsRollback = payload.supports_rollback !== false;
+        state.rollbackUnavailableReason = payload.rollback_unavailable_reason || "";
         scopePicker.setBoard(state.board);
         rerenderSettings();
-        dashboard.setState(payload.state || "idle");
+        dashboard.setState(
+          payload.state || "idle",
+          state.supportsRollback ? undefined : state.rollbackUnavailableReason,
+          {
+            supportsRollback: state.supportsRollback,
+            rollbackUnavailableReason: state.rollbackUnavailableReason,
+          }
+        );
         break;
       }
       case "host.state":
         dashboard.setState(payload.state, payload.message, {
           canApply: payload.can_apply,
           canDiscard: payload.can_discard,
+          supportsRollback:
+            payload.supports_rollback !== undefined
+              ? payload.supports_rollback
+              : state.supportsRollback !== false,
+          rollbackUnavailableReason:
+            payload.rollback_unavailable_reason || state.rollbackUnavailableReason || "",
         });
         break;
       case "host.progress":

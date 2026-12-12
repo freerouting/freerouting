@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Freerouting.Altium.Daemon\Freerouting.Altium.Daemon.csproj" />
+    <ProjectReference Include="..\Freerouting.Altium.Core\Freerouting.Altium.Core.csproj" />
   </ItemGroup>
 </Project>

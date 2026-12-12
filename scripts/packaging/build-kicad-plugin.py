@@ -13,6 +13,15 @@ import zipfile
 from pathlib import Path
 
 
+PCM_PLATFORM_MAP = {
+    "windows-x64": "windows-amd64",
+    "linux-x64": "linux-amd64",
+    "linux-arm64": "linux-arm64",
+    "macos-arm64": "macos-arm64",
+    "macos-x64": "macos-amd64",
+}
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -21,20 +30,42 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _write_zip_entry(zf: zipfile.ZipFile, src_file: Path, arcname: str, *, executable: bool = False) -> None:
+    if executable:
+        info = zipfile.ZipInfo.from_file(src_file, arcname)
+        info.external_attr = (0o100755 & 0xFFFF) << 16
+        zf.writestr(info, src_file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+    else:
+        zf.write(src_file, arcname)
+
+
+def _parse_cli_binaries(raw_args: list[str], fallback_platform: str | None) -> dict[str, Path]:
+    mapping: dict[str, Path] = {}
+    for item in raw_args:
+        if "=" in item:
+            plat, path_str = item.split("=", 1)
+            mapping[plat.strip()] = Path(path_str.strip())
+        else:
+            if not fallback_platform:
+                raise ValueError("--platform is required when --cli-binary omits '<platform>='.")
+            mapping[fallback_platform] = Path(item)
+    return mapping
+
+
 def build_package(
     *,
     repo_root: Path,
     version: str,
-    platform_id: str,
-    cli_binary: Path,
+    cli_binaries: dict[str, Path],
     output_zip: Path,
 ) -> Path:
     kicad_src = repo_root / "integrations" / "KiCad" / "kicad-freerouting"
     shared_py = repo_root / "integrations" / "shared" / "python" / "freerouting_bridge"
     shared_ui = repo_root / "integrations" / "shared" / "web-ui"
 
-    if not cli_binary.is_file():
-        raise FileNotFoundError(f"CLI binary not found: {cli_binary}")
+    for plat, cli_binary in cli_binaries.items():
+        if not cli_binary.is_file():
+            raise FileNotFoundError(f"CLI binary for '{plat}' not found: {cli_binary}")
 
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp) / "pkg"
@@ -58,21 +89,23 @@ def build_package(
             ignore=shutil.ignore_patterns("tests", "*.test.mjs"),
         )
 
-        # Bundle platform native freerouting-cli binary under plugins/bin/<platform_id>/
-        bin_dst_dir = stage / "plugins" / "bin" / platform_id
-        bin_dst_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(cli_binary, bin_dst_dir / cli_binary.name)
+        # Bundle platform native freerouting-cli binaries under plugins/bin/<platform_id>/
+        for plat, cli_binary in cli_binaries.items():
+            bin_dst_dir = stage / "plugins" / "bin" / plat
+            bin_dst_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cli_binary, bin_dst_dir / cli_binary.name)
 
         # Write single-version in-archive metadata.json (PCM requires exactly 1 version, no download_* keys)
         meta_file = stage / "metadata.json"
         meta = json.loads(meta_file.read_text(encoding="utf-8"))
         install_size = sum(item.stat().st_size for item in stage.rglob("*") if item.is_file())
+        pcm_platforms = [PCM_PLATFORM_MAP.get(p, p) for p in cli_binaries]
         meta["versions"] = [
             {
                 "version": version,
                 "status": "testing",
                 "kicad_version": "9.0",
-                "platforms": [platform_id],
+                "platforms": pcm_platforms,
                 "install_size": install_size,
             }
         ]
@@ -82,7 +115,9 @@ def build_package(
         with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for item in sorted(stage.rglob("*")):
                 if item.is_file():
-                    zf.write(item, item.relative_to(stage).as_posix())
+                    rel = item.relative_to(stage).as_posix()
+                    is_unix_bin = rel.startswith("plugins/bin/") and item.suffix.lower() not in (".exe", ".jar", ".bat", ".cmd")
+                    _write_zip_entry(zf, item, rel, executable=is_unix_bin)
 
     print(f"Built {output_zip} ({output_zip.stat().st_size} bytes, sha256={_sha256(output_zip)})")
     return output_zip
@@ -100,9 +135,21 @@ def smoke_test_zip(zip_path: Path) -> None:
         assert (plugins_dir / "_shared" / "web-ui" / "index.html").is_file()
         assert (plugins_dir / "_shared" / "python" / "freerouting_bridge" / "__init__.py").is_file()
 
+        import os
+        import platform
+        import sys
+
         bins = list((plugins_dir / "bin").rglob("freerouting*"))
         assert bins, "No freerouting-cli binary found inside package"
-        cli_bin = bins[0]
+        sys_plat = sys.platform.lower()
+        os_name = "windows" if sys_plat.startswith("win") else ("macos" if sys_plat == "darwin" else "linux")
+        mach = platform.machine().lower()
+        arch = "x64" if mach in ("x86_64", "amd64") else ("arm64" if mach in ("arm64", "aarch64") else mach)
+        host_dir = f"{os_name}-{arch}"
+        host_bins = [b for b in bins if b.parent.name == host_dir]
+        cli_bin = host_bins[0] if host_bins else bins[0]
+        if os.name != "nt" and cli_bin.suffix.lower() != ".jar":
+            os.chmod(cli_bin, cli_bin.stat().st_mode | 0o755)
 
         cmd = (
             ["java", "-jar", str(cli_bin)]
@@ -130,17 +177,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Build offline KiCad v2.7+ PCM zip package")
     parser.add_argument("--version", default="2.7.0")
     parser.add_argument("--platform", default="windows-x64")
-    parser.add_argument("--cli-binary", type=Path, required=True)
+    parser.add_argument(
+        "--cli-binary",
+        action="append",
+        required=True,
+        help="Path to freerouting-cli binary or '<platform>=<path>' (repeatable for multi-platform zips).",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[2]
+    cli_binaries = _parse_cli_binaries(args.cli_binary, args.platform)
     zip_path = build_package(
         repo_root=repo_root,
         version=args.version,
-        platform_id=args.platform,
-        cli_binary=args.cli_binary,
+        cli_binaries=cli_binaries,
         output_zip=args.output,
     )
     if args.smoke_test:

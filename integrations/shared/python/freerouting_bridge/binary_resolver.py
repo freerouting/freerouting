@@ -80,6 +80,12 @@ def resolve_cli_binary(
             candidate = directory / name
             checked.append(str(candidate))
             if candidate.is_file():
+                if os.name != "nt" and candidate.suffix.lower() != ".jar" and not os.access(candidate, os.X_OK):
+                    try:
+                        os.chmod(candidate, candidate.stat().st_mode | 0o755)
+                    except OSError:
+                        # Best-effort chmod if packaged without POSIX execute bits.
+                        pass
                 return candidate.resolve()
 
     for name in names:

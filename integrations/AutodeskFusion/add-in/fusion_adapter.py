@@ -98,3 +98,12 @@ class FusionBoardAdapter(EdaBoardAdapter):
             scr_path.write_text(content, encoding="utf-8")
             self._run_text_command(f'SCRIPT "{scr_path.as_posix()}";')
         return {"format": "fusion_scr", "bytes": len(content)}
+
+    def supports_rollback(self) -> bool:
+        return False
+
+    def rollback_unavailable_reason(self) -> Optional[str]:
+        return (
+            "Reload is unavailable in Autodesk Fusion because routed scripts are applied "
+            "directly; use Fusion Undo (Ctrl+Z) to revert."
+        )

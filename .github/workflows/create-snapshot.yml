@@ -582,3 +582,41 @@ jobs:
           files: './staging/freerouting-cli-${{ needs.setup-snapshot.outputs.snapshot_version }}-checksums.txt'
           release-tag: SNAPSHOT
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Package Offline KiCad & Fusion EDA Plugins
+        run: |
+          VER="${{ needs.setup-snapshot.outputs.snapshot_version }}"
+          mkdir -p build/cli-bins/windows-x64 build/cli-bins/linux-x64 build/cli-bins/linux-arm64 build/cli-bins/macos-arm64 build/cli-bins/macos-x64
+          unzip -q -o "./staging/freerouting-cli-${VER}-windows-x64.zip" -d build/cli-bins/windows-x64
+          tar -xzf "./staging/freerouting-cli-${VER}-linux-x64.tar.gz" -C build/cli-bins/linux-x64
+          tar -xzf "./staging/freerouting-cli-${VER}-linux-arm64.tar.gz" -C build/cli-bins/linux-arm64
+          tar -xzf "./staging/freerouting-cli-${VER}-macos-arm64.tar.gz" -C build/cli-bins/macos-arm64
+          tar -xzf "./staging/freerouting-cli-${VER}-macos-x64.tar.gz" -C build/cli-bins/macos-x64
+          python3 scripts/packaging/build-kicad-plugin.py \
+            --version "${VER}" \
+            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
+            --cli-binary "linux-x64=build/cli-bins/linux-x64/freerouting-cli" \
+            --cli-binary "linux-arm64=build/cli-bins/linux-arm64/freerouting-cli" \
+            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
+            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
+            --output "./staging/freerouting-kicad-plugin-${VER}.zip" \
+            --smoke-test
+          python3 scripts/packaging/build-fusion-plugin.py \
+            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
+            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
+            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
+            --output "./staging/freerouting-fusion-addin-${VER}.zip"
+
+      - name: Upload KiCad Plugin ZIP
+        uses: AButler/upload-release-assets@v4.0
+        with:
+          files: './staging/freerouting-kicad-plugin-${{ needs.setup-snapshot.outputs.snapshot_version }}.zip'
+          release-tag: SNAPSHOT
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Autodesk Fusion Add-In ZIP
+        uses: AButler/upload-release-assets@v4.0
+        with:
+          files: './staging/freerouting-fusion-addin-${{ needs.setup-snapshot.outputs.snapshot_version }}.zip'
+          release-tag: SNAPSHOT
+          repo-token: ${{ secrets.GITHUB_TOKEN }}

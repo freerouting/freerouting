@@ -2,7 +2,10 @@
  * Live routing dashboard, state machine buttons, metrics, and log output.
  */
 
-export function computeButtonStates(state, { canDiscard = false } = {}) {
+export function computeButtonStates(
+  state,
+  { canDiscard = false, supportsRollback = true } = {}
+) {
   const isBusy = state === "extracting" || state === "routing" || state === "paused" || state === "stopping" || state === "applying";
   return {
     startDisabled: isBusy,
@@ -10,7 +13,7 @@ export function computeButtonStates(state, { canDiscard = false } = {}) {
     pauseLabel: state === "paused" ? "Resume" : "Pause",
     stopKeepDisabled: state !== "routing" && state !== "paused",
     abortDisabled: state !== "extracting" && state !== "routing" && state !== "paused" && state !== "stopping",
-    discardDisabled: isBusy || !canDiscard,
+    discardDisabled: !supportsRollback || isBusy || !canDiscard,
   };
 }
 
@@ -26,6 +29,7 @@ export class DashboardController {
       btnStopKeep: doc.getElementById("btn-stop-keep"),
       btnAbort: doc.getElementById("btn-abort"),
       btnDiscard: doc.getElementById("btn-discard"),
+      defaultDiscardTitle: doc.getElementById("btn-discard")?.getAttribute("title") || "Reload original board",
       stage: doc.getElementById("metric-stage"),
       pass: doc.getElementById("metric-pass"),
       unrouted: doc.getElementById("metric-unrouted"),
@@ -56,6 +60,11 @@ export class DashboardController {
     this.el.btnStopKeep.disabled = btns.stopKeepDisabled;
     this.el.btnAbort.disabled = btns.abortDisabled;
     this.el.btnDiscard.disabled = btns.discardDisabled;
+    if (flags.supportsRollback === false && flags.rollbackUnavailableReason) {
+      this.el.btnDiscard.title = flags.rollbackUnavailableReason;
+    } else if (this.el.defaultDiscardTitle) {
+      this.el.btnDiscard.title = this.el.defaultDiscardTitle;
+    }
   }
 
   updateProgress(p = {}) {

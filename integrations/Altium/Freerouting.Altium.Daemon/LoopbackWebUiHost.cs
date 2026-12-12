@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -133,6 +135,27 @@ public sealed class LoopbackWebUiHost : IAsyncDisposable
             return;
         }
 
+        if (path == "/focus")
+        {
+            if (!isAuthorized)
+            {
+                res.StatusCode = 401;
+                res.Close();
+                return;
+            }
+            var uiMode = req.QueryString["ui_mode"] ?? "app_window";
+            if (!FocusExistingAppWindow("Freerouting — Altium Designer"))
+            {
+                LaunchUiUrl(Url, uiMode);
+            }
+            var focusBytes = Encoding.UTF8.GetBytes("{\"focused\":true}");
+            res.ContentType = "application/json; charset=utf-8";
+            res.ContentLength64 = focusBytes.Length;
+            await res.OutputStream.WriteAsync(focusBytes, ct).ConfigureAwait(false);
+            res.Close();
+            return;
+        }
+
         string rel;
         if (path == "/favicon.ico")
         {
@@ -243,10 +266,117 @@ public sealed class LoopbackWebUiHost : IAsyncDisposable
         ".js" or ".mjs" => "application/javascript; charset=utf-8",
         ".css" => "text/css; charset=utf-8",
         ".png" => "image/png",
+        ".ico" => "image/x-icon",
         ".svg" => "image/svg+xml",
         ".json" => "application/json; charset=utf-8",
         _ => "application/octet-stream",
     };
+
+    public static string? FindChromiumAppBinary()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var candidates = new[]
+        {
+            Path.Combine(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    public static string LaunchUiUrl(string url, string uiMode = "app_window")
+    {
+        var mode = (uiMode ?? "app_window").Trim().ToLowerInvariant().Replace("-", "_");
+        if (mode is "auto" or "app_window")
+        {
+            var browser = FindChromiumAppBinary();
+            if (!string.IsNullOrEmpty(browser))
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = browser,
+                    Arguments = $"--app=\"{url}\" --window-size=925,970",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                return "app_window";
+            }
+        }
+        Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        return "browser";
+    }
+
+    public static bool FocusExistingAppWindow(string titlePrefix = "Freerouting")
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+        try
+        {
+            IntPtr matched = IntPtr.Zero;
+            EnumWindows((hwnd, _) =>
+            {
+                if (!IsWindowVisible(hwnd))
+                {
+                    return true;
+                }
+                int len = GetWindowTextLengthW(hwnd);
+                if (len <= 0)
+                {
+                    return true;
+                }
+                var sb = new StringBuilder(len + 1);
+                _ = GetWindowTextW(hwnd, sb, sb.Capacity);
+                if (sb.ToString().StartsWith(titlePrefix, StringComparison.Ordinal))
+                {
+                    matched = hwnd;
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            if (matched != IntPtr.Zero)
+            {
+                ShowWindow(matched, 9); // SW_RESTORE
+                SetForegroundWindow(matched);
+                return true;
+            }
+        }
+        catch
+        {
+            // Window focus via Win32 is best-effort; caller falls back to launching a window.
+        }
+        return false;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLengthW(IntPtr hwnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(IntPtr hwnd, StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
 
     private static int FindFreeLoopbackPort()
     {
