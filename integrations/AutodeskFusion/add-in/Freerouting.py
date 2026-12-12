@@ -214,6 +214,22 @@ def open_freerouting_panel(app: Any, ui: Any) -> None:
             925,
             970,
         )
+        try:
+            import adsk.core
+
+            palette.dockingState = adsk.core.PaletteDockingStates.PaletteDockingStateFloating
+        except Exception:
+            # Docking state adjustment is optional across Fusion versions.
+            pass
+        try:
+            palette.width = 925
+            palette.height = 970
+        except Exception:
+            try:
+                palette.setMinimumSize(925, 970)
+            except Exception:
+                # Some Fusion builds do not allow resizing palettes programmatically.
+                pass
         palette.isVisible = True
     else:
         launch_ui_url(url, ui_mode=ui_mode)
