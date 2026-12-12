@@ -965,7 +965,7 @@ public class Structure extends ScopeKeyword {
       return false;
     }
     final Layer currentLayer = (area.shapeList.iterator().next()).layer;
-    if (currentLayer == Layer.SIGNAL || currentLayer == Layer.PCB) {
+    if (currentLayer == Layer.SIGNAL) {
       for (int i = 0; i < board.getLayerCount(); i++) {
         if (scopeParameter.layerStructure.layers[i].isSignal) {
           insertKeepout(
