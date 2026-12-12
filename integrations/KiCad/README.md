@@ -35,9 +35,13 @@ This integration connects **KiCad 9 / 10 / 11+** PCB Editor directly with the **
 
 ## First-Time Setup in KiCad
 
+KiCad disables its Protobuf IPC server by default. Enable it once before using Freerouting:
+
 1. Open KiCad **Preferences > Plugins**.
-2. Check **Enable KiCad API** (this enables KiCad's Protobuf IPC server).
+2. Check **Enable KiCad API**.
 3. Restart KiCad.
+
+*(If you launch Freerouting without enabling this first, the Freerouting window will still open and show a reminder with these exact steps.)*
 
 <!-- TODO: Screenshot — KiCad Preferences > Plugins with "Enable KiCad API" checked -->
 
@@ -47,7 +51,7 @@ This integration connects **KiCad 9 / 10 / 11+** PCB Editor directly with the **
 
 1. Open your `.kicad_pcb` design in **KiCad PCB Editor**.
 2. Click the **Freerouting** toolbar icon (or **Tools > External Plugins > Freerouting**).
-3. The **Freerouting** companion window opens automatically (`925 × 970`).
+3. The **Freerouting** companion window opens automatically.
 
 <!-- TODO: Screenshot — Freerouting Web UI companion window connected to KiCad -->
 

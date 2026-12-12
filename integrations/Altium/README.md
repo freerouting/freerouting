@@ -3,10 +3,10 @@
 This extension connects **Altium Designer (AD24–AD26)** on Windows with the **Freerouting** autorouter.
 
 - **Zero Java & zero build tools required:** Bundles the native `freerouting-cli.exe` daemon over Windows Named Pipes (`NamedPipeDaemonClient`).
-- **Unified Shared Web UI:** Runs in an Edge/Chrome `--app` window (`925 × 970`) with live routing progress, logs, schema-driven settings, and one-click diagnostics.
+- **Unified Shared Web UI:** Runs in an Edge/Chrome `--app` window with live routing progress, logs, schema-driven settings, and one-click diagnostics.
 - **Native DXP Extraction & Back-Annotation:** Extracts `IPCB_Board` primitives at lossless 2.54 nm resolution and applies routed tracks/vias atomically (`Ctrl+Z` undoes the applied route).
 
-> **Status:** Looking for community testers with Altium Designer 24–26 (see [#856](https://github.com/freerouting/freerouting/issues/856)).  
+> **Status:** Community testing is welcome for Altium Designer 24–26.  
 > For building from source or running `.NET 8` unit tests, see [`integrations/README.md`](../README.md).
 
 ---
@@ -45,7 +45,7 @@ This extension connects **Altium Designer (AD24–AD26)** on Windows with the **
 
 <!-- TODO: Screenshot — Altium Designer Route menu showing Freerouting entry -->
 
-3. The **Freerouting** companion window opens (`925 × 970`).
+3. The **Freerouting** companion window opens.
 4. *(Optional)* Adjust **Basic Settings**, **Advanced Settings**, or **Routing Scope** for the current session.
 5. Click **Start Routing** to extract the board, run `freerouting-cli.exe`, and back-annotate the routed tracks and vias onto your `.PcbDoc`.
 
@@ -57,9 +57,9 @@ This extension connects **Altium Designer (AD24–AD26)** on Windows with the **
 
 ## Reporting Issues
 
-When reporting an Altium Designer issue (or sharing test feedback in [#856](https://github.com/freerouting/freerouting/issues/856)):
+When reporting an Altium Designer issue:
 1. Click **Copy Diagnostics** in the bottom bar of the Freerouting window to copy the JSON diagnostics.
-2. Open an issue at [github.com/freerouting/freerouting/issues/new/choose](https://github.com/freerouting/freerouting/issues/new/choose) (or reply in [#856](https://github.com/freerouting/freerouting/issues/856)) and include:
+2. Open an issue at [github.com/freerouting/freerouting/issues/new/choose](https://github.com/freerouting/freerouting/issues/new/choose) and include:
    - Your **Windows version** and **Altium Designer version** (e.g., AD24, AD25, AD26)
    - Whether you installed the **Stable** release or a **SNAPSHOT** build
    - The **Copy Diagnostics** output and any error text shown in the UI or Altium messages panel

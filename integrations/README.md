@@ -13,7 +13,7 @@ All modern Freerouting desktop integrations share a common architecture ([`docs/
 - **Shared Python Bridge ([`shared/python/freerouting_bridge/`](./shared/python/freerouting_bridge/)):** Pure-stdlib Python runtime shared by KiCad and Autodesk Fusion.
 - **Thin EDA Adapters (End-User Guides):**
   - [`KiCad/README.md`](./KiCad/README.md) — Pure Protobuf IPC (`kipy`) for KiCad 9/10/11+ (no Java, no SWIG, no DSN/SES).
-  - [`AutodeskFusion/README.md`](./AutodeskFusion/README.md) — Python Add-In hosting the Shared Web UI in a `925 × 970` companion window.
+  - [`AutodeskFusion/README.md`](./AutodeskFusion/README.md) — Python Add-In hosting the Shared Web UI in a companion window.
   - [`Altium/README.md`](./Altium/README.md) — .NET 8 DXP extension (`Freerouting.Altium.Extension`) with Named Pipe daemon and Shared Web UI.
 
 ---
@@ -139,7 +139,7 @@ python integrations\AutodeskFusion\tests\test_fusion_adapter.py
 1. Ensure `$env:FREEROUTING__PLUGIN__CLI_PATH` is set (or build the offline Add-In package below so `bin\windows-x64\freerouting-cli.exe` is bundled).
 2. In **Autodesk Fusion** (Electronics PCB workspace), open **Utilities > Add-Ins > Scripts and Add-Ins**.
 3. Click **`+` > `Script or add-in from device`** and select `c:\Work\freerouting\integrations\AutodeskFusion\add-in` (or the extracted `Freerouting` folder).
-4. Toggle **Freerouting** on and click **Freerouting** under **UTILITIES > ADD-INS** to open the Shared Web UI (`925 × 970` `--app` pop-up window).
+4. Toggle **Freerouting** on and click **Freerouting** under **UTILITIES > ADD-INS** to open the Shared Web UI companion window.
 
 ### Build & Smoke-Test Offline Add-In Package
 

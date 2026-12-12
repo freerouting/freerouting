@@ -3,7 +3,7 @@
 This add-in connects **Autodesk Fusion Electronics** (2D PCB workspace) with the **Freerouting** autorouter.
 
 - **Zero Java prerequisite:** Bundles the native `freerouting-cli` daemon for Windows and macOS.
-- **Unified Web UI:** Runs in a companion Edge/Chrome `--app` window (`925 × 970`) with live metrics, logs, schema-driven settings, and one-click diagnostics.
+- **Unified Web UI:** Runs in a companion Edge/Chrome `--app` window with live metrics, logs, schema-driven settings, and one-click diagnostics.
 - **Automated export & apply:** Exports the active 2D PCB via `freerouting_fusion_plugin.ulp` and applies routed tracks/vias cleanly with `SET CONFIRM YES;` (no confirmation pop-up).
 
 > For building from source, local development, or running automated tests, see [`integrations/README.md`](../README.md).
@@ -45,7 +45,7 @@ This add-in connects **Autodesk Fusion Electronics** (2D PCB workspace) with the
 
 <!-- TODO: Screenshot — Fusion UTILITIES > ADD-INS toolbar showing the Freerouting icon -->
 
-2. The **Freerouting** companion window opens (`925 × 970`).
+2. The **Freerouting** companion window opens.
 3. *(Optional)* Adjust **Basic Settings** or **Advanced Settings** for the current session.
 4. Click **Start Routing** to export, route, and apply the routed tracks and vias to your Fusion 2D PCB.
 

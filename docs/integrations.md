@@ -10,7 +10,7 @@ For full Stable & SNAPSHOT installation, setup, and issue-reporting instructions
 
 ## [Autodesk Fusion](https://www.autodesk.com/products/fusion-360/overview)
 
-Freerouting v2.7 integrates with **Autodesk Fusion Electronics** via a Python Add-In bundling the native `freerouting-cli` daemon and Shared Web UI (`925 × 970` companion window).
+Freerouting v2.7 integrates with **Autodesk Fusion Electronics** via a Python Add-In bundling the native `freerouting-cli` daemon and Shared Web UI companion window.
 
 For full Stable & SNAPSHOT installation, setup, and issue-reporting instructions, see [`integrations/AutodeskFusion/README.md`](../integrations/AutodeskFusion/README.md).
 
