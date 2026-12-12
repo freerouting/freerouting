@@ -1,89 +1,66 @@
 # Autodesk Fusion Integration for Freerouting
 
-This directory contains the official integration assets for **Autodesk Fusion Electronics** (replacing standalone Autodesk EAGLE).
+This add-in connects **Autodesk Fusion Electronics** (2D PCB workspace) with the **Freerouting** autorouter.
 
-## Installation & Download
+- **Zero Java prerequisite:** Bundles the native `freerouting-cli` daemon for Windows and macOS.
+- **Unified Web UI:** Runs in a companion Edge/Chrome `--app` window (`925 × 970`) with live metrics, logs, schema-driven settings, and one-click diagnostics.
+- **Automated export & apply:** Exports the active 2D PCB via `freerouting_fusion_plugin.ulp` and applies routed tracks/vias cleanly with `SET CONFIRM YES;` (no confirmation pop-up).
 
-Download the latest version of the plugin package:
-* **[`freerouting_fusion_plugin.zip`](https://github.com/freerouting/freerouting/raw/master/integrations/AutodeskFusion/freerouting_fusion_plugin.zip)**
-
-Extract the contents of the zip archive (including `freerouting_fusion_plugin.ulp` and the `include/` directory) into your Autodesk Fusion ULP directory or any folder on your machine.
-
-## Docked Python Add-In (v2.7+, Zero Java Required)
-
-The `add-in/` directory provides a native docked **Autodesk Fusion Electronics** Python Add-In that bundles `freerouting-cli`, `freerouting_bridge`, and the Shared Web UI inside a Fusion `Palette`:
-
-1. Download or build the offline Add-In bundle (`scripts/packaging/build-fusion-plugin.py`).
-2. In Fusion, open **Utilities > Add-Ins > Scripts and Add-Ins**, click **+** under **My Add-Ins**, and select the `Freerouting/` folder (containing `Freerouting.manifest`).
-3. Run **Freerouting** from the Electronics PCB toolbar to open the docked panel with live progress, Pause/Stop/Apply/Discard, and full `RouterSettings` configuration.
+> For building from source, local development, or running automated tests, see [`integrations/README.md`](../README.md).
 
 ---
 
-## Legacy ULP Workflow (Fallback)
+## Installation
 
-The integration follows a seamless two-step workflow between Autodesk Fusion Electronics and Freerouting:
+### Option 1: Stable Release
 
-```text
-Autodesk Fusion PCB Layout  ---> [ Run freerouting_fusion_plugin.ulp ] ---> <board>.dsn
-                                                                          |
-                                                                          v
-                                                                 Freerouting Autorouter
-                                                                          |
-                                                                          v
-Autodesk Fusion PCB Layout  <--- [ Run Script: <board>.scr ]   <--- <board>.scr
-```
+1. Go to [GitHub Releases](https://github.com/freerouting/freerouting/releases).
+2. Download **`freerouting-fusion-addin-<version>.zip`**.
+3. Extract the archive to a permanent folder on your machine (for example `C:\Tools\FreeroutingFusion\`). Inside you will find a **`Freerouting`** subfolder containing `Freerouting.manifest` and `Freerouting.py`.
 
----
+### Option 2: Nightly / Snapshot Build
 
-## Step-by-Step Guide
+1. Go to the [Freerouting SNAPSHOT Release](https://github.com/freerouting/freerouting/releases/tag/SNAPSHOT).
+2. Download **`freerouting-fusion-addin-<version>.zip`**.
+3. Extract the archive as described above.
 
-### Step 1: Export DSN from Autodesk Fusion
+### Loading the Add-In in Autodesk Fusion
 
-1. Open your PCB document in **Autodesk Fusion Electronics**.
-2. In the top toolbar, navigate to the **Automate** tab and click **Run ULP** (or type `run` in the command line at the bottom).
-3. Select `freerouting_fusion_plugin.ulp`.
-4. Click **Export DSN** and choose where to save the generated `<board>.dsn` file (defaults to the board's directory).
+1. Open **Autodesk Fusion** and switch to a **2D PCB** document (Electronics workspace).
+2. Open **Utilities > Add-Ins > Scripts and Add-Ins** (`Shift+S`).
+3. Click the **`+`** dropdown button and choose **Script or add-in from device**.
 
-### Step 2: Autoroute in Freerouting
+<!-- TODO: Screenshot — Fusion Scripts and Add-Ins "+" dropdown showing "Script or add-in from device" -->
 
-1. Open **Freerouting** (via GUI or CLI).
-2. Open `<board>.dsn`.
-3. Run the autorouter.
-4. Save the result as an Autodesk Fusion script:
-   - **GUI:** Click **File > Save as...** and choose **Autodesk Fusion Script (*.scr)**.
-   - **CLI:** Run `freerouting -de <board>.dsn -do <board>.scr`.
+4. Select the extracted **`Freerouting`** folder (the folder directly containing `Freerouting.manifest` and `Freerouting.py`).
+5. Toggle **Freerouting** **on** under **Run** (optionally check **Run on Startup**), then click **Close**.
 
-### Step 3: Import Routed Script into Autodesk Fusion
-
-1. Return to your PCB layout in **Autodesk Fusion Electronics**.
-2. In the **Automate** tab, click **Run Script** (or type `script` in the command line).
-3. Select `<board>.scr`.
-4. Fusion automatically clears unrouted traces, places the newly routed tracks and vias, and recalculates the ratsnest.
-
-## Guided & Automated Workflow
-
-The ULP provides an integrated bridge dialog with automatic environment detection and 1-click execution:
-
-1. **Step 1 — Java Runtime Detection:** Auto-probes your system for Java / JRE 25.
-2. **Step 2 — Freerouting JAR Locator:** Auto-locates the Freerouting executable JAR (or lets you browse and saves the path for future sessions).
-3. **1-Click Auto-Route Button:** Exports the DSN, runs the autorouter, and automatically imports the routed script (`<board>.scr`) back into Autodesk Fusion without manual intervention.
-4. **Manual Step Fallbacks:** Independent buttons for `Step 3: Export DSN`, `Step 4: Run Router`, and `Step 5: Import Script`.
+<!-- TODO: Screenshot — Fusion Scripts and Add-Ins list with Freerouting toggled on -->
 
 ---
 
-## Detailed Logging
+## Usage
 
-Logs are automatically written to:
-- **Windows:** `%LOCALAPPDATA%\freerouting\logs\fusion\fusion2freerouting.log`
-- The ULP dialog features an **Open Log Folder** button to quickly open the log directory in Windows Explorer.
+1. In the 2D PCB **UTILITIES** tab, click the **Freerouting** icon in the **ADD-INS** toolbar panel.
+
+<!-- TODO: Screenshot — Fusion UTILITIES > ADD-INS toolbar showing the Freerouting icon -->
+
+2. The **Freerouting** companion window opens (`925 × 970`).
+3. *(Optional)* Adjust **Basic Settings** or **Advanced Settings** for the current session.
+4. Click **Start Routing** to export, route, and apply the routed tracks and vias to your Fusion 2D PCB.
+
+<!-- TODO: Screenshot — Freerouting Web UI companion window alongside routed Fusion 2D PCB -->
+
+*(Note: **Reload** is disabled in Autodesk Fusion because routed `.scr` scripts are applied directly; use Fusion's **Undo (`Ctrl+Z`)** if you want to revert an applied route.)*
 
 ---
 
-## Features & Fixes in `freerouting_fusion_plugin.ulp`
+## Reporting Issues
 
-- **1-Click Automation:** End-to-end export, route, and auto-import via Fusion's command queue (`exit("SCRIPT ...")`).
-- **Resilient Fallback Design Rules:** Gracefully handles in-memory, unsaved, or cloud-hosted boards without failing on `fileread`.
-- **Modern Fusion API Support:** Uses `polyShapes` and `polyPours` with `.contours()` instead of deprecated `.polygons()` and `.wires()`.
-- **Multi-Layer Support:** Seamlessly supports multi-layer designs (up to 999 layers) including Fusion's internal layer IDs (e.g. 303, 304).
-- **Ratsnest Filter:** Skips layer 19 (Unrouted airwires) during copper export.
-- **Multi-Island Pours:** Correctly structures and closes DSN syntax for disjoint copper pour islands.
+When reporting an Autodesk Fusion issue:
+1. Click **Copy Diagnostics** in the bottom bar of the Freerouting window to copy the JSON diagnostics.
+2. Open an issue at [github.com/freerouting/freerouting/issues/new/choose](https://github.com/freerouting/freerouting/issues/new/choose) and include:
+   - Your **OS** and **Autodesk Fusion version**
+   - Whether you installed the **Stable** release or a **SNAPSHOT** build
+   - The **Copy Diagnostics** output and any error banner text shown in the UI
+   - Fusion's ULP log if relevant (`%LOCALAPPDATA%\freerouting\logs\fusion\fusion2freerouting.log`)

@@ -11,10 +11,10 @@ All modern Freerouting desktop integrations share a common architecture ([`docs/
 - **Daemon (`freerouting-cli`):** Bundled native executable per OS communicating over NDJSON (`stdio` or Windows Named Pipes).
 - **Shared Web UI ([`shared/web-ui/`](./shared/web-ui/)):** Zero-build vanilla ES modules + CSS served over `127.0.0.1` loopback HTTP + WebSocket.
 - **Shared Python Bridge ([`shared/python/freerouting_bridge/`](./shared/python/freerouting_bridge/)):** Pure-stdlib Python runtime shared by KiCad and Autodesk Fusion.
-- **Thin EDA Adapters:**
-  - [`KiCad/`](./KiCad/) — Pure Protobuf IPC (`kipy`) for KiCad 9/10/11+ (no Java, no SWIG, no DSN/SES).
-  - [`AutodeskFusion/`](./AutodeskFusion/) — Python Add-In hosting the Shared Web UI inside a docked Fusion `Palette`.
-  - [`Altium/`](./Altium/) — .NET 8 Windows Named Pipe daemon client & loopback WebView2 host (`Freerouting.Altium.Daemon`).
+- **Thin EDA Adapters (End-User Guides):**
+  - [`KiCad/README.md`](./KiCad/README.md) — Pure Protobuf IPC (`kipy`) for KiCad 9/10/11+ (no Java, no SWIG, no DSN/SES).
+  - [`AutodeskFusion/README.md`](./AutodeskFusion/README.md) — Python Add-In hosting the Shared Web UI in a `925 × 970` companion window.
+  - [`Altium/README.md`](./Altium/README.md) — .NET 8 DXP extension (`Freerouting.Altium.Extension`) with Named Pipe daemon and Shared Web UI.
 
 ---
 
@@ -161,10 +161,20 @@ python scripts\packaging\build-fusion-plugin.py `
 dotnet test integrations\Altium\Freerouting.Altium.Daemon.Tests\Freerouting.Altium.Daemon.Tests.csproj
 ```
 
-### Live Integration Notes
+### Build & Smoke-Test Offline Extension Package
 
-- `integrations\Altium\Freerouting.Altium.Daemon\` provides `NamedPipeDaemonClient` (`--cli.daemon=pipe`), `LoopbackWebUiHost`, and `AltiumSessionBridge` (`IAltiumBoardBridge`).
-- To test against a real daemon over Windows Named Pipes, ensure `freerouting-cli.exe` is built (`.\gradlew.bat nativeCompile`) or set `FREEROUTING__PLUGIN__CLI_PATH` before launching Altium Designer (`X2.exe`).
+```powershell
+python scripts\packaging\build-altium-plugin.py `
+    --cli-binary build\native\nativeCompile\freerouting-cli.exe `
+    --output build\dist\freerouting-altium-extension-2.7.0-windows-x64.zip `
+    --smoke-test
+```
+
+*(Compiles `Freerouting.Altium.Extension.dll` against `\System\Altium.*.dll` when installed, or compile-time `AltiumSdkStubs` otherwise; never bundles stub DLLs.)*
+
+### Live Installation
+
+See [`integrations/Altium/README.md`](./Altium/README.md) for 1-click installation (`Install.cmd`) and testing inside Altium Designer (`X2.exe`).
 
 ---
 
