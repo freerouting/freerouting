@@ -1252,7 +1252,11 @@ public class ShapeSearchTree extends MinAreaTree {
       while ((currentNode = stack.pop()) != null) {
         if (currentNode.boundingShape.intersects(boundingShape)) {
           if (currentNode instanceof Leaf leaf) {
-            overlappingLeaves.add(leaf);
+            // Filter before sorting: the predicate does not depend on the visit order, so
+            // sorting only the obstacles gives the same sequence as sorting everything.
+            if (isRoomObstacle(leaf, netNumber, roomLayer, ignoreObject)) {
+              overlappingLeaves.add(leaf);
+            }
           } else {
             stack.push(((InnerNode) currentNode).firstChild);
             stack.push(((InnerNode) currentNode).secondChild);
@@ -1272,9 +1276,10 @@ public class ShapeSearchTree extends MinAreaTree {
     for (Leaf currentLeaf : overlappingLeaves) {
       SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
       int shapeIndex = currentLeaf.shapeIndexInObject;
-      if (currentObject.isTraceObstacle(netNumber, shapeIndex)
-          && currentObject.shapeLayer(shapeIndex) == roomLayer
-          && currentObject != ignoreObject) {
+      // boundingShape is the union of the bounding shapes of all rooms in result. An obstacle
+      // whose bounding shape misses it cannot intersect any room, so every room would be kept
+      // unchanged; skip it. The test is closed (touching counts), so no 2-D overlap is lost.
+      if (currentLeaf.boundingShape.intersects(boundingShape)) {
 
         TileShape currentObjectShape = currentObject.getTreeShape(this, shapeIndex);
         Collection<IncompleteFreeSpaceExpansionRoom> newResult = new ArrayList<>();
@@ -1333,6 +1338,19 @@ public class ShapeSearchTree extends MinAreaTree {
       }
     }
     return divideLargeRoom(result, board.getBoundingBox());
+  }
+
+  /**
+   * Returns true if the shape stored in leaf is a trace obstacle for netNumber on roomLayer and
+   * does not belong to ignoreObject, so that completeShape has to restrain rooms by it.
+   */
+  private static boolean isRoomObstacle(
+      Leaf leaf, int netNumber, int roomLayer, SearchTreeObject ignoreObject) {
+    SearchTreeObject object = (SearchTreeObject) leaf.object;
+    int shapeIndex = leaf.shapeIndexInObject;
+    return object.isTraceObstacle(netNumber, shapeIndex)
+        && object.shapeLayer(shapeIndex) == roomLayer
+        && object != ignoreObject;
   }
 
   /**
