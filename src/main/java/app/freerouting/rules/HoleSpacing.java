@@ -3,8 +3,8 @@ package app.freerouting.rules;
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.model.items.DrillItem;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.core.library.Padstack;
-import app.freerouting.datastructures.ShapeTree;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
@@ -100,7 +100,7 @@ public final class HoleSpacing {
   /**
    * The drilled items whose holes are closer than {@code minimum} to a hole of {@code radius} at
    * {@code center} through layers {@code fromLayer} to {@code toLayer}, with their gaps, in the
-   * default tree's order.
+   * items' natural order.
    */
   public static List<TooCloseItem> tooClose(
       BasicBoard board,
@@ -170,14 +170,18 @@ public final class HoleSpacing {
     int reach = (int) Math.ceil(radius + minimum + maxOtherDrill) + 1;
     IntPoint c = center.round();
     IntBox box = new IntBox(c.x - reach, c.y - reach, c.x + reach, c.y + reach);
-    List<ShapeTree.TreeEntry> entries = new ArrayList<>();
-    board.searchTreeManager.getDefaultTree().overlappingTreeEntries(box, -1, entries);
+    // Only drilled items are read below. Asking the tree for them alone keeps every other item
+    // around the hole (traces, areas, keep-outs) out of the exact intersection test with the box.
+    // The objects come once each, in the items' natural order, not in the tree's order.
+    Set<SearchTreeObject> drilledItems =
+        board
+            .searchTreeManager
+            .getDefaultTree()
+            .overlappingObjects(box, -1, object -> object instanceof DrillItem);
     Set<DrillItem> reported = null;
-    for (ShapeTree.TreeEntry entry : entries) {
-      if (!(entry.object instanceof DrillItem other)
-          || other == self
-          || other.lastLayer() < fromLayer
-          || other.firstLayer() > toLayer) {
+    for (SearchTreeObject drilledItem : drilledItems) {
+      DrillItem other = (DrillItem) drilledItem;
+      if (other == self || other.lastLayer() < fromLayer || other.firstLayer() > toLayer) {
         continue;
       }
       Padstack otherPadstack = other.getPadstack();
