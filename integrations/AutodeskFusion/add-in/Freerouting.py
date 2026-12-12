@@ -131,6 +131,7 @@ def open_freerouting_panel(app: Any, _ui: Any = None) -> None:
     import fusion_adapter
 
     importlib.reload(fusion_adapter)
+    FusionBoardAdapter = fusion_adapter.FusionBoardAdapter
     from freerouting_bridge.binary_resolver import resolve_cli_binary
     from freerouting_bridge.daemon_client import DaemonClient
     from freerouting_bridge.session_controller import SessionController
@@ -140,7 +141,6 @@ def open_freerouting_panel(app: Any, _ui: Any = None) -> None:
         focus_existing_app_window,
         launch_ui_url,
     )
-    from fusion_adapter import FusionBoardAdapter
 
     daemon_alive = (
         _STATE["daemon"] is not None
