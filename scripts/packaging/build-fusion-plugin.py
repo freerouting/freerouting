@@ -56,6 +56,14 @@ def build_package(
             ignore=shutil.ignore_patterns("tests", "*.test.mjs"),
         )
 
+        # Stage toolbar button icon resources for Autodesk Fusion (16x16.png / 32x32.png)
+        logo_src = shared_ui / "assets" / "logo.png"
+        if logo_src.is_file():
+            res_dst = stage / "resources"
+            res_dst.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(logo_src, res_dst / "16x16.png")
+            shutil.copy2(logo_src, res_dst / "32x32.png")
+
         bin_dst = stage / "bin" / platform_id
         bin_dst.mkdir(parents=True, exist_ok=True)
         shutil.copy2(cli_binary, bin_dst / cli_binary.name)

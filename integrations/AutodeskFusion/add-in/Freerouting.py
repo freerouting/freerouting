@@ -144,6 +144,36 @@ def stop_runtime() -> None:
     _STATE["controller"] = None
 
 
+def _find_pcb_addins_panel(ui: Any) -> Any:
+    """Finds the Electronics 2D PCB Add-Ins toolbar panel across Fusion versions."""
+    workspace = None
+    for ws_id in (
+        "BoardLayoutEnvironement",
+        "BoardLayoutEnvironment",
+        "FusionElectronicsPCBWorkspace",
+    ):
+        workspace = ui.workspaces.itemById(ws_id)
+        if workspace:
+            break
+    if workspace is None:
+        active = getattr(ui, "activeWorkspace", None)
+        if active is not None and (
+            "boardlayout" in active.id.lower() or "pcb" in active.id.lower()
+        ):
+            workspace = active
+    if workspace is None:
+        return None
+
+    for panel_id in ("EaglePcbScriptsAddinsPanel", "SolidScriptsAddinsPanel"):
+        panel = workspace.toolbarPanels.itemById(panel_id)
+        if panel:
+            return panel
+    for panel in workspace.toolbarPanels:
+        if panel.id.endswith("ScriptsAddinsPanel"):
+            return panel
+    return None
+
+
 def run(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
     import adsk.core
 
@@ -154,11 +184,20 @@ def run(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
     if existing_cmd:
         existing_cmd.deleteMe()
 
-    cmd_def = ui.commandDefinitions.addButtonDefinition(
-        _CMD_ID,
-        "Freerouting",
-        "Auto-route active PCB with Freerouting",
-    )
+    resource_dir = Path(__file__).resolve().parent / "resources"
+    if resource_dir.is_dir():
+        cmd_def = ui.commandDefinitions.addButtonDefinition(
+            _CMD_ID,
+            "Freerouting",
+            "Auto-route active PCB with Freerouting",
+            str(resource_dir),
+        )
+    else:
+        cmd_def = ui.commandDefinitions.addButtonDefinition(
+            _CMD_ID,
+            "Freerouting",
+            "Auto-route active PCB with Freerouting",
+        )
 
     class CommandCreatedHandler(adsk.core.CommandCreatedEventHandler):
         def notify(self, _args: Any) -> None:
@@ -168,11 +207,17 @@ def run(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
     cmd_def.commandCreated.add(on_created)
     _STATE["handlers"].append(on_created)
 
-    workspace = ui.workspaces.itemById("FusionElectronicsPCBWorkspace")
-    if workspace:
-        panel = workspace.toolbarPanels.itemById("SolidScriptsAddinsPanel")
-        if panel and not panel.controls.itemById(_CMD_ID):
-            panel.controls.addCommand(cmd_def)
+    panel = _find_pcb_addins_panel(ui)
+    if panel:
+        ctrl = panel.controls.itemById(_CMD_ID)
+        if not ctrl:
+            ctrl = panel.controls.addCommand(cmd_def)
+        try:
+            ctrl.isPromoted = True
+            ctrl.isPromotedByDefault = True
+        except Exception:
+            # Promotion is optional; command remains accessible under the ADD-INS dropdown.
+            pass
 
 
 def stop(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
@@ -181,6 +226,11 @@ def stop(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
     stop_runtime()
     app = adsk.core.Application.get()
     ui = app.userInterface
+    panel = _find_pcb_addins_panel(ui)
+    if panel:
+        ctrl = panel.controls.itemById(_CMD_ID)
+        if ctrl:
+            ctrl.deleteMe()
     palette = ui.palettes.itemById(_PALETTE_ID)
     if palette:
         palette.deleteMe()
