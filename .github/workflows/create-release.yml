@@ -458,6 +458,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      pull-requests: write
     steps:
       - name: Download all built artifacts
         uses: actions/download-artifact@v4
@@ -642,3 +643,29 @@ jobs:
           files: './staging/freerouting-altium-extension-${{ needs.setup-release.outputs.version }}-windows-x64.zip'
           release-tag: v${{ needs.setup-release.outputs.version }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Open PR Updating KiCad PCM metadata.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="${{ needs.setup-release.outputs.version }}"
+          URL="https://github.com/freerouting/freerouting/releases/download/v${VER}/freerouting-kicad-plugin-${VER}.zip"
+          python3 scripts/packaging/build-kicad-plugin.py \
+            --version "${VER}" \
+            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
+            --cli-binary "linux-x64=build/cli-bins/linux-x64/freerouting-cli" \
+            --cli-binary "linux-arm64=build/cli-bins/linux-arm64/freerouting-cli" \
+            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
+            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
+            --output "./staging/freerouting-kicad-plugin-${VER}.zip" \
+            --update-repo-metadata "${URL}"
+          BRANCH="chore/kicad-pcm-metadata-v${VER}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${BRANCH}"
+          git add integrations/KiCad/metadata.json
+          git commit -m "chore(kicad): update PCM metadata.json for v${VER}"
+          git push -u origin "${BRANCH}" --force
+          gh pr create --base master --head "${BRANCH}" \
+            --title "chore(kicad): update PCM metadata.json for v${VER}" \
+            --body "Automated KiCad PCM metadata update for v${VER} (\`download_url\`, \`download_size\`, \`download_sha256\`, \`install_size\`)." || true

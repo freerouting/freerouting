@@ -123,6 +123,41 @@ def build_package(
     return output_zip
 
 
+def update_repo_metadata(
+    *,
+    repo_root: Path,
+    version: str,
+    cli_platforms: list[str],
+    zip_path: Path,
+    download_url: str,
+) -> Path:
+    """Updates integrations/KiCad/metadata.json with the published release zip metadata."""
+    repo_meta_file = repo_root / "integrations" / "KiCad" / "metadata.json"
+    meta = json.loads(repo_meta_file.read_text(encoding="utf-8"))
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        install_size = sum(info.file_size for info in zf.infolist() if not info.is_dir())
+
+    pcm_platforms = [PCM_PLATFORM_MAP.get(p, p) for p in cli_platforms]
+    status = "testing" if "-" in version else "stable"
+    entry = {
+        "version": version,
+        "status": status,
+        "kicad_version": "9.0",
+        "platforms": pcm_platforms,
+        "download_sha256": _sha256(zip_path),
+        "download_size": zip_path.stat().st_size,
+        "download_url": download_url,
+        "install_size": install_size,
+    }
+    versions = [v for v in meta.get("versions", []) if v.get("version") != version]
+    versions.insert(0, entry)
+    meta["versions"] = versions
+    repo_meta_file.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    print(f"Updated {repo_meta_file} for version {version} (sha256={entry['download_sha256']})")
+    return repo_meta_file
+
+
 def smoke_test_zip(zip_path: Path) -> None:
     """Extracts the zip to a clean temp dir and verifies bundled CLI responds to ping & get_schema."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -185,6 +220,11 @@ def main() -> int:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--smoke-test", action="store_true")
+    parser.add_argument(
+        "--update-repo-metadata",
+        metavar="DOWNLOAD_URL",
+        help="Update integrations/KiCad/metadata.json with this archive's sha256, sizes, and download_url.",
+    )
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[2]
@@ -197,6 +237,14 @@ def main() -> int:
     )
     if args.smoke_test:
         smoke_test_zip(zip_path)
+    if args.update_repo_metadata:
+        update_repo_metadata(
+            repo_root=repo_root,
+            version=args.version,
+            cli_platforms=list(cli_binaries.keys()),
+            zip_path=zip_path,
+            download_url=args.update_repo_metadata,
+        )
     return 0
 
 
