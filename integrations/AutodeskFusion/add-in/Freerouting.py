@@ -10,7 +10,6 @@ from typing import Any, Dict
 
 logger = logging.getLogger("freerouting.fusion_addin")
 
-_PALETTE_ID = "app_freerouting_palette_v2"
 _CMD_ID = "app_freerouting_route_cmd"
 _TEXT_CMD_EVENT_ID = "app_freerouting_text_cmd_event"
 
@@ -123,8 +122,8 @@ def _resolve_shared_paths(here: Path) -> tuple[Path, Path]:
     return add_in_root, web_ui_dir
 
 
-def open_freerouting_panel(app: Any, ui: Any) -> None:
-    """Starts daemon + loopback WebUiHost and opens the Shared Web UI in a docked Palette."""
+def open_freerouting_panel(app: Any, _ui: Any = None) -> None:
+    """Starts daemon + loopback WebUiHost and opens the Shared Web UI in a companion app window."""
     here = Path(__file__).resolve().parent
     add_in_root, web_ui_dir = _resolve_shared_paths(here)
 
@@ -136,8 +135,15 @@ def open_freerouting_panel(app: Any, ui: Any) -> None:
     from freerouting_bridge.daemon_client import DaemonClient
     from freerouting_bridge.session_controller import SessionController
     from freerouting_bridge.settings_store import ProjectSettingsStore
-    from freerouting_bridge.webui_host import WebUiHost, launch_ui_url
+    from freerouting_bridge.webui_host import (
+        WebUiHost,
+        focus_existing_app_window,
+        launch_ui_url,
+    )
     from fusion_adapter import FusionBoardAdapter
+
+    if _STATE["host"] is not None and focus_existing_app_window("Freerouting"):
+        return
 
     stop_runtime()
 
@@ -199,46 +205,10 @@ def open_freerouting_panel(app: Any, ui: Any) -> None:
     _STATE["host"] = host
     _STATE["controller"] = controller
 
-    ui_mode = str(plugin_settings.get("ui_mode", "docked")).lower()
-    if ui_mode in ("auto", "docked") and ui is not None and hasattr(ui, "palettes"):
-        existing = ui.palettes.itemById(_PALETTE_ID)
-        if existing:
-            existing.deleteMe()
-        palette = ui.palettes.add(
-            _PALETTE_ID,
-            "Freerouting",
-            url,
-            True,
-            True,
-            True,
-            925,
-            970,
-        )
-        try:
-            import adsk.core
-
-            palette.dockingState = adsk.core.PaletteDockingStates.PaletteDockingStateFloating
-        except Exception:
-            # Docking state adjustment is optional across Fusion versions.
-            pass
-        try:
-            palette.width = 925
-            palette.height = 970
-        except Exception:
-            # Some Fusion builds expose width/height as read-only.
-            pass
-        palette.isVisible = True
-        try:
-            palette.width = 925
-            palette.height = 970
-            if palette.width < 900 or palette.height < 900:
-                palette.setMinimumSize(925, 970)
-                palette.setMinimumSize(420, 480)
-        except Exception:
-            # Some Fusion builds do not allow resizing palettes programmatically.
-            pass
-    else:
-        launch_ui_url(url, ui_mode=ui_mode)
+    ui_mode = str(plugin_settings.get("ui_mode", "app_window")).lower()
+    if ui_mode in ("auto", "docked"):
+        ui_mode = "app_window"
+    launch_ui_url(url, ui_mode=ui_mode)
 
 
 def stop_runtime() -> None:
@@ -344,9 +314,6 @@ def stop(_context: Any) -> None:  # pragma: no cover - Fusion host entrypoint
         ctrl = panel.controls.itemById(_CMD_ID)
         if ctrl:
             ctrl.deleteMe()
-    palette = ui.palettes.itemById(_PALETTE_ID)
-    if palette:
-        palette.deleteMe()
     cmd_def = ui.commandDefinitions.itemById(_CMD_ID)
     if cmd_def:
         cmd_def.deleteMe()

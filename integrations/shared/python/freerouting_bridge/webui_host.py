@@ -94,7 +94,7 @@ def launch_ui_url(url: str, ui_mode: str = "auto") -> str:
             else:
                 popen_kwargs["start_new_session"] = True
             subprocess.Popen(
-                [browser_bin, f"--app={url}", "--window-size=940,780"],
+                [browser_bin, f"--app={url}", "--window-size=925,970"],
                 **popen_kwargs,
             )
             return "app_window"
