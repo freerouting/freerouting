@@ -435,6 +435,89 @@ class TestPureIpcEntryAndPreview(unittest.TestCase):
             self.assertEqual(removed, 1)
             self.assertEqual(len(mock_board.tracks), initial_tracks)
 
+    def test_write_routed_board_scoped_net_names_skips_unscoped_copper(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        mock_board = MockBoard()
+        net_gnd = MockNet("GND", 1)
+        net_3v3 = MockNet("+3V3", 2)
+        mock_board.nets = [net_gnd, net_3v3]
+
+        existing_gnd = MockTrack()
+        existing_gnd.net = net_gnd
+        existing_3v3 = MockTrack()
+        existing_3v3.net = net_3v3
+        mock_board.tracks = [existing_gnd, existing_3v3]
+
+        existing_via_3v3 = MockVia()
+        existing_via_3v3.net = net_3v3
+        mock_board.vias = [existing_via_3v3]
+
+        mock_board_types = MagicMock()
+        mock_board_types.Track = MockTrack
+        mock_board_types.Via = MockVia
+        mock_board_types.ViaType = MagicMock()
+        mock_geometry = MagicMock()
+        mock_geometry.Vector2 = MockProtoVec2
+
+        payload = {
+            "layers": [{"index": 0, "name": "F.Cu"}, {"index": 1, "name": "B.Cu"}],
+            "traces": [
+                {
+                    "netName": "GND",
+                    "layerIndex": 0,
+                    "width": 0.25,
+                    "points": [{"x": 0.0, "y": 0.0}, {"x": 5.0, "y": 0.0}],
+                },
+                {
+                    "netName": "+3V3",
+                    "layerIndex": 0,
+                    "width": 0.25,
+                    "points": [{"x": 1.0, "y": 1.0}, {"x": 6.0, "y": 1.0}],
+                },
+            ],
+            "vias": [
+                {
+                    "netName": "GND",
+                    "position": {"x": 5.0, "y": 0.0},
+                    "diameter": 0.6,
+                    "drill": 0.3,
+                },
+                {
+                    "netName": "+3V3",
+                    "position": {"x": 6.0, "y": 1.0},
+                    "diameter": 0.6,
+                    "drill": 0.3,
+                },
+            ],
+        }
+
+        with patch.dict(
+            sys.modules,
+            {
+                "kipy": MagicMock(),
+                "kipy.board_types": mock_board_types,
+                "kipy.geometry": mock_geometry,
+                "kipy.proto": MagicMock(),
+                "kipy.proto.board": MagicMock(),
+                "kipy.proto.board.board_types_pb2": MagicMock(),
+            },
+        ):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            summary = writer.write_routed_board(
+                payload,
+                replace_unfixed=True,
+                scoped_net_names={"GND"},
+            )
+            self.assertEqual(summary["removed_tracks"], 1)
+            self.assertEqual(summary["removed_vias"], 0)
+            self.assertEqual(summary["created_tracks"], 1)
+            self.assertEqual(summary["created_vias"], 1)
+            self.assertEqual(len(mock_board.tracks), 2)
+            self.assertEqual(len(mock_board.vias), 2)
+            self.assertIn(existing_3v3, mock_board.tracks)
+            self.assertNotIn(existing_gnd, mock_board.tracks)
+
 
 if __name__ == "__main__":
     unittest.main()

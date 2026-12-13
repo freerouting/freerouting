@@ -152,6 +152,8 @@ class KiCadIpcBoardWriter:
             # Traces
             for tr in board_data.get("traces", []):
                 net_name = tr.get("netName", "")
+                if scoped_net_names is not None and net_name not in scoped_net_names:
+                    continue
                 net_obj = net_map.get(net_name)
                 if not net_obj:
                     if not net_name:
@@ -182,6 +184,8 @@ class KiCadIpcBoardWriter:
             total_layers = len(index_to_layer_enum)
             for vj in board_data.get("vias", []):
                 net_name = vj.get("netName", "")
+                if scoped_net_names is not None and net_name not in scoped_net_names:
+                    continue
                 net_obj = net_map.get(net_name)
                 if not net_obj:
                     if not net_name:

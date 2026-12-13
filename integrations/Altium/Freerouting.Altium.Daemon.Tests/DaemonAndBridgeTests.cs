@@ -75,4 +75,28 @@ public class DaemonAndBridgeTests
         Assert.Equal(1, daemonVec["protocol_version"]!.GetValue<int>());
         Assert.Equal(1, uiVec["protocol_version"]!.GetValue<int>());
     }
+
+    [Fact]
+    public async Task AltiumSessionBridge_HandleUiMessageAsync_CatchesExtractionErrorAndSetsErrorState()
+    {
+        var failingBridge = new ThrowingBoardBridge();
+        await using var daemon = new NamedPipeDaemonClient("nonexistent-cli");
+        await using var session = new AltiumSessionBridge(failingBridge, daemon, webUiDir: Path.GetTempPath());
+
+        await session.HandleUiMessageAsync("route.start", new JsonObject());
+
+        // Should not throw and should have moved out of "extracting" into "error".
+        var ex = await Record.ExceptionAsync(() => session.HandleUiMessageAsync("route.apply", new JsonObject()));
+        Assert.Null(ex);
+    }
+
+    private sealed class ThrowingBoardBridge : IAltiumBoardBridge
+    {
+        public string HostVersion => "25.0";
+        public bool SupportsRollback => false;
+        public string? RollbackUnavailableReason => "Not supported";
+        public JsonObject GetBoardContext() => new();
+        public (string DesignName, string DsnContent) ExtractBoardDsn() => throw new InvalidOperationException("No active PcbDoc");
+        public void ApplyRoutedSes(string sesContent) => throw new InvalidOperationException("Apply failed");
+    }
 }

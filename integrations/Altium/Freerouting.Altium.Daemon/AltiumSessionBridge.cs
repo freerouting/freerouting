@@ -78,7 +78,36 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
         _ = HandleUiMessageAsync(msgType, payload);
     }
 
-    private async Task HandleUiMessageAsync(string msgType, JsonObject payload)
+    internal async Task HandleUiMessageAsync(string msgType, JsonObject payload)
+    {
+        try
+        {
+            await DispatchUiMessageAsync(msgType, payload).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (msgType is "route.start" or "route.apply")
+            {
+                _activeJobId = null;
+            }
+            AppendLog($"[ERROR] {msgType}: {ex.Message}");
+            try
+            {
+                await _webUiHost.BroadcastAsync("host.error", new JsonObject
+                {
+                    ["code"] = msgType == "route.apply" ? "APPLY_FAILED" : "ROUTE_ERROR",
+                    ["message"] = ex.Message,
+                }).ConfigureAwait(false);
+                await SetStateAsync("error", $"Operation '{msgType}' failed: {ex.Message}").ConfigureAwait(false);
+            }
+            catch
+            {
+                _state = "error";
+            }
+        }
+    }
+
+    private async Task DispatchUiMessageAsync(string msgType, JsonObject payload)
     {
         switch (msgType)
         {

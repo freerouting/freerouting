@@ -10,9 +10,11 @@ import socket
 import struct
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -23,6 +25,7 @@ if str(SHARED_PY) not in sys.path:
     sys.path.insert(0, str(SHARED_PY))
 
 from freerouting_bridge.adapter import BoardContext, EdaBoardAdapter, ExtractedDesign
+from freerouting_bridge.daemon_client import DaemonError
 from freerouting_bridge.binary_resolver import (
     CliBinaryNotFoundError,
     current_platform_dir,
@@ -312,10 +315,12 @@ def test_session_controller_throttles_previews_and_buffers_apply_discard(tmp_pat
     controller.handle_daemon_log("INFO", "hello log")
     assert ("host.log", {"level": "INFO", "message": "hello log"}) in events
 
-    # Rapid checkpoints should be throttled
+    # Rapid checkpoints should be throttled when a job is active
+    controller.active_job_id = "test-preview-job"
     controller.handle_daemon_checkpoint({"format": "ses", "content_utf8": "cp1"})
     controller.handle_daemon_checkpoint({"format": "ses", "content_utf8": "cp2"})
     assert adapter.previews == 1
+    controller.active_job_id = None
 
     controller.handle_ui_message("route.start", {"settings": {"autorouter": {"max_passes": 1}}})
     assert done.wait(timeout=3.0)
@@ -327,3 +332,151 @@ def test_session_controller_throttles_previews_and_buffers_apply_discard(tmp_pat
     controller.handle_ui_message("route.discard", {})
     assert adapter.restored == 1
     assert controller.pending_output is None
+
+
+def test_session_controller_abort_during_extraction_skips_route(tmp_path: Path) -> None:
+    extract_started = threading.Event()
+    allow_extract_finish = threading.Event()
+    route_called = threading.Event()
+
+    class SlowExtractAdapter(EdaBoardAdapter):
+        def __init__(self) -> None:
+            self.restored = 0
+
+        def get_host_info(self) -> dict[str, str]:
+            return {"host_eda": "KiCad", "host_version": "10.0.0"}
+
+        def get_board_context(self) -> BoardContext:
+            return BoardContext(name="demo", project_dir=tmp_path)
+
+        def capture_snapshot(self) -> Any:
+            return {"snap": True}
+
+        def restore_snapshot(self, snapshot: Any) -> None:
+            self.restored += 1
+
+        def extract_design(self) -> ExtractedDesign:
+            extract_started.set()
+            allow_extract_finish.wait(timeout=3.0)
+            return ExtractedDesign(
+                design_name="demo.dsn",
+                design_content="(pcb demo)",
+                output_format="ses",
+                checkpoint_format="ses",
+            )
+
+        def apply_preview(self, output_format: str, content: str) -> None:
+            pass
+
+        def apply_final(self, output_format: str, content: str) -> dict:
+            return {}
+
+        def discard_changes(self) -> None:
+            pass
+
+    class SpyDaemon:
+        ready_info = {"freerouting_version": "2.7.0"}
+        update_info = None
+
+        def get_schema(self) -> dict:
+            return {"freerouting_version": "2.7.0", "router_settings_schema": {}, "router_settings_defaults": {}}
+
+        def route(self, payload: dict, job_id: str, timeout_s=None) -> dict:
+            route_called.set()
+            return {}
+
+        def hard_cancel(self, job_id: str) -> None:
+            pass
+
+        def recent_stderr(self) -> list[str]:
+            return []
+
+    adapter = SlowExtractAdapter()
+    controller = SessionController(adapter, SpyDaemon())  # type: ignore[arg-type]
+    controller.handle_ui_message("route.start", {"settings": {}})
+    assert extract_started.wait(timeout=3.0)
+
+    controller.handle_ui_message("route.abort", {})
+    allow_extract_finish.set()
+    time.sleep(0.1)
+
+    assert not route_called.is_set()
+    assert adapter.restored == 1
+    assert controller.state == "idle"
+
+
+def test_session_controller_late_checkpoint_ignored_and_error_restores_preview(tmp_path: Path) -> None:
+    class PreviewAdapter(EdaBoardAdapter):
+        def __init__(self) -> None:
+            self.previews = 0
+            self.restored = 0
+
+        def get_host_info(self) -> dict[str, str]:
+            return {"host_eda": "KiCad", "host_version": "10.0.0"}
+
+        def get_board_context(self) -> BoardContext:
+            return BoardContext(name="demo", project_dir=tmp_path)
+
+        def capture_snapshot(self) -> Any:
+            return {"snap": True}
+
+        def restore_snapshot(self, snapshot: Any) -> None:
+            self.restored += 1
+
+        def extract_design(self) -> ExtractedDesign:
+            return ExtractedDesign(
+                design_name="demo.dsn",
+                design_content="(pcb demo)",
+                output_format="ses",
+                checkpoint_format="ses",
+            )
+
+        def apply_preview(self, output_format: str, content: str) -> None:
+            self.previews += 1
+
+        def apply_final(self, output_format: str, content: str) -> dict:
+            return {}
+
+        def discard_changes(self) -> None:
+            pass
+
+    class FailingDaemon:
+        ready_info = {"freerouting_version": "2.7.0"}
+        update_info = None
+
+        def get_schema(self) -> dict:
+            return {"freerouting_version": "2.7.0", "router_settings_schema": {}, "router_settings_defaults": {}}
+
+        def route(self, payload: dict, job_id: str, timeout_s=None) -> dict:
+            controller.handle_daemon_checkpoint({"format": "ses", "content_utf8": "(session cp)"})
+            raise DaemonError("ROUTE_FAIL", "boom")
+
+        def recent_stderr(self) -> list[str]:
+            return []
+
+    adapter = PreviewAdapter()
+    controller = SessionController(
+        adapter,
+        FailingDaemon(),  # type: ignore[arg-type]
+        plugin_settings={"live_preview": True, "preview_max_hz": 100},
+    )
+    events: list[tuple[str, dict]] = []
+    done = threading.Event()
+
+    def emit(t: str, p: dict) -> None:
+        events.append((t, p))
+        if t == "host.error":
+            done.set()
+
+    controller.bind_emitter(emit)
+    controller.handle_ui_message("route.start", {"settings": {}})
+    assert done.wait(timeout=3.0)
+    time.sleep(0.05)
+
+    assert adapter.previews == 1
+    assert adapter.restored == 1
+    assert controller.state == "error"
+
+    # Late checkpoint after route failure/abort must be ignored
+    controller.handle_daemon_checkpoint({"format": "ses", "content_utf8": "(session late)"})
+    assert adapter.previews == 1

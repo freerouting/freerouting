@@ -33,6 +33,7 @@ class SessionController:
 
         self.state: str = "idle"
         self.active_job_id: Optional[str] = None
+        self._aborted_job_ids: set[str] = set()
         self.pending_output: Optional[tuple[str, str]] = None
         self.has_preview_changes: bool = False
         self._initial_snapshot: Any = None
@@ -181,6 +182,10 @@ class SessionController:
             daemon=True,
         ).start()
 
+    def _is_job_aborted(self, job_id: str) -> bool:
+        with self._lock:
+            return job_id in self._aborted_job_ids or self.active_job_id != job_id
+
     def _run_route_worker(
         self,
         job_id: str,
@@ -188,10 +193,15 @@ class SessionController:
         routing_scope: Optional[Dict[str, Any]],
     ) -> None:
         try:
+            if self._is_job_aborted(job_id):
+                return
             self._set_state("extracting", "Extracting board geometry and design rules...")
             self.adapter.set_routing_scope(routing_scope)
             self._initial_snapshot = self.adapter.capture_snapshot()
             extracted: ExtractedDesign = self.adapter.extract_design()
+
+            if self._is_job_aborted(job_id):
+                return
 
             route_req: Dict[str, Any] = {
                 "design": {
@@ -222,6 +232,9 @@ class SessionController:
                     "lock_unscoped_traces": bool(routing_scope.get("lock_unscoped_traces", True)),
                 }
 
+            if self._is_job_aborted(job_id):
+                return
+
             self._set_state("routing", "Routing in progress...")
             result = self.daemon.route(route_req, job_id=job_id, timeout_s=None)
 
@@ -234,8 +247,14 @@ class SessionController:
                     break
 
             with self._lock:
-                self.active_job_id = None
-                self.pending_output = chosen
+                aborted = job_id in self._aborted_job_ids
+                if self.active_job_id == job_id:
+                    self.active_job_id = None
+                if not aborted:
+                    self.pending_output = chosen
+
+            if aborted:
+                return
 
             if chosen is not None and result.get("cancel_mode") != "hard":
                 self._set_state("applying", "Applying routed tracks and vias to board...")
@@ -283,14 +302,24 @@ class SessionController:
                 self._set_state("idle", "Routing finished.", can_discard=self._can_discard)
         except DaemonError as err:
             with self._lock:
-                self.active_job_id = None
+                aborted = job_id in self._aborted_job_ids
+                if self.active_job_id == job_id:
+                    self.active_job_id = None
+            if aborted:
+                return
+            self._restore_or_discard()
             self._emit("host.error", {"code": err.code, "message": err.message})
-            self._set_state("error", f"Routing failed: {err.message}")
+            self._set_state("error", f"Routing failed: {err.message}", can_discard=False)
         except Exception as exc:
             with self._lock:
-                self.active_job_id = None
+                aborted = job_id in self._aborted_job_ids
+                if self.active_job_id == job_id:
+                    self.active_job_id = None
+            if aborted:
+                return
+            self._restore_or_discard()
             self._emit("host.error", {"code": "ROUTE_ERROR", "message": str(exc)})
-            self._set_state("error", f"Routing failed: {exc}")
+            self._set_state("error", f"Routing failed: {exc}", can_discard=False)
 
     def handle_daemon_progress(self, msg: Dict[str, Any]) -> None:
         self._emit(
@@ -313,12 +342,16 @@ class SessionController:
             return
         max_hz = max(1, int(self.plugin_settings.get("preview_max_hz", 5)))
         min_interval = 1.0 / max_hz
-        now = time.monotonic()
-        if (now - self._last_preview_ts) < min_interval:
-            return
         content = msg.get("content_utf8")
         fmt = msg.get("format", "kicad_json")
-        if content:
+        if not content:
+            return
+        with self._lock:
+            if self.active_job_id is None or self.active_job_id in self._aborted_job_ids:
+                return
+            now = time.monotonic()
+            if (now - self._last_preview_ts) < min_interval:
+                return
             self._last_preview_ts = now
             try:
                 self.adapter.apply_preview(fmt, content)
@@ -355,19 +388,30 @@ class SessionController:
             self.daemon.soft_cancel(self.active_job_id)
 
     def abort_route(self) -> None:
-        if self.active_job_id:
+        with self._lock:
+            job_id = self.active_job_id
+            if job_id:
+                self._aborted_job_ids.add(job_id)
+                self.active_job_id = None
+        if job_id:
             self._set_state("stopping", "Aborting routing and restoring original board...")
-            self.daemon.hard_cancel(self.active_job_id)
+            try:
+                self.daemon.hard_cancel(job_id)
+            except Exception:
+                # Job may not exist in the daemon yet if aborted during extraction.
+                pass
         self._restore_or_discard()
+        if job_id:
+            self._set_state("idle", "Routing aborted.", can_discard=False)
 
     def _restore_or_discard(self) -> None:
-        try:
-            if self._initial_snapshot is not None:
-                self.adapter.restore_snapshot(self._initial_snapshot)
-            elif self.has_preview_changes:
-                self.adapter.discard_changes()
-        finally:
-            with self._lock:
+        with self._lock:
+            try:
+                if self._initial_snapshot is not None:
+                    self.adapter.restore_snapshot(self._initial_snapshot)
+                elif self.has_preview_changes:
+                    self.adapter.discard_changes()
+            finally:
                 self.pending_output = None
                 self.has_preview_changes = False
                 self._initial_snapshot = None
