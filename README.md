@@ -48,8 +48,9 @@ You can interact with Freerouting using the Graphical User Interface ([GUI](#gra
 
 Integrations are available with:
 
-- [KiCad](https://www.kicad.org/)
-- [Autodesk Fusion](https://www.autodesk.com/products/fusion-360/overview)
+- [KiCad](https://www.kicad.org/) ([setup guide](integrations/KiCad/README.md))
+- [Autodesk Fusion](https://www.autodesk.com/products/fusion-360/overview) ([setup guide](integrations/AutodeskFusion/README.md))
+- [Altium Designer](https://www.altium.com/altium-designer) ([setup guide](integrations/Altium/README.md))
 - [Target3001!](https://ibfriedrich.com/en/index.html)
 - [EasyEDA](https://www.easyeda.com/)
 - [tscircuit](https://tscircuit.com/)

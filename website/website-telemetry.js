@@ -71,12 +71,13 @@
     }
 
     var ALLOWED_UTM_SOURCES = {
-        app: true, cli: true, github: true, website: true, api: true
+        app: true, cli: true, github: true, website: true, api: true, plugin: true
     };
     var ALLOWED_UTM_MEDIUMS = {
         routing_summary: true, user_settings: true, help_menu: true, banner: true,
         readme_notice: true, readme_footer: true, nav: true, hero: true,
-        callout: true, footer: true, welcome_email: true, direct: true
+        callout: true, footer: true, welcome_email: true, direct: true,
+        plugin_footer: true, plugin_summary: true, plugin_banner: true
     };
     var ALLOWED_UTM_CAMPAIGNS = {
         donate: true, sponsorship: true, release: true

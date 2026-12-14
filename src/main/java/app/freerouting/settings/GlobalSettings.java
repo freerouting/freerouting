@@ -149,6 +149,9 @@ public class GlobalSettings implements Serializable {
   @SerializedName("cli")
   public final transient CliApplicationSettings cliSettings = new CliApplicationSettings();
 
+  @SerializedName("plugin")
+  public final PluginSettings pluginSettings = new PluginSettings();
+
   private final transient String[] supportedLanguages = {
     "en", "de", "zh", "zh_TW", "hi", "es", "it", "fr", "ar", "bn", "ru", "pt", "pt_BR", "ja", "ko",
     "pl", "nl", "tr", "vi", "id", "uk", "cs", "hu", "th", "sv", "ro", "ca", "da", "el", "fi", "he",
@@ -827,6 +830,68 @@ public class GlobalSettings implements Serializable {
           return false;
         }
       }
+      if ("plugin.ui_mode".equalsIgnoreCase(propertyName)) {
+        PluginSettings.UiMode parsed = PluginSettings.UiMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'plugin.ui_mode'. Supported values: auto, docked, app_window, browser."
+                  + " Keeping '"
+                  + pluginSettings.uiMode.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        pluginSettings.uiMode = parsed;
+        return true;
+      }
+      if ("plugin.preview_max_hz".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'plugin.preview_max_hz'.");
+          return false;
+        }
+        try {
+          int parsedHz = Integer.parseInt(newValue.trim());
+          if (parsedHz <= 0) {
+            FRLogger.warn(
+                "Invalid value '" + newValue + "' for 'plugin.preview_max_hz': must be positive.");
+            return false;
+          }
+          pluginSettings.previewMaxHz = parsedHz;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn("Invalid integer value '" + newValue + "' for 'plugin.preview_max_hz'.");
+          return false;
+        }
+      }
+      if ("plugin.cli_path".equalsIgnoreCase(propertyName)) {
+        pluginSettings.cliPath = (newValue == null || newValue.isBlank()) ? null : newValue.trim();
+        return true;
+      }
+      if ("plugin.dev_mode".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.devMode = parsed;
+        return true;
+      }
+      if ("plugin.check_for_updates".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.checkForUpdates = parsed;
+        return true;
+      }
+      if ("plugin.live_preview".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.livePreview = parsed;
+        return true;
+      }
       if (propertyName.startsWith("router.")) {
         String relative = propertyName.substring("router.".length());
         String canonical = LegacyRouterSettingsBridge.canonicalCliPath(relative);
@@ -850,6 +915,22 @@ public class GlobalSettings implements Serializable {
   /** Returns the locale currently selected for the application. */
   public Locale getCurrentLocale() {
     return currentLocale;
+  }
+
+  private static Boolean parseBooleanFlag(String newValue, String propertyName) {
+    if (newValue == null) {
+      FRLogger.warn("Invalid boolean value 'null' for '" + propertyName + "'.");
+      return null;
+    }
+    String normalized = newValue.trim().toLowerCase(Locale.ROOT);
+    if ("true".equals(normalized) || "1".equals(normalized)) {
+      return Boolean.TRUE;
+    }
+    if ("false".equals(normalized) || "0".equals(normalized)) {
+      return Boolean.FALSE;
+    }
+    FRLogger.warn("Invalid boolean value '" + newValue + "' for '" + propertyName + "'.");
+    return null;
   }
 
   /**

@@ -1,0 +1,209 @@
+#nullable enable
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using DXP;
+using Freerouting.Altium.Daemon;
+using PCB;
+using RT_PCB;
+
+namespace CSharpPlugin
+{
+    /// <summary>
+    /// Altium Designer DXP plugin factory entry point invoked by X2.exe.
+    /// </summary>
+    public sealed class PluginFactory
+    {
+        public object InvokePluginFactory(IClient client)
+        {
+            Freerouting.Altium.Extension.Commands.FreeroutingServerModule.LogTrace(
+                "InvokePluginFactory called by Altium DXP host.");
+            return new Freerouting.Altium.Extension.Commands.FreeroutingServerModule(client);
+        }
+    }
+}
+
+namespace Freerouting.Altium.Extension.Commands
+{
+    /// <summary>
+    /// DXP ServerModule registering the single Freerouting Web UI launcher command.
+    /// </summary>
+    public sealed class FreeroutingServerModule : ServerModule, IDisposable
+    {
+        private static readonly string TraceLogPath =
+            Path.Combine(Path.GetTempPath(), "freerouting_dxp_trace.txt");
+        private static readonly string ErrorLogPath =
+            Path.Combine(Path.GetTempPath(), "freerouting_dxp_error.txt");
+
+        public static IClient? HostClient { get; private set; }
+
+        private readonly Lazy<FreeroutingServer> _server = new(() => new FreeroutingServer());
+
+        public FreeroutingServerModule(IClient client) : base("Freerouting")
+        {
+            HostClient = client;
+            LogTrace("FreeroutingServerModule instantiated.");
+        }
+
+        public static void LogTrace(string message)
+        {
+            Trace.WriteLine($"[Freerouting.Altium] {message}");
+            try
+            {
+                File.AppendAllText(
+                    TraceLogPath,
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
+            }
+            catch
+            {
+                // Best-effort file trace logging.
+            }
+        }
+
+        public static void LogError(string message, Exception? ex = null)
+        {
+            Trace.TraceError($"[Freerouting.Altium] {message}" + (ex != null ? $": {ex}" : ""));
+            try
+            {
+                File.AppendAllText(
+                    ErrorLogPath,
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}{ex}{Environment.NewLine}");
+            }
+            catch
+            {
+                // Best-effort file error logging.
+            }
+        }
+
+        protected override IServerDocument? NewDocumentInstance(string kind, string fileName) => null;
+
+        protected override void InitializeCommands()
+        {
+            base.InitializeCommands();
+            if (CommandLauncher is CommandLauncher launcher)
+            {
+                launcher.RegisterCommand("AutoRoute", Command_AutoRoute, GetCommandState_Default);
+                LogTrace("Registered Freerouting AutoRoute command.");
+            }
+            else
+            {
+                LogError("InitializeCommands: CommandLauncher is null.");
+            }
+        }
+
+        private void GetCommandState_Default(
+            IServerDocumentView argContext,
+            StringBuilder argParameters,
+            ref bool enabled,
+            ref bool isChecked,
+            ref bool visible,
+            StringBuilder caption,
+            StringBuilder imageFile)
+        {
+            enabled = true;
+            visible = true;
+            isChecked = false;
+        }
+
+        private void Command_AutoRoute(IServerDocumentView argContext, StringBuilder argParameters)
+        {
+            try
+            {
+                IPCB_ServerInterface? pcbServer = GlobalVars.PCBServer;
+                IPCB_Board? board = pcbServer?.GetCurrentPCBBoard();
+                if (pcbServer == null || board == null)
+                {
+                    LogError("Command_AutoRoute invoked with no active PCB document.");
+                    return;
+                }
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _server.Value.LaunchAsync(pcbServer, board).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogError("Failed to launch Freerouting Web UI", ex);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                LogError("Unhandled error in Command_AutoRoute", ex);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_server.IsValueCreated)
+            {
+                _server.Value.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Coordinates AltiumBoardBridge, NamedPipeDaemonClient, and AltiumSessionBridge.
+    /// </summary>
+    public sealed class FreeroutingServer : IDisposable
+    {
+        private AltiumSessionBridge? _activeBridge;
+
+        public async Task LaunchAsync(IPCB_ServerInterface pcbServer, IPCB_Board board, string hostVersion = "AD")
+        {
+            if (pcbServer == null) throw new ArgumentNullException(nameof(pcbServer));
+            if (board == null) throw new ArgumentNullException(nameof(board));
+
+            if (_activeBridge != null)
+            {
+                _activeBridge.LaunchOrFocusCompanionUi();
+                return;
+            }
+
+            var extensionDir = Path.GetDirectoryName(typeof(FreeroutingServer).Assembly.Location)
+                ?? AppContext.BaseDirectory;
+            var cliPath = NamedPipeDaemonClient.ResolveCliBinary(extensionDir);
+            var webUiDir = ResolveWebUiDir(extensionDir);
+            var checkUpdates = !string.Equals(
+                Environment.GetEnvironmentVariable("FREEROUTING__PLUGIN__CHECK_FOR_UPDATES"),
+                "false",
+                StringComparison.OrdinalIgnoreCase);
+
+            var daemon = new NamedPipeDaemonClient(cliPath, checkForUpdates: checkUpdates);
+            var bridge = new AltiumSessionBridge(
+                new AltiumBoardBridge(pcbServer, board, hostVersion),
+                daemon,
+                webUiDir);
+            await bridge.StartAsync().ConfigureAwait(false);
+            _activeBridge = bridge;
+            bridge.LaunchOrFocusCompanionUi();
+        }
+
+        private static string ResolveWebUiDir(string extensionDir)
+        {
+            var packaged = Path.Combine(extensionDir, "_shared", "web-ui");
+            if (Directory.Exists(packaged)) return packaged;
+
+            var dir = new DirectoryInfo(extensionDir);
+            while (dir != null)
+            {
+                var candidate = Path.Combine(dir.FullName, "integrations", "shared", "web-ui");
+                if (Directory.Exists(candidate)) return candidate;
+                dir = dir.Parent;
+            }
+            throw new DirectoryNotFoundException("Could not locate shared web-ui directory.");
+        }
+
+        public void Dispose()
+        {
+            if (_activeBridge != null)
+            {
+                _activeBridge.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                _activeBridge = null;
+            }
+        }
+    }
+}

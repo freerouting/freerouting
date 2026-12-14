@@ -27,49 +27,6 @@ for _p in (_plugins_dir, _bridge_dir):
 logger = logging.getLogger("freerouting.ipc")
 
 
-def _get_build_board_json_manually():
-    """Dynamically resolves ``_build_board_json_manually`` across plugin loading modes."""
-    # 1. Try relative import from parent package
-    try:
-        from ..board_json_helpers import _build_board_json_manually
-        return _build_board_json_manually
-    except Exception:
-        # Relative import failed when running as standalone script or sibling module
-        pass
-
-    # 2. Check sys.modules for any already-loaded board_json_helpers
-    for mod_name, mod in list(sys.modules.items()):
-        if mod_name.endswith("board_json_helpers") and hasattr(mod, "_build_board_json_manually"):
-            return mod._build_board_json_manually
-
-    # 3. Try standard import names
-    for mod_name in ("board_json_helpers", "plugins.board_json_helpers"):
-        try:
-            mod = __import__(mod_name, fromlist=["_build_board_json_manually"])
-            if hasattr(mod, "_build_board_json_manually"):
-                return mod._build_board_json_manually
-        except Exception:
-            # Absolute module import failed; try path-based loading next
-            pass
-
-    # 4. Fall back to loading directly by file path
-    try:
-        import importlib.util
-        plugin_root = Path(__file__).resolve().parent.parent
-        target_file = plugin_root / "board_json_helpers.py"
-        if target_file.is_file():
-            spec = importlib.util.spec_from_file_location("_freerouting_bjh", str(target_file))
-            if spec and spec.loader:
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules["_freerouting_bjh"] = mod
-                spec.loader.exec_module(mod)
-                return getattr(mod, "_build_board_json_manually", None)
-    except Exception as e:
-        logger.debug(f"Direct file load of board_json_helpers failed: {e}")
-
-    return None
-
-
 class KiCadIpcBoardReader:
     """Reads PCB data from KiCad via Protocol Buffers IPC (kipy)."""
 
@@ -120,17 +77,7 @@ class KiCadIpcBoardReader:
         return self._api_version
 
     def read_board_data(self) -> Dict[str, Any]:
-        """Serializes the board into KiCadBoardJson dictionary format."""
-        # 1. Fast path for live KiCad GUI session via SaveDocumentToString:
-        # In KiCad 10+, KiCad returns AS_BUSY for granular item queries (get_tracks, get_footprints)
-        # while an ActionPlugin is running or modal dialog is active, but SaveDocumentToString
-        # succeeds immediately. If called on the main thread, we can parse it via SaveDocumentToString.
-        if threading.current_thread() is threading.main_thread():
-            doc_json = self._try_read_via_save_document()
-            if doc_json is not None:
-                return doc_json
-
-        # 2. Granular IPC element extraction (pure Protocol Buffers over socket):
+        """Serializes the board into KiCadBoardJson dictionary format via pure Protobuf IPC."""
         design_name = Path(self.board.name).stem if self.board.name else "Untitled"
 
         data: Dict[str, Any] = {
@@ -172,68 +119,80 @@ class KiCadIpcBoardReader:
 
         return data
 
-    def _try_read_via_save_document(self) -> Optional[Dict[str, Any]]:
-        """Attempts to read the board via SaveDocumentToString + pcbnew loader.
-
-        Bypasses KiCad's AS_BUSY state on granular item queries during ActionPlugin execution.
-        """
+    def get_project_dir(self) -> Optional[Path]:
+        """Resolves the KiCad project directory from the IPC project or board path."""
         try:
-            import tempfile
-            from kipy.proto.common.commands.editor_commands_pb2 import (
-                SaveDocumentToString,
-                SavedDocumentResponse,
-            )
-            from kipy.proto.common.types.base_types_pb2 import DOCTYPE_PCB
+            proj_path = getattr(self.project, "path", None)
+            if proj_path:
+                p = Path(str(proj_path))
+                if p.is_dir():
+                    return p
+        except Exception as exc:
+            # Fall back to board path lookup if IPC project path is unavailable.
+            logger.debug("Could not resolve KiCad project path: %s", exc)
+        try:
+            board_name = getattr(self.board, "name", None)
+            if board_name:
+                p = Path(str(board_name))
+                if p.parent.is_dir():
+                    return p.parent
+        except Exception as exc:
+            # Project directory is optional; return None if board path cannot be inspected.
+            logger.debug("Could not resolve KiCad board parent directory: %s", exc)
+        return None
 
-            docs = self.kicad.get_open_documents(DOCTYPE_PCB)
-            if not docs:
-                return None
+    def read_sidecar_files(self) -> Dict[str, Dict[str, str]]:
+        """Reads sibling .kicad_pro, .kicad_dru, and .kicad_pcb files for full rule fidelity."""
+        sidecars: Dict[str, Dict[str, str]] = {}
+        proj_dir = self.get_project_dir()
+        if proj_dir is None:
+            return sidecars
 
-            resp = self.kicad._client.send(
-                SaveDocumentToString(document=docs[0]),
-                SavedDocumentResponse,
-            )
-            if not resp or not resp.contents:
-                return None
+        stem = Path(self.board.name).stem if getattr(self.board, "name", None) else None
+        if not stem:
+            stem = getattr(self.project, "name", None)
+        if not stem:
+            return sidecars
 
-            try:
-                import pcbnew
-            except ImportError:
-                return None
-
-            # Load the live board string into pcbnew via a temp file
-            with tempfile.NamedTemporaryFile(suffix=".kicad_pcb", delete=False, mode="w", encoding="utf-8") as tf:
-                tf.write(resp.contents)
-                temp_pcb_path = tf.name
-
-            try:
-                pcb = pcbnew.LoadBoard(temp_pcb_path)
-                if not pcb:
-                    return None
-
-                _build_board_json_manually = _get_build_board_json_manually()
-                if _build_board_json_manually is None:
-                    raise ImportError("Could not resolve _build_board_json_manually")
-
-                board_json_str = _build_board_json_manually(pcb)
-                board_data = json.loads(board_json_str)
-
-                # Ensure outline clearance reflects .kicad_pro min_copper_edge_clearance
-                edge_clearance_mm = self._resolve_edge_clearance()
-                if "outline" in board_data:
-                    board_data["outline"]["clearance"] = edge_clearance_mm
-
-                logger.info("Successfully serialized board via SaveDocumentToString fast path.")
-                return board_data
-            finally:
+        mapping = (
+            ("kicad_project", ".kicad_pro"),
+            ("kicad_design_rules", ".kicad_dru"),
+            ("kicad_board", ".kicad_pcb"),
+        )
+        for key, suffix in mapping:
+            candidate = proj_dir / f"{stem}{suffix}"
+            if candidate.is_file():
                 try:
-                    os.unlink(temp_pcb_path)
-                except Exception:
-                    # Temporary file may have already been cleaned up
-                    pass
-        except Exception as e:
-            logger.debug(f"SaveDocumentToString fast-path unavailable or failed: {e}")
-            return None
+                    sidecars[key] = {
+                        "name": candidate.name,
+                        "content_utf8": candidate.read_text(encoding="utf-8"),
+                    }
+                except Exception as exc:
+                    logger.debug(f"Could not read sidecar {candidate}: {exc}")
+        return sidecars
+
+    def get_selection_names(self) -> tuple[List[str], List[str]]:
+        """Returns (selected_net_names, selected_component_refs) from current KiCad selection."""
+        selected_nets: set[str] = set()
+        selected_components: set[str] = set()
+        try:
+            selection = self.board.get_selection()
+        except Exception:
+            return [], []
+
+        for item in selection or []:
+            net = getattr(item, "net", None)
+            net_name = getattr(net, "name", None) if net is not None else None
+            if net_name:
+                selected_nets.add(str(net_name))
+            ref = getattr(item, "reference_field", None)
+            if ref is not None:
+                ref_text = getattr(getattr(ref, "text", None), "value", None) or getattr(
+                    ref, "value", None
+                )
+                if ref_text:
+                    selected_components.add(str(ref_text))
+        return sorted(selected_nets), sorted(selected_components)
 
     def _collect_layers(self, data: Dict[str, Any], layer_id_to_index: Dict[Any, int]) -> None:
         """Enumerates copper layers and builds layer mapping in physical stackup order."""
@@ -385,19 +344,12 @@ class KiCadIpcBoardReader:
         """Reads min_copper_edge_clearance from .kicad_pro design settings."""
         default_clearance = 0.5
         try:
-            pro_path = None
-            try:
-                import pcbnew
-                if hasattr(pcbnew, "GetBoard") and pcbnew.GetBoard() is not None:
-                    fn = pcbnew.GetBoard().GetFileName()
-                    if fn:
-                        pro_path = Path(fn).with_suffix(".kicad_pro")
-            except Exception:
-                # pcbnew board filename lookup failed; fallback to project path
-                pass
-            if not pro_path or not pro_path.is_file():
-                pro_path = Path(self.project.path) / f"{self.project.name}.kicad_pro"
-            if pro_path.is_file():
+            proj_dir = self.get_project_dir()
+            stem = Path(self.board.name).stem if getattr(self.board, "name", None) else None
+            if not stem:
+                stem = getattr(self.project, "name", None)
+            pro_path = (proj_dir / f"{stem}.kicad_pro") if (proj_dir and stem) else None
+            if pro_path and pro_path.is_file():
                 with open(pro_path, "r", encoding="utf-8") as f:
                     pro_data = json.load(f)
                 rules = (

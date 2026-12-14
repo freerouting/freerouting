@@ -4242,6 +4242,9 @@
       "glob": "sun/net/idn/uidna.spp"
     },
     {
+      "glob": "META-INF/freerouting/router-settings-schema.json"
+    },
+    {
       "glob": "app/freerouting/*.properties"
     },
     {

@@ -9,7 +9,7 @@
       "identifier": "route_board",
       "name": "Auto-route Board",
       "description": "Route active PCB with Freerouting",
-      "entrypoint": "ipc_entry.py",
+      "entrypoint": "entry.py",
       "scopes": ["pcb"],
       "show-button": true,
       "icons-light": ["icon_24x24.png"],
