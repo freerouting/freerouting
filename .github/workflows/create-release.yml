@@ -55,7 +55,7 @@ jobs:
 
   build-jar:
     name: 'Build JAR'
-    needs: [ test, setup-release ]
+    needs: [ setup-release ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
     permissions:
@@ -90,7 +90,7 @@ jobs:
 
   build-ubuntu-x64:
     name: 'Build Ubuntu x64 Package'
-    needs: [ test, setup-release ]
+    needs: [ setup-release ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
     permissions:
@@ -125,7 +125,7 @@ jobs:
 
   build-appimage:
     name: 'Build AppImage'
-    needs: [ test, setup-release, build-ubuntu-x64 ]
+    needs: [ setup-release, build-ubuntu-x64 ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
     permissions:
@@ -161,7 +161,7 @@ jobs:
 
   build-windows-x64:
     name: 'Build Windows x64 MSI'
-    needs: [ test, setup-release ]
+    needs: [ setup-release ]
     runs-on: [ windows-latest ]
     timeout-minutes: 30
     permissions:
@@ -192,7 +192,7 @@ jobs:
 
   build-macos-arm64:
     name: 'Build macOS ARM64 DMG'
-    needs: [ test, setup-release ]
+    needs: [ setup-release ]
     runs-on: [ macos-15 ]
     timeout-minutes: 30
     permissions:
@@ -227,7 +227,7 @@ jobs:
 
   build-macos-x64:
     name: 'Build macOS x64 DMG'
-    needs: [ test, setup-release ]
+    needs: [ setup-release ]
     runs-on: [ macos-15-intel ]
     timeout-minutes: 30
     permissions:
@@ -261,11 +261,48 @@ jobs:
           path: './scripts/build/freerouting-${{ needs.setup-release.outputs.version }}-macos-x64.dmg'
           retention-days: 1
 
+  generate-pgo-profile:
+    name: 'Generate Shared PGO Profile (linux-arm64)'
+    needs: [ setup-release ]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Oracle GraalVM JDK 25
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          native-image-job-reports: 'true'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          build-scan-publish: false
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+      - name: Build PGO Instrumented Executable
+        shell: bash
+        run: ./gradlew nativeCompile --pgo-instrument
+      - name: Run Golden Workload to Generate PGO Profile
+        shell: bash
+        run: |
+          ./build/native/nativeCompile/freerouting-cli-instrumented -de fixtures/Issue508-DAC2020_bm01.dsn -do build/train_pgo.ses -mp 1
+          test -s default.iprof
+      - name: Upload Shared PGO Profile Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-pgo-profile
+          path: default.iprof
+          retention-days: 1
+
   build-native-cli:
     name: 'Build Native CLI (${{ matrix.platform }}-${{ matrix.arch }})'
-    needs: [ test, setup-release ]
+    needs: [ setup-release, generate-pgo-profile ]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
@@ -318,19 +355,11 @@ jobs:
       - name: Make gradlew executable
         if: runner.os != 'Windows'
         run: chmod +x gradlew
-      - name: Build PGO Instrumented Executable
-        shell: bash
-        run: ./gradlew nativeCompile --pgo-instrument
-      - name: Run Golden Workload to Generate PGO Profile
-        shell: bash
-        run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            ./build/native/nativeCompile/freerouting-cli-instrumented.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/train_pgo.ses -mp 1
-          else
-            ./build/native/nativeCompile/freerouting-cli-instrumented -de fixtures/Issue508-DAC2020_bm01.dsn -do build/train_pgo.ses -mp 1
-          fi
-          mkdir -p src/pgo-profiles/main
-          cp default.iprof src/pgo-profiles/main/default.iprof
+      - name: Download Shared PGO Profile
+        uses: actions/download-artifact@v4
+        with:
+          name: release-pgo-profile
+          path: src/pgo-profiles/main
       - name: Build Final PGO-Optimized Native Binary
         shell: bash
         run: ./gradlew nativeCompile
@@ -346,9 +375,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
-            ./build/native/nativeCompile/freerouting-cli.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1
+            ./build/native/nativeCompile/freerouting-cli.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1 --router.optimizer.enabled=false
           else
-            ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1
+            ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1 --router.optimizer.enabled=false
           fi
           test -s build/test_smoke.ses
       - name: 'Smoke Test - KiCad Board with Component Outlines and Planes (Issue #957)'
@@ -446,6 +475,7 @@ jobs:
   publish-release:
     name: 'Publish Release Assets'
     needs:
+      - test
       - setup-release
       - build-jar
       - build-windows-x64

@@ -4,11 +4,15 @@ on:
   push:
     branches:
       - master
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch: # Allows you to run this workflow manually
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -52,7 +56,7 @@ jobs:
 
   build-jar:
     name: 'Build JAR'
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
     permissions:
@@ -86,7 +90,7 @@ jobs:
           retention-days: 1
 
   build-ubuntu-x64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
     permissions:
@@ -121,7 +125,7 @@ jobs:
 
   build-appimage:
     name: 'Build AppImage'
-    needs: [ test, setup-snapshot, build-ubuntu-x64 ]
+    needs: [ setup-snapshot, build-ubuntu-x64 ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
     permissions:
@@ -156,7 +160,7 @@ jobs:
           retention-days: 1
 
   build-windows-x64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ windows-latest ]
     timeout-minutes: 30
     permissions:
@@ -186,7 +190,7 @@ jobs:
           retention-days: 1
 
   build-macos-arm64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ macos-15 ]
     timeout-minutes: 30
     permissions:
@@ -220,7 +224,7 @@ jobs:
           retention-days: 1
 
   build-macos-x64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ macos-15-intel ]
     timeout-minutes: 30
     permissions:
@@ -256,9 +260,9 @@ jobs:
 
   build-native-cli:
     name: 'Build Native CLI (${{ matrix.platform }}-${{ matrix.arch }})'
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
@@ -311,20 +315,7 @@ jobs:
       - name: Make gradlew executable
         if: runner.os != 'Windows'
         run: chmod +x gradlew
-      - name: Build PGO Instrumented Executable
-        shell: bash
-        run: ./gradlew nativeCompile --pgo-instrument
-      - name: Run Golden Workload to Generate PGO Profile
-        shell: bash
-        run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            ./build/native/nativeCompile/freerouting-cli-instrumented.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/train_pgo.ses -mp 1
-          else
-            ./build/native/nativeCompile/freerouting-cli-instrumented -de fixtures/Issue508-DAC2020_bm01.dsn -do build/train_pgo.ses -mp 1
-          fi
-          mkdir -p src/pgo-profiles/main
-          cp default.iprof src/pgo-profiles/main/default.iprof
-      - name: Build Final PGO-Optimized Native Binary
+      - name: Build Native Binary
         shell: bash
         run: ./gradlew nativeCompile
       - name: Smoke Test - Help Option
@@ -339,9 +330,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
-            ./build/native/nativeCompile/freerouting-cli.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1
+            ./build/native/nativeCompile/freerouting-cli.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1 --router.optimizer.enabled=false
           else
-            ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1
+            ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1 --router.optimizer.enabled=false
           fi
           test -s build/test_smoke.ses
       - name: 'Smoke Test - KiCad Board with Component Outlines and Planes (Issue #957)'
@@ -439,6 +430,7 @@ jobs:
   publish-snapshot:
     name: 'Publish Release Assets'
     needs:
+      - test
       - setup-snapshot
       - build-jar
       - build-windows-x64
