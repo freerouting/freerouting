@@ -452,6 +452,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository for plugin packaging
+        uses: actions/checkout@v5
+
       - name: Download all built artifacts
         uses: actions/download-artifact@v4
         with:
@@ -585,9 +588,6 @@ jobs:
           files: './staging/freerouting-cli-${{ needs.setup-snapshot.outputs.snapshot_version }}-checksums.txt'
           release-tag: SNAPSHOT
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Checkout repository for plugin packaging
-        uses: actions/checkout@v5
 
       - name: Set up Python 3.12 and Pillow
         uses: actions/setup-python@v6
