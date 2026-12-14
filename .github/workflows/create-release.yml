@@ -261,6 +261,12 @@ jobs:
           path: './scripts/build/freerouting-${{ needs.setup-release.outputs.version }}-macos-x64.dmg'
           retention-days: 1
 
+  # Generate a single GraalVM PGO profile on the fastest runner (linux-arm64) and share it across
+  # all 5 native-image targets. Freerouting's routing and optimization hot paths are pure,
+  # platform-independent Java computational geometry (OS-specific code is limited to cold daemon
+  # transport I/O), so sharing one bytecode-level .iprof profile preserves PGO guidance for the
+  # hot paths while cutting macos-x64 native build time from ~45m to ~18m and avoiding 4 redundant
+  # instrumented compiles.
   generate-pgo-profile:
     name: 'Generate Shared PGO Profile (linux-arm64)'
     needs: [ setup-release ]

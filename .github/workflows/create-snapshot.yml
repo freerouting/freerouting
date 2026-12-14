@@ -10,15 +10,14 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch: # Allows you to run this workflow manually
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   test:
     name: 'Test & Verify'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-test-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -59,6 +58,9 @@ jobs:
     needs: [ setup-snapshot ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-jar-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -93,6 +95,9 @@ jobs:
     needs: [ setup-snapshot ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-ubuntu-x64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -128,6 +133,9 @@ jobs:
     needs: [ setup-snapshot, build-ubuntu-x64 ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-appimage-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -163,6 +171,9 @@ jobs:
     needs: [ setup-snapshot ]
     runs-on: [ windows-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-windows-x64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -193,6 +204,9 @@ jobs:
     needs: [ setup-snapshot ]
     runs-on: [ macos-15 ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-macos-arm64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -227,6 +241,9 @@ jobs:
     needs: [ setup-snapshot ]
     runs-on: [ macos-15-intel ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-macos-x64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -263,6 +280,9 @@ jobs:
     needs: [ setup-snapshot ]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    concurrency:
+      group: ${{ github.workflow }}-native-cli-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     strategy:
@@ -441,6 +461,9 @@ jobs:
       - build-native-cli
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
