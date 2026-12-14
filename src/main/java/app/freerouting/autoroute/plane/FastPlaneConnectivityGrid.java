@@ -150,6 +150,12 @@ public class FastPlaneConnectivityGrid {
     public final Map<Item, int[][]> traceEndIslands;
 
     /**
+     * Reverse index from each item in {@link #islandItems} to the sorted island IDs it belongs to,
+     * enabling O(1) island lookup during connectivity and cycle traversals.
+     */
+    private final Map<Item, int[]> itemToIslands;
+
+    /**
      * Creates a new fracture result.
      *
      * @param islandItems mapping from island ID to items in that island
@@ -184,6 +190,36 @@ public class FastPlaneConnectivityGrid {
       this.islandCount = this.islandItems.size();
       this.isFractured = this.islandCount > 1;
       this.dependencyBox = dependencyBox;
+      this.itemToIslands = buildItemToIslandsIndex(this.islandItems);
+    }
+
+    private static Map<Item, int[]> buildItemToIslandsIndex(Map<Integer, List<Item>> islandItems) {
+      if (islandItems.isEmpty()) {
+        return Collections.emptyMap();
+      }
+      Map<Item, int[]> index = new IdentityHashMap<>();
+      for (Map.Entry<Integer, List<Item>> entry : islandItems.entrySet()) {
+        int islandId = entry.getKey();
+        for (Item item : entry.getValue()) {
+          int[] existing = index.get(item);
+          if (existing == null) {
+            index.put(item, new int[] {islandId});
+          } else {
+            int[] expanded = Arrays.copyOf(existing, existing.length + 1);
+            expanded[existing.length] = islandId;
+            index.put(item, expanded);
+          }
+        }
+      }
+      return index;
+    }
+
+    /**
+     * Returns the island IDs that {@code item} belongs to in this result, or {@code null} if the
+     * item is not present in any island.
+     */
+    public int[] islandsFor(Item item) {
+      return itemToIslands.get(item);
     }
 
     /**
