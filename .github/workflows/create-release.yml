@@ -459,6 +459,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download all built artifacts
         uses: actions/download-artifact@v4
@@ -468,6 +470,44 @@ jobs:
 
       - name: List downloaded assets
         run: ls -la ./staging
+
+      - name: Stage unsigned Windows and JAR artifacts for SignPath
+        run: |
+          VER="${{ needs.setup-release.outputs.version }}"
+          mkdir -p ./unsigned-for-signpath
+          cp "./staging/freerouting-${VER}.jar" ./unsigned-for-signpath/
+          cp "./staging/freerouting-${VER}-windows-x64.msi" ./unsigned-for-signpath/
+          unzip -j -q -o "./staging/freerouting-cli-${VER}-windows-x64.zip" "freerouting-cli.exe" -d ./unsigned-for-signpath/
+          ls -la ./unsigned-for-signpath
+
+      - name: Upload unsigned artifacts for SignPath
+        id: upload-unsigned-signpath
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-signpath-${{ needs.setup-release.outputs.version }}
+          path: ./unsigned-for-signpath
+          retention-days: 1
+
+      - name: Sign release artifacts with SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '29886a1e-0443-4082-b00d-2446674644a6'
+          project-slug: 'freerouting'
+          signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY || ''test-signing'' }}'
+          artifact-configuration-slug: 'freerouting-artifacts'
+          github-artifact-id: '${{ steps.upload-unsigned-signpath.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: './signed-from-signpath'
+
+      - name: Replace staging artifacts with signed files
+        run: |
+          VER="${{ needs.setup-release.outputs.version }}"
+          cp "./signed-from-signpath/freerouting-${VER}.jar" "./staging/freerouting-${VER}.jar"
+          cp "./signed-from-signpath/freerouting-${VER}-windows-x64.msi" "./staging/freerouting-${VER}-windows-x64.msi"
+          rm -f "./staging/freerouting-cli-${VER}-windows-x64.zip"
+          zip -j -q "./staging/freerouting-cli-${VER}-windows-x64.zip" "./signed-from-signpath/freerouting-cli.exe"
+          (cd ./staging && sha256sum "freerouting-cli-${VER}-windows-x64.zip" > "freerouting-cli-${VER}-windows-x64.zip.sha256")
 
       # Upload assets in the defined popularity order:
       # 1. JAR
@@ -643,6 +683,19 @@ jobs:
           files: './staging/freerouting-altium-extension-${{ needs.setup-release.outputs.version }}-windows-x64.zip'
           release-tag: v${{ needs.setup-release.outputs.version }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate GitHub Build Provenance Attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ./staging/freerouting-*.jar
+            ./staging/freerouting-*.msi
+            ./staging/freerouting-*.zip
+            ./staging/freerouting-*.dmg
+            ./staging/freerouting-*.AppImage
+            ./staging/freerouting-*.AppImage.zsync
+            ./staging/freerouting-cli-*.tar.gz
+            ./staging/freerouting-cli-*.txt
 
       - name: Open PR Updating KiCad PCM metadata.json
         env:
