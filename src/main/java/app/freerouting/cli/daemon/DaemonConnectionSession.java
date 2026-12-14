@@ -310,7 +310,13 @@ public final class DaemonConnectionSession {
         worker.submit(
             () -> {
               try {
-                DaemonJobRunner.executeRoute(globalSettings, jobId, route, token, channel);
+                DaemonJobRunner.executeRoute(
+                    globalSettings,
+                    jobId,
+                    route,
+                    token,
+                    channel,
+                    () -> activeJob.compareAndSet(newJob, null));
               } catch (Throwable t) {
                 FRLogger.error("Unhandled error in daemon route worker", t);
                 DaemonJobRunner.safeWrite(
@@ -340,7 +346,12 @@ public final class DaemonConnectionSession {
         worker.submit(
             () -> {
               try {
-                DaemonJobRunner.executeDrc(globalSettings, jobId, drc, channel);
+                DaemonJobRunner.executeDrc(
+                    globalSettings,
+                    jobId,
+                    drc,
+                    channel,
+                    () -> activeJob.compareAndSet(newJob, null));
               } catch (Throwable t) {
                 FRLogger.error("Unhandled error in daemon DRC worker", t);
                 DaemonJobRunner.safeWrite(

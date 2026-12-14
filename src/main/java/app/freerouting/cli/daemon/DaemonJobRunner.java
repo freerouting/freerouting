@@ -36,6 +36,20 @@ public final class DaemonJobRunner {
       DaemonProtocol.RouteCommand cmd,
       CancellationToken.Controllable token,
       IpcChannel channel) {
+    executeRoute(globalSettings, jobId, cmd, token, channel, null);
+  }
+
+  /**
+   * Executes a {@code route} request with an optional callback invoked immediately before the
+   * terminal result/error frame is written to {@code channel}.
+   */
+  public static void executeRoute(
+      GlobalSettings globalSettings,
+      String jobId,
+      DaemonProtocol.RouteCommand cmd,
+      CancellationToken.Controllable token,
+      IpcChannel channel,
+      Runnable onBeforeTerminalFrame) {
     RoutingJob routingJob = new RoutingJob(UUID.randomUUID());
     routingJob.startedAt = Instant.now();
     routingJob.drcSettings =
@@ -58,6 +72,9 @@ public final class DaemonJobRunner {
               cmd.settings(),
               cmd.routingScope());
     } catch (HeadlessRoutingSession.SessionSetupException e) {
+      if (onBeforeTerminalFrame != null) {
+        onBeforeTerminalFrame.run();
+      }
       safeWrite(channel, DaemonProtocol.errorFrame(jobId, "SESSION_SETUP_FAILED", e.getMessage()));
       return;
     }
@@ -127,6 +144,9 @@ public final class DaemonJobRunner {
       cancelMode = "hard";
     }
 
+    if (onBeforeTerminalFrame != null) {
+      onBeforeTerminalFrame.run();
+    }
     safeWrite(
         channel,
         DaemonProtocol.routeResultFrame(
@@ -139,6 +159,19 @@ public final class DaemonJobRunner {
       String jobId,
       DaemonProtocol.DrcCommand cmd,
       IpcChannel channel) {
+    executeDrc(globalSettings, jobId, cmd, channel, null);
+  }
+
+  /**
+   * Executes a {@code drc} request with an optional callback invoked immediately before the
+   * terminal result/error frame is written to {@code channel}.
+   */
+  public static void executeDrc(
+      GlobalSettings globalSettings,
+      String jobId,
+      DaemonProtocol.DrcCommand cmd,
+      IpcChannel channel,
+      Runnable onBeforeTerminalFrame) {
     long startMs = System.currentTimeMillis();
     RoutingJob drcJob = new RoutingJob(UUID.randomUUID());
     drcJob.drcSettings =
@@ -161,6 +194,9 @@ public final class DaemonJobRunner {
               cmd.settings(),
               null);
     } catch (HeadlessRoutingSession.SessionSetupException e) {
+      if (onBeforeTerminalFrame != null) {
+        onBeforeTerminalFrame.run();
+      }
       safeWrite(channel, DaemonProtocol.errorFrame(jobId, "SESSION_SETUP_FAILED", e.getMessage()));
       return;
     }
@@ -178,6 +214,9 @@ public final class DaemonJobRunner {
     }
 
     long elapsedMs = System.currentTimeMillis() - startMs;
+    if (onBeforeTerminalFrame != null) {
+      onBeforeTerminalFrame.run();
+    }
     safeWrite(channel, DaemonProtocol.drcResultFrame(jobId, elapsedMs, report));
   }
 
