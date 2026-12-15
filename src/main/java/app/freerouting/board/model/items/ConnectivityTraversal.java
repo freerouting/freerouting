@@ -1,6 +1,5 @@
 package app.freerouting.board.model.items;
 
-import app.freerouting.autoroute.plane.FastPlaneConnectivityGrid;
 import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.Collection;
@@ -17,8 +16,8 @@ import java.util.TreeSet;
  *
  * <p>Uses explicit heap-allocated worklists instead of JVM call-stack recursion so arbitrarily deep
  * nets (thousands of vias, traces, and multi-layer planes) cannot overflow the thread stack, and
- * uses {@link FastPlaneConnectivityGrid.PlaneFractureResult#islandsFor(Item)} with per-island
- * {@link BitSet} tracking so each fractured island is expanded at most once per traversal.
+ * uses {@link PlaneFractureInfo#islandsFor(Item)} with per-island {@link BitSet} tracking so each
+ * fractured island is expanded at most once per traversal.
  */
 final class ConnectivityTraversal {
 
@@ -67,7 +66,7 @@ final class ConnectivityTraversal {
     ArrayDeque<Item> queue = new ArrayDeque<>();
     Map<ConductionArea, BitSet> expandedIslands = null;
 
-    FastPlaneConnectivityGrid.PlaneFractureResult startFracture = fracturedResultOf(start);
+    PlaneFractureInfo startFracture = fracturedResultOf(start);
     if (startFracture != null) {
       // If the conduction area itself is the start item, only visit island 0 so severed islands
       // are not falsely bridged.
@@ -102,8 +101,7 @@ final class ConnectivityTraversal {
         if (netNumber > 0 && !currentContact.containsNet(netNumber)) {
           continue;
         }
-        FastPlaneConnectivityGrid.PlaneFractureResult fractureResult =
-            fracturedResultOf(currentContact);
+        PlaneFractureInfo fractureResult = fracturedResultOf(currentContact);
         if (fractureResult != null) {
           ConductionArea ca = (ConductionArea) currentContact;
           visited.add(ca);
@@ -142,10 +140,10 @@ final class ConnectivityTraversal {
     return false;
   }
 
-  private static FastPlaneConnectivityGrid.PlaneFractureResult fracturedResultOf(Item item) {
+  private static PlaneFractureInfo fracturedResultOf(Item item) {
     if (item instanceof ConductionArea ca && ca.board != null) {
-      FastPlaneConnectivityGrid.PlaneFractureResult fractureResult = ca.getFractureResult();
-      if (fractureResult != null && fractureResult.isFractured) {
+      PlaneFractureInfo fractureResult = ca.getFractureResult();
+      if (fractureResult != null && fractureResult.isFractured()) {
         return fractureResult;
       }
     }
@@ -154,7 +152,7 @@ final class ConnectivityTraversal {
 
   private static boolean expandFracturedIsland(
       ConductionArea ca,
-      FastPlaneConnectivityGrid.PlaneFractureResult fractureResult,
+      PlaneFractureInfo fractureResult,
       int islandId,
       int netNumber,
       Set<Item> visited,
@@ -162,13 +160,13 @@ final class ConnectivityTraversal {
       Map<ConductionArea, BitSet> expandedIslands,
       Item target) {
     BitSet expanded =
-        expandedIslands.computeIfAbsent(ca, k -> new BitSet(fractureResult.islandCount));
+        expandedIslands.computeIfAbsent(ca, k -> new BitSet(fractureResult.islandCount()));
     if (expanded.get(islandId)) {
       return false;
     }
     expanded.set(islandId);
 
-    List<Item> reachableItems = fractureResult.islandItems.get(islandId);
+    List<Item> reachableItems = fractureResult.islandItems(islandId);
     if (reachableItems == null) {
       return false;
     }
@@ -208,7 +206,7 @@ final class ConnectivityTraversal {
         if (ignoreAreas) {
           continue;
         }
-        FastPlaneConnectivityGrid.PlaneFractureResult fractureResult = fracturedResultOf(ca);
+        PlaneFractureInfo fractureResult = fracturedResultOf(ca);
         if (fractureResult != null) {
           int[] fromIslands = null;
           if (comeFrom != null) {
@@ -221,7 +219,7 @@ final class ConnectivityTraversal {
               fromIslands = startIslands;
             } else {
               int[] islands = fractureResult.islandsFor(comeFrom);
-              if (islands == null && fractureResult.traceEndIslands.containsKey(comeFrom)) {
+              if (islands == null && fractureResult.hasTraceEndIslands(comeFrom)) {
                 // a trace whose ends touch no fill of this area
                 continue;
               }
@@ -229,7 +227,7 @@ final class ConnectivityTraversal {
             }
           }
 
-          Collection<Item> contactList = ca.getNormalContacts();
+          Collection<Item> contactList = ca.normalContactsForWalk();
           if (contactList == null) {
             continue;
           }
