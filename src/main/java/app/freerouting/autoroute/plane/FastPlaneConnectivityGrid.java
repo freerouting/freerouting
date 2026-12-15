@@ -666,7 +666,21 @@ public class FastPlaneConnectivityGrid {
     }
 
     // 2. Query spatial index for obstacles overlapping conduction area
-    Set<SearchTreeObject> overlaps = board.overlappingObjects(queryBbox, layer);
+    // The box holds the tiles of the area itself and of the other planes of the layer: the items
+    // that the loop below passes over are left out before their tiles are tested against the box.
+    Set<SearchTreeObject> overlaps =
+        board
+            .searchTreeManager
+            .getDefaultTree()
+            .overlappingObjects(
+                queryBbox,
+                layer,
+                ob ->
+                    ob instanceof Item item
+                        && item != ca
+                        && item.sharesLayer(ca)
+                        && !item.sharesNet(ca)
+                        && !(item instanceof ConductionArea plane && !plane.getIsObstacle()));
     boolean hasForeignObstacles = false;
     List<Item> areaItems = new ArrayList<>();
     List<Integer> areaShapeIndices = new ArrayList<>();
