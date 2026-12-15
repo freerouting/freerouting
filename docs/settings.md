@@ -59,7 +59,10 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "meander_single_sided": false,
     "length_tuning": false,
     "meander_self_spacing_factor": 3.0,
-    "coupled_diff_pair_routing": true
+    "coupled_diff_pair_routing": true,
+    "auto_detect_diff_pairs": false,
+    "diff_pair_target_impedance_ohms": null,
+    "stackup_profile": "auto"
   },
   "usage_and_diagnostic_data": {
     "basic_telemetry": true,
@@ -193,6 +196,9 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 - **`length_tuning`**: Enables or disables post-route trace length tuning (`true` or `false`). Default is `false` (opt-in while the post-route tuning stage is being rolled out). CLI: `--router.length_tuning=true`.
 - **`meander_self_spacing_factor`**: Minimum self-coupling spacing multiplier relative to trace width for parallel meander segments (for example `3.0` for 3W spacing per Specctra). Default is `3.0`. CLI: `--router.meander_self_spacing_factor=3.0`.
 - **`coupled_diff_pair_routing`**: Enables coupled virtual-trunk differential-pair routing for registered pairs carrying explicit coupled spacing (`gap > 0`). Default is `true`. CLI: `--router.coupled_diff_pair_routing=true`.
+- **`auto_detect_diff_pairs`**: Automatically detects differential pairs from net names (honoring exclusions) and applies DRC-clamped coupled spacing and `3W` meander defaults during board setup. Default is `false`. CLI: `--router.auto_detect_diff_pairs=true`.
+- **`diff_pair_target_impedance_ohms`**: Optional target differential impedance in ohms (for example `90` or `100`) solved against `stackup_profile` into dedicated differential-pair net classes and `3W` meander spacing. Default is `null`. CLI: `--router.diff_pair_target_impedance_ohms=90`.
+- **`stackup_profile`**: Stackup preset (`auto`, `2layer`, `4layer`, or `6layer`) used when solving `diff_pair_target_impedance_ohms`. Default is `auto`. CLI: `--router.stackup_profile=4layer`.
 - **`layers`**: An array of layer-specific settings (transient, typically set via CLI or loaded from board files). Each element contains:
     - **`routable`**: Boolean indicating if the layer is active/routable by the autorouter.
     - **`preferred_direction_horizontal`**: Boolean indicating if the preferred direction on this layer is horizontal.

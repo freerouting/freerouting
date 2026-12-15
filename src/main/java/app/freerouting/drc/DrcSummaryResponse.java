@@ -34,6 +34,13 @@ public class DrcSummaryResponse {
   @Schema(description = "Total number of differential pairs exceeding max skew constraints")
   public int diffPairSkewViolationsCount;
 
+  @SerializedName("diff_pair_coupling_violations_count")
+  @Schema(
+      description =
+          "Total number of differential pairs violating same-layer coupling or uncoupled-length"
+              + " limits")
+  public int diffPairCouplingViolationsCount;
+
   @SerializedName("violations")
   @Schema(description = "Detailed list of diagnostic violation summaries")
   public List<DiagnosticViolation> violations = new ArrayList<>();
@@ -78,6 +85,11 @@ public class DrcSummaryResponse {
     @SerializedName("shortfall_mm")
     @Schema(description = "Clearance shortfall in mm, if applicable")
     public Double shortfallMm;
+
+    @SerializedName("skew_ps")
+    @Schema(
+        description = "Differential-pair propagation delay skew in ps, if tuning profile applies")
+    public Double skewPs;
 
     @SerializedName("items")
     @Schema(description = "Descriptions of the involved items")

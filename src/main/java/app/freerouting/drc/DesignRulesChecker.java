@@ -428,6 +428,9 @@ public class DesignRulesChecker {
     for (DiffPairSkewViolation sv : getAllDiffPairSkewViolations()) {
       report.addViolation(convertToDrcViolation(sv));
     }
+    for (DiffPairCouplingViolation cv : getAllDiffPairCouplingViolations()) {
+      report.addViolation(convertToDrcViolation(cv));
+    }
 
     FRLogger.trace(
         "DesignRulesChecker.generateReport",
@@ -978,13 +981,35 @@ public class DesignRulesChecker {
   public record NetLengthViolation(
       Net net, double effectiveLengthMm, double minLengthMm, double maxLengthMm, double deltaMm) {}
 
-  /** Structured differential-pair intra-pair skew violation. */
+  /**
+   * Structured differential-pair coupling violation (cross-layer split, spacing deviation, or
+   * exceeded max uncoupled length).
+   */
+  public record DiffPairCouplingViolation(
+      DifferentialPair pair,
+      double maxUncoupledAllowedMm,
+      double measuredUncoupledMm,
+      double targetGapMm,
+      double maxGapDeviationMm,
+      boolean layerMismatch) {}
+
   public record DiffPairSkewViolation(
       DifferentialPair pair,
       double positiveLengthMm,
       double negativeLengthMm,
       double skewMm,
-      double maxSkewMm) {}
+      double maxSkewMm,
+      Double skewPs) {
+    /** Backward-compatible constructor without time-domain skew. */
+    public DiffPairSkewViolation(
+        DifferentialPair pair,
+        double positiveLengthMm,
+        double negativeLengthMm,
+        double skewMm,
+        double maxSkewMm) {
+      this(pair, positiveLengthMm, negativeLengthMm, skewMm, maxSkewMm, null);
+    }
+  }
 
   /** Returns all net effective-length violations using trace + via Z-length. */
   public List<NetLengthViolation> getAllLengthViolations() {
@@ -1059,16 +1084,195 @@ public class DesignRulesChecker {
       }
       double skewBoard = Math.abs(positiveBoard - negativeBoard);
       if (skewBoard > pair.maxSkew()) {
+        Double posPs = pair.positiveNet().getEffectiveDelayPs();
+        Double negPs = pair.negativeNet().getEffectiveDelayPs();
+        Double skewPs = (posPs != null && negPs != null) ? Math.abs(posPs - negPs) : null;
         violations.add(
             new DiffPairSkewViolation(
                 pair,
                 PhysicalLengthUnits.boardToMm(positiveBoard, board.communication),
                 PhysicalLengthUnits.boardToMm(negativeBoard, board.communication),
                 PhysicalLengthUnits.boardToMm(skewBoard, board.communication),
-                PhysicalLengthUnits.boardToMm(pair.maxSkew(), board.communication)));
+                PhysicalLengthUnits.boardToMm(pair.maxSkew(), board.communication),
+                skewPs));
       }
     }
     return violations;
+  }
+
+  /**
+   * Returns all differential-pair coupling violations (cross-layer splits, spacing deviations, or
+   * exceeded {@code maxUncoupledLength}), exempting pad/via breakouts and {@code SHOVE_FIXED}
+   * skew-tuning meanders.
+   */
+  public List<DiffPairCouplingViolation> getAllDiffPairCouplingViolations() {
+    if (board == null
+        || board.rules == null
+        || board.rules.differentialPairs == null
+        || board.rules.differentialPairs.isEmpty()) {
+      return Collections.emptyList();
+    }
+    List<DiffPairCouplingViolation> violations = new ArrayList<>();
+    List<app.freerouting.board.trace.PolylineTrace> posTraces = new ArrayList<>();
+    List<app.freerouting.board.trace.PolylineTrace> negTraces = new ArrayList<>();
+
+    for (DifferentialPair pair : board.rules.differentialPairs.all()) {
+      if (pair == null
+          || !pair.hasCoupledSpacing()
+          || pair.positiveNet() == null
+          || pair.negativeNet() == null) {
+        continue;
+      }
+      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
+      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
+      if (positiveInc == null
+          || negativeInc == null
+          || !positiveInc.incompletes.isEmpty()
+          || !negativeInc.incompletes.isEmpty()) {
+        continue;
+      }
+
+      posTraces.clear();
+      negTraces.clear();
+      for (Item item : board.getConnectableItems(pair.positiveNet().netNumber)) {
+        if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
+          posTraces.add(pt);
+        }
+      }
+      for (Item item : board.getConnectableItems(pair.negativeNet().netNumber)) {
+        if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
+          negTraces.add(pt);
+        }
+      }
+      if (posTraces.isEmpty() || negTraces.isEmpty()) {
+        continue;
+      }
+
+      double targetGap = pair.coupledSpacing();
+      double minGapTol = PhysicalLengthUnits.mmToBoard(0.0025, board.communication);
+      double gapTol = Math.max(minGapTol, targetGap * 0.5);
+      int searchMargin =
+          (int) Math.ceil(targetGap * 4.0)
+              + (int) Math.ceil(PhysicalLengthUnits.mmToBoard(0.04, board.communication));
+      double uncoupledBoard = 0.0;
+      double maxGapDeviationBoard = 0.0;
+      boolean layerMismatch = false;
+
+      boolean posClassShoveFixed =
+          pair.positiveNet().getNetClass() != null
+              && pair.positiveNet().getNetClass().isShoveFixed();
+      boolean negClassShoveFixed =
+          pair.negativeNet().getNetClass() != null
+              && pair.negativeNet().getNetClass().isShoveFixed();
+
+      for (app.freerouting.board.trace.PolylineTrace pt : posTraces) {
+        if (pt.isShoveFixed() && !posClassShoveFixed) {
+          // Exempt post-route DifferentialPairSkewTuner meander bumps.
+          continue;
+        }
+        app.freerouting.geometry.planar.IntBox pBox = pt.boundingBox().offset(searchMargin);
+        double bestEdgeGap = Double.MAX_VALUE;
+        boolean foundSameLayer = false;
+        boolean foundOtherLayer = false;
+        var pMid = pt.boundingBox().centreOfGravity();
+
+        for (app.freerouting.board.trace.PolylineTrace nt : negTraces) {
+          if (!pBox.intersects(nt.boundingBox())) {
+            continue;
+          }
+          if (nt.getLayer() != pt.getLayer()) {
+            foundOtherLayer = true;
+            continue;
+          }
+          foundSameLayer = true;
+          double centerDist = pMid.distance(nt.boundingBox().centreOfGravity());
+          double edgeGap = Math.max(0.0, centerDist - pt.getHalfWidth() - nt.getHalfWidth());
+          if (edgeGap < bestEdgeGap) {
+            bestEdgeGap = edgeGap;
+          }
+        }
+
+        if (!foundSameLayer) {
+          if (foundOtherLayer) {
+            layerMismatch = true;
+          }
+          uncoupledBoard += pt.getLength();
+        } else {
+          double dev = Math.abs(bestEdgeGap - targetGap);
+          if (dev > gapTol && !touchesPinOrVia(pt)) {
+            uncoupledBoard += pt.getLength();
+            if (dev > maxGapDeviationBoard) {
+              maxGapDeviationBoard = dev;
+            }
+          }
+        }
+      }
+
+      // Symmetric check: also verify N-side traces have a same-layer P partner.
+      for (app.freerouting.board.trace.PolylineTrace nt : negTraces) {
+        if (nt.isShoveFixed() && !negClassShoveFixed) {
+          continue;
+        }
+        app.freerouting.geometry.planar.IntBox nBox = nt.boundingBox().offset(searchMargin);
+        boolean foundSameLayer = false;
+        boolean foundOtherLayer = false;
+        for (app.freerouting.board.trace.PolylineTrace pt : posTraces) {
+          if (!nBox.intersects(pt.boundingBox())) {
+            continue;
+          }
+          if (pt.getLayer() != nt.getLayer()) {
+            foundOtherLayer = true;
+            continue;
+          }
+          foundSameLayer = true;
+          break;
+        }
+        if (!foundSameLayer && foundOtherLayer) {
+          layerMismatch = true;
+        }
+      }
+
+      boolean exceededUncoupled =
+          pair.hasMaxUncoupledLength()
+              ? uncoupledBoard > pair.maxUncoupledLength()
+              : uncoupledBoard > targetGap * 8.0 && maxGapDeviationBoard > gapTol;
+      if (layerMismatch || exceededUncoupled) {
+        violations.add(
+            new DiffPairCouplingViolation(
+                pair,
+                PhysicalLengthUnits.boardToMm(pair.maxUncoupledLength(), board.communication),
+                PhysicalLengthUnits.boardToMm(uncoupledBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(targetGap, board.communication),
+                PhysicalLengthUnits.boardToMm(maxGapDeviationBoard, board.communication),
+                layerMismatch));
+      }
+    }
+    return violations;
+  }
+
+  private static boolean touchesPinOrVia(app.freerouting.board.trace.PolylineTrace trace) {
+    for (Item contact : trace.getNormalContacts()) {
+      if (contact instanceof app.freerouting.board.model.items.Pin
+          || contact instanceof app.freerouting.board.model.items.Via) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(DiffPairCouplingViolation v) {
+    String desc =
+        String.format(
+            Locale.US,
+            "Differential pair '%s' coupling violation (layerMismatch=%s, uncoupled=%.3f mm,"
+                + " maxUncoupled=%.3f mm, targetGap=%.3f mm, maxDev=%.3f mm)",
+            v.pair().baseName(),
+            v.layerMismatch(),
+            v.measuredUncoupledMm(),
+            v.maxUncoupledAllowedMm(),
+            v.targetGapMm(),
+            v.maxGapDeviationMm());
+    return new KiCadDrcViolation("diff_pair_coupling", desc, "error", Collections.emptyList());
   }
 
   private static KiCadDrcViolation convertToDrcViolation(NetLengthViolation v) {
@@ -1085,12 +1289,15 @@ public class DesignRulesChecker {
   }
 
   private static KiCadDrcViolation convertToDrcViolation(DiffPairSkewViolation v) {
+    String psSuffix =
+        (v.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", v.skewPs()) : "";
     String desc =
         String.format(
             Locale.US,
-            "Differential pair '%s' skew %.3f mm exceeds max skew %.3f mm (%s=%.3f mm, %s=%.3f mm)",
+            "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm (%s=%.3f mm, %s=%.3f mm)",
             v.pair().baseName(),
             v.skewMm(),
+            psSuffix,
             v.maxSkewMm(),
             v.pair().positiveNet().name,
             v.positiveLengthMm(),
@@ -1378,11 +1585,12 @@ public class DesignRulesChecker {
       String explanation =
           String.format(
               Locale.US,
-              "Differential pair '%s' skew %.3f mm exceeds max skew %.3f mm.",
+              "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm.",
               sv.pair().baseName(),
               sv.skewMm(),
+              (sv.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", sv.skewPs()) : "",
               sv.maxSkewMm());
-      summary.violations.add(
+      DrcSummaryResponse.DiagnosticViolation diag =
           new DrcSummaryResponse.DiagnosticViolation(
               "diff_pair_skew",
               "error",
@@ -1392,7 +1600,34 @@ public class DesignRulesChecker {
               null,
               null,
               List.of(
-                  "Net " + sv.pair().positiveNet().name, "Net " + sv.pair().negativeNet().name)));
+                  "Net " + sv.pair().positiveNet().name, "Net " + sv.pair().negativeNet().name));
+      diag.skewPs = sv.skewPs();
+      summary.violations.add(diag);
+    }
+
+    List<DiffPairCouplingViolation> couplingViolations = getAllDiffPairCouplingViolations();
+    summary.diffPairCouplingViolationsCount = couplingViolations.size();
+    for (DiffPairCouplingViolation cv : couplingViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' coupling violation (layerMismatch=%s, uncoupled=%.3f mm,"
+                  + " targetGap=%.3f mm).",
+              cv.pair().baseName(),
+              cv.layerMismatch(),
+              cv.measuredUncoupledMm(),
+              cv.targetGapMm());
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "diff_pair_coupling",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              List.of(
+                  "Net " + cv.pair().positiveNet().name, "Net " + cv.pair().negativeNet().name)));
     }
 
     // 4. Detect spatial congestion zones

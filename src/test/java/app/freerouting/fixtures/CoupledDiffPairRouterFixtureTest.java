@@ -326,6 +326,51 @@ class CoupledDiffPairRouterFixtureTest {
     assertTrue(posLayers.size() >= 2, "F.Cu keepout must force a layer transition");
     assertEquals(posLayers, negLayers, "Both legs must occupy the exact same signal layers");
     assertTrue(posVias >= 2 && posVias == negVias, "Layer transitions must use matched via pairs");
+
+    assertEquals(
+        0,
+        drc.getAllDiffPairCouplingViolations().size(),
+        "Matched multi-layer coupled pair must have zero coupling DRC violations");
+  }
+
+  @Test
+  @DisplayName(
+      "DesignRulesChecker detects cross-layer differential pair splits via getAllDiffPairCouplingViolations")
+  void drcDetectsCrossLayerPairSplit(@TempDir Path tempDir) throws IOException {
+    Path dsn = tempDir.resolve("split_pair_drc.dsn");
+    Files.writeString(dsn, threePairObstacleDsn(2_000), StandardCharsets.UTF_8);
+    RoutingJob job = runTempDsnJob(dsn, 1, false, true);
+    assertEquals(RoutingJobState.COMPLETED, job.state);
+    RoutingBoard board = job.board;
+    assertNotNull(board);
+
+    // Intentionally insert an uncoupled CLK_P trace on B.Cu (layer 1) directly over CLK_N
+    DifferentialPair clk = board.rules.differentialPairs.get("CLK");
+    assertNotNull(clk);
+    PolylineTrace negTrace =
+        board.getConnectableItems(clk.negativeNet().netNumber).stream()
+            .filter(PolylineTrace.class::isInstance)
+            .map(PolylineTrace.class::cast)
+            .findFirst()
+            .orElseThrow();
+    var negBox = negTrace.boundingBox();
+    board.insertTrace(
+        new app.freerouting.geometry.planar.Polyline(
+            new app.freerouting.geometry.planar.IntPoint(negBox.ll.x, negBox.ll.y),
+            new app.freerouting.geometry.planar.IntPoint(negBox.ur.x, negBox.ur.y)),
+        1,
+        1_000,
+        new int[] {clk.positiveNet().netNumber},
+        0,
+        app.freerouting.board.model.structure.FixedState.UNFIXED);
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    assertEquals(0, drc.getAllClearanceViolations().size());
+    var summary = drc.generateSummary();
+    assertTrue(
+        summary.diffPairCouplingViolationsCount >= 1,
+        "DrcSummaryResponse must detect cross-layer split via diffPairCouplingViolationsCount");
   }
 
   private static double measureMedianRailDistance(RoutingBoard board, int posNetNo, int negNetNo) {

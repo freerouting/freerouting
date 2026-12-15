@@ -401,7 +401,11 @@ final class AutorouteConnectionRouter {
 
     AutorouteControl neckControl =
         new AutorouteControl(
-            router.board, routeNetNo, router.settings, viaCosts, router.getTraceCosts());
+            router.board,
+            routeNetNo,
+            router.settings,
+            viaCosts,
+            traceCostsWithPartnerLayerBias(routeNetNo));
     neckControl.ripupAllowed = true;
     neckControl.ripupCosts = router.getStartRipupCosts() * ripupPassNo;
     neckControl.netsNotToRip = originalControl.netsNotToRip;
@@ -525,7 +529,7 @@ final class AutorouteConnectionRouter {
           && biased[layer] != null) {
         biased[layer] =
             new AutorouteControl.ExpansionCostFactor(
-                biased[layer].horizontal() * 8.0, biased[layer].vertical() * 8.0);
+                biased[layer].horizontal() * 24.0, biased[layer].vertical() * 24.0);
       }
     }
     return biased;

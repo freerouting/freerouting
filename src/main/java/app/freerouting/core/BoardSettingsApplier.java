@@ -599,23 +599,26 @@ public final class BoardSettingsApplier {
     }
 
     Double targetZdiff = settings.diffPairTargetImpedanceOhms;
-    if (targetZdiff != null
-        && Double.isFinite(targetZdiff)
-        && targetZdiff > 0.0
-        && board.rules.differentialPairs != null) {
-      List<DifferentialPair> pairs = new ArrayList<>(board.rules.differentialPairs.all());
-      for (DifferentialPair pair : pairs) {
-        var advice =
-            TuningRuleAdvisor.evaluatePair(
-                board.rules, board.communication, pair, stackup, targetZdiff);
-        TuningRuleAdvisor.applyPairOverride(
-            board.rules,
-            board.communication,
-            pair,
-            stackup,
-            targetZdiff,
-            advice.gapUm(),
-            advice.maxSkewUm());
+    if (targetZdiff != null) {
+      if (!Double.isFinite(targetZdiff) || targetZdiff <= 0.0) {
+        FRLogger.warn(
+            "Ignoring router.diff_pair_target_impedance_ohms because it must be positive: "
+                + targetZdiff);
+      } else if (board.rules.differentialPairs != null) {
+        List<DifferentialPair> pairs = new ArrayList<>(board.rules.differentialPairs.all());
+        for (DifferentialPair pair : pairs) {
+          var advice =
+              TuningRuleAdvisor.evaluatePair(
+                  board.rules, board.communication, pair, stackup, targetZdiff);
+          TuningRuleAdvisor.applyPairOverride(
+              board.rules,
+              board.communication,
+              pair,
+              stackup,
+              targetZdiff,
+              advice.gapUm(),
+              advice.maxSkewUm());
+        }
       }
     }
   }
@@ -631,6 +634,12 @@ public final class BoardSettingsApplier {
       }
       if (normalized.equals("6layer") || normalized.equals("6-layer")) {
         return StackupProfile.SIX_LAYER_HIGH_SPEED;
+      }
+      if (!normalized.equals("auto")) {
+        FRLogger.warn(
+            "Unrecognized router.stackup_profile '"
+                + profileName
+                + "'; falling back to inferred default stackup.");
       }
     }
     return StackupProfile.inferDefault(

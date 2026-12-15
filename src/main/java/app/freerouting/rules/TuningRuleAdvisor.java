@@ -113,6 +113,8 @@ public final class TuningRuleAdvisor {
     double maxSkewUm =
         pair.hasMaxSkew() ? boardToUm(pair.maxSkew(), communication) : DEFAULT_AUTO_MAX_SKEW_UM;
 
+    // TODO: If posNet's NetClass has a TuningProfile with explicit TrackPropagation.trackWidth()
+    // > 0, defer to those EDA-solved per-layer widths before overriding via ImpedanceSolver.
     if (targetZdiffOhms != null && targetZdiffOhms > 0.0) {
       StackupProfile effectiveStackup =
           stackup != null ? stackup : StackupProfile.inferDefault(rules.getLayerStructure());
@@ -191,6 +193,8 @@ public final class TuningRuleAdvisor {
     double effectiveGapUm = Math.max(clrFloorUm, Math.max(0.0, gapUm));
     double widthUm = traceWidthUm(rules, communication, posNet);
 
+    // TODO: If posNet's NetClass has a TuningProfile with explicit TrackPropagation.trackWidth()
+    // > 0, defer to those EDA-solved per-layer widths before overriding via ImpedanceSolver.
     if (targetZdiffOhms != null && targetZdiffOhms > 0.0) {
       PairAdvice solved = evaluatePair(rules, communication, pair, stackup, targetZdiffOhms);
       widthUm = solved.widthUm();
@@ -348,12 +352,7 @@ public final class TuningRuleAdvisor {
           rules.netClasses.append(
               targetName, rules.getLayerStructure(), rules.clearanceMatrix, false);
       if (baseClass != null) {
-        pairClass.setViaRule(baseClass.getViaRule());
-        pairClass.setTraceClearanceClass(baseClass.getTraceClearanceClass());
-        pairClass.setShoveFixed(baseClass.isShoveFixed());
-        pairClass.setPullTight(baseClass.getPullTight());
-        pairClass.setMinimumTraceLength(baseClass.getMinimumTraceLength());
-        pairClass.setMaximumTraceLength(baseClass.getMaximumTraceLength());
+        pairClass.copySettingsFrom(baseClass);
       }
     }
     int halfWidthBoard = Math.max(1, (int) Math.round(0.5 * umToBoard(widthUm, communication)));

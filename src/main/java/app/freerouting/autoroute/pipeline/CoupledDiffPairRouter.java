@@ -18,6 +18,7 @@ import app.freerouting.core.library.Padstack;
 import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.Direction;
 import app.freerouting.geometry.planar.FloatPoint;
+import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.Polyline;
@@ -129,12 +130,37 @@ final class CoupledDiffPairRouter {
     }
 
     boolean fortyFiveOnly = board.rules.getTraceAngleRestriction() != AngleRestriction.NONE;
-    int startLayer = chooseSharedLayer(match.startPos, match.startNeg, router);
-    int targetLayer = chooseSharedLayer(match.endPos, match.endNeg, router);
-    if (startLayer < 0 || targetLayer < 0) {
+    List<Integer> startLayers = collectSharedLayers(match.startPos, match.startNeg, router);
+    List<Integer> targetLayers = collectSharedLayers(match.endPos, match.endNeg, router);
+    if (startLayers.isEmpty() || targetLayers.isEmpty()) {
       FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: no shared layer");
       return false;
     }
+
+    for (int startLayer : startLayers) {
+      for (int targetLayer : targetLayers) {
+        if (tryRoutePairOnLayers(
+            router, pair, passNo, match, startLayer, targetLayer, fortyFiveOnly)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean tryRoutePairOnLayers(
+      BatchAutorouter router,
+      DifferentialPair pair,
+      int passNo,
+      EndpointMatch match,
+      int startLayer,
+      int targetLayer,
+      boolean fortyFiveOnly) {
+    RoutingBoard board = router.board;
+    Net posNet = pair.positiveNet();
+    Net negNet = pair.negativeNet();
+    int posNetNo = posNet.netNumber;
+    int negNetNo = negNet.netNumber;
 
     PairGeometry geom = computePairGeometry(board, posNet, negNet, pair, startLayer, targetLayer);
     if (geom == null) {
@@ -558,7 +584,7 @@ final class CoupledDiffPairRouter {
       return false;
     }
 
-    if (!hasSameLayerCoupling(board, posNetNo, negNetNo, maxItemIdBefore)) {
+    if (!hasSameLayerCoupling(board, pair, posNetNo, negNetNo, maxItemIdBefore)) {
       FRLogger.info("CoupledDiffPairRouter post-insert LAYER MISMATCH pair=" + pair.baseName());
       return false;
     }
@@ -592,20 +618,54 @@ final class CoupledDiffPairRouter {
   }
 
   private static boolean hasSameLayerCoupling(
-      RoutingBoard board, int posNetNo, int negNetNo, int maxItemIdBefore) {
+      RoutingBoard board, DifferentialPair pair, int posNetNo, int negNetNo, int maxItemIdBefore) {
+    List<PolylineTrace> posTraces = new ArrayList<>();
+    List<PolylineTrace> negTraces = new ArrayList<>();
     Set<Integer> posLayers = new TreeSet<>();
     Set<Integer> negLayers = new TreeSet<>();
     for (Item item : board.getConnectableItems(posNetNo)) {
       if (item instanceof PolylineTrace trace && item.getId() > maxItemIdBefore) {
+        posTraces.add(trace);
         posLayers.add(trace.getLayer());
       }
     }
     for (Item item : board.getConnectableItems(negNetNo)) {
       if (item instanceof PolylineTrace trace && item.getId() > maxItemIdBefore) {
+        negTraces.add(trace);
         negLayers.add(trace.getLayer());
       }
     }
-    return !posLayers.isEmpty() && posLayers.equals(negLayers);
+    if (posLayers.isEmpty() || !posLayers.equals(negLayers)) {
+      return false;
+    }
+    int margin = (int) Math.ceil(Math.max(100.0, pair.coupledSpacing() * 6.0)) + 400;
+    for (PolylineTrace pt : posTraces) {
+      IntBox pBox = pt.boundingBox().offset(margin);
+      boolean hasPartnerOnLayer = false;
+      for (PolylineTrace nt : negTraces) {
+        if (nt.getLayer() == pt.getLayer() && pBox.intersects(nt.boundingBox())) {
+          hasPartnerOnLayer = true;
+          break;
+        }
+      }
+      if (!hasPartnerOnLayer) {
+        return false;
+      }
+    }
+    for (PolylineTrace nt : negTraces) {
+      IntBox nBox = nt.boundingBox().offset(margin);
+      boolean hasPartnerOnLayer = false;
+      for (PolylineTrace pt : posTraces) {
+        if (pt.getLayer() == nt.getLayer() && nBox.intersects(pt.boundingBox())) {
+          hasPartnerOnLayer = true;
+          break;
+        }
+      }
+      if (!hasPartnerOnLayer) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static boolean hasZeroNewViolations(RoutingBoard board, int netNo, int maxItemIdBefore) {
@@ -1209,17 +1269,18 @@ final class CoupledDiffPairRouter {
     return item.boundingBox().centreOfGravity();
   }
 
-  private static int chooseSharedLayer(Item a, Item b, BatchAutorouter router) {
+  private static List<Integer> collectSharedLayers(Item a, Item b, BatchAutorouter router) {
+    List<Integer> layers = new ArrayList<>();
     int count = router.board.getLayerCount();
     for (int l = 0; l < count; l++) {
       if (router.settings.getLayerActive(l)
           && router.board.layerStructure.layers[l].isSignal
           && a.isOnLayer(l)
           && b.isOnLayer(l)) {
-        return l;
+        layers.add(l);
       }
     }
-    return -1;
+    return layers;
   }
 
   private static EndpointMatch findEndpointMatch(

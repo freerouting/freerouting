@@ -204,6 +204,8 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     this.manualViaRuleIndex = settings.manualViaRuleIndex;
     this.tracePullTightAccuracy = settings.tracePullTightAccuracy;
     this.automaticNeckdown = settings.automaticNeckdown;
+    this.coupledDiffPairRouting = settings.coupledDiffPairRouting;
+    this.lengthTuning = settings.lengthTuning;
     this.manualTraceHalfWidthArr = new int[settings.manualTraceHalfWidthArr.length];
     System.arraycopy(
         settings.manualTraceHalfWidthArr,
@@ -486,9 +488,9 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
         PROP_COUPLED_DIFF_PAIR_ROUTING, (Object) old, (Object) Boolean.valueOf(value));
   }
 
-  /** Returns whether post-route length tuning is enabled (defaults to true). */
+  /** Returns whether post-route length tuning is enabled (defaults to false). */
   public boolean getLengthTuning() {
-    return lengthTuning == null || lengthTuning;
+    return Boolean.TRUE.equals(lengthTuning);
   }
 
   /** Sets whether post-route length tuning is enabled and fires {@link #PROP_LENGTH_TUNING}. */
