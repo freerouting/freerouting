@@ -5,6 +5,7 @@ import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,7 +22,12 @@ import java.util.TreeSet;
  */
 final class ConnectivityTraversal {
 
-  private record CycleFrame(Item item, Item comeFrom) {}
+  private record CycleFrame(
+      Item item,
+      Item comeFrom,
+      Iterator<Item> contacts,
+      PlaneFractureInfo fractureInfo,
+      int[] fromIslands) {}
 
   private ConnectivityTraversal() {}
 
@@ -190,85 +196,148 @@ final class ConnectivityTraversal {
 
   /**
    * Iterative cycle detection starting from {@code startContact} (reached from {@code searchItem}),
-   * preserving parent/back-edge and per-island entry semantics across fractured conduction areas.
+   * preserving recursive DFS branch order, parent/back-edge checks, and per-island entry semantics
+   * across fractured conduction areas.
    */
   static boolean isCycleFrom(
       Item startContact, Item searchItem, Set<Item> visitedItems, boolean ignoreAreas) {
     ArrayDeque<CycleFrame> stack = new ArrayDeque<>();
-    stack.push(new CycleFrame(startContact, searchItem));
+    Map<ConductionArea, BitSet> visitedPlaneIslands = null;
+
+    CycleFrame startFrame = createCycleFrame(startContact, searchItem, searchItem, ignoreAreas);
+    if (startFrame == null) {
+      return false;
+    }
+    if (startFrame == CYCLE_FOUND) {
+      return true;
+    }
+    if (startFrame.fractureInfo() != null) {
+      visitedPlaneIslands = new IdentityHashMap<>();
+      if (!markUnvisitedIslands(
+          (ConductionArea) startContact,
+          startFrame.fractureInfo(),
+          startFrame.fromIslands(),
+          visitedItems,
+          visitedPlaneIslands)) {
+        return false;
+      }
+    }
+    stack.push(startFrame);
 
     while (!stack.isEmpty()) {
-      CycleFrame frame = stack.pop();
-      Item current = frame.item();
-      Item comeFrom = frame.comeFrom();
-
-      if (current instanceof ConductionArea ca) {
-        if (ignoreAreas) {
-          continue;
-        }
-        PlaneFractureInfo fractureResult = fracturedResultOf(ca);
-        if (fractureResult != null) {
-          int[] fromIslands = null;
-          if (comeFrom != null) {
-            int[] startIslands =
-                comeFrom == searchItem ? fractureResult.endIslands(comeFrom, true) : null;
-            if (startIslands != null) {
-              if (sharesAnyInt(startIslands, fractureResult.endIslands(comeFrom, false))) {
-                return true;
-              }
-              fromIslands = startIslands;
-            } else {
-              int[] islands = fractureResult.islandsFor(comeFrom);
-              if (islands == null && fractureResult.hasTraceEndIslands(comeFrom)) {
-                // a trace whose ends touch no fill of this area
-                continue;
-              }
-              fromIslands = islands;
-            }
-          }
-
-          Collection<Item> contactList = ca.normalContactsForWalk();
-          if (contactList == null) {
-            continue;
-          }
-          for (Item currentContact : contactList) {
-            if (currentContact == comeFrom) {
-              continue;
-            }
-            if (fromIslands != null) {
-              int[] contactIslands = fractureResult.islandsFor(currentContact);
-              if (contactIslands == null || !sharesAnyInt(fromIslands, contactIslands)) {
-                continue;
-              }
-            }
-            if (currentContact == searchItem) {
-              return true;
-            }
-            if (visitedItems.add(currentContact)) {
-              stack.push(new CycleFrame(currentContact, ca));
-            }
-          }
-          continue;
-        }
-      }
-
-      Collection<Item> contactList = current.normalContactsForWalk();
-      if (contactList == null) {
+      CycleFrame frame = stack.peek();
+      if (!frame.contacts().hasNext()) {
+        stack.pop();
         continue;
       }
-      for (Item currentContact : contactList) {
-        if (currentContact == comeFrom) {
+      Item currentContact = frame.contacts().next();
+      if (currentContact == frame.comeFrom()) {
+        continue;
+      }
+      if (frame.fromIslands() != null) {
+        int[] contactIslands = frame.fractureInfo().islandsFor(currentContact);
+        if (contactIslands == null || !sharesAnyInt(frame.fromIslands(), contactIslands)) {
           continue;
         }
-        if (currentContact == searchItem) {
+      }
+      if (currentContact == searchItem) {
+        return true;
+      }
+      PlaneFractureInfo nextFracture = ignoreAreas ? null : fracturedResultOf(currentContact);
+      if (nextFracture != null) {
+        CycleFrame nextFrame =
+            createCycleFrame(currentContact, frame.item(), searchItem, ignoreAreas);
+        if (nextFrame == CYCLE_FOUND) {
           return true;
         }
-        if (visitedItems.add(currentContact)) {
-          stack.push(new CycleFrame(currentContact, current));
+        if (nextFrame != null) {
+          if (visitedPlaneIslands == null) {
+            visitedPlaneIslands = new IdentityHashMap<>();
+          }
+          if (markUnvisitedIslands(
+              (ConductionArea) currentContact,
+              nextFrame.fractureInfo(),
+              nextFrame.fromIslands(),
+              visitedItems,
+              visitedPlaneIslands)) {
+            stack.push(nextFrame);
+          }
+        }
+      } else if (visitedItems.add(currentContact)) {
+        CycleFrame nextFrame =
+            createCycleFrame(currentContact, frame.item(), searchItem, ignoreAreas);
+        if (nextFrame == CYCLE_FOUND) {
+          return true;
+        }
+        if (nextFrame != null) {
+          stack.push(nextFrame);
         }
       }
     }
     return false;
+  }
+
+  private static final CycleFrame CYCLE_FOUND = new CycleFrame(null, null, null, null, null);
+
+  private static CycleFrame createCycleFrame(
+      Item item, Item comeFrom, Item searchItem, boolean ignoreAreas) {
+    if (item instanceof ConductionArea ca) {
+      if (ignoreAreas) {
+        return null;
+      }
+      PlaneFractureInfo fractureResult = fracturedResultOf(ca);
+      if (fractureResult != null) {
+        int[] fromIslands = null;
+        if (comeFrom != null) {
+          int[] startIslands =
+              comeFrom == searchItem ? fractureResult.endIslands(comeFrom, true) : null;
+          if (startIslands != null) {
+            if (sharesAnyInt(startIslands, fractureResult.endIslands(comeFrom, false))) {
+              return CYCLE_FOUND;
+            }
+            fromIslands = startIslands;
+          } else {
+            int[] islands = fractureResult.islandsFor(comeFrom);
+            if (islands == null && fractureResult.hasTraceEndIslands(comeFrom)) {
+              // a trace whose ends touch no fill of this area
+              return null;
+            }
+            fromIslands = islands;
+          }
+        }
+        Collection<Item> contactList = ca.normalContactsForWalk();
+        if (contactList == null || contactList.isEmpty()) {
+          return null;
+        }
+        return new CycleFrame(ca, comeFrom, contactList.iterator(), fractureResult, fromIslands);
+      }
+    }
+    Collection<Item> contactList = item.normalContactsForWalk();
+    if (contactList == null || contactList.isEmpty()) {
+      return null;
+    }
+    return new CycleFrame(item, comeFrom, contactList.iterator(), null, null);
+  }
+
+  private static boolean markUnvisitedIslands(
+      ConductionArea ca,
+      PlaneFractureInfo fractureInfo,
+      int[] fromIslands,
+      Set<Item> visitedItems,
+      Map<ConductionArea, BitSet> visitedPlaneIslands) {
+    if (fromIslands == null) {
+      return visitedItems.add(ca);
+    }
+    BitSet visited =
+        visitedPlaneIslands.computeIfAbsent(ca, k -> new BitSet(fractureInfo.islandCount()));
+    boolean anyNew = false;
+    for (int islandId : fromIslands) {
+      if (!visited.get(islandId)) {
+        visited.set(islandId);
+        anyNew = true;
+      }
+    }
+    return anyNew;
   }
 
   private static boolean sharesAnyInt(int[] a, int[] b) {

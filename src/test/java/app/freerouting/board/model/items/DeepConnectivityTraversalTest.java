@@ -15,6 +15,7 @@ import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import app.freerouting.rules.NetClass;
+import java.io.ObjectStreamClass;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -167,5 +168,89 @@ class DeepConnectivityTraversalTest {
     }
 
     assertFalse(farTrace.isCycle());
+  }
+
+  @Test
+  void itemSerialVersionUidMatchesPrePrValue() {
+    assertEquals(
+        -1104631693819323763L,
+        ObjectStreamClass.lookup(Item.class).getSerialVersionUID(),
+        "Item.serialVersionUID must remain pinned to preserve .frb deserialization compatibility");
+  }
+
+  @Test
+  void branchedFracturedPlaneCycleDetectedAcrossIslands() {
+    BoardReadResult readResult =
+        DsnReader.readBoard(
+            DsnTestFixtures.openResource("Plane-islands-joined-on-other-layer.dsn"), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, readResult);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) readResult).board();
+
+    ConductionArea fracturedArea =
+        board.getConductionAreas().stream()
+            .filter(ConductionArea::isFractured)
+            .findFirst()
+            .orElseThrow();
+    PlaneFractureInfo fracture = fracturedArea.getFractureResult();
+    assertTrue(fracture.islandCount() >= 2);
+
+    Pin pinIsland0 =
+        fracture.islandItems(0).stream()
+            .filter(Pin.class::isInstance)
+            .map(Pin.class::cast)
+            .findFirst()
+            .orElseThrow();
+    Pin pinIsland1 =
+        fracture.islandItems(1).stream()
+            .filter(Pin.class::isInstance)
+            .map(Pin.class::cast)
+            .findFirst()
+            .orElseThrow();
+
+    int gnd = pinIsland0.getNetNumber(0);
+    int layer = fracturedArea.getLayer();
+    NetClass netClass = board.rules.nets.get(gnd).getNetClass();
+    int halfWidth = Math.max(1, netClass.getTraceHalfWidth(layer));
+    int clearanceClass = netClass.getTraceClearanceClass();
+
+    // Create a junction outside the plane with two branches: one to island 1 and one to island 0,
+    // plus a trace from the junction to island 0. Even if the island-1 branch is explored first,
+    // the island-0 branch must still be able to enter island 0 and detect the cycle.
+    IntPoint p0 = (IntPoint) pinIsland0.getCenter();
+    IntPoint p1 = (IntPoint) pinIsland1.getCenter();
+    IntPoint junction = new IntPoint(p0.x + 1_000_000, p0.y);
+
+    board.insertTraceWithoutCleaning(
+        new Polyline(junction, p1),
+        layer,
+        halfWidth,
+        new int[] {gnd},
+        clearanceClass,
+        FixedState.UNFIXED);
+    board.insertTraceWithoutCleaning(
+        new Polyline(junction, p0),
+        layer,
+        halfWidth,
+        new int[] {gnd},
+        clearanceClass,
+        FixedState.UNFIXED);
+    IntPoint altEnd = new IntPoint(p0.x, p0.y + 10);
+    board.insertTraceWithoutCleaning(
+        new Polyline(junction, altEnd),
+        layer,
+        halfWidth,
+        new int[] {gnd},
+        clearanceClass,
+        FixedState.UNFIXED);
+
+    Trace testTrace =
+        board.getTraces().stream()
+            .filter(t -> t.firstCorner().equals(junction) && t.lastCorner().equals(altEnd))
+            .findFirst()
+            .orElseThrow();
+
+    assertTrue(
+        testTrace.isCycle(),
+        "cycle through island 0 must be detected even when another branch enters island 1 first");
   }
 }

@@ -41,6 +41,8 @@ import java.util.TreeSet;
 public abstract class Item
     implements SearchTreeObject, ItemInfoPrinter.Printable, UndoableObjects.Storable, Serializable {
 
+  private static final long serialVersionUID = -1104631693819323763L;
+
   private static final double PROTECT_FANOUT_LENGTH = 400;
   private final int id;
 
