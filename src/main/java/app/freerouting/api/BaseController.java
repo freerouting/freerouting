@@ -1,6 +1,7 @@
 package app.freerouting.api;
 
 import app.freerouting.core.RoutingJobState;
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import java.util.UUID;
@@ -76,8 +77,8 @@ public class BaseController {
    * </ol>
    *
    * @return the caller's UUID — never {@code null}.
-   * @throws IllegalArgumentException if both headers are missing/empty, or if neither yields a
-   *     resolvable UUID.
+   * @throws BadRequestException if both headers are missing/empty, or if neither yields a
+   *     resolvable UUID, so that the API answers with HTTP 400.
    */
   protected UUID authenticateUser() {
     if (userIdOverride != null) {
@@ -91,7 +92,7 @@ public class BaseController {
 
     if (((userIdString == null) || (userIdString.isEmpty()))
         && ((userEmailString == null) || (userEmailString.isEmpty()))) {
-      throw new IllegalArgumentException(
+      throw new BadRequestException(
           "Freerouting-Profile-ID or Freerouting-Profile-Email HTTP request header must be set in"
               + " order to get authenticated.");
     }
@@ -112,7 +113,7 @@ public class BaseController {
     }
 
     if (userId == null) {
-      throw new IllegalArgumentException(
+      throw new BadRequestException(
           "The user couldn't be authenticated based on the Freerouting-Profile-ID or"
               + " Freerouting-Profile-Email HTTP request header values.");
     }
