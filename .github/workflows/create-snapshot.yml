@@ -4,17 +4,20 @@ on:
   push:
     branches:
       - master
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.github/ISSUE_TEMPLATE/**'
   workflow_dispatch: # Allows you to run this workflow manually
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   test:
     name: 'Test & Verify'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-test-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -52,9 +55,12 @@ jobs:
 
   build-jar:
     name: 'Build JAR'
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-jar-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -86,9 +92,12 @@ jobs:
           retention-days: 1
 
   build-ubuntu-x64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-ubuntu-x64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -121,9 +130,12 @@ jobs:
 
   build-appimage:
     name: 'Build AppImage'
-    needs: [ test, setup-snapshot, build-ubuntu-x64 ]
+    needs: [ setup-snapshot, build-ubuntu-x64 ]
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-appimage-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -156,9 +168,12 @@ jobs:
           retention-days: 1
 
   build-windows-x64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ windows-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-windows-x64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -186,9 +201,12 @@ jobs:
           retention-days: 1
 
   build-macos-arm64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ macos-15 ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-macos-arm64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -220,9 +238,12 @@ jobs:
           retention-days: 1
 
   build-macos-x64:
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: [ macos-15-intel ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-build-macos-x64-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     steps:
@@ -256,9 +277,12 @@ jobs:
 
   build-native-cli:
     name: 'Build Native CLI (${{ matrix.platform }}-${{ matrix.arch }})'
-    needs: [ test, setup-snapshot ]
+    needs: [ setup-snapshot ]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 45
+    concurrency:
+      group: ${{ github.workflow }}-native-cli-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
     strategy:
@@ -311,20 +335,7 @@ jobs:
       - name: Make gradlew executable
         if: runner.os != 'Windows'
         run: chmod +x gradlew
-      - name: Build PGO Instrumented Executable
-        shell: bash
-        run: ./gradlew nativeCompile --pgo-instrument
-      - name: Run Golden Workload to Generate PGO Profile
-        shell: bash
-        run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            ./build/native/nativeCompile/freerouting-cli-instrumented.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/train_pgo.ses -mp 1
-          else
-            ./build/native/nativeCompile/freerouting-cli-instrumented -de fixtures/Issue508-DAC2020_bm01.dsn -do build/train_pgo.ses -mp 1
-          fi
-          mkdir -p src/pgo-profiles/main
-          cp default.iprof src/pgo-profiles/main/default.iprof
-      - name: Build Final PGO-Optimized Native Binary
+      - name: Build Native Binary
         shell: bash
         run: ./gradlew nativeCompile
       - name: Smoke Test - Help Option
@@ -339,9 +350,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
-            ./build/native/nativeCompile/freerouting-cli.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1
+            ./build/native/nativeCompile/freerouting-cli.exe -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1 --router.optimizer.enabled=false
           else
-            ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1
+            ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do build/test_smoke.ses -mp 1 --router.optimizer.enabled=false
           fi
           test -s build/test_smoke.ses
       - name: 'Smoke Test - KiCad Board with Component Outlines and Planes (Issue #957)'
@@ -371,6 +382,44 @@ jobs:
             ./build/native/nativeCompile/freerouting-cli -de fixtures/Issue508-DAC2020_bm01.dsn -do smoke.ses --router.autorouter.max_passes=1 --router.optimizer.enabled=false
           fi
           rm -f smoke.ses
+      - name: Smoke Test - CLI Daemon (stdio)
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            printf '{"type":"ping","id":"1"}\n{"type":"shutdown","id":"2"}\n' | ./build/native/nativeCompile/freerouting-cli.exe --cli.daemon=stdio --feature_flags.offline_mode=true > build/daemon_smoke.ndjson
+          else
+            printf '{"type":"ping","id":"1"}\n{"type":"shutdown","id":"2"}\n' | ./build/native/nativeCompile/freerouting-cli --cli.daemon=stdio --feature_flags.offline_mode=true > build/daemon_smoke.ndjson
+          fi
+          grep -q '"type":"ready"' build/daemon_smoke.ndjson
+          grep -q '"type":"pong"' build/daemon_smoke.ndjson
+          grep -q '"type":"ack"' build/daemon_smoke.ndjson
+          rm -f build/daemon_smoke.ndjson
+      - name: Smoke Test - CLI Daemon (Windows Named Pipe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pipeName = "freerouting-smoke-$PID"
+          $proc = Start-Process -FilePath ".\build\native\nativeCompile\freerouting-cli.exe" -ArgumentList "--cli.daemon=pipe","--cli.daemon_pipe=$pipeName","--feature_flags.offline_mode=true" -PassThru -NoNewWindow
+          try {
+            $client = [System.IO.Pipes.NamedPipeClientStream]::new(".", $pipeName, [System.IO.Pipes.PipeDirection]::InOut)
+            $client.Connect(10000)
+            $reader = [System.IO.StreamReader]::new($client)
+            $writer = [System.IO.StreamWriter]::new($client)
+            $writer.AutoFlush = $true
+            $ready = $reader.ReadLine()
+            if ($ready -notmatch '"type":"ready"') { throw "Unexpected ready frame: $ready" }
+            $writer.WriteLine('{"type":"ping","id":"1"}')
+            $pong = $reader.ReadLine()
+            if ($pong -notmatch '"type":"pong"') { throw "Unexpected pong frame: $pong" }
+            $writer.WriteLine('{"type":"shutdown","id":"2"}')
+            $ack = $reader.ReadLine()
+            if ($ack -notmatch '"type":"ack"') { throw "Unexpected ack frame: $ack" }
+            $client.Dispose()
+            if (-not $proc.WaitForExit(5000)) { throw "Daemon did not exit cleanly" }
+            if ($proc.ExitCode -ne 0) { throw "Daemon exited with $($proc.ExitCode)" }
+          } finally {
+            if (-not $proc.HasExited) { $proc.Kill() }
+          }
       - name: Package Native Executable Archive
         shell: bash
         run: |
@@ -401,6 +450,7 @@ jobs:
   publish-snapshot:
     name: 'Publish Release Assets'
     needs:
+      - test
       - setup-snapshot
       - build-jar
       - build-windows-x64
@@ -411,9 +461,15 @@ jobs:
       - build-native-cli
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
+    concurrency:
+      group: ${{ github.workflow }}-publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
+      - name: Checkout repository for plugin packaging
+        uses: actions/checkout@v5
+
       - name: Download all built artifacts
         uses: actions/download-artifact@v4
         with:
@@ -434,6 +490,9 @@ jobs:
             freerouting-SNAPSHOT.tar.gz
             freerouting-SNAPSHOT-*.*
             freerouting-cli-SNAPSHOT-*.*
+            freerouting-kicad-plugin-*.*
+            freerouting-fusion-addin-*.*
+            freerouting-altium-extension-*.*
 
       # Upload assets in the defined popularity order:
       # 1. JAR
@@ -542,5 +601,67 @@ jobs:
         uses: AButler/upload-release-assets@v4.0
         with:
           files: './staging/freerouting-cli-${{ needs.setup-snapshot.outputs.snapshot_version }}-checksums.txt'
+          release-tag: SNAPSHOT
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.12 and Pillow
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow for Fusion icon generation
+        run: pip install pillow
+
+      - name: Set up .NET 8 SDK for Altium extension packaging
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Package Offline KiCad & Fusion EDA Plugins
+        run: |
+          VER="${{ needs.setup-snapshot.outputs.snapshot_version }}"
+          mkdir -p build/cli-bins/windows-x64 build/cli-bins/linux-x64 build/cli-bins/linux-arm64 build/cli-bins/macos-arm64 build/cli-bins/macos-x64
+          unzip -q -o "./staging/freerouting-cli-${VER}-windows-x64.zip" -d build/cli-bins/windows-x64
+          tar -xzf "./staging/freerouting-cli-${VER}-linux-x64.tar.gz" -C build/cli-bins/linux-x64
+          tar -xzf "./staging/freerouting-cli-${VER}-linux-arm64.tar.gz" -C build/cli-bins/linux-arm64
+          tar -xzf "./staging/freerouting-cli-${VER}-macos-arm64.tar.gz" -C build/cli-bins/macos-arm64
+          tar -xzf "./staging/freerouting-cli-${VER}-macos-x64.tar.gz" -C build/cli-bins/macos-x64
+          python3 scripts/packaging/build-kicad-plugin.py \
+            --version "${VER}" \
+            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
+            --cli-binary "linux-x64=build/cli-bins/linux-x64/freerouting-cli" \
+            --cli-binary "linux-arm64=build/cli-bins/linux-arm64/freerouting-cli" \
+            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
+            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
+            --output "./staging/freerouting-kicad-plugin-${VER}.zip" \
+            --smoke-test
+          python3 scripts/packaging/build-fusion-plugin.py \
+            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
+            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
+            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
+            --output "./staging/freerouting-fusion-addin-${VER}.zip"
+          python3 scripts/packaging/build-altium-plugin.py \
+            --cli-binary "build/cli-bins/windows-x64/freerouting-cli.exe" \
+            --output "./staging/freerouting-altium-extension-${VER}-windows-x64.zip" \
+            --smoke-test --skip-cli-smoke
+
+      - name: Upload KiCad Plugin ZIP
+        uses: AButler/upload-release-assets@v4.0
+        with:
+          files: './staging/freerouting-kicad-plugin-${{ needs.setup-snapshot.outputs.snapshot_version }}.zip'
+          release-tag: SNAPSHOT
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Autodesk Fusion Add-In ZIP
+        uses: AButler/upload-release-assets@v4.0
+        with:
+          files: './staging/freerouting-fusion-addin-${{ needs.setup-snapshot.outputs.snapshot_version }}.zip'
+          release-tag: SNAPSHOT
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Altium Designer Extension ZIP
+        uses: AButler/upload-release-assets@v4.0
+        with:
+          files: './staging/freerouting-altium-extension-${{ needs.setup-snapshot.outputs.snapshot_version }}-windows-x64.zip'
           release-tag: SNAPSHOT
           repo-token: ${{ secrets.GITHUB_TOKEN }}

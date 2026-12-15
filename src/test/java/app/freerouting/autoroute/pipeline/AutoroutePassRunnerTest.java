@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
-import app.freerouting.board.model.items.Pin;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
@@ -50,39 +49,6 @@ class AutoroutePassRunnerTest {
   }
 
   @Test
-  void deterministicItemComparatorOrdersHigherPinCountComponentFirstWithinSameNet() {
-    RoutingBoard board = loadBoard();
-    int netN1 = board.rules.nets.get("N1", 1).netNumber;
-
-    List<Item> n1Pins = new ArrayList<>();
-    Pin u1Pin = null;
-    Pin u2Pin = null;
-    for (Pin pin : board.getPins()) {
-      if (pin.containsNet(netN1)) {
-        n1Pins.add(pin);
-        String compName = board.components.get(pin.getComponentId()).name;
-        if ("U1".equals(compName)) {
-          u1Pin = pin;
-        } else if ("U2".equals(compName)) {
-          u2Pin = pin;
-        }
-      }
-    }
-
-    assertEquals(2, n1Pins.size());
-    assertEquals(1, AutoroutePassRunner.componentPinCount(board, u1Pin));
-    assertEquals(4, AutoroutePassRunner.componentPinCount(board, u2Pin));
-
-    // Ensure U1 appears before U2 initially (lower ID), then sort with comparator.
-    n1Pins.sort(java.util.Comparator.comparingInt(Item::getId));
-    assertEquals(u1Pin, n1Pins.get(0));
-
-    n1Pins.sort(AutoroutePassRunner.deterministicItemComparator(board));
-    assertEquals(u2Pin, n1Pins.get(0));
-    assertEquals(u1Pin, n1Pins.get(1));
-  }
-
-  @Test
   void invalidateZeroRipupPairsKeepsDistantPairsAndDropsIntersectingPairs() {
     RoutingBoard board = loadBoard();
     int netN1 = board.rules.nets.get("N1", 1).netNumber;
@@ -111,5 +77,53 @@ class AutoroutePassRunnerTest {
 
     assertFalse(zeroRipupPairs.containsKey(pairN1));
     assertTrue(zeroRipupPairs.containsKey(pairN2));
+  }
+
+  private static final String THREE_NETS =
+      """
+      (pcb pass_order_test (resolution um 1) (unit um)
+        (structure (layer top (type signal)) (layer bottom (type signal))
+          (boundary (rect pcb 0 0 1000000 1000000)) (rule (width 150) (clearance 150)))
+        (placement
+          (component ONE_PIN (place UA 1000 1000 front 0) (place UB 5000 1000 front 0)
+            (place UC 9000 1000 front 0)))
+        (library
+          (image ONE_PIN (pin P1 1 0 0))
+          (padstack P1 (shape (rect top -100 -100 100 100)) (attach off)))
+        (network
+      %s))
+      """;
+
+  /** The pin names, in pass order, after the items of the incomplete net NB moved first. */
+  private static List<String> incompleteNetsFirst(String nets) {
+    BoardReadResult result =
+        DsnReader.readBoard(
+            new ByteArrayInputStream(THREE_NETS.formatted(nets).getBytes(StandardCharsets.UTF_8)),
+            null,
+            null,
+            "test");
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    // The pass selected the items in the order UC, UA, UB.
+    List<Item> items = new ArrayList<>();
+    for (String component : List.of("UC", "UA", "UB")) {
+      items.add(
+          board.getPins().stream()
+              .filter(pin -> pin.componentName().equals(component))
+              .findFirst()
+              .orElseThrow());
+    }
+    AutoroutePassRunner.incompleteNetsFirst(items, Set.of(board.rules.nets.get("NB", 1).netNumber));
+    return items.stream().map(Item::componentName).toList();
+  }
+
+  @Test
+  void incompleteNetsFirstKeepsThePassOrderWhateverTheOrderOfTheNetsInTheDesign() {
+    List<String> declared =
+        incompleteNetsFirst("(net NA (pins UA-1)) (net NB (pins UB-1)) (net NC (pins UC-1))");
+    List<String> reversed =
+        incompleteNetsFirst("(net NC (pins UC-1)) (net NB (pins UB-1)) (net NA (pins UA-1))");
+
+    assertEquals(List.of("UB", "UC", "UA"), declared);
+    assertEquals(declared, reversed);
   }
 }

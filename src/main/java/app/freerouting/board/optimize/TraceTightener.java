@@ -79,6 +79,43 @@ public abstract class TraceTightener {
         2.0, 0.25 * (app.freerouting.geometry.planar.Limits.sqrt2 - 1.0) * this.currentHalfWidth);
   }
 
+  /**
+   * Returns true, if the acute-angle chamfer at a contact with another trace may be inserted.
+   *
+   * <p>The chamfer moves the end of the trace by up to (sqrt(2) - 1) * half_width along the contact
+   * trace and turns the last segment perpendicular to it. The new end segment covers half_width on
+   * both sides of the contact trace center line. If the contact trace is at least as wide as this
+   * trace, that copper lies inside the contact trace, and the chamfer needs no clearance check. If
+   * the contact trace is narrower (for example a necked-down connection), no chamfer stays inside
+   * the existing copper: the wide end overhangs the narrow contact trace at a place it did not
+   * cover before. The changed segments are then checked like any other tightening move.
+   *
+   * @param chamferedPolyline the trace polyline with the chamfer
+   * @param atStart true, if the chamfer is at the first corner, false, if it is at the last corner
+   * @param contactHalfWidth the half width of the contact trace the chamfer runs along
+   */
+  protected boolean isContactChamferClear(
+      Polyline chamferedPolyline, boolean atStart, int contactHalfWidth) {
+    if (contactHalfWidth >= this.currentHalfWidth) {
+      return true;
+    }
+    int segmentCount = chamferedPolyline.lines.length - 2;
+    int fromSegment = atStart ? 0 : Math.max(segmentCount - 2, 0);
+    int toSegment = atStart ? Math.min(2, segmentCount) : segmentCount;
+    for (int i = fromSegment; i < toSegment; i++) {
+      TileShape shapeToCheck = chamferedPolyline.offsetShape(this.currentHalfWidth, i);
+      // Clearance only. After a first chamfer, contactPins holds the pins at the end corners of
+      // the trace, and the acid-trap rule of checkTraceShape would then turn pins of the own net
+      // into obstacles to the chamfer.
+      if (shapeToCheck == null
+          || !board.checkTraceShape(
+              shapeToCheck, currentLayer, currentNetNumbers, currentClearanceClassIndex, null)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Creates a new instance of TraceTightener. */
   TraceTightener(
       RoutingBoard board,

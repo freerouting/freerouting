@@ -304,7 +304,8 @@ final class AutorouteConnectionRouter {
       if ((autorouteResult.state == AutorouteAttemptState.FAILED
               || autorouteResult.state == AutorouteAttemptState.INSERT_ERROR)
           && !escaping
-          && router.settings.getNeckWidthUm() > 0) {
+          && router.settings.getNeckWidthUm() > 0
+          && neckAllowed(routeNetNo)) {
         AutorouteAttemptResult neckedResult =
             retryConnectionNecked(
                 routeNetNo,
@@ -348,6 +349,24 @@ final class AutorouteConnectionRouter {
               FailureReason.FailureType.UNEXPECTED_EXCEPTION,
               "Unexpected exception aborted the routing attempt: " + e));
     }
+  }
+
+  /**
+   * Whether a connection that failed at its class width may be retried at the neck width. The
+   * necked retry routes the whole connection at the neck width, and start_necked then every later
+   * connection of its net, so it is kept for connections that the class width cannot route: in the
+   * pass loop, once the passes stop improving the board ({@link BatchAutorouter#neckingUnlocked}).
+   * Before that, a failure is as often congestion, which the next pass resolves by ripping up at
+   * higher costs, as a width that cannot pass (a fine-pitch pad, a pin next to the outline), which
+   * keeps failing (discussion #508). The optimizer necks only the nets that carry necked traces
+   * already: a connection that the passes routed at its class width keeps its route when the
+   * optimizer finds none at that width.
+   */
+  private boolean neckAllowed(int routeNetNo) {
+    if (router.isOptimizerAutorouter) {
+      return router.neckedRouteNets.contains(routeNetNo);
+    }
+    return router.neckingUnlocked;
   }
 
   private AutorouteAttemptResult retryConnectionNecked(

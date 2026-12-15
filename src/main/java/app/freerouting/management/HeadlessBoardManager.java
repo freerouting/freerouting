@@ -56,6 +56,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -502,7 +504,8 @@ public class HeadlessBoardManager implements BoardManager {
   }
 
   /**
-   * Makes the minimum track width of the KiCad project of the job the narrowest trace the board
+   * Makes the larger of the minimum track width and the minimum connection width of the KiCad
+   * project of the job, both checked on traces by the KiCad DRC, the narrowest trace the board
    * allows. The neck width taken from the project is only a router setting, which the fallback
    * strategies relax (no-neck, continue-no-neck, continue-fine-neck, neck-100um); every automatic
    * narrowing also stops at the narrowest allowed trace, so none of them goes below the width the
@@ -510,16 +513,17 @@ public class HeadlessBoardManager implements BoardManager {
    */
   private void applyKiCadProjectMinTrackWidth() {
     KiCadProject project = this.routingJob.kicadProject;
-    if (project == null || project.minTrackWidthUm() == null || this.board == null) {
+    if (project == null || project.narrowestTraceWidthUm() == null || this.board == null) {
       return;
     }
-    double minWidth = this.board.communication.physicalToBoard(project.minTrackWidthUm(), Unit.UM);
+    double minWidth =
+        this.board.communication.physicalToBoard(project.narrowestTraceWidthUm(), Unit.UM);
     int minHalfWidth = (int) Math.ceil(minWidth / 2);
     if (minHalfWidth > this.board.rules.getMinAllowedTraceHalfWidth()) {
       this.board.rules.setMinAllowedTraceHalfWidth(minHalfWidth);
       this.routingJob.logInfo(
-          "KiCad project: no automatic narrowing below the minimum track width of "
-              + project.minTrackWidthUm()
+          "KiCad project: no automatic narrowing below the minimum track or connection width of "
+              + project.narrowestTraceWidthUm()
               + " um.");
     }
   }
@@ -943,9 +947,9 @@ public class HeadlessBoardManager implements BoardManager {
     if (usesDefaultEdgeClearanceValue) {
       // The default value is only a guess. Never demand more edge clearance than the input already
       // has: a pin that is closer to the outline than the default would block every connection.
-      double minimumPinGap = outline.minimumPinGap();
-      if (minimumPinGap < configuredClearanceBoardUnits) {
-        int cappedClearanceBoardUnits = (int) Math.max(0, Math.floor(minimumPinGap));
+      double maximumPinClearance = outline.maximumPinClearance();
+      if (maximumPinClearance < configuredClearanceBoardUnits) {
+        int cappedClearanceBoardUnits = (int) Math.max(0, Math.floor(maximumPinClearance));
         FRLogger.debug(
             "Copper-to-edge clearance capped from "
                 + configuredClearanceBoardUnits
@@ -1770,6 +1774,7 @@ public class HeadlessBoardManager implements BoardManager {
   static String formatPreExistingClearanceViolationsWarning(
       RoutingBoard board, Collection<ClearanceViolation> violations) {
     List<ClearanceViolation> pinToPin = new ArrayList<>();
+    List<ClearanceViolation> viaInSmdPad = new ArrayList<>();
     List<ClearanceViolation> pinToOutline = new ArrayList<>();
     List<ClearanceViolation> fixedRoute = new ArrayList<>();
     List<ClearanceViolation> otherUnfixable = new ArrayList<>();
@@ -1778,6 +1783,7 @@ public class HeadlessBoardManager implements BoardManager {
     for (var v : violations) {
       switch (v.getCategory()) {
         case PIN_TO_PIN -> pinToPin.add(v);
+        case VIA_IN_SMD_PAD -> viaInSmdPad.add(v);
         case PIN_TO_OUTLINE_OR_KEEPOUT -> pinToOutline.add(v);
         case FIXED_ROUTE -> fixedRoute.add(v);
         case OTHER_UNFIXABLE -> otherUnfixable.add(v);
@@ -1787,7 +1793,11 @@ public class HeadlessBoardManager implements BoardManager {
     }
 
     int totalUnfixable =
-        pinToPin.size() + pinToOutline.size() + fixedRoute.size() + otherUnfixable.size();
+        pinToPin.size()
+            + viaInSmdPad.size()
+            + pinToOutline.size()
+            + fixedRoute.size()
+            + otherUnfixable.size();
 
     StringBuilder sb = new StringBuilder();
     sb.append(
@@ -1801,6 +1811,9 @@ public class HeadlessBoardManager implements BoardManager {
           String.format(
               "  - %d unfixable violation(s) (cannot be resolved by Freerouting):%n",
               totalUnfixable));
+      // Listed in full: a via in a pad is a fabrication defect the board author must find, and
+      // it would otherwise hide among the clearance violations of the same fixed vias.
+      appendViaInSmdPadViolations(sb, board, viaInSmdPad);
       appendCategoryViolations(sb, board, "pin-to-pin clearance violations", pinToPin);
       appendCategoryViolations(
           sb, board, "pin-to-keepout / board-outline clearance violations", pinToOutline);
@@ -1862,6 +1875,24 @@ public class HeadlessBoardManager implements BoardManager {
     appendViolationList(sb, board, categoryViolations, "          ");
   }
 
+  private static void appendViaInSmdPadViolations(
+      StringBuilder sb, RoutingBoard board, List<ClearanceViolation> violations) {
+    if (violations.isEmpty()) {
+      return;
+    }
+    sb.append(String.format("      * %d fixed vias inside an SMD pad:%n", violations.size()));
+    for (var v : violations) {
+      Via via = v.viaInSmdPad();
+      Item pad = v.firstItem == via ? v.secondItem : v.firstItem;
+      sb.append(
+          String.format(
+              "          - %s <-> %s%s%n",
+              describeViolationItem(board, via),
+              describeViolationItem(board, pad),
+              describePosition(board, via.getCenter().toFloat())));
+    }
+  }
+
   private static void appendViolationList(
       StringBuilder sb, RoutingBoard board, List<ClearanceViolation> violations, String indent) {
     int shown = Math.min(5, violations.size());
@@ -1869,14 +1900,37 @@ public class HeadlessBoardManager implements BoardManager {
       var v = violations.get(i);
       sb.append(
           String.format(
-              "%s- %s <-> %s%n",
+              "%s- %s <-> %s%s%n",
               indent,
               describeViolationItem(board, v.firstItem),
-              describeViolationItem(board, v.secondItem)));
+              describeViolationItem(board, v.secondItem),
+              v.shape != null ? describePosition(board, v.shape.centreOfGravity()) : ""));
     }
     if (violations.size() > 5) {
       sb.append(String.format("%s... and %d more%n", indent, violations.size() - 5));
     }
+  }
+
+  /**
+   * Formats a board point as {@code " at (x, y) unit"} in the coordinates and unit of the input
+   * design, so the violation can be found in the EDA tool; empty when the board has no transform.
+   */
+  private static String describePosition(RoutingBoard board, FloatPoint point) {
+    if (board == null
+        || point == null
+        || board.communication == null
+        || board.communication.coordinateTransform == null) {
+      return "";
+    }
+    double[] dsn = board.communication.coordinateTransform.boardToDsn(point);
+    return String.format(
+        " at (%s, %s) %s",
+        formatCoordinate(dsn[0]), formatCoordinate(dsn[1]), board.communication.unit);
+  }
+
+  private static String formatCoordinate(double value) {
+    BigDecimal rounded = BigDecimal.valueOf(value).setScale(4, RoundingMode.HALF_UP);
+    return rounded.signum() == 0 ? "0" : rounded.stripTrailingZeros().toPlainString();
   }
 
   /**

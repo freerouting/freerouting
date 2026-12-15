@@ -50,6 +50,15 @@ public final class RoutingFallback {
     public void apply(RouterSettings settings) {
       this.apply.accept(settings);
     }
+
+    /**
+     * Whether the necked retry runs from the first pass of this strategy. The neck strategies run
+     * after the default configuration stopped improving the board at the net class width, which is
+     * what unlocks the necked retry in a normal run ({@link BatchAutorouter#neckingUnlocked}).
+     */
+    public boolean necksFromStart() {
+      return "continue-auto-neck".equals(this.name) || "continue-fine-neck".equals(this.name);
+    }
   }
 
   /** The strategies a settings value may name, in catalog order. */

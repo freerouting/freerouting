@@ -69,6 +69,27 @@ class BatchOptimizerKeepRipupCostsTest {
   }
 
   @Test
+  void smallGainWithIncreasedRipupCostsGoesOnWithNormalOnes() {
+    RouterSettings merged = mergeCli();
+
+    assertTrue(BatchOptimizer.continueWithNormalRipupCostsBelowThreshold(merged.optimizer, true));
+    assertFalse(BatchOptimizer.continueWithNormalRipupCostsBelowThreshold(merged.optimizer, false));
+  }
+
+  @Test
+  void smallGainWithKeptIncreasedRipupCostsStops() {
+    RouterSettings merged = mergeCli("--router.optimizer.keep_increased_ripup_costs=true");
+
+    assertFalse(BatchOptimizer.continueWithNormalRipupCostsBelowThreshold(merged.optimizer, true));
+  }
+
+  @Test
+  void normalRipupCostsStopAfterTwoPassesWithoutGainInARow() {
+    assertFalse(BatchOptimizer.stopAfterPassesWithoutGainWithNormalRipupCosts(1));
+    assertTrue(BatchOptimizer.stopAfterPassesWithoutGainWithNormalRipupCosts(2));
+  }
+
+  @Test
   void candidateGainEvaluatesVetoAndScoreImprovement() {
     // Vetoed candidates count as no-gain passes even if candidate score was higher
     assertFalse(BatchOptimizer.hasPassGain("CONNECTIVITY_REGRESSION", 500.0f, 900.0f));

@@ -1,8 +1,11 @@
 package app.freerouting.cli;
 
 import app.freerouting.analytics.FRTelemetry;
+import app.freerouting.cli.daemon.DaemonCliBootstrap;
+import app.freerouting.cli.daemon.DaemonRunner;
 import app.freerouting.constants.Constants;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.settings.CliApplicationSettings;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.CliSettings;
@@ -37,6 +40,8 @@ public final class FreeroutingCli {
       System.out.println(GlobalSettings.getVersionLine());
       System.exit(0);
     }
+
+    DaemonCliBootstrap.CapturedStdio capturedStdio = DaemonCliBootstrap.captureIfStdioDaemon(args);
 
     UserDataPathResolver.ResolvedUserDataPath userdataPath =
         UserDataPathResolver.resolveAndLock(args);
@@ -100,7 +105,9 @@ public final class FreeroutingCli {
             new EnvironmentVariablesSource());
 
     int exitCode;
-    if (globalSettings.drcReportFile != null) {
+    if (globalSettings.cliSettings.daemon != CliApplicationSettings.DaemonMode.NONE) {
+      exitCode = DaemonRunner.run(globalSettings, capturedStdio.in(), capturedStdio.out());
+    } else if (globalSettings.drcReportFile != null) {
       boolean drcOk = DrcRunner.initializeDrc(globalSettings);
       exitCode = drcOk ? 0 : 1;
     } else if (globalSettings.initialInputFile != null) {

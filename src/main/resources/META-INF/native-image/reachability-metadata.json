@@ -1251,6 +1251,15 @@
       "fields": [
         {
           "name": "progressFormat"
+        },
+        {
+          "name": "daemon"
+        },
+        {
+          "name": "daemonPipe"
+        },
+        {
+          "name": "daemonMaxFrameBytes"
         }
       ],
       "methods": [
@@ -1263,6 +1272,10 @@
     },
     {
       "type": "app.freerouting.settings.CliApplicationSettings$ProgressFormat",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.CliApplicationSettings$DaemonMode",
       "serializable": true
     },
     {
@@ -1365,6 +1378,9 @@
           "name": "inspectionMode"
         },
         {
+          "name": "loadAdjacentFiles"
+        },
+        {
           "name": "multiThreading"
         },
         {
@@ -1453,6 +1469,9 @@
         },
         {
           "name": "networkSettings"
+        },
+        {
+          "name": "pluginSettings"
         },
         {
           "name": "routerSettings"
@@ -1808,6 +1827,40 @@
           "parameterTypes": []
         }
       ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.PluginSettings",
+      "fields": [
+        {
+          "name": "cliPath"
+        },
+        {
+          "name": "devMode"
+        },
+        {
+          "name": "uiMode"
+        },
+        {
+          "name": "checkForUpdates"
+        },
+        {
+          "name": "livePreview"
+        },
+        {
+          "name": "previewMaxHz"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.PluginSettings$UiMode",
       "serializable": true
     },
     {
@@ -4226,6 +4279,9 @@
       "glob": "sun/net/idn/uidna.spp"
     },
     {
+      "glob": "META-INF/freerouting/router-settings-schema.json"
+    },
+    {
       "glob": "app/freerouting/*.properties"
     },
     {
@@ -4239,5 +4295,59 @@
     {
       "name": "app.freerouting.Freerouting"
     }
-  ]
+  ],
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "void*",
+        "parameterTypes": ["void*", "jint", "jint", "jint", "jint", "jint", "jint", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*"]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*", "jint", "void*", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "void*",
+        "parameterTypes": ["void*", "jint", "jint", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*", "void*", "jint"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "void*", "jint", "jint"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*"]
+      }
+    ]
+  }
 }

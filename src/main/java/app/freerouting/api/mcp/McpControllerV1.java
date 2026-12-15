@@ -628,10 +628,23 @@ public class McpControllerV1 extends BaseController {
         byte[] fileBytes = java.nio.file.Files.readAllBytes(inputPath);
         String base64Data = java.util.Base64.getEncoder().encodeToString(fileBytes);
 
-        URI uri = buildUriWithQuery("/v1/jobs/" + jobId + "/input", new JsonObject());
+        // A KiCad file that goes with the design is uploaded as such, as -de takes it; its name
+        // says which one it is.
+        String fileName = inputPath.getFileName() != null ? inputPath.getFileName().toString() : "";
+        String lowerFileName = fileName.toLowerCase(java.util.Locale.ROOT);
+        boolean isKiCadFile =
+            lowerFileName.endsWith(".kicad_dru")
+                || lowerFileName.endsWith(".kicad_pro")
+                || lowerFileName.endsWith(".kicad_pcb");
+        URI uri =
+            buildUriWithQuery(
+                "/v1/jobs/" + jobId + (isKiCadFile ? "/kicad" : "/input"), new JsonObject());
         JsonObject requestBodyObj = new JsonObject();
         requestBodyObj.addProperty("job_id", jobId);
         requestBodyObj.addProperty("data", base64Data);
+        if (isKiCadFile) {
+          requestBodyObj.addProperty("filename", fileName);
+        }
 
         HttpRequest.Builder builder =
             HttpRequest.newBuilder(uri).version(HttpClient.Version.HTTP_1_1);
