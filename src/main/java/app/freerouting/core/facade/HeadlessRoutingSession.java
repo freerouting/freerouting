@@ -12,6 +12,7 @@ import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.state.Communication;
+import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.BoardSettingsApplier;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.ClearanceBaseline;
@@ -19,6 +20,7 @@ import app.freerouting.drc.ClearanceViolation;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.io.BoardReadResult;
+import app.freerouting.io.FileFormat;
 import app.freerouting.io.kicad.KiCadBoardDrawings;
 import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadDesignRules;
@@ -393,6 +395,13 @@ public final class HeadlessRoutingSession {
 
       // 2. Resolve settings using SettingsMerger priority ladder
       boolean isJsonDesign = isJsonContent(designBytes, designName);
+      if (job.input == null) {
+        job.input = new BoardFileDetails();
+        job.input.setFilename(designName);
+        job.input.format = isJsonDesign ? FileFormat.KICAD_DESIGN_JSON : FileFormat.DSN;
+      } else if (job.input.format == null || job.input.format == FileFormat.UNKNOWN) {
+        job.input.format = isJsonDesign ? FileFormat.KICAD_DESIGN_JSON : FileFormat.DSN;
+      }
       SettingsMerger settingsMerger =
           baseSettingsMerger != null
               ? baseSettingsMerger.clone()
