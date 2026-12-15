@@ -1,5 +1,6 @@
 package app.freerouting.fixtures;
 
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,6 +8,8 @@ import app.freerouting.TestFixtures;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.DesignRulesChecker;
@@ -75,6 +78,49 @@ class KiCadDesignRulesRoutingTest extends RoutingFixtureTest {
       }
     }
     assertTrue(highVoltageTraces > 0, "the HighVoltage net must have been routed");
+  }
+
+  /**
+   * A via count of 0 keeps the nets it applies to on one layer: the router adds no via to them, and
+   * leaves unrouted what it cannot connect on one layer, while the other nets still get vias.
+   */
+  @Test
+  void addsNoViaToTheNetsOfAViaCountOfZero() throws IOException {
+    TestingSettings testingSettings = new TestingSettings();
+    testingSettings.setMaxPasses(2);
+    testingSettings.setOptimizerEnabled(false);
+    testingSettings.setJobTimeoutString("00:02:00");
+    RoutingJob job = getRoutingJob("Issue110-RelayModule.dsn", testingSettings);
+    job.kicadDesignRules =
+        KiCadDesignRules.parse(
+            """
+            (version 1)
+            (rule "one_layer"
+              (condition "A.NetClass == 'Default' && A.NetName != 'GND' && A.NetName != '+3V3'")
+              (constraint via_count (max 0)))
+            """,
+            "one_layer.kicad_dru");
+
+    runRoutingJob(job);
+
+    int otherVias = 0;
+    for (Item item : job.board.getItems()) {
+      if (item instanceof Via via) {
+        Net net = job.board.rules.nets.get(via.getNetNumber(0));
+        boolean oneLayer =
+            !net.getNetClass().getName().startsWith("HighVoltage")
+                && !net.name.equals("GND")
+                && !net.name.equals("+3V3");
+        if (oneLayer) {
+          // only the vias of the design itself, which are fixed
+          assertNotEquals(
+              FixedState.UNFIXED, via.getFixedState(), "the router added a via to " + net.name);
+        } else if (via.getFixedState() == FixedState.UNFIXED) {
+          otherVias++;
+        }
+      }
+    }
+    assertTrue(otherVias > 0, "the other nets must still get vias");
   }
 
   /**
