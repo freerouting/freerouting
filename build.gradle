@@ -301,6 +301,7 @@ tasks.register('coreJar', Jar) {
         include 'app/freerouting/settings/**'
         include 'app/freerouting/util/**'
         include 'META-INF/native-image/**'
+        include 'META-INF/freerouting/**'
         include 'META-INF/services/org.apache.logging.log4j.core.config.ConfigurationFactory'
         include 'log4j2.xml'
         include 'log4j2.component.properties'
@@ -480,13 +481,46 @@ tasks.register('writeVersionInfo') {
 
 // add the 'vmfconstants' src dir to the folders to compile (input to groovyc)
 sourceSets.main.java.srcDirs += layout.buildDirectory.dir("generated-src")
+sourceSets.main.resources.srcDirs += layout.buildDirectory.dir("generated-resources")
+
+sourceSets {
+    schemaGen {
+        java {
+            srcDirs = ['src/schemaGen/java']
+        }
+    }
+}
+
+configurations {
+    schemaGenImplementation.extendsFrom(implementation)
+    schemaGenRuntimeOnly.extendsFrom(runtimeOnly)
+}
+
+dependencies {
+    schemaGenImplementation files(sourceSets.main.java.classesDirectory) {
+        builtBy compileJava
+    }
+}
+
+tasks.register('generateSettingsSchema', JavaExec) {
+    group = 'build'
+    description = 'Generates META-INF/freerouting/router-settings-schema.json from RouterSettings and PluginSettings.'
+    dependsOn 'compileJava', 'compileSchemaGenJava'
+    classpath = sourceSets.schemaGen.runtimeClasspath
+    mainClass = 'app.freerouting.build.RouterSettingsSchemaGenerator'
+    def schemaOutput = layout.buildDirectory.file("generated-resources/META-INF/freerouting/router-settings-schema.json")
+    inputs.files(sourceSets.main.java.classesDirectory)
+    outputs.file(schemaOutput)
+    args(schemaOutput.get().asFile.absolutePath)
+}
 
 compileJava.dependsOn += 'writeVersionInfo'
+processResources.dependsOn += 'generateSettingsSchema'
 
 // sourcesJar includes generated-src (from java.srcDirs); declare the dependency so that
 // writeVersionInfo runs first regardless of which plugin creates the sourcesJar task.
 tasks.matching { it.name == 'sourcesJar' }.configureEach {
-    dependsOn 'writeVersionInfo'
+    dependsOn 'writeVersionInfo', 'generateSettingsSchema'
 }
 
 
