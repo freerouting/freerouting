@@ -30,4 +30,14 @@ public class FeatureFlagsSettings implements Serializable {
    */
   @SerializedName("offline_mode")
   public boolean offlineMode;
+
+  /**
+   * Whether the KiCad files named like a DSN design and lying next to it ({@code
+   * <boardname>.kicad_pro}, {@code .kicad_dru}, {@code .kicad_pcb}) are loaded when they are not
+   * given with the -de command line argument. Applies to the command line and to the GUI only: the
+   * API and the MCP server always route the files they are given, and nothing else. Default is
+   * false.
+   */
+  @SerializedName("load_adjacent_files")
+  public boolean loadAdjacentFiles;
 }

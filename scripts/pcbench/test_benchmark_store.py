@@ -363,6 +363,9 @@ class BenchmarkStoreTest(unittest.TestCase):
         self.assertEqual(store.parse_tier_order(""), ["T", "D", "C", "B", "A"])
         self.assertEqual(store.parse_tier_order("All"), ["T", "D", "C", "B", "A"])
         self.assertEqual(store.parse_tier_order("C,A"), ["C", "A"])
+        self.assertEqual(store.parse_tier_order("S"), ["S"])
+        self.assertEqual(store.parse_tier_order("T,D,C,B,A,S"), ["T", "D", "C", "B", "A", "S"])
+        self.assertNotIn("S", store.parse_tier_order("All"))
 
     def test_worker_clock_shows_expected_completion_in_dashboard(self) -> None:
 

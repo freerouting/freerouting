@@ -465,6 +465,7 @@ class TraceTightener45 extends TraceTightener {
     FloatPoint otherTraceCornerApprox = null;
     Line otherTraceLine = null;
     Line otherPrevTraceLine = null;
+    int otherTraceHalfWidth = 0;
     Polyline tracePolyline = trace.polyline();
     Point currentEndCorner = tracePolyline.corner(0);
 
@@ -515,6 +516,7 @@ class TraceTightener45 extends TraceTightener {
           otherTraceLine = currentOtherTraceLine;
           prevCornerSide = currentPrevCornerSide;
           otherPrevTraceLine = currentOtherPrevTraceLine;
+          otherTraceHalfWidth = contactTrace.getHalfWidth();
         }
       } else {
         return null;
@@ -547,7 +549,10 @@ class TraceTightener45 extends TraceTightener {
         newLines[0] = otherTraceLine;
         newLines[1] = addLine;
         System.arraycopy(tracePolyline.lines, 1, newLines, 2, newLines.length - 2);
-        return new Polyline(newLines);
+        Polyline chamferedPolyline = new Polyline(newLines);
+        if (isContactChamferClear(chamferedPolyline, true, otherTraceHalfWidth)) {
+          return chamferedPolyline;
+        }
       }
     } else if (bend) {
       Line[] checkLineArr = new Line[tracePolyline.lines.length + 1];
@@ -573,6 +578,7 @@ class TraceTightener45 extends TraceTightener {
     FloatPoint otherTraceCornerApprox = null;
     Line otherTraceLine = null;
     Line otherPrevTraceLine = null;
+    int otherTraceHalfWidth = 0;
     Polyline tracePolyline = trace.polyline();
     Point currentEndCorner = tracePolyline.lastCorner();
 
@@ -625,6 +631,7 @@ class TraceTightener45 extends TraceTightener {
           otherTraceLine = currentOtherTraceLine;
           prevCornerSide = currentPrevCornerSide;
           otherPrevTraceLine = currentOtherPrevTraceLine;
+          otherTraceHalfWidth = contactTrace.getHalfWidth();
         }
       } else {
         return null;
@@ -657,7 +664,10 @@ class TraceTightener45 extends TraceTightener {
         System.arraycopy(tracePolyline.lines, 0, newLines, 0, tracePolyline.lines.length - 1);
         newLines[newLines.length - 2] = addLine;
         newLines[newLines.length - 1] = otherTraceLine;
-        return new Polyline(newLines);
+        Polyline chamferedPolyline = new Polyline(newLines);
+        if (isContactChamferClear(chamferedPolyline, false, otherTraceHalfWidth)) {
+          return chamferedPolyline;
+        }
       }
     } else if (bend) {
       Line[] checkLineArr = new Line[tracePolyline.lines.length + 1];

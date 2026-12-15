@@ -149,6 +149,9 @@ public class GlobalSettings implements Serializable {
   @SerializedName("cli")
   public final transient CliApplicationSettings cliSettings = new CliApplicationSettings();
 
+  @SerializedName("plugin")
+  public final PluginSettings pluginSettings = new PluginSettings();
+
   private final transient String[] supportedLanguages = {
     "en", "de", "zh", "zh_TW", "hi", "es", "it", "fr", "ar", "bn", "ru", "pt", "pt_BR", "ja", "ko",
     "pl", "nl", "tr", "vi", "id", "uk", "cs", "hu", "th", "sv", "ro", "ca", "da", "el", "fi", "he",
@@ -209,10 +212,53 @@ public class GlobalSettings implements Serializable {
   public transient String initialKiCadBoardFile;
 
   /**
+   * Handles the KiCad files named like the DSN design that lie next to it without having been given
+   * with the -de command line argument: with {@code feature_flags.load_adjacent_files} they are
+   * loaded as if they had been given ({@link #loadAdjacentKiCadFiles()}), otherwise a warning names
+   * them ({@link #warnAboutAdjacentKiCadFiles()}).
+   */
+  public void loadOrWarnAboutAdjacentKiCadFiles() {
+    if (featureFlags.loadAdjacentFiles) {
+      loadAdjacentKiCadFiles();
+    } else {
+      warnAboutAdjacentKiCadFiles();
+    }
+  }
+
+  /**
+   * Takes the KiCad files named like the DSN design and lying next to it ({@code
+   * <boardname>.kicad_pro}, {@code .kicad_dru}, {@code .kicad_pcb}) as if they had been given with
+   * the -de command line argument, for each kind that was not given. A file given with -de is never
+   * replaced. The log names every file taken this way.
+   *
+   * @return the files taken, empty if there are none
+   */
+  public List<Path> loadAdjacentKiCadFiles() {
+    List<Path> adjacent =
+        KiCadAdjacentFiles.notGiven(
+            initialInputFile,
+            initialKiCadDesignRulesFile,
+            initialKiCadProjectFile,
+            initialKiCadBoardFile);
+    for (Path file : adjacent) {
+      String name = file.toString();
+      if (name.endsWith(".kicad_pro")) {
+        initialKiCadProjectFile = name;
+      } else if (name.endsWith(".kicad_dru")) {
+        initialKiCadDesignRulesFile = name;
+      } else {
+        initialKiCadBoardFile = name;
+      }
+      FRLogger.info("Loading '" + file + "', found next to the design and not given with -de.");
+    }
+    return adjacent;
+  }
+
+  /**
    * Warns when KiCad files named like the DSN design ({@code <boardname>.kicad_pro}, {@code
    * .kicad_dru}, {@code .kicad_pcb}) lie next to it without having been given with the -de command
    * line argument. They are not loaded: the inputs stay those given with -de. The warning prints
-   * the -de argument that would load them.
+   * the -de argument that would load them, and the feature flag that loads them automatically.
    *
    * @return the -de argument that also loads the adjacent files, or null if there are none
    */
@@ -272,7 +318,9 @@ public class GlobalSettings implements Serializable {
             + " not loaded, because these KiCad files are only read when given with -de. The KiCad"
             + " DRC checks the rules that the DSN file does not carry (minimum track width, custom"
             + " rules, zone fills), so the routed board may fail it. To use them, run with: -de "
-            + argument);
+            + argument
+            + " (or add --feature_flags.load_adjacent_files=true to load the files next to the"
+            + " design automatically)");
     return argument;
   }
 
@@ -737,6 +785,113 @@ public class GlobalSettings implements Serializable {
         cliSettings.progressFormat = parsed;
         return true;
       }
+      if ("cli.daemon".equalsIgnoreCase(propertyName)) {
+        CliApplicationSettings.DaemonMode parsed =
+            CliApplicationSettings.DaemonMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'cli.daemon'. Supported values: none, stdio, pipe. Keeping '"
+                  + cliSettings.daemon.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        cliSettings.daemon = parsed;
+        return true;
+      }
+      if ("cli.daemon_pipe".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_pipe'.");
+          return false;
+        }
+        cliSettings.daemonPipe = newValue.trim();
+        return true;
+      }
+      if ("cli.daemon_max_frame_bytes".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+        try {
+          int parsedBytes = Integer.parseInt(newValue.trim());
+          if (parsedBytes <= 0) {
+            FRLogger.warn(
+                "Invalid value '"
+                    + newValue
+                    + "' for 'cli.daemon_max_frame_bytes': must be positive.");
+            return false;
+          }
+          cliSettings.daemonMaxFrameBytes = parsedBytes;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn(
+              "Invalid integer value '" + newValue + "' for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+      }
+      if ("plugin.ui_mode".equalsIgnoreCase(propertyName)) {
+        PluginSettings.UiMode parsed = PluginSettings.UiMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'plugin.ui_mode'. Supported values: auto, docked, app_window, browser."
+                  + " Keeping '"
+                  + pluginSettings.uiMode.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        pluginSettings.uiMode = parsed;
+        return true;
+      }
+      if ("plugin.preview_max_hz".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'plugin.preview_max_hz'.");
+          return false;
+        }
+        try {
+          int parsedHz = Integer.parseInt(newValue.trim());
+          if (parsedHz <= 0) {
+            FRLogger.warn(
+                "Invalid value '" + newValue + "' for 'plugin.preview_max_hz': must be positive.");
+            return false;
+          }
+          pluginSettings.previewMaxHz = parsedHz;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn("Invalid integer value '" + newValue + "' for 'plugin.preview_max_hz'.");
+          return false;
+        }
+      }
+      if ("plugin.cli_path".equalsIgnoreCase(propertyName)) {
+        pluginSettings.cliPath = (newValue == null || newValue.isBlank()) ? null : newValue.trim();
+        return true;
+      }
+      if ("plugin.dev_mode".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.devMode = parsed;
+        return true;
+      }
+      if ("plugin.check_for_updates".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.checkForUpdates = parsed;
+        return true;
+      }
+      if ("plugin.live_preview".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.livePreview = parsed;
+        return true;
+      }
       if (propertyName.startsWith("router.")) {
         String relative = propertyName.substring("router.".length());
         String canonical = LegacyRouterSettingsBridge.canonicalCliPath(relative);
@@ -760,6 +915,22 @@ public class GlobalSettings implements Serializable {
   /** Returns the locale currently selected for the application. */
   public Locale getCurrentLocale() {
     return currentLocale;
+  }
+
+  private static Boolean parseBooleanFlag(String newValue, String propertyName) {
+    if (newValue == null) {
+      FRLogger.warn("Invalid boolean value 'null' for '" + propertyName + "'.");
+      return null;
+    }
+    String normalized = newValue.trim().toLowerCase(Locale.ROOT);
+    if ("true".equals(normalized) || "1".equals(normalized)) {
+      return Boolean.TRUE;
+    }
+    if ("false".equals(normalized) || "0".equals(normalized)) {
+      return Boolean.FALSE;
+    }
+    FRLogger.warn("Invalid boolean value '" + newValue + "' for '" + propertyName + "'.");
+    return null;
   }
 
   /**

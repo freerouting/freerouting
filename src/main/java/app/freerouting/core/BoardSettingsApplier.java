@@ -347,9 +347,9 @@ public final class BoardSettingsApplier {
         (int) Math.round(board.communication.physicalToBoard(configuredClearanceUm, Unit.UM));
 
     if (usesDefaultEdgeClearanceValue) {
-      double minimumPinGap = outline.minimumPinGap();
-      if (minimumPinGap < configuredClearanceBoardUnits) {
-        int cappedClearanceBoardUnits = (int) Math.max(0, Math.floor(minimumPinGap));
+      double maximumPinClearance = outline.maximumPinClearance();
+      if (maximumPinClearance < configuredClearanceBoardUnits) {
+        int cappedClearanceBoardUnits = (int) Math.max(0, Math.floor(maximumPinClearance));
         FRLogger.debug(
             "Copper-to-edge clearance capped from "
                 + configuredClearanceBoardUnits

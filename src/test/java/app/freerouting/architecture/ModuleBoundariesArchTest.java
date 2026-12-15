@@ -42,6 +42,26 @@ class ModuleBoundariesArchTest {
     "app.freerouting.startup.."
   };
 
+  /**
+   * Packages included in the headless {@code freerouting-core} artifact (excluding legacy {@code
+   * app.freerouting.core.Session}).
+   */
+  private static final String[] CORE_ARTIFACT_PACKAGES = {
+    "app.freerouting.autoroute..",
+    "app.freerouting.board..",
+    "app.freerouting.constants..",
+    "app.freerouting.core..",
+    "app.freerouting.datastructures..",
+    "app.freerouting.debug..",
+    "app.freerouting.drc..",
+    "app.freerouting.geometry..",
+    "app.freerouting.io..",
+    "app.freerouting.logger..",
+    "app.freerouting.rules..",
+    "app.freerouting.settings..",
+    "app.freerouting.util.."
+  };
+
   private JavaClasses importMainClasses() {
     return new ClassFileImporter()
         .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -315,10 +335,14 @@ class ModuleBoundariesArchTest {
         .resideInAnyPackage("app.freerouting.cli..", "app.freerouting.startup..")
         .should()
         .dependOnClassesThat()
-        .resideInAnyPackage("app.freerouting.gui..", "app.freerouting.api..", "javax.swing..")
+        .resideInAnyPackage(
+            "app.freerouting.gui..",
+            "app.freerouting.api..",
+            "app.freerouting.management..",
+            "javax.swing..")
         .because(
-            "CLI and startup modules must remain clean of GUI and embedded API server dependencies"
-                + " for native image compilation")
+            "CLI and startup modules must remain clean of GUI, management, and embedded API"
+                + " server dependencies for native image compilation")
         .check(classes);
   }
 
@@ -374,9 +398,187 @@ class ModuleBoundariesArchTest {
         .resideInAPackage("app.freerouting.core.facade..")
         .should()
         .dependOnClassesThat()
-        .resideInAnyPackage("app.freerouting.gui..", "app.freerouting.management..")
+        .resideInAnyPackage(
+            "app.freerouting.gui..",
+            "app.freerouting.management..",
+            "app.freerouting.api..",
+            "app.freerouting.cli..",
+            "app.freerouting.startup..",
+            "app.freerouting.analytics..")
         .because(
-            "the in-memory headless facade must remain decoupled from GUI and session managers")
+            "the in-memory headless facade must remain decoupled from GUI, session managers, API,"
+                + " CLI, startup, and analytics")
+        .check(classes);
+  }
+
+  @Test
+  void pipelineAndSupportMustNotDependOnApiOrServerFrameworks() {
+    JavaClasses classes = importMainClasses();
+    noClasses()
+        .that()
+        .resideInAnyPackage(PIPELINE_SUPPORT_PACKAGES)
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage(
+            "app.freerouting.api..", "org.eclipse.jetty..", "org.glassfish.jersey..", "jakarta..")
+        .because(
+            "core pipeline and headless support packages must stay independent of the REST API"
+                + " and embedded HTTP server frameworks")
+        .check(classes);
+  }
+
+  @Test
+  void coreArtifactPackagesMustNotDependOnOuterLayersOrAnalytics() {
+    JavaClasses classes = importMainClasses();
+    noClasses()
+        .that()
+        .resideInAnyPackage(CORE_ARTIFACT_PACKAGES)
+        .and()
+        .doNotHaveFullyQualifiedName("app.freerouting.core.Session")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage(
+            "app.freerouting.management..",
+            "app.freerouting.analytics..",
+            "app.freerouting.cli..",
+            "app.freerouting.startup..",
+            "com.google.cloud..",
+            "com.google.api..",
+            "com.google.auth..")
+        .orShould()
+        .dependOnClassesThat()
+        .haveFullyQualifiedName("app.freerouting.Freerouting")
+        .because(
+            "freerouting-core artifact packages must remain self-contained without management,"
+                + " analytics, CLI, startup, or main-app entry-point dependencies")
+        .check(classes);
+  }
+
+  @Test
+  void pipelineAndSupportMustNotDependOnRemainingDesktopOrHeavyJdkModules() {
+    JavaClasses classes = importMainClasses();
+    noClasses()
+        .that()
+        .resideInAnyPackage(PIPELINE_SUPPORT_PACKAGES)
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage(
+            "javax.imageio..",
+            "javax.print..",
+            "javax.sound..",
+            "javax.accessibility..",
+            "javax.naming..",
+            "java.sql..",
+            "java.rmi..")
+        .because(
+            "pipeline/support packages must avoid remaining java.desktop, JNDI, SQL, and RMI"
+                + " dependencies for native image and WASM readiness")
+        .check(classes);
+  }
+
+  @Test
+  void coreDomainAndFacadeMustNotDependOnNetworking() {
+    JavaClasses classes = importMainClasses();
+    noClasses()
+        .that()
+        .resideInAnyPackage(
+            "app.freerouting.board..",
+            "app.freerouting.autoroute..",
+            "app.freerouting.drc..",
+            "app.freerouting.geometry..",
+            "app.freerouting.rules..",
+            "app.freerouting.io..",
+            "app.freerouting.core.facade..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("java.net..", "java.net.http..")
+        .because(
+            "core domain, I/O, and headless facade must not perform network I/O (only"
+                + " VersionChecker in util may use networking)")
+        .check(classes);
+  }
+
+  @Test
+  void coreDomainLayersMustRespectDownwardDependencies() {
+    JavaClasses classes = importMainClasses();
+
+    noClasses()
+        .that()
+        .resideInAnyPackage("app.freerouting.geometry..", "app.freerouting.datastructures..")
+        .and()
+        .doNotHaveFullyQualifiedName("app.freerouting.datastructures.UndoableObjects")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage(
+            "app.freerouting.board..",
+            "app.freerouting.rules..",
+            "app.freerouting.drc..",
+            "app.freerouting.autoroute..",
+            "app.freerouting.io..",
+            "app.freerouting.core..")
+        .because("geometry and datastructures are foundational and must not depend upward")
+        .check(classes);
+
+    noClasses()
+        .that()
+        .resideInAnyPackage("app.freerouting.board..", "app.freerouting.rules..")
+        .and()
+        .doNotHaveFullyQualifiedName("app.freerouting.board.state.Communication")
+        .and()
+        .doNotHaveFullyQualifiedName("app.freerouting.rules.NetMeanderConstraint")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("app.freerouting.io..", "app.freerouting.core.facade..")
+        .because("board and rules must not depend on file I/O or the headless facade")
+        .check(classes);
+
+    noClasses()
+        .that()
+        .resideInAnyPackage("app.freerouting.autoroute..", "app.freerouting.drc..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("app.freerouting.io.specctra..", "app.freerouting.core.facade..")
+        .because("autoroute and drc must not depend on Specctra I/O or the headless facade")
+        .check(classes);
+  }
+
+  @Test
+  void coreEngineAndIoMustNotUseReflection() {
+    JavaClasses classes = importMainClasses();
+    noClasses()
+        .that()
+        .resideInAnyPackage(
+            "app.freerouting.board..",
+            "app.freerouting.autoroute..",
+            "app.freerouting.drc..",
+            "app.freerouting.geometry..",
+            "app.freerouting.rules..",
+            "app.freerouting.io..",
+            "app.freerouting.core.facade..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("java.lang.reflect..")
+        .because(
+            "the routing engine, geometry, I/O, and facade must remain reflection-free for AOT"
+                + " and WASM compilation")
+        .check(classes);
+  }
+
+  @Test
+  void coreEngineAndFacadeMustNotDependOnSwaggerAnnotations() {
+    JavaClasses classes = importMainClasses();
+    noClasses()
+        .that()
+        .resideInAnyPackage(
+            "app.freerouting.autoroute..",
+            "app.freerouting.board..",
+            "app.freerouting.geometry..",
+            "app.freerouting.rules..",
+            "app.freerouting.core.facade..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("io.swagger..")
+        .because("OpenAPI/Swagger annotations must not spread into the routing engine or facade")
         .check(classes);
   }
 }

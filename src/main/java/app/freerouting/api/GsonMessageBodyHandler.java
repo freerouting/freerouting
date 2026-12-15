@@ -1,7 +1,9 @@
 package app.freerouting.api;
 
 import app.freerouting.util.gson.GsonProvider;
+import com.google.gson.JsonParseException;
 import jakarta.annotation.Priority;
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.Produces;
@@ -51,6 +53,9 @@ public class GsonMessageBodyHandler
       throws IOException, WebApplicationException {
     try (InputStreamReader reader = new InputStreamReader(entityStream, StandardCharsets.UTF_8)) {
       return GsonProvider.GSON.fromJson(reader, genericType != null ? genericType : type);
+    } catch (JsonParseException e) {
+      // The client sent a body that is not valid JSON for this type: a 400, not a server error
+      throw new BadRequestException("The request body is not valid JSON: " + e.getMessage(), e);
     }
   }
 

@@ -188,7 +188,7 @@ public final class WindowRoutingSummary {
         _ -> {
           FRTelemetry.buttonClicked("routing_summary_sponsor_button", sponsorButton.getText());
           try {
-            Desktop.getDesktop().browse(new URI("https://www.freerouting.app/donate.html"));
+            Desktop.getDesktop().browse(buildDonateUri("routing_summary", locale));
           } catch (Exception ex) {
             FRLogger.error("Failed to open sponsor link from routing summary", ex);
           }
@@ -235,6 +235,28 @@ public final class WindowRoutingSummary {
     panel.add(closeButton, gbc);
 
     return panel;
+  }
+
+  /**
+   * Builds a donation page URI tagged with the GUI entry point and the active display language so
+   * the website can localize immediately and attribute conversions cleanly.
+   *
+   * @param medium entry point identifier (e.g. {@code routing_summary}, {@code help_menu})
+   * @param locale active GUI locale, or {@code null} to default to English
+   * @return donation page URI with {@code utm_source}, {@code utm_medium}, and {@code lang}
+   */
+  public static URI buildDonateUri(String medium, Locale locale) {
+    String safeMedium =
+        (medium == null || medium.isBlank()) ? "app" : medium.replaceAll("[^A-Za-z0-9_-]", "_");
+    String lang =
+        (locale != null && locale.getLanguage() != null && !locale.getLanguage().isBlank())
+            ? locale.getLanguage().toLowerCase(Locale.ROOT)
+            : "en";
+    return URI.create(
+        "https://www.freerouting.app/donate.html?utm_source=app&utm_medium="
+            + safeMedium
+            + "&lang="
+            + lang);
   }
 
   private static void addStatRow(

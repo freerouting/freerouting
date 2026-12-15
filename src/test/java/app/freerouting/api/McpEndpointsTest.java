@@ -8,6 +8,7 @@ import static app.freerouting.api.EmbeddedServerTestSupport.waitForServerStarted
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -510,6 +511,43 @@ class McpEndpointsTest {
       assertFalse(
           Files.exists(tempOutput),
           () -> "no output file must be written when the job has no output: " + tempOutput);
+    } finally {
+      Freerouting.globalSettings.apiServerSettings.authentication.isEnabled = originalAuthEnabled;
+      app.freerouting.api.security.ApiKeyValidationService.resetForTesting();
+    }
+  }
+
+  @Test
+  void localKiCadFileIsUploadedAsTheKiCadFileOfTheJob(@TempDir Path tempDir) throws Exception {
+    boolean originalAuthEnabled =
+        Freerouting.globalSettings.apiServerSettings.authentication.isEnabled;
+    Freerouting.globalSettings.apiServerSettings.authentication.isEnabled = false;
+    app.freerouting.api.security.ApiKeyValidationService.resetForTesting();
+
+    try {
+      assertTrue(
+          containsTool(listTools(), "upload_job_kicad_file"),
+          "tools/list should expose upload_job_kicad_file");
+      Path rules = tempDir.resolve("board.kicad_dru");
+      Files.writeString(
+          rules,
+          "(version 1)\n"
+              + "(rule hv (condition \"A.NetClass == 'HV'\") (constraint clearance (min 3mm)))\n");
+      String jobId = enqueueTestJob(createTestSession());
+
+      JsonObject uploadArgs = new JsonObject();
+      uploadArgs.addProperty("jobId", jobId);
+      uploadArgs.addProperty("filePath", rules.toAbsolutePath().toString());
+      JsonObject uploadResult =
+          callLocalFileTool("upload_job_input_from_local_file", 30, uploadArgs);
+      JsonObject uploadBody =
+          extractToolResultBody(uploadResult, "upload_job_input_from_local_file");
+
+      assertEquals(200, uploadBody.get("status").getAsInt(), uploadBody::toString);
+      var job = app.freerouting.management.jobs.RoutingJobScheduler.getInstance().getJob(jobId);
+      assertNotNull(job.kicadDesignRules, "the .kicad_dru must be read as the job's design rules");
+      assertEquals("board.kicad_dru", job.kicadDesignRules.sourceName());
+      assertNull(job.input, "a KiCad file must not replace the design of the job");
     } finally {
       Freerouting.globalSettings.apiServerSettings.authentication.isEnabled = originalAuthEnabled;
       app.freerouting.api.security.ApiKeyValidationService.resetForTesting();

@@ -400,25 +400,6 @@ final class AutoroutePassRunner {
             });
   }
 
-  static int componentPinCount(RoutingBoard board, Item item) {
-    int componentId = item.getComponentId();
-    if (componentId <= 0 || board == null || board.components == null) {
-      return 0;
-    }
-    var component = board.components.get(componentId);
-    if (component == null || component.getPackage() == null) {
-      return 0;
-    }
-    return component.getPackage().pinCount();
-  }
-
-  static Comparator<Item> deterministicItemComparator(RoutingBoard board) {
-    return Comparator.comparingInt((Item item) -> item.netCount() > 0 ? item.getNetNumber(0) : 0)
-        .thenComparing(
-            Comparator.comparingInt((Item item) -> componentPinCount(board, item)).reversed())
-        .thenComparingInt(Item::getId);
-  }
-
   private void reorderSingleThreadItems(List<Item> autorouteItemList, int passNo) {
     List<Item> planeItems = new ArrayList<>();
     List<Item> signalItems = new ArrayList<>();
@@ -434,12 +415,12 @@ final class AutoroutePassRunner {
       return;
     }
 
-    Comparator<Item> deterministicItemComparator = deterministicItemComparator(router.board);
-
     Integer orderSeed =
         router.settings.autorouter != null ? router.settings.autorouter.itemOrderSeed : null;
     if (this.stagnationCount >= 2 || orderSeed != null) {
-      signalItems.sort(deterministicItemComparator);
+      // A canonical start for the permutation: item ids do not depend on the order of the nets in
+      // the design file, unlike net numbers.
+      signalItems.sort(Comparator.comparingInt(Item::getId));
       long seed = (long) passNo * 1000003L + router.board.rules.nets.maxNetNumber();
       if (orderSeed != null) {
         seed = seed * 31L + orderSeed;
@@ -454,35 +435,41 @@ final class AutoroutePassRunner {
               + this.stagnationCount
               + ").");
     } else if (!this.previousIncompleteNets.isEmpty()) {
-      List<Item> persistentItems = new ArrayList<>();
-      List<Item> otherItems = new ArrayList<>();
-      for (Item item : signalItems) {
-        boolean isPersistent = false;
-        for (int i = 0; i < item.netCount(); i++) {
-          if (this.previousIncompleteNets.contains(item.getNetNumber(i))) {
-            isPersistent = true;
-            break;
-          }
-        }
-        if (isPersistent) {
-          persistentItems.add(item);
-        } else {
-          otherItems.add(item);
-        }
-      }
-      persistentItems.sort(deterministicItemComparator);
-      otherItems.sort(deterministicItemComparator);
-      signalItems.clear();
-      signalItems.addAll(persistentItems);
-      signalItems.addAll(otherItems);
-    } else {
-      signalItems.sort(deterministicItemComparator);
+      incompleteNetsFirst(signalItems, this.previousIncompleteNets);
     }
 
     keptAwayNetsLast(signalItems);
     autorouteItemList.clear();
     autorouteItemList.addAll(planeItems);
     autorouteItemList.addAll(signalItems);
+  }
+
+  /**
+   * Moves the items of the nets left incomplete by the previous pass ahead of the others. Both
+   * groups keep the order the pass selected their items in: sorting them by net number would order
+   * the connections by the declaration order of the nets in the design file, and the routing result
+   * would change with it.
+   */
+  static void incompleteNetsFirst(List<Item> signalItems, Set<Integer> incompleteNets) {
+    List<Item> persistentItems = new ArrayList<>();
+    List<Item> otherItems = new ArrayList<>();
+    for (Item item : signalItems) {
+      boolean isPersistent = false;
+      for (int i = 0; i < item.netCount(); i++) {
+        if (incompleteNets.contains(item.getNetNumber(i))) {
+          isPersistent = true;
+          break;
+        }
+      }
+      if (isPersistent) {
+        persistentItems.add(item);
+      } else {
+        otherItems.add(item);
+      }
+    }
+    signalItems.clear();
+    signalItems.addAll(persistentItems);
+    signalItems.addAll(otherItems);
   }
 
   /**

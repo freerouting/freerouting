@@ -1,0 +1,10 @@
+PL PLFreerouting:AutoRoute
+    Command     = 'Freerouting:AutoRoute'
+    Caption     = '&Freerouting...'
+    Description = 'Open Freerouting Web UI to auto-route the active PCB document.'
+    Image       = 'Freerouting.png'
+End
+
+Insertion MNFreeroutingMenu TargetID='MNPCB_AutoRoute10' RefID0='MNPCB_AutoRouteGroup' InsertType='After'
+    Link Freerouting_Link1 PLID='PLFreerouting:AutoRoute' End
+End
