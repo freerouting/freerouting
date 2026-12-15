@@ -195,7 +195,7 @@ public class SessionControllerV1 extends BaseController {
             content =
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON,
-                    examples = @ExampleObject(value = "{}")))
+                    examples = @ExampleObject(value = "{\"error\":\"Session not found.\"}")))
       })
   @GET
   @Path("/{sessionId}")
@@ -243,7 +243,7 @@ public class SessionControllerV1 extends BaseController {
             content =
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON,
-                    examples = @ExampleObject(value = "{}")))
+                    examples = @ExampleObject(value = "{\"error\":\"Session not found.\"}")))
       })
   @GET
   @Path("/{sessionId}/logs")

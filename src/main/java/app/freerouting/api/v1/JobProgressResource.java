@@ -129,7 +129,7 @@ public class JobProgressResource extends BaseController {
             content =
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON,
-                    examples = @ExampleObject(value = "{}"))),
+                    examples = @ExampleObject(value = "{\"error\":\"Job not found.\"}"))),
         @ApiResponse(responseCode = "400", description = "Invalid session ID")
       })
   @GET
