@@ -28,6 +28,8 @@ public class PolygonShape extends PolylineShape {
 
   private transient IntOctagon precalculatedBoundingOctagon;
   private transient TileShape[] precalculatedConvexPieces;
+  private transient IntBox precalculatedConvexPiecesBox;
+  private transient IntBox precalculatedBorderBox;
 
   /** Creates a new instance of PolygonShape. */
   public PolygonShape(Polygon polygon) {
@@ -243,12 +245,50 @@ public class PolygonShape extends PolylineShape {
   @Override
   public boolean isOutside(Point point) {
     TileShape[] convexPieces = splitToConvex();
+    // Plane cutouts are tested one by one against every via; most are far from the point.
+    if (convexPieces != null && isOutsideBox(convexPiecesBox(convexPieces), point)) {
+      return true;
+    }
     for (int i = 0; i < convexPieces.length; i++) {
       if (!convexPieces[i].isOutside(point)) {
         return false;
       }
     }
     return true;
+  }
+
+  /**
+   * Returns the union of the bounding boxes of the convex pieces, widened by one unit. Each piece
+   * lies inside the box of its own corners, so no piece contains a point outside this box.
+   */
+  private IntBox convexPiecesBox(TileShape[] convexPieces) {
+    IntBox box = precalculatedConvexPiecesBox;
+    if (box == null) {
+      box = IntBox.EMPTY;
+      for (TileShape piece : convexPieces) {
+        box = box.union(piece.boundingBox());
+      }
+      box = box.offset(1);
+      precalculatedConvexPiecesBox = box;
+    }
+    return box;
+  }
+
+  private static boolean isOutsideBox(IntBox box, Point point) {
+    if (box.isEmpty()) {
+      return false;
+    }
+    if (point instanceof IntPoint intPoint) {
+      return intPoint.x < box.ll.x
+          || intPoint.x > box.ur.x
+          || intPoint.y < box.ll.y
+          || intPoint.y > box.ur.y;
+    }
+    FloatPoint floatPoint = point.toFloat();
+    return floatPoint.x < box.ll.x - 1
+        || floatPoint.x > box.ur.x + 1
+        || floatPoint.y < box.ll.y - 1
+        || floatPoint.y > box.ur.y + 1;
   }
 
   /**
@@ -259,6 +299,16 @@ public class PolygonShape extends PolylineShape {
    */
   @Override
   public boolean containsOnBorder(Point point) {
+    // A point of an edge lies within the box of its two corners. The holes of a pour are tested one
+    // by one against every via and trace end; most of them are far from the point.
+    IntBox borderBox = precalculatedBorderBox;
+    if (borderBox == null) {
+      borderBox = boundingBox().offset(1);
+      precalculatedBorderBox = borderBox;
+    }
+    if (isOutsideBox(borderBox, point)) {
+      return false;
+    }
     for (int i = 0; i < corners.length; i++) {
       Point a = corners[i];
       Point b = corners[(i + 1) % corners.length];

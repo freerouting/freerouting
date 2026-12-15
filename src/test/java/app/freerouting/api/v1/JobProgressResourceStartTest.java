@@ -81,6 +81,19 @@ class JobProgressResourceStartTest {
   }
 
   @Test
+  void startOfCancelledJobNamesItsState() {
+    RoutingJobScheduler.getInstance().cancelJob(job);
+    assertEquals(RoutingJobState.CANCELLED, job.state);
+
+    Response response = resource.startJob(job.id.toString());
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    String body = response.getEntity().toString();
+    assertTrue(body.contains("CANCELLED"), body);
+    assertFalse(body.contains("already started"), body);
+  }
+
+  @Test
   void startWithInputIsAccepted() {
     assertTrue(job.setInput("(pcb test)".getBytes(StandardCharsets.UTF_8)));
 

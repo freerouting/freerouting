@@ -345,6 +345,9 @@ public final class BgaEscapeCommitter {
       }
 
       // Case C: Ring 2+ or via-escaped pins (4-candidate interstitial exploration)
+      if (nc != null && nc.areViasForbidden()) {
+        continue; // the net class allows no via (e.g. via_count max 0 in a .kicad_dru)
+      }
       ResolvedVia resolvedVia = resolveVia(board, pinLayer, targetLayer, nc, viaClClass);
       if (resolvedVia == null) {
         FRLogger.warn(
