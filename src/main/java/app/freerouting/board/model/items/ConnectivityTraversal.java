@@ -213,13 +213,17 @@ final class ConnectivityTraversal {
     }
     if (startFrame.fractureInfo() != null) {
       visitedPlaneIslands = new IdentityHashMap<>();
-      if (!markUnvisitedIslands(
-          (ConductionArea) startContact,
-          startFrame.fractureInfo(),
-          startFrame.fromIslands(),
-          visitedItems,
-          visitedPlaneIslands)) {
-        return false;
+      if (startFrame.fromIslands() != null) {
+        markUnvisitedIslands(
+            (ConductionArea) startContact,
+            startFrame.fractureInfo(),
+            startFrame.fromIslands(),
+            visitedItems,
+            visitedPlaneIslands);
+      } else {
+        BitSet allVisited = new BitSet(startFrame.fractureInfo().islandCount());
+        allVisited.set(0, startFrame.fractureInfo().islandCount());
+        visitedPlaneIslands.put((ConductionArea) startContact, allVisited);
       }
     }
     stack.push(startFrame);
@@ -245,6 +249,9 @@ final class ConnectivityTraversal {
       }
       PlaneFractureInfo nextFracture = ignoreAreas ? null : fracturedResultOf(currentContact);
       if (nextFracture != null) {
+        if (visitedItems.contains(currentContact)) {
+          continue;
+        }
         CycleFrame nextFrame =
             createCycleFrame(currentContact, frame.item(), searchItem, ignoreAreas);
         if (nextFrame == CYCLE_FOUND) {
