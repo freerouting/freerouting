@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Freerouting</title>
+  <link rel="icon" href="./assets/favicon.ico" type="image/x-icon" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="card app-header">
+      <div class="brand-group">
+        <img class="brand-logo" src="./assets/logo.png" alt="Freerouting Logo" />
+        <div>
+          <h1 class="brand-title">Freerouting</h1>
+          <div class="brand-subtitle" id="host-subtitle">Connecting to EDA host...</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <a class="donate-link" id="donate-link" href="https://www.freerouting.app/donate.html?utm_source=plugin&amp;utm_medium=plugin_footer&amp;utm_campaign=donate" target="_blank" rel="noopener noreferrer" title="Support Freerouting development">
+          <span class="heart-icon" aria-hidden="true">&#10084;</span> Support Freerouting
+        </a>
+      </div>
+    </header>
+
+    <div class="banner banner-update hidden" id="update-banner" role="status">
+      <span id="update-banner-text"></span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <a id="update-banner-link" href="https://github.com/freerouting/freerouting/releases/latest" target="_blank" rel="noopener noreferrer">Download</a>
+        <button type="button" class="btn-ghost" id="update-banner-dismiss">Dismiss</button>
+      </div>
+    </div>
+
+    <div class="banner banner-error hidden" id="error-banner" role="alert">
+      <div>
+        <strong id="error-banner-title">Error</strong>
+        <div id="error-banner-details"></div>
+      </div>
+      <button type="button" class="btn-ghost" id="error-banner-dismiss">Dismiss</button>
+    </div>
+
+    <section class="card">
+      <div class="controls-row">
+        <button type="button" class="btn-primary" id="btn-start" title="Start autorouting with the current settings">Start Routing</button>
+        <button type="button" id="btn-pause" title="Pause or resume routing at the next pass boundary" disabled>Pause</button>
+        <button type="button" id="btn-stop-keep" title="Stop routing cleanly and keep the best result achieved so far" disabled>Stop &amp; Keep Best</button>
+        <button type="button" class="btn-danger" id="btn-abort" title="Abort routing immediately and restore the original board" disabled>Abort</button>
+        <button type="button" id="btn-discard" title="Discard routed changes and reload the original board" disabled>Reload</button>
+      </div>
+      <div class="status-line-row">
+        <span class="status-spinner hidden" id="status-spinner" aria-hidden="true"></span>
+        <div class="status-line" id="status-line">Ready to route.</div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-box">
+          <div class="metric-label">Stage</div>
+          <div class="metric-value" id="metric-stage">—</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Pass</div>
+          <div class="metric-value" id="metric-pass">0</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Unrouted</div>
+          <div class="metric-value" id="metric-unrouted">—</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Quality Score</div>
+          <div class="metric-value" id="metric-score">—</div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Elapsed</div>
+          <div class="metric-value" id="metric-elapsed">0.0 s</div>
+        </div>
+      </div>
+
+      <details class="log-drawer" open>
+        <summary>Routing Log</summary>
+        <pre class="log-output" id="log-output"></pre>
+      </details>
+    </section>
+
+    <section class="card" style="flex:1;">
+      <div class="tabs-bar">
+        <div class="tab-buttons" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="basic">Basic Settings</button>
+          <button type="button" class="tab-btn" data-tab="advanced">Advanced Settings</button>
+          <button type="button" class="tab-btn" data-tab="scope">Routing Scope</button>
+        </div>
+        <input type="search" class="search-input" id="settings-search" placeholder="Filter settings..." aria-label="Filter settings" />
+      </div>
+
+      <div class="tab-panel" id="panel-basic">
+        <div id="basic-settings-container"></div>
+        <div id="layer-settings-container"></div>
+      </div>
+
+      <div class="tab-panel hidden" id="panel-advanced">
+        <div id="advanced-settings-container"></div>
+      </div>
+
+      <div class="tab-panel hidden" id="panel-scope">
+        <div id="scope-container"></div>
+      </div>
+    </section>
+
+    <footer class="card app-footer">
+      <div class="footer-actions">
+        <button type="button" class="btn-ghost" id="btn-reset-settings" title="Reset all router settings back to Freerouting defaults">Reset to Defaults</button>
+        <button type="button" class="btn-ghost" id="btn-copy-diagnostics" title="Copy diagnostic info and recent daemon logs to clipboard">Copy Diagnostics</button>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
