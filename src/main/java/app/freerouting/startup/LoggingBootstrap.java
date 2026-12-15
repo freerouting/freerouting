@@ -108,12 +108,16 @@ public final class LoggingBootstrap {
       fileLoggingLocation = resolveLogPath(fileLoggingLocation, defaultLogDir).toString();
     }
 
+    boolean forceStderrConsole = isStdioProtocolRequested(args);
+
     System.setProperty("log4j2.disableJndi", "true");
     System.setProperty(
         "log4j2.configurationFactory", "app.freerouting.logger.Log4j2ConfigurationFactory");
     System.setProperty(
         "freerouting.logging.console.enabled", String.valueOf(consoleLoggingEnabled));
     System.setProperty("freerouting.logging.console.level", consoleLoggingLevel);
+    System.setProperty(
+        "freerouting.logging.console.target", forceStderrConsole ? "SYSTEM_ERR" : "SYSTEM_OUT");
     System.setProperty("freerouting.logging.file.enabled", String.valueOf(fileLoggingEnabled));
     System.setProperty("freerouting.logging.file.level", fileLoggingLevel);
     System.setProperty("freerouting.logging.file.location", fileLoggingLocation);
@@ -131,6 +135,45 @@ public final class LoggingBootstrap {
         consoleLoggingLevel,
         fileLoggingLocation,
         fileLoggingPattern);
+  }
+
+  /**
+   * Returns {@code true} if a stdio protocol mode ({@code --cli.daemon=stdio} or {@code
+   * --mcp_server.stdio=true}, or their {@code FREEROUTING__*} environment variables) was requested.
+   */
+  public static boolean isStdioProtocolRequested(String[] args) {
+    if (isStdioDaemonRequested(args)) {
+      return true;
+    }
+    if (args != null) {
+      for (String arg : args) {
+        if (arg != null && arg.startsWith("--mcp_server.stdio=")) {
+          String val = arg.substring("--mcp_server.stdio=".length()).trim();
+          if ("true".equalsIgnoreCase(val) || "1".equals(val)) {
+            return true;
+          }
+        }
+      }
+    }
+    String mcpEnv = System.getenv("FREEROUTING__MCP_SERVER__STDIO");
+    return mcpEnv != null && ("true".equalsIgnoreCase(mcpEnv.trim()) || "1".equals(mcpEnv.trim()));
+  }
+
+  /**
+   * Returns {@code true} if {@code --cli.daemon=stdio} (or {@code FREEROUTING__CLI__DAEMON=stdio})
+   * was requested in the startup arguments or environment.
+   */
+  public static boolean isStdioDaemonRequested(String[] args) {
+    if (args != null) {
+      for (String arg : args) {
+        if (arg != null && arg.startsWith("--cli.daemon=")) {
+          String val = arg.substring("--cli.daemon=".length()).trim();
+          return "stdio".equalsIgnoreCase(val);
+        }
+      }
+    }
+    String cliDaemonEnv = System.getenv("FREEROUTING__CLI__DAEMON");
+    return cliDaemonEnv != null && "stdio".equalsIgnoreCase(cliDaemonEnv.trim());
   }
 
   /**

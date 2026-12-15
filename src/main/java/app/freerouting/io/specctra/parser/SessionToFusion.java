@@ -153,7 +153,9 @@ public class SessionToFusion {
     this.outFile.write(" ");
     this.outFile.write(formatCoordinate(maxY));
     this.outFile.write(");\n");
+    this.outFile.write("SET CONFIRM YES;\n");
     this.outFile.write("RIPUP;\n");
+    this.outFile.write("SET CONFIRM OFF;\n");
 
     // Read direct subscopes of session scope
     for (; ; ) {

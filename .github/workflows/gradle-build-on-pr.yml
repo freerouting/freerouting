@@ -72,3 +72,43 @@ jobs:
         run: python integrations/KiCad/tests/test_ipc_mock_ci.py
       - name: Verify KiCad PCM Package Conformance
         run: python scripts/kicad/validate_pcm_package.py
+
+  shared-plugins-test:
+    name: Verify Shared Web UI & Python Bridge
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install pytest
+        run: pip install pytest
+      - name: Generate settings schema for Web UI tests
+        run: chmod +x gradlew && ./gradlew generateSettingsSchema -q
+      - name: Run Shared Web UI tests
+        run: node --test integrations/shared/web-ui/tests/webui.test.mjs
+      - name: Run Shared Python Bridge tests
+        run: pytest integrations/shared/python/tests -v
+      - name: Run Autodesk Fusion Add-In tests
+        run: python integrations/AutodeskFusion/tests/test_fusion_adapter.py
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build & Test Altium Designer .NET 8 Extension
+        run: |
+          dotnet test integrations/Altium/Freerouting.Altium.Daemon.Tests/Freerouting.Altium.Daemon.Tests.csproj -v normal
+          dotnet build integrations/Altium/Freerouting.Altium.Extension/Freerouting.Altium.Extension.csproj -c Release
