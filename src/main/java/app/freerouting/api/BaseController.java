@@ -1,5 +1,6 @@
 package app.freerouting.api;
 
+import app.freerouting.core.RoutingJobState;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import java.util.UUID;
@@ -30,6 +31,17 @@ public class BaseController {
 
   /** Default constructor for BaseController. */
   public BaseController() {}
+
+  /**
+   * Returns the JSON error body for a request that changes or starts a job that is no longer {@code
+   * QUEUED}. It names the job's state, so that a cancelled or invalid job that never ran isn't
+   * reported as started.
+   */
+  public static String notQueuedError(RoutingJobState state) {
+    return "{\"error\":\"The job is "
+        + state
+        + " and cannot be changed. Only a QUEUED job can be changed or started.\"}";
+  }
 
   /** Sets a user ID override (for testing without full HTTP context). */
   public void setUserIdOverride(UUID userIdOverride) {

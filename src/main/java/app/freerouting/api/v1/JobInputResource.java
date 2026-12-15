@@ -178,7 +178,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(responseCode = "400", description = "Invalid settings or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid settings or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/settings")
@@ -210,10 +210,10 @@ public class JobInputResource extends BaseController {
           .build();
     }
 
-    // Check if the job is queued and have not started yet
+    // Only a queued job can be changed or started
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -357,9 +357,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(
-            responseCode = "400",
-            description = "Invalid input data or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid input data or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/input")
@@ -391,10 +389,10 @@ public class JobInputResource extends BaseController {
           .build();
     }
 
-    // Check if the job is queued and have not started yet
+    // Only a queued job can be changed or started
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -489,9 +487,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(
-            responseCode = "400",
-            description = "Invalid rules data or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid rules data or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/rules")
@@ -520,7 +516,7 @@ public class JobInputResource extends BaseController {
 
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -608,7 +604,7 @@ public class JobInputResource extends BaseController {
         @ApiResponse(
             responseCode = "400",
             description =
-                "Missing or unknown file name, invalid or unreadable file, or job already started")
+                "Missing or unknown file name, invalid or unreadable file, or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/kicad")
@@ -637,7 +633,7 @@ public class JobInputResource extends BaseController {
 
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
@@ -717,7 +713,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(responseCode = "400", description = "Invalid JSON data or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid JSON data or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/input/json")
@@ -746,7 +742,7 @@ public class JobInputResource extends BaseController {
 
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
           .build();
     }
 
