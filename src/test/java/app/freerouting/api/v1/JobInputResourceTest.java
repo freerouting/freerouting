@@ -1,6 +1,7 @@
 package app.freerouting.api.v1;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,8 +17,11 @@ import jakarta.ws.rs.core.Response;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class JobInputResourceTest {
 
@@ -230,5 +234,32 @@ class JobInputResourceTest {
   void uploadRulesRejectsMalformedJson() {
     Response response = resource.uploadRules(jobId, "{");
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+  }
+
+  static Stream<String> notQueuedEndpoints() {
+    return Stream.of(
+        "changeSettings", "uploadInput", "uploadRules", "uploadKiCadFile", "uploadInputJson");
+  }
+
+  @ParameterizedTest
+  @MethodSource("notQueuedEndpoints")
+  void cancelledJobNamesItsStateAcrossAllEndpoints(String endpoint) {
+    RoutingJobScheduler.getInstance().cancelJob(job());
+    assertEquals(RoutingJobState.CANCELLED, job().state);
+
+    Response response =
+        switch (endpoint) {
+          case "changeSettings" -> resource.changeSettings(jobId, "{}");
+          case "uploadInput" -> resource.uploadInput(jobId, "{}");
+          case "uploadRules" -> resource.uploadRules(jobId, "{}");
+          case "uploadKiCadFile" -> resource.uploadKiCadFile(jobId, "{}");
+          case "uploadInputJson" -> resource.uploadInputJson(jobId, "{}");
+          default -> throw new IllegalArgumentException("Unknown endpoint: " + endpoint);
+        };
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    String body = response.getEntity().toString();
+    assertTrue(body.contains("CANCELLED"), body);
+    assertFalse(body.contains("already started"), body);
   }
 }

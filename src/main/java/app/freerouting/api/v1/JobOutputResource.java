@@ -120,7 +120,9 @@ public class JobOutputResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -242,7 +244,9 @@ public class JobOutputResource extends BaseController {
 
     var job = RoutingJobScheduler.getInstance().getJob(jobId);
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     Session session = SessionManager.getInstance().getSession(job.sessionId.toString(), userId);
