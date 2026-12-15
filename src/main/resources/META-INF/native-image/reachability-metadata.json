@@ -1471,6 +1471,9 @@
           "name": "networkSettings"
         },
         {
+          "name": "pluginSettings"
+        },
+        {
           "name": "routerSettings"
         },
         {
@@ -1824,6 +1827,40 @@
           "parameterTypes": []
         }
       ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.PluginSettings",
+      "fields": [
+        {
+          "name": "cliPath"
+        },
+        {
+          "name": "devMode"
+        },
+        {
+          "name": "uiMode"
+        },
+        {
+          "name": "checkForUpdates"
+        },
+        {
+          "name": "livePreview"
+        },
+        {
+          "name": "previewMaxHz"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.PluginSettings$UiMode",
       "serializable": true
     },
     {
@@ -4240,6 +4277,9 @@
     {
       "module": "java.base",
       "glob": "sun/net/idn/uidna.spp"
+    },
+    {
+      "glob": "META-INF/freerouting/router-settings-schema.json"
     },
     {
       "glob": "app/freerouting/*.properties"

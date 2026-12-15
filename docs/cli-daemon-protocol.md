@@ -21,7 +21,18 @@ freerouting-cli.exe --cli.daemon=pipe --cli.daemon_pipe=freerouting-cli
 
 - **On connect (`Daemon -> Client`):**
   ```json
-  {"type":"ready","protocol_version":1,"freerouting_version":"2.7.0","transport":"stdio","capabilities":["route","drc","pause","resume","soft_cancel","hard_cancel","checkpoints","routing_scope","ses","kicad_json"]}
+  {"type":"ready","protocol_version":1,"freerouting_version":"2.7.0","transport":"stdio","capabilities":["route","drc","pause","resume","soft_cancel","hard_cancel","checkpoints","routing_scope","ses","kicad_json","fusion_scr","schema","update_check"]}
+  ```
+- **Schema Introspection (`Client -> Daemon` -> `Daemon -> Client`):**
+  Returns the build-time JSON Schema and defaults for `RouterSettings` and `PluginSettings` (embedded from `META-INF/freerouting/router-settings-schema.json`):
+  ```json
+  {"type":"get_schema","id":"s1"}
+  {"type":"schema","id":"s1","protocol_version":1,"freerouting_version":"2.7.0","schema_version":1,"router_settings_schema":{...},"router_settings_defaults":{...},"plugin_settings_schema":{...},"plugin_settings_defaults":{...}}
+  ```
+- **Asynchronous Update Notification (`Daemon -> Client`, optional):**
+  Emitted once if `plugin.check_for_updates` is `true`, an internet connection is available, and GitHub Releases reports a strictly newer semantic version:
+  ```json
+  {"type":"update_available","current_version":"v2.7.0","latest_version":"v2.7.1","release_url":"https://github.com/freerouting/freerouting/releases/tag/v2.7.1"}
   ```
 - **Ping (`Client -> Daemon` -> `Daemon -> Client`):**
   ```json
@@ -78,6 +89,7 @@ freerouting-cli.exe --cli.daemon=pipe --cli.daemon_pipe=freerouting-cli
    }
    ```
    Input blobs accept either `content_utf8` or `content_base64`.
+   `output_format` accepts `"auto"` (matches input format), `"ses"`, `"kicad_json"`, `"fusion_scr"`, `"both"`, or `"none"`.
    `checkpoint_format` accepts `"auto"` (matches input format), `"ses"`, or `"kicad_json"`.
 2. **Progress (`Daemon -> Client`):** `{"type":"progress","id":"job-1","event":"board_updated","stage":"routing","pass":1,"unrouted":4,"clearance_violations":0,"vias":6,"trace_length_mm":42.5,"board_score":...,"elapsed_seconds":...,"failures":{...}}`
 3. **Checkpoint (`Daemon -> Client`):** `{"type":"checkpoint","id":"job-1","stage":"routing","pass":1,"unrouted":4,"vias":6,"trace_length_mm":42.5,"format":"ses","encoding":"utf8","content_utf8":"(session ...)"}` (or `"format":"kicad_json"` when `checkpoint_format` is `"kicad_json"` / `"auto"` on KiCad JSON input).

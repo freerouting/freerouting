@@ -455,6 +455,19 @@ FREEROUTING__MCP_SERVER__TARGET_API_BASE_URL=http://127.0.0.1:37864
 java -jar freerouting.jar
 ```
 
+### Plugin Settings (`plugin.*`)
+
+Desktop EDA integrations (KiCad, Autodesk Fusion, Altium Designer) read their runtime preferences from the `"plugin"` section of `freerouting.json`, CLI flags (`--plugin.<property>=<value>`), or `FREEROUTING__PLUGIN__*` environment variables:
+
+| Setting (`plugin.*`) | Environment Variable | Default | Description |
+| --- | --- | --- | --- |
+| `plugin.cli_path` | `FREEROUTING__PLUGIN__CLI_PATH` | `null` | Explicit override path to `freerouting-cli` |
+| `plugin.dev_mode` | `FREEROUTING__PLUGIN__DEV_MODE` | `false` | Disables Web UI HTTP caching and enables verbose plugin diagnostics |
+| `plugin.ui_mode` | `FREEROUTING__PLUGIN__UI_MODE` | `auto` | Preferred UI host mode (`auto`, `docked`, `app_window`, `browser`) |
+| `plugin.check_for_updates` | `FREEROUTING__PLUGIN__CHECK_FOR_UPDATES` | `true` | Enables non-blocking online update checks (`false` for air-gapped hosts) |
+| `plugin.live_preview` | `FREEROUTING__PLUGIN__LIVE_PREVIEW` | `true` | Enables throttled live canvas preview updates during routing |
+| `plugin.preview_max_hz` | `FREEROUTING__PLUGIN__PREVIEW_MAX_HZ` | `5` | Maximum canvas preview refresh rate (Hz) |
+
 ## Settings Precedence
 
 Settings are resolved by the `SettingsMerger` class, which collects all active `SettingsSource` implementations, sorts them by ascending priority, and applies each source on top of the previously accumulated result. The full priority ladder (lowest → highest) is:
