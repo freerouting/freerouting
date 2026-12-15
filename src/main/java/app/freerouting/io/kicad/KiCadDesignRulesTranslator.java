@@ -556,8 +556,10 @@ public final class KiCadDesignRulesTranslator {
   private void warnExistingVias(List<Net> nets) {
     Map<Integer, Integer> viasOfNet = new HashMap<>();
     for (Item item : board.getItems()) {
-      if (item instanceof Via && item.netCount() > 0) {
-        viasOfNet.merge(item.getNetNumber(0), 1, Integer::sum);
+      if (item instanceof Via) {
+        for (int i = 0; i < item.netCount(); i++) {
+          viasOfNet.merge(item.getNetNumber(i), 1, Integer::sum);
+        }
       }
     }
     for (Net net : nets) {
