@@ -27,6 +27,7 @@ public class BoardRules implements Serializable {
   public final NetClasses netClasses = new NetClasses();
   public final DifferentialPairs differentialPairs = new DifferentialPairs();
   public final MatchedLengthGroups matchedLengthGroups = new MatchedLengthGroups();
+  public TuningProfiles tuningProfiles = new TuningProfiles();
   private final LayerStructure layerStructure;
 
   /** The angle restriction for traces: 90 degree, 45 degree or none. */
@@ -681,6 +682,9 @@ public class BoardRules implements Serializable {
     }
     if (!Double.isFinite(this.meanderSelfSpacingFactor) || this.meanderSelfSpacingFactor <= 0.0) {
       this.meanderSelfSpacingFactor = 3.0;
+    }
+    if (this.tuningProfiles == null) {
+      this.tuningProfiles = new TuningProfiles();
     }
   }
 }

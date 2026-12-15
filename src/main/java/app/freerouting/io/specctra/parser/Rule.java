@@ -78,6 +78,11 @@ public abstract class Rule {
           if (viaLen != null) {
             currentRule = new EffectiveViaLengthRule(viaLen);
           }
+        } else if (Keyword.matches(currentToken, Keyword.TIME_LENGTH_FACTOR)) {
+          Double factor = Circuit.readNumberScope(scanner);
+          if (factor != null) {
+            currentRule = new TimeLengthFactorRule(factor);
+          }
         } else {
           ScopeKeyword.skipScope(scanner);
         }
@@ -358,6 +363,15 @@ public abstract class Rule {
     public final double value;
 
     public WidthRule(double value) {
+      this.value = value;
+    }
+  }
+
+  public static class TimeLengthFactorRule extends Rule {
+
+    public final double value;
+
+    public TimeLengthFactorRule(double value) {
       this.value = value;
     }
   }

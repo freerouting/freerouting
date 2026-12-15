@@ -3,6 +3,7 @@ package app.freerouting.rules;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.board.facade.RoutingBoard;
@@ -164,5 +165,72 @@ class PhysicalLengthRulesTest {
     board.rules.matchedLengthGroups.add(group);
     assertNotNull(board.rules.matchedLengthGroups.get("ddr_dq"));
     assertEquals(100_000L, board.rules.matchedLengthGroups.get("DDR_DQ").effectiveToleranceNm(0L));
+  }
+
+  @Test
+  void testTimeDomainConversionsAndNetEffectiveDelayPs() {
+    assertEquals(10_000_000L, PhysicalLengthUnits.psToNm(60.0, 60.0));
+    assertEquals(60.0, PhysicalLengthUnits.nmToPs(10_000_000L, 60.0), 1e-9);
+    assertEquals(30.0, PhysicalLengthUnits.mmToPs(5.0, 60.0), 1e-9);
+    assertEquals(5.0, PhysicalLengthUnits.psToMm(30.0, 60.0), 1e-9);
+
+    // Zero, negative, and non-finite guards
+    assertEquals(0L, PhysicalLengthUnits.psToNm(10.0, 0.0));
+    assertEquals(0L, PhysicalLengthUnits.psToNm(10.0, Double.NaN));
+    assertEquals(0L, PhysicalLengthUnits.psToNm(-5.0, 60.0));
+    assertEquals(0.0, PhysicalLengthUnits.nmToPs(1000L, 0.0), 1e-9);
+    assertEquals(0.0, PhysicalLengthUnits.mmToPs(5.0, Double.POSITIVE_INFINITY), 1e-9);
+
+    RoutingBoard board = createFourLayerBoard(new double[] {0.0, 0.2, 1.4, 1.6});
+    Net net = board.rules.nets.add("HS_CLK", 1, false);
+    assertNull(net.getEffectiveDelayPs());
+
+    // 10 mm trace on F.Cu + 1.6 mm via F.Cu->B.Cu
+    int tenMm = (int) Math.round(PhysicalLengthUnits.mmToBoard(10.0, board.communication));
+    board.insertTrace(
+        new Polyline(new IntPoint(0, 0), new IntPoint(tenMm, 0)),
+        0,
+        100,
+        new int[] {1},
+        0,
+        app.freerouting.board.model.structure.FixedState.UNFIXED);
+    app.freerouting.geometry.planar.ConvexShape[] shapes = {
+      new Circle(IntPoint.ZERO, 200),
+      new Circle(IntPoint.ZERO, 200),
+      new Circle(IntPoint.ZERO, 200),
+      new Circle(IntPoint.ZERO, 200)
+    };
+    var padstack = board.library.padstacks.add("VIA_TH_DELAY", shapes, true, true);
+    board.insertVia(
+        padstack,
+        new IntPoint(tenMm, 0),
+        new int[] {1},
+        0,
+        app.freerouting.board.model.structure.FixedState.UNFIXED,
+        false);
+
+    TuningProfile profile =
+        new TuningProfile(
+            "DDR_50",
+            TuningProfileType.SINGLE,
+            50.0,
+            true,
+            List.of(new TrackPropagation("F.Cu", "In1.Cu", null, 100.0, 65.0)),
+            50.0,
+            List.of());
+    board.rules.tuningProfiles.add(profile);
+    NetClass netClass = board.rules.appendNetClass("HS_CLASS");
+    netClass.setTuningProfileName("DDR_50");
+    net.setClass(netClass);
+
+    // 10 mm @ 65 ps/cm = 65.0 ps; 1.6 mm via @ 50 ps/cm = 8.0 ps => 73.0 ps
+    Double delayPs = net.getEffectiveDelayPs();
+    assertNotNull(delayPs);
+    assertEquals(73.0, delayPs, 1e-3);
+
+    // copySettingsFrom must preserve tuningProfileName
+    NetClass cloned = board.rules.appendNetClass("HS_CLONE");
+    cloned.copySettingsFrom(netClass);
+    assertEquals("DDR_50", cloned.getTuningProfileName());
   }
 }

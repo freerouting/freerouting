@@ -71,9 +71,24 @@ public class Network extends ScopeKeyword {
     }
     writeViaInfos(scopeParameter.board.rules, scopeParameter.file, scopeParameter.identifierType);
     writeViaRules(scopeParameter.board.rules, scopeParameter.file, scopeParameter.identifierType);
+    writeTuningProfiles(scopeParameter);
     writeNetClasses(scopeParameter);
     writeDifferentialPairs(scopeParameter);
     scopeParameter.file.endScope();
+  }
+
+  public static void writeTuningProfiles(WriteScopeParameter scopeParameter) throws IOException {
+    if (scopeParameter.compatMode || scopeParameter.board.rules.tuningProfiles == null) {
+      return;
+    }
+    for (app.freerouting.rules.TuningProfile profile :
+        scopeParameter.board.rules.tuningProfiles.getAll()) {
+      TuningProfileParser.writeScope(
+          profile,
+          scopeParameter.file,
+          scopeParameter.identifierType,
+          scopeParameter.coordinateTransform);
+    }
   }
 
   private static void writeDifferentialPairs(WriteScopeParameter scopeParameter)
@@ -195,6 +210,13 @@ public class Network extends ScopeKeyword {
       scopeParameter.file.newLine();
       scopeParameter.file.write("(via_rule ");
       scopeParameter.identifierType.write(netClass.getViaRule().name, scopeParameter.file);
+      scopeParameter.file.write(")");
+    }
+
+    if (!scopeParameter.compatMode && netClass.getTuningProfileName() != null) {
+      scopeParameter.file.newLine();
+      scopeParameter.file.write("(tuning_profile ");
+      scopeParameter.identifierType.write(netClass.getTuningProfileName(), scopeParameter.file);
       scopeParameter.file.write(")");
     }
 
@@ -561,6 +583,9 @@ public class Network extends ScopeKeyword {
     }
     if (netClass.maxTraceLength > 0) {
       boardNetClass.setMaximumTraceLength(coordinateTransform.dsnToBoard(netClass.maxTraceLength));
+    }
+    if (netClass.tuningProfile != null) {
+      boardNetClass.setTuningProfileName(netClass.tuningProfile);
     }
     if (netClass.minTraceLength > 0) {
       boardNetClass.setMinimumTraceLength(coordinateTransform.dsnToBoard(netClass.minTraceLength));
@@ -1641,6 +1666,20 @@ public class Network extends ScopeKeyword {
             return false;
           }
           classClassList.add(currentClassClass);
+        } else if (Keyword.matches(nextToken, Keyword.TUNING_PROFILE)) {
+          app.freerouting.rules.TuningProfile profile =
+              TuningProfileParser.readScope(
+                  scopeParameter.scanner, scopeParameter.coordinateTransform);
+          if (profile != null) {
+            scopeParameter.boardHandling.getRoutingBoard().rules.tuningProfiles.add(profile);
+          }
+        } else if (Keyword.matches(nextToken, Keyword.TUNING_PROFILES)) {
+          List<app.freerouting.rules.TuningProfile> profileList =
+              TuningProfileParser.readMultipleProfilesScope(
+                  scopeParameter.scanner, scopeParameter.coordinateTransform);
+          for (app.freerouting.rules.TuningProfile profile : profileList) {
+            scopeParameter.boardHandling.getRoutingBoard().rules.tuningProfiles.add(profile);
+          }
         } else {
           skipScope(scopeParameter.scanner);
         }

@@ -58,6 +58,8 @@ public record StackupProfile(
         || layerStructure.layers.length <= 2) {
       return TWO_LAYER_FR4;
     }
+    // TODO: Check explicit zMm spacing before the >= 6-layer shortcut so 6+ layer boards with
+    // (z_mm ...) data use their actual dielectric height instead of SIX_LAYER_HIGH_SPEED.
     if (layerStructure.layers.length >= 6) {
       return SIX_LAYER_HIGH_SPEED;
     }

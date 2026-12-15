@@ -18,7 +18,64 @@ public final class PhysicalLengthUnits {
   /** Nanometers per millimeter. */
   public static final long NM_PER_MM = 1_000_000L;
 
+  /** Millimeters per centimeter. */
+  public static final double MM_PER_CM = 10.0;
+
   private PhysicalLengthUnits() {}
+
+  /**
+   * Converts propagation delay in picoseconds to physical nanometers given a unit delay in {@code
+   * ps/cm}. Returns {@code 0L} if either input is non-finite or non-positive.
+   */
+  public static long psToNm(double picoseconds, double psPerCm) {
+    if (!Double.isFinite(picoseconds)
+        || picoseconds <= 0.0
+        || !Double.isFinite(psPerCm)
+        || psPerCm <= 0.0) {
+      return 0L;
+    }
+    double mm = (picoseconds / psPerCm) * MM_PER_CM;
+    return mmToNm(mm);
+  }
+
+  /**
+   * Converts physical nanometers to propagation delay in picoseconds given a unit delay in {@code
+   * ps/cm}. Returns {@code 0.0} if either input is non-finite or non-positive.
+   */
+  public static double nmToPs(long nanometers, double psPerCm) {
+    if (nanometers <= 0L || !Double.isFinite(psPerCm) || psPerCm <= 0.0) {
+      return 0.0;
+    }
+    return mmToPs(nmToMm(nanometers), psPerCm);
+  }
+
+  /**
+   * Converts physical millimeters to propagation delay in picoseconds given a unit delay in {@code
+   * ps/cm}. Returns {@code 0.0} if either input is non-finite or non-positive.
+   */
+  public static double mmToPs(double millimeters, double psPerCm) {
+    if (!Double.isFinite(millimeters)
+        || millimeters <= 0.0
+        || !Double.isFinite(psPerCm)
+        || psPerCm <= 0.0) {
+      return 0.0;
+    }
+    return (millimeters / MM_PER_CM) * psPerCm;
+  }
+
+  /**
+   * Converts propagation delay in picoseconds to physical millimeters given a unit delay in {@code
+   * ps/cm}. Returns {@code 0.0} if either input is non-finite or non-positive.
+   */
+  public static double psToMm(double picoseconds, double psPerCm) {
+    if (!Double.isFinite(picoseconds)
+        || picoseconds <= 0.0
+        || !Double.isFinite(psPerCm)
+        || psPerCm <= 0.0) {
+      return 0.0;
+    }
+    return (picoseconds / psPerCm) * MM_PER_CM;
+  }
 
   /** Converts physical nanometers to millimeters. */
   public static double nmToMm(long nanometers) {

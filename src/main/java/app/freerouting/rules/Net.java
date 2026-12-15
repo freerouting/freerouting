@@ -372,6 +372,94 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
   }
 
   /**
+   * Returns the estimated signal propagation delay of this net in picoseconds using its net-class
+   * {@link TuningProfile}, or {@code null} if no tuning profile or propagation velocity is
+   * configured.
+   */
+  public Double getEffectiveDelayPs() {
+    return getEffectiveDelayPs(null);
+  }
+
+  /**
+   * Returns the estimated signal propagation delay of this net in picoseconds using its net-class
+   * {@link TuningProfile} and an optional fallback {@code defaultPsPerCm} for layers without an
+   * explicit {@link TrackPropagation} entry, or {@code null} if no velocity model applies.
+   */
+  public Double getEffectiveDelayPs(Double defaultPsPerCm) {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    if (board == null || board.rules == null) {
+      return null;
+    }
+    TuningProfile profile =
+        (this.netClass != null) ? this.netClass.getTuningProfile(board.rules) : null;
+    double fallbackRate =
+        (defaultPsPerCm != null && Double.isFinite(defaultPsPerCm) && defaultPsPerCm > 0.0)
+            ? defaultPsPerCm
+            : 0.0;
+    if (profile == null && fallbackRate <= 0.0) {
+      return null;
+    }
+
+    double totalPs = 0.0;
+    boolean hasVelocityModel = false;
+    double fallbackViaBoardUnits = board.rules.getEffectiveViaLength();
+    Collection<Item> netItems = board.getConnectableItems(this.netNumber);
+    for (Item currentItem : netItems) {
+      if (currentItem instanceof Trace trace) {
+        int layerIdx = trace.getLayer();
+        double ratePsPerCm = fallbackRate;
+        if (profile != null
+            && board.layerStructure != null
+            && layerIdx >= 0
+            && layerIdx < board.layerStructure.layers.length) {
+          TrackPropagation tp =
+              profile.getTrackPropagation(board.layerStructure.layers[layerIdx].name);
+          if (tp != null && tp.timeLengthFactor() > 0.0) {
+            ratePsPerCm = tp.timeLengthFactor();
+          }
+        }
+        if (ratePsPerCm > 0.0) {
+          hasVelocityModel = true;
+          double traceMm = PhysicalLengthUnits.boardToMm(trace.getLength(), board.communication);
+          totalPs += PhysicalLengthUnits.mmToPs(traceMm, ratePsPerCm);
+        }
+      } else if (currentItem instanceof Via via && profile != null) {
+        int fromLayer = via.firstLayer();
+        int toLayer = via.lastLayer();
+        ViaDelayOverride override = null;
+        if (!profile.viaDelayOverrides().isEmpty()
+            && board.layerStructure != null
+            && fromLayer >= 0
+            && toLayer >= 0
+            && fromLayer < board.layerStructure.layers.length
+            && toLayer < board.layerStructure.layers.length) {
+          override =
+              profile.getViaDelayOverride(
+                  board.layerStructure.layers[fromLayer].name,
+                  board.layerStructure.layers[toLayer].name);
+        }
+        if (override != null) {
+          hasVelocityModel = true;
+          totalPs += override.delayPs();
+        } else if (profile.globalViaUnitDelay() > 0.0) {
+          double spanMm =
+              (board.layerStructure != null)
+                  ? board.layerStructure.viaLengthMm(fromLayer, toLayer)
+                  : 0.0;
+          if (spanMm <= 0.0 && fallbackViaBoardUnits > 0.0) {
+            spanMm = PhysicalLengthUnits.boardToMm(fallbackViaBoardUnits, board.communication);
+          }
+          if (spanMm > 0.0) {
+            hasVelocityModel = true;
+            totalPs += PhysicalLengthUnits.mmToPs(spanMm, profile.globalViaUnitDelay());
+          }
+        }
+      }
+    }
+    return hasVelocityModel ? totalPs : null;
+  }
+
+  /**
    * Returns the effective length across all subnets sharing {@link #name} in internal board units,
    * useful for multi-subnet ({@code fromto}/{@code order}) logical net totals.
    */
