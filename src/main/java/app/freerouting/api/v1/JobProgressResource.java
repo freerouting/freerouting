@@ -129,7 +129,7 @@ public class JobProgressResource extends BaseController {
             content =
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON,
-                    examples = @ExampleObject(value = "{}"))),
+                    examples = @ExampleObject(value = "{\"error\":\"Job not found.\"}"))),
         @ApiResponse(responseCode = "400", description = "Invalid session ID")
       })
   @GET
@@ -154,7 +154,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -214,7 +216,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -295,7 +299,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -349,7 +355,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
