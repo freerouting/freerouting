@@ -7,6 +7,7 @@ import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.items.PadPlaneConnection;
 import app.freerouting.board.model.items.Pin;
+import app.freerouting.board.model.items.PlaneFractureInfo;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.structure.BoardOutline;
 import app.freerouting.board.model.structure.Unit;
@@ -124,7 +125,7 @@ public class FastPlaneConnectivityGrid {
   private int fineWordsPerRow;
 
   /** Result container holding partitioned same-net items per isolated copper island. */
-  public static class PlaneFractureResult {
+  public static class PlaneFractureResult implements PlaneFractureInfo {
     /** Whether the conduction area has fractured into multiple disconnected islands with pins. */
     public final boolean isFractured;
 
@@ -148,6 +149,12 @@ public class FastPlaneConnectivityGrid {
      * taken for a cycle with it.
      */
     public final Map<Item, int[][]> traceEndIslands;
+
+    /**
+     * Reverse index from each item in {@link #islandItems} to the sorted island IDs it belongs to,
+     * enabling O(1) island lookup during connectivity and cycle traversals.
+     */
+    private final Map<Item, int[]> itemToIslands;
 
     /**
      * Creates a new fracture result.
@@ -184,15 +191,72 @@ public class FastPlaneConnectivityGrid {
       this.islandCount = this.islandItems.size();
       this.isFractured = this.islandCount > 1;
       this.dependencyBox = dependencyBox;
+      this.itemToIslands = buildItemToIslandsIndex(this.islandItems);
+    }
+
+    private static Map<Item, int[]> buildItemToIslandsIndex(Map<Integer, List<Item>> islandItems) {
+      if (islandItems.isEmpty()) {
+        return Collections.emptyMap();
+      }
+      Map<Item, int[]> index = new IdentityHashMap<>();
+      for (Map.Entry<Integer, List<Item>> entry : islandItems.entrySet()) {
+        int islandId = entry.getKey();
+        for (Item item : entry.getValue()) {
+          int[] existing = index.get(item);
+          if (existing == null) {
+            index.put(item, new int[] {islandId});
+          } else {
+            int[] expanded = Arrays.copyOf(existing, existing.length + 1);
+            expanded[existing.length] = islandId;
+            index.put(item, expanded);
+          }
+        }
+      }
+      for (int[] islands : index.values()) {
+        if (islands.length > 1) {
+          Arrays.sort(islands);
+        }
+      }
+      return index;
+    }
+
+    @Override
+    public boolean isFractured() {
+      return isFractured;
+    }
+
+    @Override
+    public int islandCount() {
+      return islandCount;
+    }
+
+    @Override
+    public List<Item> islandItems(int islandId) {
+      return islandItems.get(islandId);
+    }
+
+    /**
+     * Returns the island IDs that {@code item} belongs to in this result, or {@code null} if the
+     * item is not present in any island.
+     */
+    @Override
+    public int[] islandsFor(Item item) {
+      return itemToIslands.get(item);
     }
 
     /**
      * The islands that one end of a trace touches, or null if the trace is not known to this result
      * (it was placed in the island of one of its ends).
      */
+    @Override
     public int[] endIslands(Item trace, boolean first) {
       int[][] ends = traceEndIslands.get(trace);
       return ends == null ? null : ends[first ? 0 : 1];
+    }
+
+    @Override
+    public boolean hasTraceEndIslands(Item item) {
+      return traceEndIslands.containsKey(item);
     }
   }
 

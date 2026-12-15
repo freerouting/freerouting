@@ -484,7 +484,7 @@ public abstract class Trace extends Item implements Connectable, Serializable {
       }
     }
     for (Item currentContact : startContacts) {
-      if (currentContact.isCycleRecu(visitedItems, this, this, ignoreAreas)) {
+      if (ConnectivityTraversal.isCycleFrom(currentContact, this, visitedItems, ignoreAreas)) {
         if (debugNet49) {
           FRLogger.trace(
               "compare_trace_is_cycle_dfs net=49, id="
