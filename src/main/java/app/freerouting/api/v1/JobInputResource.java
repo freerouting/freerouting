@@ -178,7 +178,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(responseCode = "400", description = "Invalid settings or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid settings or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/settings")
@@ -357,9 +357,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(
-            responseCode = "400",
-            description = "Invalid input data or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid input data or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/input")
@@ -489,9 +487,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(
-            responseCode = "400",
-            description = "Invalid rules data or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid rules data or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/rules")
@@ -608,7 +604,7 @@ public class JobInputResource extends BaseController {
         @ApiResponse(
             responseCode = "400",
             description =
-                "Missing or unknown file name, invalid or unreadable file, or job already started")
+                "Missing or unknown file name, invalid or unreadable file, or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/kicad")
@@ -717,7 +713,7 @@ public class JobInputResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(responseCode = "400", description = "Invalid JSON data or job already started")
+        @ApiResponse(responseCode = "400", description = "Invalid JSON data or job is not QUEUED")
       })
   @POST
   @Path("/{jobId}/input/json")

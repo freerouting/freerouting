@@ -195,7 +195,7 @@ public class JobProgressResource extends BaseController {
         @ApiResponse(responseCode = "404", description = "Job not found"),
         @ApiResponse(
             responseCode = "400",
-            description = "Job already started, no valid input uploaded, or invalid session")
+            description = "Job is not QUEUED, no valid input uploaded, or invalid session")
       })
   @PUT
   @Path("/{jobId}/start")
