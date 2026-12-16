@@ -483,6 +483,188 @@ public final class PostRouteLengthTuner {
     return insertedCount;
   }
 
+  /**
+   * Package-private single-pass corridor meander insertion helper shared with {@link
+   * MatchedGroupTuner}, avoiding mutation of per-net {@link NetLengthConstraint}.
+   */
+  static int tuneNetExtraLength(
+      RoutingBoard board,
+      Net net,
+      double remainingDeficit,
+      double maxAllowedExtra,
+      double selfSpacingFactor,
+      boolean fortyFiveDegreeOnly,
+      double oneMm,
+      BooleanSupplier stopRequested) {
+    if (board == null
+        || net == null
+        || remainingDeficit <= 0.0
+        || maxAllowedExtra <= 0.0
+        || (stopRequested != null && stopRequested.getAsBoolean())) {
+      return 0;
+    }
+
+    NetMeanderConstraint meanderConstraint = board.rules.getMeanderConstraint(net);
+    if (meanderConstraint == null || !meanderConstraint.isConstrained()) {
+      meanderConstraint =
+          NetMeanderConstraint.createDefaultPreset(MeanderPatternType.SINGLE_TRACK, oneMm);
+    }
+
+    int defaultHalfWidth = board.rules.getTraceHalfWidth(net.netNumber, 0);
+    int clClass = net.getNetClass() != null ? net.getNetClass().getTraceClearanceClass() : 0;
+    int minClearance =
+        board.rules.clearanceMatrix != null
+            ? board.rules.clearanceMatrix.getValue(clClass, clClass, 0, false)
+            : 0;
+    double defaultWidth = 2.0 * defaultHalfWidth;
+    double minPhysicalSpacing =
+        Math.max(defaultWidth * selfSpacingFactor, defaultWidth + minClearance);
+
+    double defaultSpacingFallback = 0.6 * oneMm;
+    double baseSpacing =
+        meanderConstraint.spacing() > 0.0 ? meanderConstraint.spacing() : defaultSpacingFallback;
+    double effSpacing = Math.max(baseSpacing, minPhysicalSpacing);
+    double minLength = 3.0 * effSpacing;
+
+    double defaultMaxAmp =
+        meanderConstraint.maxAmplitude() > 0.0 ? meanderConstraint.maxAmplitude() : 2.0 * oneMm;
+    double scanMinAmp =
+        meanderConstraint.minAmplitude() > 0.0
+            ? Math.min(0.025 * oneMm, meanderConstraint.minAmplitude())
+            : 0.025 * oneMm;
+    double minFeatureFloor = Math.max(2.0, 0.02 * oneMm);
+    double minStep = Math.max(2.0, 0.01 * oneMm);
+
+    List<CandidateCorridor> corridors =
+        TraceCorridorScanner.scanCorridors(board, net, minLength, scanMinAmp, defaultMaxAmp);
+    if (corridors.isEmpty()) {
+      return 0;
+    }
+
+    List<TuningAttemptConfig> reusableConfigs = new ArrayList<>(4);
+    for (CandidateCorridor corridor : corridors) {
+      if (stopRequested != null && stopRequested.getAsBoolean()) {
+        break;
+      }
+      PolylineTrace targetTrace = corridor.trace();
+      if (targetTrace == null || !targetTrace.isOnTheBoard() || targetTrace.isUserFixed()) {
+        continue;
+      }
+
+      int traceHalfWidth = targetTrace.getHalfWidth();
+      int traceClClass = targetTrace.clearanceClassIndex();
+      int traceLayer = targetTrace.getLayer();
+      int traceClearance =
+          (board.rules.clearanceMatrix != null)
+              ? board.rules.clearanceMatrix.getValue(traceClClass, traceClClass, traceLayer, false)
+              : 0;
+      double corridorWidth = 2.0 * traceHalfWidth;
+      double corridorMinSpacing =
+          Math.max(corridorWidth * selfSpacingFactor, corridorWidth + traceClearance);
+      double corridorSpacing = Math.max(effSpacing, corridorMinSpacing);
+      if (corridor.length() < 3.0 * corridorSpacing) {
+        continue;
+      }
+
+      Direction prefNorm = corridor.preferredNormal();
+      if (prefNorm == null) {
+        continue;
+      }
+      double prefClear = Math.max(corridor.leftClearDepth(), corridor.rightClearDepth());
+      double oppClear = Math.min(corridor.leftClearDepth(), corridor.rightClearDepth());
+
+      reusableConfigs.clear();
+      if (!meanderConstraint.singleSided() && oppClear >= scanMinAmp) {
+        reusableConfigs.add(new TuningAttemptConfig(prefNorm, oppClear, false));
+      }
+      if (prefClear >= scanMinAmp) {
+        reusableConfigs.add(new TuningAttemptConfig(prefNorm, prefClear, true));
+      }
+      if (oppClear >= scanMinAmp) {
+        Direction oppNorm = prefNorm.turn45Degree(4);
+        reusableConfigs.add(new TuningAttemptConfig(oppNorm, oppClear, true));
+      }
+
+      double origTraceLength = targetTrace.polyline().lengthApprox();
+      int[] ignoreIds = new int[] {targetTrace.getId()};
+
+      for (TuningAttemptConfig config : reusableConfigs) {
+        double startAmp = Math.min(config.clearance, defaultMaxAmp);
+        double minAmp = Math.min(scanMinAmp, startAmp);
+        if (startAmp < minAmp || startAmp <= 0.0) {
+          continue;
+        }
+
+        double targetForCorridor = remainingDeficit;
+        if (corridors.size() > 1 && remainingDeficit > 4.0 * (2.0 * corridorSpacing)) {
+          targetForCorridor =
+              Math.min(
+                  remainingDeficit,
+                  Math.max(remainingDeficit / 2.0, 3.0 * (2.0 * corridorSpacing)));
+        }
+        if (Double.isFinite(maxAllowedExtra)) {
+          targetForCorridor = Math.min(targetForCorridor, maxAllowedExtra);
+        }
+        if (targetForCorridor <= 0.0) {
+          continue;
+        }
+
+        NetMeanderConstraint activeConstraint =
+            new NetMeanderConstraint(
+                meanderConstraint.minAmplitude(),
+                defaultMaxAmp,
+                corridorSpacing,
+                meanderConstraint.cornerStyle(),
+                meanderConstraint.radiusPercentage(),
+                config.forceSingleSided);
+
+        double step = Math.max(minStep, (startAmp - minAmp) / 4.0);
+        for (double testAmp = startAmp; testAmp >= minAmp - 1e-6; testAmp -= step) {
+          double clampedAmp = Math.max(minAmp, testAmp);
+          Point[] meanderPoints =
+              MeanderGenerator.generateMeander(
+                  corridor.startPoint(),
+                  corridor.endPoint(),
+                  targetForCorridor,
+                  activeConstraint,
+                  config.normal,
+                  clampedAmp,
+                  fortyFiveDegreeOnly,
+                  corridorMinSpacing,
+                  minFeatureFloor);
+
+          if (meanderPoints == null || meanderPoints.length < 3) {
+            continue;
+          }
+
+          Polyline newPolyline =
+              spliceMeanderIntoTrace(targetTrace, corridor.segmentIndex(), meanderPoints);
+          if (newPolyline == null) {
+            continue;
+          }
+
+          double newTraceLength = newPolyline.lengthApprox();
+          double delta = newTraceLength - origTraceLength;
+          if (delta <= 0.0 || (Double.isFinite(maxAllowedExtra) && delta > maxAllowedExtra)) {
+            continue;
+          }
+
+          int[] netArr = targetTrace.netNumbers;
+          if (board.checkPolylineTraceIgnoring(
+              newPolyline, traceLayer, traceHalfWidth, netArr, traceClClass, ignoreIds)) {
+            FixedState origFixed = targetTrace.getFixedState();
+            targetTrace.setFixedState(FixedState.UNFIXED);
+            board.removeItem(targetTrace);
+            board.insertTrace(
+                newPolyline, traceLayer, traceHalfWidth, netArr, traceClClass, origFixed);
+            return 1;
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
   private static void recordPreExistingUnfixedIds(
       RoutingBoard board, int netNumber, Set<Integer> unfixedIds) {
     for (Item item : board.getConnectableItems(netNumber)) {

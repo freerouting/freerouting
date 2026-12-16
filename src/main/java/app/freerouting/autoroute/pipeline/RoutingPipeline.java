@@ -3,6 +3,7 @@ package app.freerouting.autoroute.pipeline;
 import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.events.TaskStateChangedEventListener;
 import app.freerouting.autoroute.tuning.DifferentialPairSkewTuner;
+import app.freerouting.autoroute.tuning.MatchedGroupTuner;
 import app.freerouting.autoroute.tuning.PostRouteLengthTuner;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingStage;
@@ -228,16 +229,21 @@ public final class RoutingPipeline {
 
     var skewReport = DifferentialPairSkewTuner.tune(this.job.board, stopRequested);
     var lengthReport = PostRouteLengthTuner.tune(this.job.board, stopRequested);
+    var groupReport = MatchedGroupTuner.tune(this.job.board, stopRequested);
 
-    if (skewReport.bumpsInserted() > 0 || lengthReport.totalMeandersInserted() > 0) {
+    if (skewReport.bumpsInserted() > 0
+        || lengthReport.totalMeandersInserted() > 0
+        || groupReport.totalMeandersInserted() > 0) {
       this.job.logInfo(
           String.format(
-              "Length tuning completed: inserted %d diff-pair skew bump(s) (%.3f mm) "
-                  + "and %d single-net meander(s) (%.3f mm).",
+              "Length tuning completed: inserted %d diff-pair skew bump(s) (%.3f mm), "
+                  + "%d single-net meander(s) (%.3f mm), and %d matched-group meander(s) (%.3f mm).",
               skewReport.bumpsInserted(),
               skewReport.totalSkewCompensatedMm(),
               lengthReport.totalMeandersInserted(),
-              lengthReport.totalLengthAddedMm()));
+              lengthReport.totalLengthAddedMm(),
+              groupReport.totalMeandersInserted(),
+              groupReport.totalLengthAddedMm()));
     }
 
     for (StageListener listener : this.stageListeners) {
