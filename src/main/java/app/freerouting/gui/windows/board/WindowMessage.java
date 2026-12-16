@@ -6,9 +6,12 @@ import app.freerouting.gui.a11y.GuiLocators;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 
 /** Startup window visible when the program is loading. */
@@ -79,12 +82,49 @@ public final class WindowMessage extends WindowBase {
    * if message is null.
    */
   public static boolean confirm(String message, int defaultOption) {
+    return confirm(message, defaultOption, -1);
+  }
+
+  /**
+   * Calls a confirm dialog with a default option and an optional timeout in seconds.
+   *
+   * <p>When {@code timeoutSeconds == 0}, the default option is selected immediately without showing
+   * a dialog. When {@code timeoutSeconds > 0}, a countdown timer updates the default button and
+   * automatically selects it when the timer expires. Negative values disable the timeout.
+   */
+  public static boolean confirm(String message, int defaultOption, int timeoutSeconds) {
     if (message == null) {
       return true;
     }
-    String yesOption = UIManager.getString("OptionPane.yesButtonText");
-    String noOption = UIManager.getString("OptionPane.noButtonText");
-    Object[] options = {yesOption, noOption};
+    int defaultIndex = (defaultOption == JOptionPane.NO_OPTION) ? 1 : 0;
+    boolean defaultConfirmed = (defaultIndex == 0);
+    if (timeoutSeconds == 0) {
+      FRTelemetry.buttonClicked(defaultConfirmed ? "dialog_yes" : "dialog_no", message);
+      return defaultConfirmed;
+    }
+
+    String yesText = UIManager.getString("OptionPane.yesButtonText");
+    if (yesText == null) {
+      yesText = "Yes";
+    }
+    String noText = UIManager.getString("OptionPane.noButtonText");
+    if (noText == null) {
+      noText = "No";
+    }
+
+    Object[] options;
+    JButton defaultButton = null;
+    String defaultLabel = defaultConfirmed ? yesText : noText;
+    if (timeoutSeconds > 0) {
+      defaultButton = new JButton(defaultLabel + " (" + timeoutSeconds + ")");
+      options =
+          defaultConfirmed
+              ? new Object[] {defaultButton, noText}
+              : new Object[] {yesText, defaultButton};
+    } else {
+      options = new Object[] {yesText, noText};
+    }
+
     JOptionPane optionPane =
         new JOptionPane(
             message,
@@ -92,17 +132,41 @@ public final class WindowMessage extends WindowBase {
             JOptionPane.YES_NO_OPTION,
             null,
             options,
-            options[defaultOption]);
-    optionPane.createDialog(null, "").setVisible(true);
-    String selectedOption = (String) optionPane.getValue();
+            options[defaultIndex]);
 
-    if (selectedOption.equals(yesOption)) {
-      FRTelemetry.buttonClicked("dialog_yes", message);
-      return true;
+    if (defaultButton != null) {
+      final JButton timedButton = defaultButton;
+      final Object defaultOptionValue = options[defaultIndex];
+      timedButton.addActionListener(_ -> optionPane.setValue(defaultOptionValue));
+
+      JDialog dialog = optionPane.createDialog(null, "");
+      Timer timer =
+          new Timer(
+              1000,
+              new java.awt.event.ActionListener() {
+                private int secondsLeft = timeoutSeconds;
+
+                @Override
+                public void actionPerformed(java.awt.event.ActionEvent e) {
+                  if (--secondsLeft > 0) {
+                    timedButton.setText(defaultLabel + " (" + secondsLeft + ")");
+                  } else {
+                    optionPane.setValue(defaultOptionValue);
+                  }
+                }
+              });
+      timer.start();
+      dialog.setVisible(true);
+      dialog.dispose();
+      timer.stop();
     } else {
-      FRTelemetry.buttonClicked("dialog_no", message);
-      return false;
+      optionPane.createDialog(null, "").setVisible(true);
     }
+
+    Object selectedOption = optionPane.getValue();
+    boolean confirmed = options[0].equals(selectedOption);
+    FRTelemetry.buttonClicked(confirmed ? "dialog_yes" : "dialog_no", message);
+    return confirmed;
   }
 
   /** Calls a dialog with an ok-button. */
