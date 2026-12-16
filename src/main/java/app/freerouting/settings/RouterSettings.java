@@ -1333,7 +1333,8 @@ public class RouterSettings implements Serializable, Cloneable {
 
     // Validate maxPasses (0 means no limit)
     if (this.autorouter != null && this.autorouter.maxPasses != null) {
-      if (this.autorouter.maxPasses < 0 || this.autorouter.maxPasses > 9999) {
+      if (this.autorouter.maxPasses < 0
+          || (this.autorouter.maxPasses > 9999 && this.autorouter.maxPasses != Integer.MAX_VALUE)) {
         int invalid = this.autorouter.maxPasses;
         int clamped = invalid < 0 ? 0 : 9999;
         String warning =
