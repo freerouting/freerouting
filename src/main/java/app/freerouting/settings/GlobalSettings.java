@@ -97,11 +97,11 @@ public class GlobalSettings implements Serializable {
 
   public final transient RuntimeEnvironment runtimeEnvironment = new RuntimeEnvironment();
 
+  @SerializedName("version")
+  public String version;
+
   @SerializedName("profile")
   public final UserProfileSettings userProfileSettings = new UserProfileSettings();
-
-  @SerializedName("gui")
-  public final GuiApplicationSettings guiSettings = new GuiApplicationSettings();
 
   /**
    * Legacy router settings bridge retained for JSON serialization and compatibility.
@@ -121,12 +121,11 @@ public class GlobalSettings implements Serializable {
   @SerializedName("drc")
   public final DesignRulesCheckerSettings drcSettings = new DesignRulesCheckerSettings();
 
-  @SerializedName("usage_and_diagnostic_data")
-  public final UsageAndDiagnosticDataSettings usageAndDiagnosticData =
-      new UsageAndDiagnosticDataSettings();
+  @SerializedName("gui")
+  public final GuiApplicationSettings guiSettings = new GuiApplicationSettings();
 
-  @SerializedName("feature_flags")
-  public final FeatureFlagsSettings featureFlags = new FeatureFlagsSettings();
+  @SerializedName("plugin")
+  public final PluginSettings pluginSettings = new PluginSettings();
 
   @SerializedName("api_server")
   public final ApiServerSettings apiServerSettings = new ApiServerSettings();
@@ -134,14 +133,21 @@ public class GlobalSettings implements Serializable {
   @SerializedName("mcp_server")
   public final McpServerSettings mcpServerSettings = new McpServerSettings();
 
-  @SerializedName("statistics")
-  public final StatisticsSettings statistics = new StatisticsSettings();
+  @SerializedName("network")
+  public final NetworkSettings networkSettings = new NetworkSettings();
 
   @SerializedName("logging")
   public final LoggingSettings logging = new LoggingSettings();
 
-  @SerializedName("network")
-  public final NetworkSettings networkSettings = new NetworkSettings();
+  @SerializedName("feature_flags")
+  public final FeatureFlagsSettings featureFlags = new FeatureFlagsSettings();
+
+  @SerializedName("usage_and_diagnostic_data")
+  public final UsageAndDiagnosticDataSettings usageAndDiagnosticData =
+      new UsageAndDiagnosticDataSettings();
+
+  @SerializedName("statistics")
+  public final StatisticsSettings statistics = new StatisticsSettings();
 
   @SerializedName("debug")
   public final transient DebugSettings debugSettings = new DebugSettings();
@@ -149,17 +155,11 @@ public class GlobalSettings implements Serializable {
   @SerializedName("cli")
   public final transient CliApplicationSettings cliSettings = new CliApplicationSettings();
 
-  @SerializedName("plugin")
-  public final PluginSettings pluginSettings = new PluginSettings();
-
   private final transient String[] supportedLanguages = {
     "en", "de", "zh", "zh_TW", "hi", "es", "it", "fr", "ar", "bn", "ru", "pt", "pt_BR", "ja", "ko",
     "pl", "nl", "tr", "vi", "id", "uk", "cs", "hu", "th", "sv", "ro", "ca", "da", "el", "fi", "he",
     "hr", "lt", "nb", "sk", "sl"
   };
-
-  @SerializedName("version")
-  public String version;
 
   public transient boolean showHelpOption;
   public transient String compareFile1;
