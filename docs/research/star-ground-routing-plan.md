@@ -16,7 +16,7 @@ This document specifies the design and implementation plan for automatic and DSN
 
 ## 2. Pipeline Placement
 
-Per [`docs/routing-pipeline-stages-plan.md`](routing-pipeline-stages-plan.md):
+Per [`docs/research/routing-pipeline-stages-plan.md`](routing-pipeline-stages-plan.md):
 
 ```text
 Fanout  ->  [StarGround Topology Setup]  ->  Autoroute  ->  Optimize  ->  ViaDemotion  ->  LengthTuning  ->  SignalIntegrity
@@ -74,7 +74,7 @@ To prevent unintended regressions on boards with solid ground planes or single-b
 
 ## 6. Settings & Configuration
 
-All fields in `RouterSettings` / `StarGroundSettings` must remain nullable with no field initializers; defaults belong exclusively in `DefaultSettings.getSettings()` (per [`docs/settings.md`](settings.md)):
+All fields in `RouterSettings` / `StarGroundSettings` must remain nullable with no field initializers; defaults belong exclusively in `DefaultSettings.getSettings()` (per [`docs/settings.md`](../settings.md)):
 
 - `--router.star_ground.enabled=false` *(default `false` in initial rollout; opt-in until corpus-validated)*
 - `--router.star_ground.auto_detect=true` *(auto-detect eligible ground nets when enabled)*

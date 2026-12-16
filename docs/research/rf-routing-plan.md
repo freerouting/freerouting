@@ -12,8 +12,8 @@ This plan assumes the following foundational pillars are already implemented and
 
 1. **Differential-Pair Routing & Length/Phase Matching (`#1285`, `#1254`, `#1255`, `#1308`):** Coupled differential-pair routing, Stage 5 `LengthTuning` (`PostRouteLengthTuner`, `DifferentialPairSkewTuner`, `MatchedGroupTuner`), and physical/phase-matched net groups.
 2. **Analog / Digital Keepout, Creepage & Isolation Rules (`#1286`, `#1249`, `#1250`, `#1256`):** Net-specific isolation spacing, continuous adjacent reference-plane constraints (no routing across plane splits/voids), and reserved grounded coplanar waveguide (GCPW) corridors.
-3. **Star-Ground Routing Topology (`#383`, [`docs/star-ground-routing-plan.md`](star-ground-routing-plan.md)):** Isolated multi-subnet star routing for analog/RF reference grounds.
-4. **Via-In-Pad Plated Over — VIPPO (`#1160`, [`docs/vippo-routing-plan.md`](vippo-routing-plan.md)):** Direct pad-centered vias for exposed-pad LNA/PA/phase-shifter ground slugs and fine-pitch RF packages.
+3. **Star-Ground Routing Topology (`#383`, [`docs/research/star-ground-routing-plan.md`](star-ground-routing-plan.md)):** Isolated multi-subnet star routing for analog/RF reference grounds.
+4. **Via-In-Pad Plated Over — VIPPO (`#1160`, [`docs/research/vippo-routing-plan.md`](vippo-routing-plan.md)):** Direct pad-centered vias for exposed-pad LNA/PA/phase-shifter ground slugs and fine-pitch RF packages.
 
 With those four pillars in place, the remaining RF-specific work consists of **six focused deliverables** (`#1257`, `#1248`, `#1252`, `#1253`, `#1251`, `#1258`).
 
@@ -21,7 +21,7 @@ With those four pillars in place, the remaining RF-specific work consists of **s
 
 ## 2. Pipeline Placement
 
-Per [`docs/routing-pipeline-stages-plan.md`](routing-pipeline-stages-plan.md):
+Per [`docs/research/routing-pipeline-stages-plan.md`](routing-pipeline-stages-plan.md):
 
 ```text
 [Load & Stackup/Impedance Rules (#1248)]

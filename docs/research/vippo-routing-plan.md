@@ -24,7 +24,7 @@ On fine-pitch area-array packages ($\le 0.5\text{ mm}$ BGAs, CSPs, WLCSPs), dens
 
 ## 2. Pipeline Placement
 
-Per [`docs/routing-pipeline-stages-plan.md`](routing-pipeline-stages-plan.md):
+Per [`docs/research/routing-pipeline-stages-plan.md`](routing-pipeline-stages-plan.md):
 
 ```text
 Fanout (BGA/SMD VIPPO)  ->  Autoroute  ->  Optimize (VIPPO Guard)  ->  ViaDemotion (VIPPO Guard)  ->  LengthTuning  ->  SignalIntegrity
