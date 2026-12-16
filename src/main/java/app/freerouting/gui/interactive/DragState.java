@@ -100,24 +100,30 @@ public abstract class DragState extends InteractiveState {
         continue;
       }
       if (isItemOrComponentFixed(currentItem, boardHandling)) {
-        if (fallbackFixed == null || currentItem instanceof DrillItem) {
+        if (isHigherPriorityCandidate(currentItem, fallbackFixed)) {
           fallbackFixed = currentItem;
         }
         continue;
       }
-      if (bestUnfixed == null) {
+      if (isHigherPriorityCandidate(currentItem, bestUnfixed)) {
         bestUnfixed = currentItem;
-      } else if (currentItem instanceof DrillItem) {
-        if (!(bestUnfixed instanceof DrillItem)
-            || (currentItem.getComponentId() > 0 && bestUnfixed.getComponentId() == 0)) {
-          bestUnfixed = currentItem;
-        }
       }
       if (bestUnfixed instanceof DrillItem && bestUnfixed.getComponentId() > 0) {
         break; // component drill items (pins) have highest priority
       }
     }
     return new DragCandidate(bestUnfixed != null ? bestUnfixed : fallbackFixed, itemFound);
+  }
+
+  private static boolean isHigherPriorityCandidate(Item candidate, Item currentBest) {
+    if (currentBest == null) {
+      return true;
+    }
+    if (candidate instanceof DrillItem) {
+      return !(currentBest instanceof DrillItem)
+          || (candidate.getComponentId() > 0 && currentBest.getComponentId() == 0);
+    }
+    return false;
   }
 
   static boolean isItemOrComponentFixed(Item item, GuiBoardManager boardHandling) {

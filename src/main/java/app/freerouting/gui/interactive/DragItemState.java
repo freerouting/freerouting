@@ -47,12 +47,6 @@ public class DragItemState extends DragState {
   public InteractiveState moveTo(FloatPoint toLocation) {
     IntPoint roundedLocation = toLocation.round();
     IntPoint fromLocation = this.previousLocation.round();
-    if (hdlg.getRoutingBoard().rules.getTraceAngleRestriction() == AngleRestriction.NINETY_DEGREE) {
-      roundedLocation = roundedLocation.orthogonalProjection(fromLocation);
-    } else if (hdlg.getRoutingBoard().rules.getTraceAngleRestriction()
-        == AngleRestriction.FORTYFIVE_DEGREE) {
-      roundedLocation = roundedLocation.fortyfiveDegreeProjection(fromLocation);
-    }
     if (roundedLocation.equals(fromLocation)) {
       return this;
     }
@@ -61,6 +55,14 @@ public class DragItemState extends DragState {
       return this;
     }
     Vector targetRelCoor = snapToComponentGrid(roundedLocation.differenceBy(fromLocation));
+    IntPoint snappedTarget = fromLocation.translateBy(targetRelCoor).toFloat().round();
+    AngleRestriction angleRestriction = hdlg.getRoutingBoard().rules.getTraceAngleRestriction();
+    if (angleRestriction == AngleRestriction.NINETY_DEGREE) {
+      snappedTarget = snappedTarget.orthogonalProjection(fromLocation);
+    } else if (angleRestriction == AngleRestriction.FORTYFIVE_DEGREE) {
+      snappedTarget = snappedTarget.fortyfiveDegreeProjection(fromLocation);
+    }
+    targetRelCoor = snappedTarget.differenceBy(fromLocation);
     if (targetRelCoor.isZero()) {
       return this;
     }

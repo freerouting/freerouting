@@ -14,6 +14,7 @@ import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.AngleRestriction;
 import app.freerouting.board.model.structure.BoardOutline;
 import app.freerouting.board.model.structure.Component;
 import app.freerouting.geometry.planar.FloatPoint;
@@ -72,6 +73,26 @@ class DragItemStateTest {
     var candidate = DragState.selectItemToMove(List.of(fixedVia, unfixedPin), manager);
     assertTrue(candidate.itemFound());
     assertSame(unfixedPin, candidate.item());
+  }
+
+  @Test
+  void selectItemToMoveKeepsFixedComponentPinOverLaterFixedVia() {
+    GuiBoardManager manager = mock(GuiBoardManager.class);
+    WorkspaceSettings settings = mock(WorkspaceSettings.class);
+    when(manager.getWorkspaceSettings()).thenReturn(settings);
+    when(settings.getDragComponentsEnabled()).thenReturn(true);
+
+    Pin fixedPin = mock(Pin.class);
+    when(fixedPin.isUserFixed()).thenReturn(true);
+    when(fixedPin.getComponentId()).thenReturn(2);
+
+    Via fixedVia = mock(Via.class);
+    when(fixedVia.isUserFixed()).thenReturn(true);
+    when(fixedVia.getComponentId()).thenReturn(0);
+
+    var candidate = DragState.selectItemToMove(List.of(fixedPin, fixedVia), manager);
+    assertTrue(candidate.itemFound());
+    assertSame(fixedPin, candidate.item());
   }
 
   @Test
@@ -203,6 +224,56 @@ class DragItemStateTest {
       IntPoint snappedLocation = component.getLocation().toFloat().round();
       assertEquals(0, snappedLocation.x % grid);
       assertEquals(0, snappedLocation.y % grid);
+    }
+  }
+
+  @Test
+  void moveToWithGridSnapPreservesNinetyDegreeAngleRestriction() throws Exception {
+    try (var input =
+        Files.newInputStream(TestFixtures.resolvePath("scoring-perfect-two-pin.dsn"))) {
+      var board =
+          (RoutingBoard) ((BoardReadResult.Success) DsnReader.readBoard(input, null, null)).board();
+      Pin pin =
+          board.getPins().stream()
+              .filter(p -> p.componentName().equals("U1"))
+              .findFirst()
+              .orElseThrow();
+      Component component = board.components.get(pin.getComponentId());
+      assertNotNull(component);
+
+      // Offset component slightly in Y so it is off the vertical grid.
+      board.components.move(component.id, new IntPoint(0, 100).differenceBy(Point.ZERO));
+      pin.translateBy(new IntPoint(0, 100).differenceBy(Point.ZERO));
+      board.rules.setTraceAngleRestriction(AngleRestriction.NINETY_DEGREE);
+
+      Point initialLocation = component.getLocation();
+      int grid = 5000;
+      GuiBoardManager manager = mock(GuiBoardManager.class);
+      WorkspaceSettings settings = mock(WorkspaceSettings.class);
+      when(manager.getLocale()).thenReturn(Locale.ENGLISH);
+      when(manager.getRoutingBoard()).thenReturn(board);
+      when(manager.getWorkspaceSettings()).thenReturn(settings);
+      when(settings.getHorizontalComponentGrid()).thenReturn(grid);
+      when(settings.getVerticalComponentGrid()).thenReturn(grid);
+      when(settings.getTracePullTightRegionWidth()).thenReturn(1000);
+      when(settings.getTracePullTightAccuracy()).thenReturn(500);
+      manager.graphicsContext =
+          new GraphicsContext(
+              board.getBoundingBox(),
+              new Dimension(1200, 900),
+              board.layerStructure,
+              Locale.ENGLISH);
+
+      FloatPoint start = pin.getCenter().toFloat();
+      DragItemState state = new DragItemState(pin, start, null, manager);
+
+      FloatPoint target = new FloatPoint(start.x + 6200, start.y);
+      state.moveTo(target);
+
+      IntPoint movedLocation = component.getLocation().toFloat().round();
+      IntPoint initialInt = initialLocation.toFloat().round();
+      assertEquals(0, movedLocation.x % grid);
+      assertEquals(initialInt.y, movedLocation.y);
     }
   }
 }
