@@ -297,7 +297,8 @@ public final class BatchFanout {
     int bestExtraViasTotal = 0;
     String lastBoardHash = board.getHash();
     board.generateSnapshot();
-    boolean snapshotActive = true;
+    java.util.concurrent.atomic.AtomicBoolean snapshotActive =
+        new java.util.concurrent.atomic.AtomicBoolean(true);
     try {
       for (int i = 0; i < maxPasses; ++i) {
         if (fanoutInstance.deadlineMs != null
@@ -316,11 +317,11 @@ public final class BatchFanout {
         completedPasses++;
         lastEscapedCount = passResult.escapeStatistics().escapedCount();
         if (stagnationTracker.recordPass(lastEscapedCount)) {
-          if (snapshotActive) {
+          if (snapshotActive.getAndSet(false)) {
             board.popSnapshot();
           }
           board.generateSnapshot();
-          snapshotActive = true;
+          snapshotActive.set(true);
           bestNotRoutedCount = fanoutInstance.lastNotRoutedCount;
           bestExtraViasTotal = fanoutInstance.extraViasTotal;
         }
@@ -347,7 +348,7 @@ public final class BatchFanout {
         }
         lastBoardHash = currentBoardHash;
       }
-      if (restoreBestSnapshotIfRegressed(
+      restoreBestSnapshotIfRegressed(
           board,
           lastEscapedCount,
           stagnationTracker.bestEscapedCount(),
@@ -358,11 +359,9 @@ public final class BatchFanout {
           fanoutInstance.totalSmdPinCount,
           bestNotRoutedCount,
           bestExtraViasTotal,
-          Math.max(0, System.currentTimeMillis() - fanoutStart))) {
-        snapshotActive = false;
-      }
+          Math.max(0, System.currentTimeMillis() - fanoutStart));
     } finally {
-      if (snapshotActive) {
+      if (snapshotActive.getAndSet(false)) {
         board.popSnapshot();
       }
     }
@@ -648,8 +647,6 @@ public final class BatchFanout {
           this.isTimedOut = true;
           BoardStatistics passStats = new BoardStatistics(this.routingBoard, null, false);
           EscapeStatistics escapeStats = EscapeStatistics.fromBoardStatistics(passStats);
-          this.extraViasTotal += extraViasThisPass;
-          this.lastNotRoutedCount = notRoutedCount;
           publishProgress(
               progressListener,
               passNo,
@@ -663,13 +660,13 @@ public final class BatchFanout {
               true,
               passStart,
               passStats);
+          this.extraViasTotal += extraViasThisPass;
+          this.lastNotRoutedCount = notRoutedCount;
           return new PassResult(routedCount, escapeStats);
         }
         if (this.thread != null && this.thread.isStopAutoRouterRequested()) {
           BoardStatistics passStats = new BoardStatistics(this.routingBoard, null, false);
           EscapeStatistics escapeStats = EscapeStatistics.fromBoardStatistics(passStats);
-          this.extraViasTotal += extraViasThisPass;
-          this.lastNotRoutedCount = notRoutedCount;
           publishProgress(
               progressListener,
               passNo,
@@ -683,6 +680,8 @@ public final class BatchFanout {
               true,
               passStart,
               passStats);
+          this.extraViasTotal += extraViasThisPass;
+          this.lastNotRoutedCount = notRoutedCount;
           return new PassResult(routedCount, escapeStats);
         }
       }
@@ -890,7 +889,7 @@ public final class BatchFanout {
       RoutingBoard board,
       int lastEscapedCount,
       int bestEscapedCount,
-      boolean snapshotActive,
+      java.util.concurrent.atomic.AtomicBoolean snapshotActive,
       FanoutProgressListener progressListener,
       int completedPasses,
       int ripupCosts,
@@ -898,7 +897,7 @@ public final class BatchFanout {
       int bestNotRoutedCount,
       int bestExtraViasTotal,
       long totalDurationMillis) {
-    if (lastEscapedCount >= bestEscapedCount || !snapshotActive) {
+    if (lastEscapedCount >= bestEscapedCount || !snapshotActive.getAndSet(false)) {
       return false;
     }
     board.undo(null);

@@ -36,6 +36,7 @@ import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class BatchFanoutStagnationTest {
@@ -260,12 +261,13 @@ class BatchFanoutStagnationTest {
     assertTrue(regressedEscaped < bestEscaped);
 
     List<BatchFanout.FanoutPassStatus> listenerUpdates = new ArrayList<>();
+    AtomicBoolean snapshotActive = new AtomicBoolean(true);
     boolean restored =
         BatchFanout.restoreBestSnapshotIfRegressed(
             board,
             regressedEscaped,
             bestEscaped,
-            true,
+            snapshotActive,
             listenerUpdates::add,
             2,
             200,
@@ -274,6 +276,7 @@ class BatchFanoutStagnationTest {
             0,
             100L);
     assertTrue(restored);
+    assertFalse(snapshotActive.get());
     int finalEscaped =
         BatchFanout.EscapeStatistics.fromBoardStatistics(new BoardStatistics(board, null, false))
             .escapedCount();
