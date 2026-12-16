@@ -390,15 +390,16 @@ public final class TraceCorridorScanner {
         }
       }
 
-      if (obstacleIntervals.isEmpty()) {
-        // Check board outline containment near both corridor wings in O(1) when tree was empty
-        if (board.boundingBox == null
-            || (corridorBox.ll.x >= board.boundingBox.ll.x
-                && corridorBox.ll.y >= board.boundingBox.ll.y
-                && corridorBox.ur.x <= board.boundingBox.ur.x
-                && corridorBox.ur.y <= board.boundingBox.ur.y)) {
-          return new double[] {probeDist, probeDist};
-        }
+      boolean outOfBounds =
+          board.boundingBox != null
+              && (corridorBox.ll.x < board.boundingBox.ll.x
+                  || corridorBox.ll.y < board.boundingBox.ll.y
+                  || corridorBox.ur.x > board.boundingBox.ur.x
+                  || corridorBox.ur.y > board.boundingBox.ur.y);
+      if (obstacleIntervals.isEmpty() && !outOfBounds) {
+        return new double[] {probeDist, probeDist};
+      }
+      if (outOfBounds) {
         obstacleIntervals.add(new double[] {0.05, 0.95});
       }
     } else {
@@ -408,6 +409,14 @@ public final class TraceCorridorScanner {
     // Merge overlapping intervals and sample at pitch <= halfWidth + clearance so thin vias/pads
     // between deciles are never skipped.
     obstacleIntervals.sort(Comparator.comparingDouble(iv -> iv[0]));
+    List<double[]> mergedIntervals = new ArrayList<>(obstacleIntervals.size());
+    for (double[] iv : obstacleIntervals) {
+      if (mergedIntervals.isEmpty() || iv[0] > mergedIntervals.getLast()[1]) {
+        mergedIntervals.add(new double[] {iv[0], iv[1]});
+      } else {
+        mergedIntervals.getLast()[1] = Math.max(mergedIntervals.getLast()[1], iv[1]);
+      }
+    }
     double pitchStep =
         Math.max(Math.max(1.0, 0.02 * oneMm), halfWidth + Math.max(0, selfClearance));
     double dt = Math.min(0.10, pitchStep / Math.max(1.0, effLength));
@@ -423,7 +432,7 @@ public final class TraceCorridorScanner {
     double lastSampleT = -1.0;
     int probeCount = 0;
 
-    for (double[] interval : obstacleIntervals) {
+    for (double[] interval : mergedIntervals) {
       double startT = interval[0];
       double endT = interval[1];
       for (double t = startT; t <= endT + 1e-9 && probeCount < MAX_PROBES_PER_CORRIDOR; t += dt) {
@@ -437,6 +446,37 @@ public final class TraceCorridorScanner {
         IntPoint samplePoint =
             new IntPoint(
                 (int) Math.round(s.x + clampedT * dx), (int) Math.round(s.y + clampedT * dy));
+        double curLeft =
+            probeClearance(
+                board,
+                samplePoint,
+                leftOffset,
+                probeDist,
+                layer,
+                netNoArr,
+                halfWidth,
+                clearanceClass);
+        double curRight =
+            probeClearance(
+                board,
+                samplePoint,
+                rightOffset,
+                probeDist,
+                layer,
+                netNoArr,
+                halfWidth,
+                clearanceClass);
+        leftClear = Math.min(leftClear, curLeft);
+        rightClear = Math.min(rightClear, curRight);
+        if (leftClear <= 0.0 && rightClear <= 0.0) {
+          return new double[] {0.0, 0.0};
+        }
+      }
+      if (endT - lastSampleT >= 1e-6 && probeCount < MAX_PROBES_PER_CORRIDOR) {
+        lastSampleT = endT;
+        probeCount++;
+        IntPoint samplePoint =
+            new IntPoint((int) Math.round(s.x + endT * dx), (int) Math.round(s.y + endT * dy));
         double curLeft =
             probeClearance(
                 board,

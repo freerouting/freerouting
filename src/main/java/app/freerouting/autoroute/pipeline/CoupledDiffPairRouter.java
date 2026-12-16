@@ -9,7 +9,6 @@ import app.freerouting.board.model.items.DrillItem;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
-import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.AngleRestriction;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
@@ -439,20 +438,18 @@ final class CoupledDiffPairRouter {
             bisectorTan = new FloatPoint(bx / bisectorLen, by / bisectorLen);
           }
         }
-        if (!insertSymmetricViaPair(
-            board,
-            geom,
-            posNetArr,
-            negNetArr,
-            viaCenter,
-            bisectorTan,
-            prevLayer,
-            layer,
-            prevPosEnd,
-            prevNegEnd)) {
-          return false;
-        }
-        ViaPairTips tips = lastViaPairLocations(board, posNetNo, negNetNo, viaCenter);
+        ViaPairTips tips =
+            insertSymmetricViaPair(
+                board,
+                geom,
+                posNetArr,
+                negNetArr,
+                viaCenter,
+                bisectorTan,
+                prevLayer,
+                layer,
+                prevPosEnd,
+                prevNegEnd);
         if (tips == null) {
           return false;
         }
@@ -513,21 +510,19 @@ final class CoupledDiffPairRouter {
           Point endViaCenter = seg.corners[seg.corners.length - 1];
           Point endPos = posCorners.get(posCorners.size() - 1);
           Point endNeg = negCorners.get(negCorners.size() - 1);
-          if (!insertSymmetricViaPair(
-              board,
-              geom,
-              posNetArr,
-              negNetArr,
-              endViaCenter,
-              segDirection(
-                  seg.corners[seg.corners.length - 2], seg.corners[seg.corners.length - 1]),
-              layer,
-              endBreak.layer,
-              endPos,
-              endNeg)) {
-            return false;
-          }
-          ViaPairTips endTips = lastViaPairLocations(board, posNetNo, negNetNo, endViaCenter);
+          ViaPairTips endTips =
+              insertSymmetricViaPair(
+                  board,
+                  geom,
+                  posNetArr,
+                  negNetArr,
+                  endViaCenter,
+                  segDirection(
+                      seg.corners[seg.corners.length - 2], seg.corners[seg.corners.length - 1]),
+                  layer,
+                  endBreak.layer,
+                  endPos,
+                  endNeg);
           if (endTips == null) {
             return false;
           }
@@ -707,30 +702,7 @@ final class CoupledDiffPairRouter {
 
   private record ViaPairTips(Point posTip, Point negTip) {}
 
-  private static ViaPairTips lastViaPairLocations(
-      RoutingBoard board, int posNetNo, int negNetNo, Point nearCenter) {
-    Point posBest = findClosestViaCenter(board, posNetNo, nearCenter);
-    Point negBest = findClosestViaCenter(board, negNetNo, nearCenter);
-    return (posBest != null && negBest != null) ? new ViaPairTips(posBest, negBest) : null;
-  }
-
-  private static Point findClosestViaCenter(RoutingBoard board, int netNo, Point refPt) {
-    Point best = null;
-    double bestDistSq = Double.MAX_VALUE;
-    FloatPoint ref = refPt.toFloat();
-    for (Item item : board.getConnectableItems(netNo)) {
-      if (item instanceof Via via) {
-        double distSq = via.getCenter().toFloat().distanceSquare(ref);
-        if (distSq < bestDistSq) {
-          bestDistSq = distSq;
-          best = via.getCenter();
-        }
-      }
-    }
-    return best;
-  }
-
-  private static boolean insertSymmetricViaPair(
+  private static ViaPairTips insertSymmetricViaPair(
       RoutingBoard board,
       PairGeometry geom,
       int[] posNetArr,
@@ -745,10 +717,12 @@ final class CoupledDiffPairRouter {
     int maxLayer = Math.max(fromLayer, toLayer);
     Padstack padstack = findPadstack(board, geom, minLayer, maxLayer);
     if (padstack == null) {
-      return false;
+      return null;
     }
 
     int viaDiameter = Math.max(1, board.clearanceValue(geom.clPos, geom.clNeg, minLayer));
+    int clr = 0;
+    int maxHw = 0;
     for (int l = minLayer; l <= maxLayer; l++) {
       var shape = padstack.getShape(l);
       if (shape != null) {
@@ -756,9 +730,9 @@ final class CoupledDiffPairRouter {
             Math.max(
                 viaDiameter, Math.max(shape.boundingBox().width(), shape.boundingBox().height()));
       }
+      clr = Math.max(clr, board.clearanceValue(geom.clPos, geom.clNeg, l));
+      maxHw = Math.max(maxHw, Math.max(geom.halfWidthPos[l], geom.halfWidthNeg[l]));
     }
-    int clr = board.clearanceValue(geom.clPos, geom.clNeg, minLayer);
-    int maxHw = Math.max(geom.halfWidthPos[minLayer], geom.halfWidthNeg[minLayer]);
     double minRailToOppositeVia = 0.5 * viaDiameter + maxHw + clr;
     double viaHalfPitch =
         Math.max(
@@ -780,23 +754,25 @@ final class CoupledDiffPairRouter {
             (int) Math.round(cf.y - sign * viaHalfPitch * leftNormal.y));
 
     if (viaPosPt.equals(viaNegPt)) {
-      return false;
+      return null;
     }
 
     ViaInfo dummyInfo = findViaInfo(board, geom, padstack);
     if (dummyInfo == null) {
-      return false;
+      return null;
     }
     if (!ForcedViaInserter.check(
             dummyInfo, viaPosPt, posNetArr, 0, 0, board, geom.halfWidthPos, geom.clPos, false)
         || !ForcedViaInserter.check(
             dummyInfo, viaNegPt, negNetArr, 0, 0, board, geom.halfWidthNeg, geom.clNeg, false)) {
-      return false;
+      return null;
     }
 
     board.insertVia(padstack, viaPosPt, posNetArr, geom.clPos, FixedState.UNFIXED, false);
     board.insertVia(padstack, viaNegPt, negNetArr, geom.clNeg, FixedState.UNFIXED, false);
-    return viaPosPt.toFloat().distance(viaNegPt.toFloat()) >= viaHalfPitch;
+    return viaPosPt.toFloat().distance(viaNegPt.toFloat()) >= viaHalfPitch
+        ? new ViaPairTips(viaPosPt, viaNegPt)
+        : null;
   }
 
   private static ViaInfo findViaInfo(RoutingBoard board, PairGeometry geom, Padstack padstack) {
@@ -1242,7 +1218,7 @@ final class CoupledDiffPairRouter {
   private static Point[] buildLead(FloatPoint startFloat, IntPoint endPt, boolean fortyFiveOnly) {
     IntPoint startPt = new IntPoint((int) Math.round(startFloat.x), (int) Math.round(startFloat.y));
     if (startPt.equals(endPt)) {
-      return new Point[] {startPt, endPt};
+      return null;
     }
     if (!fortyFiveOnly) {
       return new Point[] {startPt, endPt};

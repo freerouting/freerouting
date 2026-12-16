@@ -88,7 +88,12 @@ public final class MatchedGroupTuner {
     double totalAddedBoard = 0.0;
     List<GroupSummary> summaries = new ArrayList<>();
 
-    for (MatchedLengthGroup group : groups) {
+    List<MatchedLengthGroup> orderedGroups = new ArrayList<>(groups);
+    orderedGroups.sort(
+        java.util.Comparator.comparing(
+            g -> g != null ? g.name() : "", String.CASE_INSENSITIVE_ORDER));
+
+    for (MatchedLengthGroup group : orderedGroups) {
       if (stopRequested != null && stopRequested.getAsBoolean()) {
         break;
       }
@@ -102,7 +107,7 @@ public final class MatchedGroupTuner {
       }
 
       groupsAttempted++;
-      boolean useTimeDomain = shouldUseTimeDomain(group, members);
+      boolean useTimeDomain = shouldUseTimeDomain(board, group, members);
       double effSpacingFactor =
           Math.max(
               board.rules.getMeanderSelfSpacingFactor(),
@@ -360,7 +365,8 @@ public final class MatchedGroupTuner {
     return result;
   }
 
-  private static boolean shouldUseTimeDomain(MatchedLengthGroup group, List<List<Net>> members) {
+  private static boolean shouldUseTimeDomain(
+      RoutingBoard board, MatchedLengthGroup group, List<List<Net>> members) {
     boolean explicitTime =
         group.targetDelayPs() > 0.0 || group.tolerancePs() > 0.0 || group.phaseFrequencyHz() > 0.0;
     for (List<Net> member : members) {
@@ -375,7 +381,7 @@ public final class MatchedGroupTuner {
     for (List<Net> member : members) {
       Net primary = member.get(0);
       if (primary.getNetClass() != null) {
-        TuningProfile tp = primary.getNetClass().getTuningProfile(primary.netList.getBoard().rules);
+        TuningProfile tp = primary.getNetClass().getTuningProfile(board.rules);
         if (tp != null && tp.enableTimeDomainTuning()) {
           return true;
         }

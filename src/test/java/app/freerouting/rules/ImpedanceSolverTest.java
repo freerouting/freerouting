@@ -20,7 +20,7 @@ class ImpedanceSolverTest {
   }
 
   @Test
-  void clampsToDrcFloorWhenTwoLayerStackupCannotHitHighDiffImpedance() {
+  void clampsToDrcFloorWhenFourLayerStackupCannotHitHighDiffImpedance() {
     ImpedanceSolver.SolvedGeometry solved =
         ImpedanceSolver.solveEdgeCoupledDiffPair(
             120.0, StackupProfile.FOUR_LAYER_FR4, 250.0, 200.0);
@@ -37,5 +37,14 @@ class ImpedanceSolverTest {
 
     assertFalse(solved.clampedToDrc());
     assertEquals(50.0, solved.achievedOhms(), 1.5);
+  }
+
+  @Test
+  void preservesDrcFloorGapOnThinSixLayerDielectric() {
+    ImpedanceSolver.SolvedGeometry solved =
+        ImpedanceSolver.solveEdgeCoupledDiffPair(
+            120.0, StackupProfile.SIX_LAYER_HIGH_SPEED, 150.0, 300.0);
+
+    assertTrue(solved.coupledGapUm() >= 300.0);
   }
 }

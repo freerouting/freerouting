@@ -52,9 +52,7 @@ class DifferentialPairSkewTunerTest extends RoutingFixtureTest {
       }
     }
 
-    if (routedNets.size() < 2) {
-      return;
-    }
+    assertTrue(routedNets.size() >= 2, "Expected at least 2 routed nets in fixture");
 
     Net netA = routedNets.get(0);
     Net netB = routedNets.get(1);
@@ -63,9 +61,7 @@ class DifferentialPairSkewTunerTest extends RoutingFixtureTest {
     double lenB = netB.getEffectiveLengthBoardUnits();
     double initialSkew = Math.abs(lenA - lenB);
 
-    if (initialSkew < 100.0) {
-      return;
-    }
+    assertTrue(initialSkew >= 100.0, "Expected non-trivial initial skew in fixture");
 
     DifferentialPair diffPair = new DifferentialPair(netA, netB, "TEST_DIFF_PAIR", 600.0, 50.0);
     job.board.rules.differentialPairs.add(diffPair);

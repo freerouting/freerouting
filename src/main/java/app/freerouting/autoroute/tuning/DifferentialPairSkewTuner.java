@@ -278,7 +278,7 @@ public final class DifferentialPairSkewTuner {
                 ? corridor.maxClearDepth()
                 : Math.max(corridor.leftClearDepth(), corridor.rightClearDepth());
         double startAmp = Math.min(maxClear, maxAmpBound);
-        double minAmp = Math.min(scanMinAmp, Math.max(minFeatureFloor, currentSkew / 4.0));
+        double minAmp = scanMinAmp;
         if (startAmp < minAmp || startAmp <= 0.0) {
           continue;
         }

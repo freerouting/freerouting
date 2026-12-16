@@ -27,8 +27,10 @@ import app.freerouting.util.gson.GsonProvider;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -1197,7 +1199,7 @@ public class DesignRulesChecker {
             continue;
           }
           foundSameLayer = true;
-          double centerDist = pMid.distance(nt.boundingBox().centreOfGravity());
+          double centerDist = minPolylineCenterDistance(pt.polyline(), nt.polyline());
           double edgeGap = Math.max(0.0, centerDist - pt.getHalfWidth() - nt.getHalfWidth());
           if (edgeGap < bestEdgeGap) {
             bestEdgeGap = edgeGap;
@@ -1239,8 +1241,13 @@ public class DesignRulesChecker {
           foundSameLayer = true;
           break;
         }
-        if (!foundSameLayer && foundOtherLayer) {
-          layerMismatch = true;
+        if (!foundSameLayer) {
+          if (foundOtherLayer) {
+            layerMismatch = true;
+          }
+          if (!touchesPinOrVia(nt)) {
+            uncoupledBoard += nt.getLength();
+          }
         }
       }
 
@@ -1272,6 +1279,50 @@ public class DesignRulesChecker {
     return false;
   }
 
+  private static double minPolylineCenterDistance(
+      app.freerouting.geometry.planar.Polyline a, app.freerouting.geometry.planar.Polyline b) {
+    if (a == null || b == null || a.cornerCount() < 2 || b.cornerCount() < 2) {
+      return Double.MAX_VALUE;
+    }
+    double best = Double.MAX_VALUE;
+    for (int i = 0; i < a.cornerCount() - 1; i++) {
+      var a0 = a.cornerApprox(i);
+      var a1 = a.cornerApprox(i + 1);
+      for (int j = 0; j < b.cornerCount() - 1; j++) {
+        var b0 = b.cornerApprox(j);
+        var b1 = b.cornerApprox(j + 1);
+        double d = segmentToSegmentDistance(a0.x, a0.y, a1.x, a1.y, b0.x, b0.y, b1.x, b1.y);
+        if (d < best) {
+          best = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  private static double segmentToSegmentDistance(
+      double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+    return Math.min(
+        Math.min(
+            pointToSegmentDistance(ax, ay, cx, cy, dx, dy),
+            pointToSegmentDistance(bx, by, cx, cy, dx, dy)),
+        Math.min(
+            pointToSegmentDistance(cx, cy, ax, ay, bx, by),
+            pointToSegmentDistance(dx, dy, ax, ay, bx, by)));
+  }
+
+  private static double pointToSegmentDistance(
+      double px, double py, double ax, double ay, double bx, double by) {
+    double vx = bx - ax;
+    double vy = by - ay;
+    double lenSq = vx * vx + vy * vy;
+    if (lenSq <= 1e-12) {
+      return Math.hypot(px - ax, py - ay);
+    }
+    double t = Math.max(0.0, Math.min(1.0, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+    return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+  }
+
   /** Returns all matched-length group skew/phase violations across routed group members. */
   public List<MatchedGroupViolation> getAllMatchedGroupViolations() {
     if (board == null
@@ -1281,6 +1332,7 @@ public class DesignRulesChecker {
       return Collections.emptyList();
     }
     List<MatchedGroupViolation> violations = new ArrayList<>();
+    Map<String, List<Net>> ciNetMap = null;
     for (MatchedLengthGroup group : board.rules.matchedLengthGroups.all()) {
       if (group == null || group.netNames().isEmpty()) {
         continue;
@@ -1289,15 +1341,22 @@ public class DesignRulesChecker {
       for (String rawName : group.netNames()) {
         Collection<Net> subnets = board.rules.nets.get(rawName);
         if (subnets == null || subnets.isEmpty()) {
-          List<Net> ciMatches = new ArrayList<>();
-          int maxNet = board.rules.nets.maxNetNumber();
-          for (int i = 1; i <= maxNet; i++) {
-            Net candidate = board.rules.nets.get(i);
-            if (candidate != null && candidate.name.equalsIgnoreCase(rawName)) {
-              ciMatches.add(candidate);
+          if (ciNetMap == null) {
+            ciNetMap = new HashMap<>();
+            int maxNet = board.rules.nets.maxNetNumber();
+            for (int i = 1; i <= maxNet; i++) {
+              Net candidate = board.rules.nets.get(i);
+              if (candidate != null && candidate.name != null) {
+                ciNetMap
+                    .computeIfAbsent(
+                        candidate.name.toLowerCase(java.util.Locale.ROOT), k -> new ArrayList<>())
+                    .add(candidate);
+              }
             }
           }
-          subnets = ciMatches;
+          subnets =
+              ciNetMap.getOrDefault(
+                  rawName.toLowerCase(java.util.Locale.ROOT), Collections.emptyList());
         }
         if (subnets.isEmpty()) {
           continue;
@@ -1321,21 +1380,42 @@ public class DesignRulesChecker {
         continue;
       }
 
-      boolean checkPs = group.targetDelayPs() > 0.0 || group.tolerancePs() > 0.0;
-      if (checkPs) {
+      boolean checkPs =
+          group.targetDelayPs() > 0.0
+              || group.tolerancePs() > 0.0
+              || group.phaseFrequencyHz() > 0.0;
+      if (!checkPs) {
         for (Net m : routedMembers) {
-          if (m.getLogicalEffectiveDelayPs() == null) {
-            checkPs = false;
+          var netClass = m.getNetClass();
+          var profile = netClass != null ? netClass.getTuningProfile(board.rules) : null;
+          if (profile != null && profile.enableTimeDomainTuning()) {
+            checkPs = true;
             break;
           }
         }
       }
 
+      double[] cachedPs = new double[routedMembers.size()];
+      if (checkPs) {
+        for (int i = 0; i < routedMembers.size(); i++) {
+          Double ps = routedMembers.get(i).getLogicalEffectiveDelayPs();
+          if (ps == null) {
+            checkPs = false;
+            break;
+          }
+          cachedPs[i] = ps;
+        }
+      }
+
+      long[] cachedNm = new long[routedMembers.size()];
+      for (int i = 0; i < routedMembers.size(); i++) {
+        cachedNm[i] = routedMembers.get(i).getLogicalEffectiveLengthNm();
+      }
+
       if (checkPs) {
         double minPs = Double.MAX_VALUE;
         double maxPs = 0.0;
-        for (Net m : routedMembers) {
-          double ps = m.getLogicalEffectiveDelayPs();
+        for (double ps : cachedPs) {
           minPs = Math.min(minPs, ps);
           maxPs = Math.max(maxPs, ps);
         }
@@ -1345,8 +1425,7 @@ public class DesignRulesChecker {
         if (deltaPs > tolPs + 1e-6) {
           long minNm = Long.MAX_VALUE;
           long maxNm = 0L;
-          for (Net m : routedMembers) {
-            long nm = m.getLogicalEffectiveLengthNm();
+          for (long nm : cachedNm) {
             minNm = Math.min(minNm, nm);
             maxNm = Math.max(maxNm, nm);
           }
@@ -1361,8 +1440,7 @@ public class DesignRulesChecker {
       } else {
         long minNm = Long.MAX_VALUE;
         long maxNm = 0L;
-        for (Net m : routedMembers) {
-          long nm = m.getLogicalEffectiveLengthNm();
+        for (long nm : cachedNm) {
           minNm = Math.min(minNm, nm);
           maxNm = Math.max(maxNm, nm);
         }

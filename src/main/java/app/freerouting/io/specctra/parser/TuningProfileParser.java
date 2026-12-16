@@ -367,22 +367,47 @@ public final class TuningProfileParser {
   }
 
   private static String[] readStringPair(IJFlexScanner scanner) {
-    scanner.yybegin(SpecctraDsnStreamReader.NAME);
-    String first = scanner.nextString();
-    scanner.yybegin(SpecctraDsnStreamReader.NAME);
-    String second = scanner.nextString();
-    skipToClosedBracket(scanner);
-    if (first != null && second != null) {
+    try {
+      scanner.yybegin(SpecctraDsnStreamReader.NAME);
+      Object t1 = scanner.nextToken();
+      if (!(t1 instanceof String first)) {
+        if (t1 != Keyword.CLOSED_BRACKET) {
+          skipToClosedBracket(scanner);
+        }
+        return null;
+      }
+      scanner.yybegin(SpecctraDsnStreamReader.NAME);
+      Object t2 = scanner.nextToken();
+      if (!(t2 instanceof String second)) {
+        if (t2 != Keyword.CLOSED_BRACKET) {
+          skipToClosedBracket(scanner);
+        }
+        return null;
+      }
+      skipToClosedBracket(scanner);
       return new String[] {first, second};
+    } catch (IOException e) {
+      FRLogger.error("TuningProfileParser.readStringPair: error", e);
+      return null;
     }
-    return null;
   }
 
   private static String readStringValue(IJFlexScanner scanner) {
-    scanner.yybegin(SpecctraDsnStreamReader.NAME);
-    String str = scanner.nextString();
-    skipToClosedBracket(scanner);
-    return str;
+    try {
+      scanner.yybegin(SpecctraDsnStreamReader.NAME);
+      Object token = scanner.nextToken();
+      if (!(token instanceof String str)) {
+        if (token != Keyword.CLOSED_BRACKET) {
+          skipToClosedBracket(scanner);
+        }
+        return null;
+      }
+      skipToClosedBracket(scanner);
+      return str;
+    } catch (IOException e) {
+      FRLogger.error("TuningProfileParser.readStringValue: error", e);
+      return null;
+    }
   }
 
   private static Double readDoubleValue(IJFlexScanner scanner) {

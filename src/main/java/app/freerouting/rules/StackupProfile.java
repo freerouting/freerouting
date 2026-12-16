@@ -27,6 +27,8 @@ public record StackupProfile(
   public static final StackupProfile SIX_LAYER_HIGH_SPEED =
       new StackupProfile("6-Layer High-Speed FR-4 (H=0.12mm, Er=4.2, 1oz)", 120.0, 4.2, 35.0);
 
+  // Todo Add more presets for common stackups (e.g. 4-layer high-speed, 6-layer standard, etc.)
+
   /** Validates physical bounds on construction. */
   public StackupProfile {
     Objects.requireNonNull(name, "name cannot be null");
@@ -58,11 +60,6 @@ public record StackupProfile(
         || layerStructure.layers.length <= 2) {
       return TWO_LAYER_FR4;
     }
-    // TODO: Check explicit zMm spacing before the >= 6-layer shortcut so 6+ layer boards with
-    // (z_mm ...) data use their actual dielectric height instead of SIX_LAYER_HIGH_SPEED.
-    if (layerStructure.layers.length >= 6) {
-      return SIX_LAYER_HIGH_SPEED;
-    }
     // Check if explicit zMm spacing between layers 0 and 1 exists and is reasonable.
     var l0 = layerStructure.layers[0];
     var l1 = layerStructure.layers[1];
@@ -76,6 +73,9 @@ public record StackupProfile(
             4.4,
             35.0);
       }
+    }
+    if (layerStructure.layers.length >= 6) {
+      return SIX_LAYER_HIGH_SPEED;
     }
     return FOUR_LAYER_FR4;
   }

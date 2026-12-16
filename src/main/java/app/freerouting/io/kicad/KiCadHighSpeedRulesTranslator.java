@@ -167,11 +167,15 @@ final class KiCadHighSpeedRulesTranslator {
         sawUnknown = true;
       }
     }
-    if (sawUnknown && !condition.unsupportedParts().isEmpty()) {
+    if (sawUnknown) {
+      String reason =
+          !condition.unsupportedParts().isEmpty()
+              ? String.join(", ", condition.unsupportedParts())
+              : "pair-scoped (B.*) or unknown condition";
       warnings.add(
           prefix
-              + String.join(", ", condition.unsupportedParts())
-              + " cannot be evaluated for high-speed rule (only exact matches are applied)");
+              + reason
+              + " cannot be evaluated for high-speed rule (only exact matches applied)");
     }
     return matched;
   }
@@ -239,15 +243,18 @@ final class KiCadHighSpeedRulesTranslator {
               : 0L;
       long minNm = bounds.minUm() != null ? umToNm(bounds.minUm()) : existingMinNm;
       long maxNm = bounds.maxUm() != null ? umToNm(bounds.maxUm()) : existingMaxNm;
-      if (minNm > 0L && maxNm > 0L && maxNm < minNm && !warnedMaxLessThanMin) {
-        warnings.add(
-            prefix
-                + "length max ("
-                + KiCadDesignRules.formatMm(maxNm / 1000.0)
-                + ") is less than min ("
-                + KiCadDesignRules.formatMm(minNm / 1000.0)
-                + "); max bound ignored");
-        warnedMaxLessThanMin = true;
+      if (minNm > 0L && maxNm > 0L && maxNm < minNm) {
+        if (!warnedMaxLessThanMin) {
+          warnings.add(
+              prefix
+                  + "length max ("
+                  + KiCadDesignRules.formatMm(maxNm / 1000.0)
+                  + ") is less than min ("
+                  + KiCadDesignRules.formatMm(minNm / 1000.0)
+                  + "); max bound ignored");
+          warnedMaxLessThanMin = true;
+        }
+        maxNm = 0L;
       }
       net.setLengthConstraint(
           NetLengthConstraint.fromNanometers(minNm, maxNm, board.communication));

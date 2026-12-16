@@ -114,9 +114,6 @@ class DifferentialPairRouteOrderTest {
     assertTrue(board.rules.differentialPairs.isCoupledNet(usbPos.netNumber));
     assertFalse(board.rules.differentialPairs.isCoupledNet(single.netNumber));
 
-    // Verify unconstrained check on isolated net returns false
-    assertFalse(board.rules.differentialPairs.isCoupledNet(single.netNumber));
-
     // Insert a staircased UNFIXED coupled trace and an intermediate via on USB_P
     Polyline stair =
         new Polyline(

@@ -39,7 +39,7 @@ public record DifferentialPair(
     Objects.requireNonNull(baseName, "baseName cannot be null");
     if (positiveNet.equals(negativeNet)
         || positiveNet.netNumber == negativeNet.netNumber
-        || positiveNet.name.equalsIgnoreCase(negativeNet.name)) {
+        || (positiveNet.name != null && positiveNet.name.equalsIgnoreCase(negativeNet.name))) {
       throw new IllegalArgumentException(
           "positiveNet and negativeNet cannot be the same net: " + positiveNet.name);
     }

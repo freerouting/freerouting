@@ -96,6 +96,9 @@ public final class ImpedanceSolver {
             && minWidthUm > 0.0
             && Math.abs(computeMicrostripZ0(solvedW, stackup) - targetZ0Ohms) > 1.0;
     return new SolvedGeometry(solvedW, 0.0, computeMicrostripZ0(solvedW, stackup), clamped);
+    double achieved = computeMicrostripZ0(solvedW, stackup);
+    boolean clamped = Math.abs(achieved - targetZ0Ohms) > 1.0;
+    return new SolvedGeometry(solvedW, 0.0, achieved, clamped);
   }
 
   /**
@@ -124,7 +127,7 @@ public final class ImpedanceSolver {
     double floorOhms = computeDiffImpedanceOhms(lo, gap, stackup);
     if (floorOhms < targetZdiffOhms) {
       // Widening gap slightly reduces coupling and raises Zdiff toward target if possible.
-      double widerGap = Math.min(Math.max(gap, 2.0 * floorGap), 2.0 * stackup.dielectricHeightUm());
+      double widerGap = Math.max(gap, Math.min(2.0 * floorGap, 2.0 * stackup.dielectricHeightUm()));
       if (computeDiffImpedanceOhms(lo, widerGap, stackup) >= targetZdiffOhms) {
         gap = Math.round(widerGap * 10.0) / 10.0;
       } else {

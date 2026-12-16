@@ -56,22 +56,21 @@ class TraceCorridorScannerTest extends RoutingFixtureTest {
         TraceCorridorScanner.scanCorridors(job.board, routedNet, 500.0, 100.0, 1000.0);
 
     assertNotNull(corridors);
-    if (!corridors.isEmpty()) {
-      TraceCorridorScanner.CandidateCorridor corridor = corridors.get(0);
-      assertTrue(corridor.length() >= 500.0);
-      assertTrue(corridor.maxClearDepth() >= 100.0);
-      assertNotNull(corridor.preferredNormal());
-      assertTrue(corridor.hasMinimumClearance(100.0));
-      assertFalse(corridor.startPoint().equals(corridor.endPoint()));
+    assertFalse(corridors.isEmpty(), "Expected at least one candidate corridor");
+    TraceCorridorScanner.CandidateCorridor corridor = corridors.get(0);
+    assertTrue(corridor.length() >= 500.0);
+    assertTrue(corridor.maxClearDepth() >= 100.0);
+    assertNotNull(corridor.preferredNormal());
+    assertTrue(corridor.hasMinimumClearance(100.0));
+    assertFalse(corridor.startPoint().equals(corridor.endPoint()));
 
-      // Locking the winning trace as USER_FIXED must exclude it from subsequent scans
-      corridor.trace().setFixedState(FixedState.USER_FIXED);
-      List<TraceCorridorScanner.CandidateCorridor> afterLock =
-          TraceCorridorScanner.scanCorridors(job.board, routedNet, 500.0, 100.0, 1000.0);
-      assertTrue(
-          afterLock.stream().noneMatch(c -> c.trace().getId() == corridor.trace().getId()),
-          "USER_FIXED trace must be skipped by corridor scanner");
-    }
+    // Locking the winning trace as USER_FIXED must exclude it from subsequent scans
+    corridor.trace().setFixedState(FixedState.USER_FIXED);
+    List<TraceCorridorScanner.CandidateCorridor> afterLock =
+        TraceCorridorScanner.scanCorridors(job.board, routedNet, 500.0, 100.0, 1000.0);
+    assertTrue(
+        afterLock.stream().noneMatch(c -> c.trace().getId() == corridor.trace().getId()),
+        "USER_FIXED trace must be skipped by corridor scanner");
   }
 
   @Test

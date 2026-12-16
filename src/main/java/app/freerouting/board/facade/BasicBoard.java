@@ -1573,10 +1573,14 @@ public class BasicBoard implements Serializable {
       if (currentItem instanceof Trace sameNetTrace) {
         Point otherStart = sameNetTrace.firstCorner();
         Point otherEnd = sameNetTrace.lastCorner();
-        if (otherStart.equals(candidateStart)
-            || otherStart.equals(candidateEnd)
-            || otherEnd.equals(candidateStart)
-            || otherEnd.equals(candidateEnd)) {
+        Point shared = null;
+        if (otherStart.equals(candidateStart) || otherEnd.equals(candidateStart)) {
+          shared = candidateStart;
+        } else if (otherStart.equals(candidateEnd) || otherEnd.equals(candidateEnd)) {
+          shared = candidateEnd;
+        }
+        if (shared != null
+            && shape.distance(shared.toFloat()) <= 4.0 * sameNetTrace.getHalfWidth() + 2.0) {
           continue;
         }
         TileShape otherShape = sameNetTrace.getTileShape(currentTreeEntry.shapeIndexInObject);

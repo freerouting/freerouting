@@ -185,6 +185,7 @@ public final class KiCadDesignRules {
             ignored = clause.size() > 1 && "ignore".equals(String.valueOf(clause.get(1)));
         case "constraint" -> {
           String type = clause.size() > 1 ? String.valueOf(clause.get(1)) : "";
+          int warningsBefore = warnings.size();
           ConstraintBounds bounds = parseBounds(type, clause, warnings);
           if ("clearance".equals(type) && bounds.minUm() != null) {
             clearance = clearance == null ? bounds.minUm() : Math.max(clearance, bounds.minUm());
@@ -193,7 +194,7 @@ public final class KiCadDesignRules {
           } else if (HIGH_SPEED_CONSTRAINT_TYPES.contains(type)) {
             if (!bounds.isEmpty()) {
               highSpeed.merge(type, bounds, ConstraintBounds::mergeWith);
-            } else if (warnings.isEmpty()) {
+            } else if (warnings.size() == warningsBefore) {
               warnings.add("constraint " + type + " has no min, opt, or max length");
             }
           } else {

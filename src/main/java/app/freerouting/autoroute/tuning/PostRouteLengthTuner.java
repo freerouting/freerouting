@@ -229,7 +229,7 @@ public final class PostRouteLengthTuner {
     double tol = Math.max(minTol, toleranceBoardUnits);
     for (Net net : netGroup) {
       if (net != null) {
-        net.setLengthConstraint(new NetLengthConstraint(maxLen - tol, maxLen + tol));
+        net.setLengthConstraint(new NetLengthConstraint(Math.max(0.0, maxLen - tol), maxLen + tol));
       }
     }
 
@@ -439,11 +439,12 @@ public final class PostRouteLengthTuner {
               continue;
             }
 
-            if (Double.isFinite(maxAllowedExtra)) {
-              double delta = newPolyline.lengthApprox() - origTraceLength;
-              if (delta > maxAllowedExtra + minFeatureFloor) {
-                continue;
-              }
+            double delta = newPolyline.lengthApprox() - origTraceLength;
+            if (delta <= 0.0) {
+              continue;
+            }
+            if (Double.isFinite(maxAllowedExtra) && delta > maxAllowedExtra + minFeatureFloor) {
+              continue;
             }
 
             int[] netNumbers = targetTrace.netNumbers;

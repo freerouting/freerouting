@@ -262,7 +262,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.settingsLengthTuningButton = new JCheckBox();
     tm.setText(this.settingsLengthTuningButton, "length_tuning");
     this.settingsLengthTuningButton.setToolTipText(tm.getText("length_tuning_tooltip"));
-    this.settingsLengthTuningButton.setSelected(true);
+    this.settingsLengthTuningButton.setSelected(false);
     this.settingsLengthTuningButton.addActionListener(new LengthTuningListener());
 
     this.highSpeedRulesSummaryLabel = new JLabel();

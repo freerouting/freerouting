@@ -8,7 +8,6 @@ import app.freerouting.gui.workspace.GuiBoardManager;
 import app.freerouting.gui.workspace.progress.RatsNest;
 import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.Net;
-import app.freerouting.rules.NetClass;
 import app.freerouting.rules.NetLengthConstraint;
 import app.freerouting.rules.Nets;
 import java.util.HashSet;
@@ -43,22 +42,28 @@ public class WindowLengthViolations extends WindowObjectListWithFilter {
       double currentViolationLength = ratsnest.getLengthViolation(netIndex);
       if (currentViolationLength != 0) {
         Net net = netList.get(netIndex);
-        NetClass netClass = net.getNetClass();
-        float length = (float) coordinateTransform.boardToUser(net.getTraceLength());
+        NetLengthConstraint constraint = net.getLengthConstraint();
+        float length = (float) coordinateTransform.boardToUser(net.getEffectiveLengthBoardUnits());
+        double maxLimit =
+            constraint.hasMax()
+                ? constraint.maxLength()
+                : net.getNetClass().getMaximumTraceLength();
+        double minLimit =
+            constraint.hasMin()
+                ? constraint.minLength()
+                : net.getNetClass().getMinimumTraceLength();
         String message =
             currentViolationLength > 0
                 ? tm.getText(
                     "length_violation_max_message",
                     net.name,
                     String.valueOf(length),
-                    String.valueOf(
-                        (float) coordinateTransform.boardToUser(netClass.getMaximumTraceLength())))
+                    String.valueOf((float) coordinateTransform.boardToUser(maxLimit)))
                 : tm.getText(
                     "length_violation_min_message",
                     net.name,
                     String.valueOf(length),
-                    String.valueOf(
-                        (float) coordinateTransform.boardToUser(netClass.getMinimumTraceLength())));
+                    String.valueOf((float) coordinateTransform.boardToUser(minLimit)));
         lengthViolations.add(new LengthViolation(net.name, List.of(net), message));
         reportedNetNumbers.add(netIndex);
       }
