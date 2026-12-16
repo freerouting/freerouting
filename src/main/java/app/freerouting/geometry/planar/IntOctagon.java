@@ -10,6 +10,8 @@ import java.io.Serializable;
  */
 public final class IntOctagon extends RegularTileShape implements Serializable {
 
+  private static final long serialVersionUID = 2520427680353094755L;
+
   /** Reusable instance of an empty octagon. */
   public static final IntOctagon EMPTY =
       new IntOctagon(

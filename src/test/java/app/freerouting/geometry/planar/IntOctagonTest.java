@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import java.io.ObjectStreamClass;
 import org.junit.jupiter.api.Test;
 
 class IntOctagonTest {
@@ -23,5 +24,11 @@ class IntOctagonTest {
 
     assertNotSame(octagon, normalized);
     assertEquals(15, normalized.topY);
+  }
+
+  @Test
+  void serialVersionUidMatchesPrePr1325Value() {
+    assertEquals(
+        2520427680353094755L, ObjectStreamClass.lookup(IntOctagon.class).getSerialVersionUID());
   }
 }
