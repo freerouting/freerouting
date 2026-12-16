@@ -473,7 +473,8 @@ public class GuiManager {
             parentFolderName,
             rulesFileName,
             newFrame.boardPanel.boardHandling,
-            confirmImportRulesMessage);
+            confirmImportRulesMessage,
+            globalSettings.guiSettings.dialogConfirmationTimeout);
       }
 
       // ignore net classes if they were defined by a command line argument, with the same name
@@ -506,7 +507,8 @@ public class GuiManager {
       String parentName,
       String rulesFileName,
       GuiBoardManager boardHandling,
-      String confirmMessage) {
+      String confirmMessage,
+      int dialogConfirmationTimeout) {
 
     boolean dsnFileGeneratedByHost =
         boardHandling.getRoutingBoard().communication.specctraParserInfo.dsnFileGeneratedByHost;
@@ -515,7 +517,9 @@ public class GuiManager {
       File rulesFile = new File(parentName, rulesFileName);
       FRLogger.info("Opening '" + rulesFileName + "'...");
       try (InputStream inputStream = new FileInputStream(rulesFile)) {
-        if (dsnFileGeneratedByHost && WindowMessage.confirm(confirmMessage)) {
+        if (dsnFileGeneratedByHost
+            && WindowMessage.confirm(
+                confirmMessage, JOptionPane.YES_OPTION, dialogConfirmationTimeout)) {
           return RulesReader.read(
               inputStream,
               designName,

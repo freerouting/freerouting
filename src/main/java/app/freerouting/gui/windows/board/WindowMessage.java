@@ -6,9 +6,12 @@ import app.freerouting.gui.a11y.GuiLocators;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 
 /** Startup window visible when the program is loading. */
@@ -79,12 +82,71 @@ public final class WindowMessage extends WindowBase {
    * if message is null.
    */
   public static boolean confirm(String message, int defaultOption) {
+    return confirm(message, defaultOption, -1);
+  }
+
+  /**
+   * Calls a confirm dialog with a default option and an optional timeout in seconds.
+   *
+   * <p>When {@code timeoutSeconds == 0}, the default option is selected immediately without showing
+   * a dialog. When {@code timeoutSeconds > 0}, a countdown timer updates the default button and
+   * automatically selects it when the timer expires. Negative values disable the timeout.
+   */
+  public static boolean confirm(String message, int defaultOption, int timeoutSeconds) {
     if (message == null) {
       return true;
     }
-    String yesOption = UIManager.getString("OptionPane.yesButtonText");
-    String noOption = UIManager.getString("OptionPane.noButtonText");
-    Object[] options = {yesOption, noOption};
+    int defaultIndex = (defaultOption == JOptionPane.NO_OPTION) ? 1 : 0;
+    boolean defaultConfirmed = (defaultIndex == 0);
+    if (timeoutSeconds == 0) {
+      FRTelemetry.buttonClicked(defaultConfirmed ? "dialog_yes" : "dialog_no", message);
+      return defaultConfirmed;
+    }
+
+    ConfirmDialogModel model = createConfirmDialogModel(message, defaultOption, timeoutSeconds);
+    if (model.timedButton != null) {
+      JDialog dialog = model.optionPane.createDialog(null, "");
+      Timer timer = createCountdownTimer(model, timeoutSeconds);
+      timer.start();
+      dialog.setVisible(true);
+      dialog.dispose();
+      timer.stop();
+    } else {
+      model.optionPane.createDialog(null, "").setVisible(true);
+    }
+
+    boolean confirmed = isConfirmedSelection(model);
+    FRTelemetry.buttonClicked(confirmed ? "dialog_yes" : "dialog_no", message);
+    return confirmed;
+  }
+
+  static ConfirmDialogModel createConfirmDialogModel(
+      String message, int defaultOption, int timeoutSeconds) {
+    int defaultIndex = (defaultOption == JOptionPane.NO_OPTION) ? 1 : 0;
+    boolean defaultConfirmed = (defaultIndex == 0);
+
+    String yesText = UIManager.getString("OptionPane.yesButtonText");
+    if (yesText == null) {
+      yesText = "Yes";
+    }
+    String noText = UIManager.getString("OptionPane.noButtonText");
+    if (noText == null) {
+      noText = "No";
+    }
+
+    Object[] options;
+    JButton timedButton = null;
+    String defaultLabel = defaultConfirmed ? yesText : noText;
+    if (timeoutSeconds > 0) {
+      timedButton = new JButton(defaultLabel + " (" + timeoutSeconds + ")");
+      options =
+          defaultConfirmed
+              ? new Object[] {timedButton, noText}
+              : new Object[] {yesText, timedButton};
+    } else {
+      options = new Object[] {yesText, noText};
+    }
+
     JOptionPane optionPane =
         new JOptionPane(
             message,
@@ -92,16 +154,56 @@ public final class WindowMessage extends WindowBase {
             JOptionPane.YES_NO_OPTION,
             null,
             options,
-            options[defaultOption]);
-    optionPane.createDialog(null, "").setVisible(true);
-    String selectedOption = (String) optionPane.getValue();
+            options[defaultIndex]);
 
-    if (selectedOption.equals(yesOption)) {
-      FRTelemetry.buttonClicked("dialog_yes", message);
-      return true;
-    } else {
-      FRTelemetry.buttonClicked("dialog_no", message);
-      return false;
+    Object defaultOptionValue = options[defaultIndex];
+    if (timedButton != null) {
+      timedButton.addActionListener(_ -> optionPane.setValue(defaultOptionValue));
+    }
+
+    return new ConfirmDialogModel(
+        optionPane, options[0], defaultOptionValue, timedButton, defaultLabel);
+  }
+
+  static Timer createCountdownTimer(ConfirmDialogModel model, int timeoutSeconds) {
+    return new Timer(
+        1000,
+        new java.awt.event.ActionListener() {
+          private int secondsLeft = timeoutSeconds;
+
+          @Override
+          public void actionPerformed(java.awt.event.ActionEvent e) {
+            if (--secondsLeft > 0) {
+              model.timedButton.setText(model.defaultLabel + " (" + secondsLeft + ")");
+            } else {
+              model.optionPane.setValue(model.defaultOptionValue);
+            }
+          }
+        });
+  }
+
+  static boolean isConfirmedSelection(ConfirmDialogModel model) {
+    return model.yesOptionValue.equals(model.optionPane.getValue());
+  }
+
+  static final class ConfirmDialogModel {
+    final JOptionPane optionPane;
+    final Object yesOptionValue;
+    final Object defaultOptionValue;
+    final JButton timedButton;
+    final String defaultLabel;
+
+    ConfirmDialogModel(
+        JOptionPane optionPane,
+        Object yesOptionValue,
+        Object defaultOptionValue,
+        JButton timedButton,
+        String defaultLabel) {
+      this.optionPane = optionPane;
+      this.yesOptionValue = yesOptionValue;
+      this.defaultOptionValue = defaultOptionValue;
+      this.timedButton = timedButton;
+      this.defaultLabel = defaultLabel;
     }
   }
 
