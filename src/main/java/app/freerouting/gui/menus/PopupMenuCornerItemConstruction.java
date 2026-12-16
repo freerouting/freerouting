@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardPanel;
 import app.freerouting.util.TextManager;
@@ -26,7 +26,7 @@ public class PopupMenuCornerItemConstruction extends JPopupMenu {
         // because the left button is a shortcut for this action.
         _ -> boardPanel.boardHandling.leftButtonClicked(boardPanel.rightButtonClickLocation));
     popupAddCornerMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupAddCornerMenuitem", popupAddCornerMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupAddCornerMenuitem", popupAddCornerMenuitem.getText()));
 
     this.add(popupAddCornerMenuitem);
 
@@ -34,7 +34,7 @@ public class PopupMenuCornerItemConstruction extends JPopupMenu {
     popupCloseMenuitem.setText(tm.getText("close"));
     popupCloseMenuitem.addActionListener(_ -> boardPanel.boardHandling.returnFromState());
     popupCloseMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupCloseMenuitem", popupCloseMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupCloseMenuitem", popupCloseMenuitem.getText()));
 
     this.add(popupCloseMenuitem);
 
@@ -42,7 +42,7 @@ public class PopupMenuCornerItemConstruction extends JPopupMenu {
     popupCancelMenuitem.setText(tm.getText("cancel"));
     popupCancelMenuitem.addActionListener(_ -> boardPanel.boardHandling.cancelState());
     popupCancelMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
 
     this.add(popupCancelMenuitem);
   }

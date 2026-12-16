@@ -1,7 +1,7 @@
 package app.freerouting.api.v1;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.dto.SystemStatus;
 import app.freerouting.management.sessions.SessionManager;
 import app.freerouting.settings.GlobalSettings;
@@ -123,7 +123,7 @@ public class SystemControllerV1 {
     status.sessionCount = SessionManager.getInstance().getActiveSessionsCount();
 
     var response = GsonProvider.GSON.toJson(status);
-    FRAnalytics.apiEndpointCalled("GET v1/system/status", "", response);
+    FRTelemetry.apiEndpointCalled("GET v1/system/status", "", response);
     return Response.ok(response).build();
   }
 
@@ -149,7 +149,7 @@ public class SystemControllerV1 {
   public Response getEnvironment() {
     // Serialize the collected environment information to JSON and return it
     var response = GsonProvider.GSON.toJson(Freerouting.globalSettings.runtimeEnvironment);
-    FRAnalytics.apiEndpointCalled("GET v1/system/environment", "", response);
+    FRTelemetry.apiEndpointCalled("GET v1/system/environment", "", response);
     return Response.ok(response).build();
   }
 }

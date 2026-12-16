@@ -95,11 +95,12 @@ are subscription-local so reconnecting or additional clients receive the current
 | Path | Purpose |
 | --- | --- |
 | `src/main/java/app/freerouting/` | Production Java sources for routing, UI, API, loading, settings, and support code. |
+| `src/schemaGen/java/app/freerouting/build/` | Build-time `RouterSettingsSchemaGenerator` emitting `META-INF/freerouting/router-settings-schema.json`. |
 | `src/test/java/app/freerouting/` | JUnit tests, including real-board fixture tests and package-level unit tests. |
 | `src/main/resources/` | Localized strings and runtime resources loaded at startup. |
 | `fixtures/` | DSN boards and related inputs used by regression tests and debugging. |
 | `docs/` | User documentation, developer notes, issue analyses, and design references. |
-| `integrations/` | Packaging and integration assets for external PCB tool workflows. |
+| `integrations/` | Unified Shared Web UI (`integrations/shared/web-ui/`), Python bridge (`integrations/shared/python/`), and EDA plugins (KiCad pure IPC, Autodesk Fusion `--app` add-in, Altium Designer `.NET 8` extension). |
 | `scripts/` | Automation, benchmarking, and comparison scripts. |
 
 ## Navigation Guide
@@ -430,7 +431,7 @@ HTTP API controllers, filters, and server-facing request handling. The concrete 
 
 ### `app.freerouting.analytics`
 
-Analytics telemetry and metrics dispatch (`FRAnalytics`, `BigQueryClient`, `SegmentClient`, and event DTOs).
+Telemetry and metrics dispatch (`FRTelemetry`, `BigQueryClient`, `FreeroutingAnalyticsClient`, and event DTOs).
 
 ### `app.freerouting.io`
 
@@ -479,7 +480,7 @@ Several implementation areas live one level below the top-level package grouping
 
 - `app.freerouting.geometry.planar` contains the actual planar primitives and helper classes; start with [Point.java](../src/main/java/app/freerouting/geometry/planar/Point.java) and [Shape.java](../src/main/java/app/freerouting/geometry/planar/Shape.java).
 - `app.freerouting.io.specctra` contains DSN and SES import/export; parser internals live in `parser/`. Start with [DsnReader.java](../src/main/java/app/freerouting/io/specctra/DsnReader.java), [DsnWriter.java](../src/main/java/app/freerouting/io/specctra/DsnWriter.java), [SesReader.java](../src/main/java/app/freerouting/io/specctra/SesReader.java), and [SesWriter.java](../src/main/java/app/freerouting/io/specctra/SesWriter.java).
-- `app.freerouting.analytics` contains analytics telemetry and dispatch; start with [FRAnalytics.java](../src/main/java/app/freerouting/analytics/FRAnalytics.java).
+- `app.freerouting.analytics` contains telemetry and metrics dispatch; start with [FRTelemetry.java](../src/main/java/app/freerouting/analytics/FRTelemetry.java).
 - `app.freerouting.util.gson` contains Gson adapters and JSON provider helpers; start with [GsonProvider.java](../src/main/java/app/freerouting/util/gson/GsonProvider.java).
 - `app.freerouting.core.scoring` contains board statistics and scoring helpers; start with [BoardStatistics.java](../src/main/java/app/freerouting/core/scoring/BoardStatistics.java).
 - `app.freerouting.core.results` contains the headless CLI routing result manifest; start with [RoutingResultManifest.java](../src/main/java/app/freerouting/core/results/RoutingResultManifest.java).
@@ -711,6 +712,8 @@ EDA import: KiCad performs its own final nanometre-grid conversion.
 The headless command-line interface and bootstrap orchestration live in `app.freerouting.cli` and `app.freerouting.startup`.
 
 - `app.freerouting.cli` contains `FreeroutingCli`, the native CLI entry point built for GraalVM native image execution without GUI or server dependencies.
+- `app.freerouting.cli.daemon` and `app.freerouting.cli.daemon.transport` implement the persistent bidirectional NDJSON daemon (`--cli.daemon=stdio|pipe`) over `stdin`/`stdout` and Win32 overlapped Named Pipes (`java.lang.foreign`), serving `get_schema` (from build-time `RouterSettingsSchemaGenerator`), `fusion_scr` output, async semver `VersionChecker` update checks, streaming `HeadlessRoutingSession` progress, pass-boundary checkpoints, and two-stage cancellation (`soft_cancel` / `hard_cancel`).
+- `app.freerouting.settings.PluginSettings` (`plugin.*` / `FREEROUTING__PLUGIN__*`) holds plugin-host options (`cli_path`, `dev_mode`, `ui_mode`, `check_for_updates`, `live_preview`, `preview_max_hz`).
 - `app.freerouting.startup` contains `GlobalSettingsBootstrap`, coordinating decoupled settings initialization, system environment setup, and lazy CPU benchmarking.
 
 ## Test Layout

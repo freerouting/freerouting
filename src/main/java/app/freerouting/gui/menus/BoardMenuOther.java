@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.util.TextManager;
@@ -50,7 +50,7 @@ public final class BoardMenuOther extends JMenu {
         });
     otherDeleteAllTracksMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "otherDeleteAllTracksMenuitem", otherDeleteAllTracksMenuitem.getText()));
     otherMenu.add(otherDeleteAllTracksMenuitem);
 

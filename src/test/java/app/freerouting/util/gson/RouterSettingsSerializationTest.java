@@ -3,10 +3,12 @@ package app.freerouting.util.gson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.settings.LayerSettings;
 import app.freerouting.settings.RouterSettings;
+import com.google.gson.JsonSyntaxException;
 import java.lang.reflect.Modifier;
 import org.junit.jupiter.api.Test;
 
@@ -75,5 +77,12 @@ class RouterSettingsSerializationTest {
     assertTrue(deserializedFromApi.layers[0].preferredDirectionHorizontal);
     assertTrue(deserializedFromApi.layers[1].routable);
     assertFalse(deserializedFromApi.layers[1].preferredDirectionHorizontal);
+  }
+
+  @Test
+  void nonNumericDoubleThrowsJsonSyntaxException() {
+    assertThrows(
+        JsonSyntaxException.class,
+        () -> GsonProvider.GSON.fromJson("{\"hole_clearance_um\":\"abc\"}", RouterSettings.class));
   }
 }

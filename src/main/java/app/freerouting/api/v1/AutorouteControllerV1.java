@@ -2,7 +2,7 @@ package app.freerouting.api.v1;
 
 import static app.freerouting.util.gson.GsonProvider.GSON;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.ApiUsageFilter;
 import app.freerouting.api.BaseController;
 import app.freerouting.api.dto.AutorouteRequest;
@@ -298,7 +298,7 @@ public class AutorouteControllerV1 extends BaseController {
     }
 
     String responseJson = GSON.toJson(responsePayload);
-    FRAnalytics.apiEndpointCalled("POST v1/autoroute", "", responseJson, userId);
+    FRTelemetry.apiEndpointCalled("POST v1/autoroute", "", responseJson, userId);
 
     if (job.state == RoutingJobState.TIMED_OUT) {
       return Response.status(Response.Status.ACCEPTED).entity(responseJson).build();

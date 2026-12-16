@@ -15,18 +15,6 @@
 
 [**Download installers for Windows, Linux, and macOS here.**](https://github.com/freerouting/freerouting/releases)
 
-> [!WARNING]
-> **Security Advisory: OpenJDK `CVE-2026-114938` ("Java4Shell")**
->
-> On November 17, 2026, a critical remote code execution vulnerability (`CVE-2026-114938`) was disclosed in OpenJDK `>= 17.0.6` affecting x86-64 CPUs with AVX-512 VBMI support when decoding untrusted Base64 input. Because the Freerouting REST API decodes Base64-encoded board and rules payloads, self-hosted API deployments running an unpatched JVM on affected hardware are at risk.
->
-> Within a few hours of the patched Eclipse Temurin 25 (`jdk-25.0.5.1+2`) runtime becoming available on Docker Hub on November 20, 2026, I rebuilt and republished the official Docker images (`ghcr.io/freerouting/freerouting:latest`, `:2.5.0`, and `:nightly`).
->
-> **Recommended actions:**
-> - **Docker / self-hosted API users:** Pull the updated image and restart your container (`docker pull ghcr.io/freerouting/freerouting:latest` or `:nightly`), then confirm `docker run --rm --entrypoint java ghcr.io/freerouting/freerouting:latest -version` reports `25.0.5.1+2` or newer. If you cannot update immediately, set `JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics` as a temporary mitigation.
-> - **Standalone JAR users:** Update your local Java runtime to a patched OpenJDK build (e.g., Eclipse Temurin `25.0.5.1+2` or newer).
-> - **Desktop installer users (GUI / local CLI):** Standard offline desktop usage is not remotely exposed unless you run Freerouting with `--api_server.enabled=true` reachable over a network. The next release's bundled installers will include the patched runtime.
-
 <br/>
 
 > [!IMPORTANT]
@@ -41,11 +29,11 @@
 > Because of this, I need to set healthy boundaries and limit my time on the project to around 4 hours per week. Fortunately, Freerouting has matured to a point where it is already good enough for the vast majority of everyday PCB designs. With my limited hours, I will be focusing my energy where it counts most:
 >
 > - **Pull Requests over Issues:** Reviewing PRs will always take precedence over investigating open issues. Within the codebase, the core routing engine and DRC take priority over integrations and GUI adjustments.
-> - **Sponsors and Support:** [Silver and Gold sponsors](https://www.freerouting.app/donate.html) are welcome to contact me directly; I will gladly prioritize their issues and pull requests. Beyond that, I simply do not have the bandwidth for individual technical support or troubleshooting queries.
+> - **Sponsors and Support:** [Silver and Gold sponsors](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_notice) are welcome to contact me directly; I will gladly prioritize their issues and pull requests. Beyond that, I simply do not have the bandwidth for individual technical support or troubleshooting queries.
 > - **API Keys:** New API key requests will be reviewed and approved once a week after I manually check the applicants.
 > - **Releases:** Official releases will be spaced further apart, likely once every 2 to 3 months.
 >
-> On the bright side, the foundation is solid, and active community involvement can make a huge difference. If you would like to help keep open-source autorouting moving forward, the best ways to get involved are submitting pull requests, sharing reproducible bug reports with sample design files, or [backing the project financially](https://www.freerouting.app/donate.html). I am always excited to review good code and collaborate with fellow engineers.
+> On the bright side, the foundation is solid, and active community involvement can make a huge difference. If you would like to help keep open-source autorouting moving forward, the best ways to get involved are submitting pull requests, sharing reproducible bug reports with sample design files, or [backing the project financially](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_notice). I am always excited to review good code and collaborate with fellow engineers.
 >
 > Warm regards and happy routing,<br/>
 > Andras
@@ -60,8 +48,9 @@ You can interact with Freerouting using the Graphical User Interface ([GUI](#gra
 
 Integrations are available with:
 
-- [KiCad](https://www.kicad.org/)
-- [Autodesk Fusion](https://www.autodesk.com/products/fusion-360/overview)
+- [KiCad](https://www.kicad.org/) ([setup guide](integrations/KiCad/README.md))
+- [Autodesk Fusion](https://www.autodesk.com/products/fusion-360/overview) ([setup guide](integrations/AutodeskFusion/README.md))
+- [Altium Designer](https://www.altium.com/altium-designer) ([setup guide](integrations/Altium/README.md))
 - [Target3001!](https://ibfriedrich.com/en/index.html)
 - [EasyEDA](https://www.easyeda.com/)
 - [tscircuit](https://tscircuit.com/)
@@ -133,6 +122,14 @@ Freerouting supports the Model Context Protocol (MCP) to integrate directly with
 
 See the [MCP Guide](docs/API/MCP.md) for detailed configuration steps.
 
+### Telemetry & Privacy
+
+Freerouting supports two telemetry tiers and a strict offline mode (see the [Privacy Policy](https://www.freerouting.app/privacy.html) for full details):
+
+- **Basic Telemetry (Default: On, Anonymous)**: Sends stateless technical and routing metrics (app version, OS, Java version, execution mode, board layer/net counts, pass counts, runtime, and completion status) to `https://api.freerouting.app/v1/telemetry/track` (stored in Google BigQuery for up to 365 days). It does **not** send a persistent profile ID, email, command-line arguments, file paths, or filenames. Disable with `--usage_and_diagnostic_data.basic_telemetry=false`.
+- **Extended Telemetry (Default: Off, Opt-In, Pseudonymous)**: When explicitly enabled (`--usage_and_diagnostic_data.extended_telemetry=true` or in GUI User Settings), associates events with your persistent profile ID to help track multi-session diagnostics.
+- **Offline Mode**: Pass `--feature_flags.offline_mode=true` to guarantee zero outbound network connections (disables all telemetry and version checks, and leaves `freerouting.json` untouched).
+
 ## Running Freerouting using Java JRE
 
 Installers are available for Windows x64, Linux x64, and macOS. For other systems, you can run the platform-independent `.jar` file if you have Java JRE installed.
@@ -145,7 +142,7 @@ Installers are available for Windows x64, Linux x64, and macOS. For other system
 
    - Choose your operating system and architecture.
    - Select `JRE` as the package type.
-   - Choose version `25`.
+   - Choose version `25` (`25.0.5.1+2` or newer).
 
 3. **Run Freerouting**:
 
@@ -185,10 +182,10 @@ I'd love to stay connected! You can reach out, follow updates, or join discussio
 - **Email**: [info@freerouting.app](mailto:info@freerouting.app)
 - **Discussions**: [GitHub Discussions](https://github.com/freerouting/freerouting/discussions)
 
-## 🙏 Support the Project
+## Support the Project
 
-**If you'd like to support the project financially, [please consider sponsoring the project](https://github.com/sponsors/andrasfuchs).**
+**If you'd like to support the project financially, [please consider sponsoring Freerouting](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_footer) (Stripe, Apple Pay, Google Pay, Alipay, EU regional methods, B2B invoicing, or [GitHub Sponsors](https://github.com/sponsors/andrasfuchs)).**
 
 **Every contribution, no matter how small, is greatly appreciated!**
 
-[![Sponsor](https://img.shields.io/badge/Sponsor%20the%20project-✨-darkgreen?style=for-the-badge&logo=github)](https://github.com/sponsors/andrasfuchs)
+[![Sponsor](https://img.shields.io/badge/Support%20Freerouting-Sponsor-darkgreen?style=for-the-badge)](https://www.freerouting.app/donate.html?utm_source=github&utm_medium=readme_footer)

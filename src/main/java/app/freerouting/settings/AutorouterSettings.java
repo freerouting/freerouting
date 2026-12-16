@@ -52,11 +52,6 @@ public class AutorouterSettings implements Serializable, Cloneable {
   @Schema(description = "Maximum worker threads for the autorouter stage")
   public Integer maxThreads;
 
-  /** When true, intermediate board snapshots are saved between autorouter passes. */
-  @SerializedName("save_intermediate_stages")
-  @Schema(description = "When true, intermediate board snapshots are saved between passes")
-  public Boolean saveIntermediateStages;
-
   /** Net class names the autorouter should skip. */
   @SerializedName("ignore_net_classes")
   @Schema(
@@ -103,6 +98,15 @@ public class AutorouterSettings implements Serializable, Cloneable {
   public String exploreFallbackStrategies;
 
   /**
+   * Erik Gavriluk (freerouting.net): exploration attempts after the opening fallback. {@code 0}
+   * disables them. Later tries of a kind raise via costs and widen the ripped neighbourhood.
+   * Attempts are not cut short by elapsed time.
+   */
+  @SerializedName("explore_patience")
+  @Schema(description = "Exploration attempts in a row without improvement before stopping")
+  public Integer explorePatience;
+
+  /**
    * Erik Gavriluk (freerouting.net): factor applied to the via cost of nets whose pins are all SMD.
    */
   @SerializedName("smd_net_via_cost_factor")
@@ -116,15 +120,6 @@ public class AutorouterSettings implements Serializable, Cloneable {
   @SerializedName("residual_repair_max_open")
   @Schema(description = "Open connections at which the best board is continued before alternatives")
   public Integer residualRepairMaxOpen;
-
-  /**
-   * Erik Gavriluk (freerouting.net): exploration attempts after the opening fallback. {@code 0}
-   * disables them. Later tries of a kind raise via costs and widen the ripped neighbourhood.
-   * Attempts are not cut short by elapsed time.
-   */
-  @SerializedName("explore_patience")
-  @Schema(description = "Exploration attempts in a row without improvement before stopping")
-  public Integer explorePatience;
 
   /**
    * Erik Gavriluk (freerouting.net): extra seed mixed into the autorouter item order. Null keeps
@@ -227,6 +222,11 @@ public class AutorouterSettings implements Serializable, Cloneable {
       description =
           "Synthesize default inner-signal buried vias on 4+ layer boards if none are defined")
   public Boolean autoGenerateBuriedVias;
+
+  /** When true, intermediate board snapshots are saved between autorouter passes. */
+  @SerializedName("save_intermediate_stages")
+  @Schema(description = "When true, intermediate board snapshots are saved between passes")
+  public Boolean saveIntermediateStages;
 
   @Override
   public AutorouterSettings clone() {

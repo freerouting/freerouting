@@ -1,10 +1,11 @@
 package app.freerouting.management.jobs;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.model.JobLifecycleStatus;
 import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.pipeline.BatchOptimizer;
+import app.freerouting.autoroute.pipeline.RoutingJobSummaryLog;
 import app.freerouting.autoroute.pipeline.RoutingPipeline;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobResourceSampler;
@@ -99,22 +100,19 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       monitorThread.setDaemon(true);
       monitorThread.start();
 
-      boolean routerEnabled =
-          job.routerSettings.getRunRouter()
-              && (job.routerSettings.autorouter.maxPasses == null
-                  || job.routerSettings.autorouter.maxPasses >= 0);
+      boolean routerEnabled = RoutingJobSummaryLog.isRouterEnabled(job);
       if (routerEnabled) {
-        FRAnalytics.autorouterStarted();
+        FRTelemetry.autorouterStarted();
       }
 
       String inputFormat =
           job.input != null && job.input.format != null ? job.input.format.name() : null;
-      FRAnalytics.recordJobLifecycle(
+      FRTelemetry.recordJobLifecycle(
           job.id.toString(),
           job.sessionId != null ? job.sessionId.toString() : null,
           JobLifecycleStatus.STARTED,
-          FRAnalytics.getCurrentPipeline(),
-          FRAnalytics.getCurrentActorType(),
+          FRTelemetry.getCurrentPipeline(),
+          FRTelemetry.getCurrentActorType(),
           null,
           null,
           null,
@@ -141,17 +139,13 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
                 return;
               }
 
-              Instant sessionStartTime = batchRouter.getSessionStartTime();
-              if (sessionStartTime == null) {
+              if (batchRouter.getSessionStartTime() == null) {
                 return;
               }
 
-              Instant sessionEndTime = Instant.now();
-              double totalTime =
-                  java.time.Duration.between(sessionStartTime, sessionEndTime).toMillis() / 1000.0;
               var finalStats = job.board.getStatistics();
               float normalizedScore = finalStats.getRouterScore(job.routerSettings);
-              FRAnalytics.autorouterFinished(
+              FRTelemetry.autorouterFinished(
                   finalStats.nets.totalCount,
                   finalStats.connections.incompleteCount,
                   finalStats.clearanceViolations.totalCount,
@@ -172,33 +166,19 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
               }
 
               resourceSampler.sample();
-              job.logInfo(
-                  String.format(
-                      java.util.Locale.US,
-                      "Auto-routing stage %s started with %d unrouted nets, completed in %.2f "
-                          + "seconds, final score: %s, using %.2f total CPU seconds, %.2f GB total "
-                          + "allocated, and %.1f MB peak heap usage.",
-                      completionStatus,
-                      batchRouter.getInitialUnroutedCount(),
-                      totalTime,
-                      FRLogger.formatScore(
-                          normalizedScore,
-                          finalStats.connections.incompleteCount,
-                          finalStats.clearanceViolations.totalCount),
-                      job.resourceUsage.cpuTimeUsed,
-                      job.resourceUsage.maxMemoryUsed / 1024.0f,
-                      job.resourceUsage.peakMemoryUsed));
+              RoutingJobSummaryLog.logRoutingStageFinished(
+                  job, batchRouter, finalStats, completionStatus);
             }
 
             @Override
             public void beforeOptimization(BatchOptimizer optimizer) {
-              FRAnalytics.routeOptimizerStarted();
+              FRTelemetry.routeOptimizerStarted();
             }
 
             @Override
             public void afterOptimization(BatchOptimizer optimizer) {
               resourceSampler.sample();
-              FRAnalytics.routeOptimizerFinished();
+              FRTelemetry.routeOptimizerFinished();
             }
           });
       try {
@@ -208,33 +188,13 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       }
       boolean outputReady = RoutingJobOutputWriter.write(job);
 
-      boolean fanoutTimedOut = pipeline.getAutorouter().isFanoutTimedOut();
-      final boolean optimizerTimedOut =
-          pipeline.getOptimizer() != null && pipeline.getOptimizer().isTimedOut();
+      String details = RoutingJobSummaryLog.timedOutStages(pipeline);
 
       job.finishedAt = Instant.now();
       assignTerminalState(outputReady);
-
-      long durationMs = java.time.Duration.between(job.startedAt, job.finishedAt).toMillis();
-      double durationSec = durationMs / 1000.0;
-      StringBuilder details = new StringBuilder();
-      if (fanoutTimedOut) {
-        details.append(" (fanout stage timed out)");
-      }
-      if (optimizerTimedOut) {
-        details.append(" (optimizer stage timed out)");
-      }
-      job.logInfo(
-          "Job '"
-              + job.shortName
-              + "' finished with state: "
-              + job.state.toString()
-              + details.toString()
-              + " (elapsed: "
-              + FRLogger.formatDuration(durationSec)
-              + ", finished at UTC: "
-              + job.finishedAt.toString()
-              + ").");
+      double durationSec =
+          java.time.Duration.between(job.startedAt, job.finishedAt).toMillis() / 1000.0;
+      RoutingJobSummaryLog.logJobFinished(job, pipeline, job.finishedAt);
 
       JobLifecycleStatus lifecycleStatus =
           switch (job.state) {
@@ -262,13 +222,13 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
               ? finalBoardStats.getRouterScore(job.routerSettings)
               : null;
 
-      FRAnalytics.recordJobLifecycle(
+      FRTelemetry.recordJobLifecycle(
           job.id.toString(),
           job.sessionId != null ? job.sessionId.toString() : null,
           lifecycleStatus,
-          FRAnalytics.getCurrentPipeline(),
-          FRAnalytics.getCurrentActorType(),
-          details.length() > 0 ? details.toString().trim() : null,
+          FRTelemetry.getCurrentPipeline(),
+          FRTelemetry.getCurrentActorType(),
+          details.isEmpty() ? null : details.trim(),
           netsTotal,
           netsIncomplete,
           clearanceViolations,

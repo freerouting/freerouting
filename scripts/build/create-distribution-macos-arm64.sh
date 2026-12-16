@@ -2,6 +2,7 @@
 set -e
 
 export APP_VERSION=$1
+export JPACKAGE_VERSION="${APP_VERSION%%-*}"
 export APP_TYPE="dmg"
 
 echo "> JAVA_HOME=$JAVA_HOME"
@@ -32,8 +33,8 @@ echo "> Creating the package"
  --name freerouting \
  --vendor "Andras Fuchs" \
  --main-jar freerouting-executable.jar \
- --type "$APP_TYPE" --runtime-image "$JAVA_HOME/runtime" --app-version "$APP_VERSION" --license-file ../../LICENSE \
+ --type "$APP_TYPE" --runtime-image "$JAVA_HOME/runtime" --app-version "$JPACKAGE_VERSION" --license-file ../../LICENSE \
  --icon ../../assets/icon/freerouting_icon_256x256_v3.icns \
  --java-options "-Dlog4j2.disableJndi=true"
 
-mv "freerouting-$APP_VERSION.dmg" "freerouting-$APP_VERSION-macos-arm64.dmg"
+mv "freerouting-$JPACKAGE_VERSION.dmg" "freerouting-$APP_VERSION-macos-arm64.dmg"

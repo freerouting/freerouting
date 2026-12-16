@@ -76,15 +76,15 @@ class ProcessEnvironmentDetectorTest {
 
   @Test
   void testFRAnalyticsExecutionContextAndLifecycleMethods() {
-    FRAnalytics.setExecutionContext(PipelineType.CLI, ActorType.AUTOMATED_BATCH, "KiCad", "9.0");
+    FRTelemetry.setExecutionContext(PipelineType.CLI, ActorType.AUTOMATED_BATCH, "KiCad", "9.0");
 
-    assertEquals(PipelineType.CLI, FRAnalytics.getCurrentPipeline());
-    assertEquals(ActorType.AUTOMATED_BATCH, FRAnalytics.getCurrentActorType());
-    assertEquals("KiCad", FRAnalytics.getCurrentIntegrationTool());
-    assertEquals("9.0", FRAnalytics.getCurrentIntegrationVersion());
+    assertEquals(PipelineType.CLI, FRTelemetry.getCurrentPipeline());
+    assertEquals(ActorType.AUTOMATED_BATCH, FRTelemetry.getCurrentActorType());
+    assertEquals("KiCad", FRTelemetry.getCurrentIntegrationTool());
+    assertEquals("9.0", FRTelemetry.getCurrentIntegrationVersion());
 
     // Verify calling lifecycle methods does not throw exceptions when analytics is null/disabled
-    FRAnalytics.recordBatchJobSummary(
+    FRTelemetry.recordBatchJobSummary(
         UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
         "test_board.dsn",
@@ -102,7 +102,7 @@ class ProcessEnvironmentDetectorTest {
         "KiCad",
         "9.0");
 
-    FRAnalytics.recordJobLifecycle(
+    FRTelemetry.recordJobLifecycle(
         UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
         JobLifecycleStatus.STARTED,
@@ -120,7 +120,7 @@ class ProcessEnvironmentDetectorTest {
         "1.0",
         UUID.randomUUID());
 
-    FRAnalytics.recordSessionLifecycle(
+    FRTelemetry.recordSessionLifecycle(
         UUID.randomUUID().toString(),
         "SESSION_CREATED",
         PipelineType.MCP,
@@ -128,7 +128,7 @@ class ProcessEnvironmentDetectorTest {
         "claude-desktop",
         UUID.randomUUID());
 
-    FRAnalytics.recordStructuredError(
+    FRTelemetry.recordStructuredError(
         "MCP",
         "TOOL_EXECUTION_FAILED",
         "Tool invocation error",
@@ -136,11 +136,11 @@ class ProcessEnvironmentDetectorTest {
         "corr-12345");
 
     // Verify GUI pipeline job lifecycle events can be recorded cleanly
-    FRAnalytics.setExecutionContext(PipelineType.GUI, ActorType.HUMAN, "Freerouting", "2.3.0");
-    assertEquals(PipelineType.GUI, FRAnalytics.getCurrentPipeline());
-    assertEquals(ActorType.HUMAN, FRAnalytics.getCurrentActorType());
+    FRTelemetry.setExecutionContext(PipelineType.GUI, ActorType.HUMAN, "Freerouting", "2.3.0");
+    assertEquals(PipelineType.GUI, FRTelemetry.getCurrentPipeline());
+    assertEquals(ActorType.HUMAN, FRTelemetry.getCurrentActorType());
 
-    FRAnalytics.recordJobLifecycle(
+    FRTelemetry.recordJobLifecycle(
         UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
         JobLifecycleStatus.STARTED,
@@ -158,7 +158,7 @@ class ProcessEnvironmentDetectorTest {
         null,
         null);
 
-    FRAnalytics.recordJobLifecycle(
+    FRTelemetry.recordJobLifecycle(
         UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),
         JobLifecycleStatus.SUCCEEDED,

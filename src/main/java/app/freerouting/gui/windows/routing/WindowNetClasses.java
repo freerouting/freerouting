@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.actions.ItemInfoPrinter.Printable;
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.facade.RoutingBoard;
@@ -96,7 +96,7 @@ public class WindowNetClasses extends BoardSavableSubWindow {
     rulesNetclassesAddClassButton.addActionListener(new AddNetClassListener());
     rulesNetclassesAddClassButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesNetclassesAddClassButton", rulesNetclassesAddClassButton.getText()));
     netClassButtonPanel.add(rulesNetclassesAddClassButton);
 
@@ -105,7 +105,7 @@ public class WindowNetClasses extends BoardSavableSubWindow {
     rulesNetclassesRemoveClassButton.addActionListener(new RemoveNetClassListener());
     rulesNetclassesRemoveClassButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesNetclassesRemoveClassButton", rulesNetclassesRemoveClassButton.getText()));
     netClassButtonPanel.add(rulesNetclassesRemoveClassButton);
 
@@ -114,7 +114,7 @@ public class WindowNetClasses extends BoardSavableSubWindow {
     rulesNetclassesAssignButton.addActionListener(new AssignClassesListener());
     rulesNetclassesAssignButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesNetclassesAssignButton", rulesNetclassesAssignButton.getText()));
     netClassButtonPanel.add(rulesNetclassesAssignButton);
 
@@ -123,7 +123,7 @@ public class WindowNetClasses extends BoardSavableSubWindow {
     rulesNetclassesSelectButton.addActionListener(new SelectClassesListener());
     rulesNetclassesSelectButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesNetclassesSelectButton", rulesNetclassesSelectButton.getText()));
     netClassButtonPanel.add(rulesNetclassesSelectButton);
 
@@ -133,7 +133,7 @@ public class WindowNetClasses extends BoardSavableSubWindow {
     rulesNetclassesContainedNetsButton.addActionListener(new ContainedNetsListener());
     rulesNetclassesContainedNetsButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesNetclassesContainedNetsButton",
                 rulesNetclassesContainedNetsButton.getText()));
 
@@ -144,7 +144,7 @@ public class WindowNetClasses extends BoardSavableSubWindow {
     rulesNetclassesFilterIncompletesButton.addActionListener(new FilterIncompletesListener());
     rulesNetclassesFilterIncompletesButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesNetclassesFilterIncompletesButton",
                 rulesNetclassesFilterIncompletesButton.getText()));
 

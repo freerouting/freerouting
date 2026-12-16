@@ -1,7 +1,7 @@
 package app.freerouting.api;
 
 import app.freerouting.analytics.AnalyticsRequestContext;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.util.gson.GsonProvider;
 import jakarta.annotation.Priority;
 import jakarta.ws.rs.Priorities;
@@ -83,7 +83,7 @@ public class ApiAnalyticsFilter implements ContainerRequestFilter, ContainerResp
   @Override
   public void filter(ContainerRequestContext requestContext) throws IOException {
     // Store method and decoded path so the response filter can reconstruct the
-    // canonical "METHOD v1/..." string used throughout FRAnalytics.
+    // canonical "METHOD v1/..." string used throughout FRTelemetry.
     requestContext.setProperty(PROP_METHOD, requestContext.getMethod());
     requestContext.setProperty(PROP_PATH, requestContext.getUriInfo().getPath(true));
     AnalyticsRequestContext.setEnvironmentHost(
@@ -129,9 +129,10 @@ public class ApiAnalyticsFilter implements ContainerRequestFilter, ContainerResp
         return;
       }
 
-      // Do not track errors from analytics endpoints to prevent recursive error loops.
+      // Do not track errors from telemetry endpoints to prevent recursive error loops.
       String normalizedPath = path.startsWith("/") ? path.substring(1) : path;
-      if (normalizedPath.startsWith("v1/analytics/")) {
+      if (normalizedPath.startsWith("v1/analytics/")
+          || normalizedPath.startsWith("v1/telemetry/")) {
         return;
       }
 
@@ -142,7 +143,7 @@ public class ApiAnalyticsFilter implements ContainerRequestFilter, ContainerResp
       // MessageBodyWriter commits the entity to the wire, so getEntity() is still set.
       String errorBody = serializeEntity(responseContext.getEntity());
 
-      FRAnalytics.apiEndpointCalled(apiMethod, "", errorBody, userId);
+      FRTelemetry.apiEndpointCalled(apiMethod, "", errorBody, userId);
     } finally {
       AnalyticsRequestContext.clear();
     }

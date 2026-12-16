@@ -1,7 +1,7 @@
 package app.freerouting.gui.board;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.gui.rendering.TutorialBoardPalette;
@@ -10,6 +10,7 @@ import app.freerouting.gui.windows.board.WindowMessage;
 import app.freerouting.gui.workspace.GuiBoardManager;
 import app.freerouting.gui.workspace.session.InteractiveActionThread;
 import app.freerouting.io.FileFormat;
+import app.freerouting.io.kicad.KiCadAdjacentFiles;
 import app.freerouting.io.specctra.RulesReader;
 import app.freerouting.io.specctra.SesImportSummary;
 import app.freerouting.io.specctra.SesReader;
@@ -150,7 +151,19 @@ public class GuiManager {
         FRLogger.warn("File '" + globalSettings.initialInputFile + "' not found.");
         return false;
       }
-      globalSettings.warnAboutAdjacentKiCadFiles();
+      // KiCad files named like the design that lie next to it, not given with -de: loaded with
+      // feature_flags.load_adjacent_files or if the user confirms the dialog, else named in the log
+      if (AdjacentKiCadFilesPrompt.shouldLoad(
+          KiCadAdjacentFiles.notGiven(
+              globalSettings.initialInputFile,
+              globalSettings.initialKiCadDesignRulesFile,
+              globalSettings.initialKiCadProjectFile,
+              globalSettings.initialKiCadBoardFile),
+          globalSettings)) {
+        globalSettings.loadAdjacentKiCadFiles();
+      } else {
+        globalSettings.warnAboutAdjacentKiCadFiles();
+      }
       // the error, if a .kicad_dru given with -de cannot be read, is in the log
       routingJob.loadKiCadDesignRules(globalSettings.initialKiCadDesignRulesFile);
       routingJob.loadKiCadProject(globalSettings.initialKiCadProjectFile);
@@ -271,7 +284,7 @@ public class GuiManager {
         startNowButton.addActionListener(_ -> autoStartRoutingDialog.setValue(options[0]));
         startNowButton.addActionListener(
             _ ->
-                FRAnalytics.buttonClicked(
+                FRTelemetry.buttonClicked(
                     "auto_start_routing_dialog_start", startNowButton.getText()));
 
         final String autostartTitle = tm.getText("auto_start_routing_title");
@@ -293,7 +306,7 @@ public class GuiManager {
                         startNowButton.setText(startNowText + " (" + secondsLeft + ")");
                       } else {
                         autoStartRoutingDialog.setValue(options[0]);
-                        FRAnalytics.buttonClicked(
+                        FRTelemetry.buttonClicked(
                             "auto_start_routing_dialog_start_with_timeout",
                             startNowButton.getText());
                       }
@@ -327,7 +340,7 @@ public class GuiManager {
 
         if (choice == options[1]) {
           globalSettings.guiSettings.exitWhenFinished = false;
-          FRAnalytics.buttonClicked("auto_start_routing_dialog_cancel", "Cancel");
+          FRTelemetry.buttonClicked("auto_start_routing_dialog_cancel", "Cancel");
         }
       }
     } else {
@@ -429,7 +442,7 @@ public class GuiManager {
       newFrame.boardPanel.setBackground(TutorialBoardPalette.backgroundColor());
     }
 
-    FRAnalytics.buttonClicked("fileio_loaddsn", routingJob.getInputFileDetails());
+    FRTelemetry.buttonClicked("fileio_loaddsn", routingJob.getInputFileDetails());
 
     if (!globalSettings.featureFlags.inspectionMode) {
       newFrame.boardPanel.boardHandling.setRouteMenuState();
@@ -460,7 +473,8 @@ public class GuiManager {
             parentFolderName,
             rulesFileName,
             newFrame.boardPanel.boardHandling,
-            confirmImportRulesMessage);
+            confirmImportRulesMessage,
+            globalSettings.guiSettings.dialogConfirmationTimeout);
       }
 
       // ignore net classes if they were defined by a command line argument, with the same name
@@ -493,7 +507,8 @@ public class GuiManager {
       String parentName,
       String rulesFileName,
       GuiBoardManager boardHandling,
-      String confirmMessage) {
+      String confirmMessage,
+      int dialogConfirmationTimeout) {
 
     boolean dsnFileGeneratedByHost =
         boardHandling.getRoutingBoard().communication.specctraParserInfo.dsnFileGeneratedByHost;
@@ -502,7 +517,9 @@ public class GuiManager {
       File rulesFile = new File(parentName, rulesFileName);
       FRLogger.info("Opening '" + rulesFileName + "'...");
       try (InputStream inputStream = new FileInputStream(rulesFile)) {
-        if (dsnFileGeneratedByHost && WindowMessage.confirm(confirmMessage)) {
+        if (dsnFileGeneratedByHost
+            && WindowMessage.confirm(
+                confirmMessage, JOptionPane.YES_OPTION, dialogConfirmationTimeout)) {
           return RulesReader.read(
               inputStream,
               designName,

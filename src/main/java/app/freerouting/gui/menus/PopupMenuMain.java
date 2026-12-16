@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.util.TextManager;
 import javax.swing.JMenu;
@@ -22,7 +22,7 @@ public class PopupMenuMain extends PopupMenuDisplay {
         _ -> boardPanel.boardHandling.selectItems(boardPanel.rightButtonClickLocation));
     popupSelectItemMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "popupSelectItemMenuitem", popupSelectItemMenuitem.getText()));
 
     this.add(popupSelectItemMenuitem, 0);
@@ -35,7 +35,7 @@ public class PopupMenuMain extends PopupMenuDisplay {
         _ -> boardPanel.boardHandling.startRoute(boardPanel.rightButtonClickLocation));
     popupStartRouteMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "popupStartRouteMenuitem", popupStartRouteMenuitem.getText()));
 
     this.add(popupStartRouteMenuitem, 1);
@@ -52,7 +52,7 @@ public class PopupMenuMain extends PopupMenuDisplay {
         _ -> boardPanel.boardHandling.startTile(boardPanel.rightButtonClickLocation));
     popupCreateTileMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "popupCreateTileMenuitem", popupCreateTileMenuitem.getText()));
 
     createObstacleMenu.add(popupCreateTileMenuitem);
@@ -63,7 +63,7 @@ public class PopupMenuMain extends PopupMenuDisplay {
         _ -> boardPanel.boardHandling.startCircle(boardPanel.rightButtonClickLocation));
     popupCreateCircleMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "popupCreateCircleMenuitem", popupCreateCircleMenuitem.getText()));
 
     createObstacleMenu.add(popupCreateCircleMenuitem);
@@ -74,7 +74,7 @@ public class PopupMenuMain extends PopupMenuDisplay {
         _ -> boardPanel.boardHandling.startPolygonshapeItem(boardPanel.rightButtonClickLocation));
     popupCreatePolygonMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "popupCreatePolygonMenuitem", popupCreatePolygonMenuitem.getText()));
 
     createObstacleMenu.add(popupCreatePolygonMenuitem);
@@ -84,7 +84,7 @@ public class PopupMenuMain extends PopupMenuDisplay {
     popupAddHoleMenuitem.addActionListener(
         _ -> boardPanel.boardHandling.startAddingHole(boardPanel.rightButtonClickLocation));
     popupAddHoleMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupAddHoleMenuitem", popupAddHoleMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupAddHoleMenuitem", popupAddHoleMenuitem.getText()));
 
     createObstacleMenu.add(popupAddHoleMenuitem);
 
@@ -99,7 +99,7 @@ public class PopupMenuMain extends PopupMenuDisplay {
       popupSwapPinMenuitem.addActionListener(
           _ -> boardPanel.boardHandling.swapPins(boardPanel.rightButtonClickLocation));
       popupSwapPinMenuitem.addActionListener(
-          _ -> FRAnalytics.buttonClicked("popupSwapPinMenuitem", popupSwapPinMenuitem.getText()));
+          _ -> FRTelemetry.buttonClicked("popupSwapPinMenuitem", popupSwapPinMenuitem.getText()));
 
       this.add(popupSwapPinMenuitem, 3);
     }

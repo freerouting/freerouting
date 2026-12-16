@@ -14,7 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
@@ -54,7 +54,7 @@ class JobOutputStreamLifecycleTest {
   @BeforeEach
   void setUp() throws Exception {
     GlobalSettings.setCurrent(new GlobalSettings());
-    FRAnalytics.setEnabled(false);
+    FRTelemetry.setEnabled(false);
     resource.setUserIdOverride(userId);
     job.sessionId = UUID.randomUUID();
     job.state = RoutingJobState.RUNNING;

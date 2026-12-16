@@ -4,12 +4,19 @@ import app.freerouting.util.TextManager;
 import com.google.gson.annotations.SerializedName;
 import java.io.Serializable;
 
-/** Settings controlling usage analytics and diagnostic-data collection. */
+/** Settings controlling usage telemetry and diagnostic-data collection. */
 public class UsageAndDiagnosticDataSettings implements Serializable {
 
-  /** Whether analytics collection is disabled. */
-  @SerializedName("disable_analytics")
-  public boolean disableAnalytics;
+  /** Whether anonymous basic telemetry is enabled. Defaults to {@code true}. */
+  @SerializedName("basic_telemetry")
+  public boolean basicTelemetry = true;
+
+  /**
+   * Whether opt-in pseudonymous extended telemetry (with persistent profile ID) is enabled.
+   * Defaults to {@code false}.
+   */
+  @SerializedName("extended_telemetry")
+  public boolean extendedTelemetry;
 
   /**
    * The {@code bigquery_service_account_key} is a JSON file generated when a new service account

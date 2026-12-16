@@ -1,11 +1,11 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
+import app.freerouting.gui.windows.board.WindowRoutingSummary;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.util.TextManager;
 import java.awt.Desktop;
-import java.net.URI;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 
@@ -28,7 +28,7 @@ public class BoardMenuHelp extends JMenu {
     helpAboutMenuitem.setText(tm.getText("about"));
     helpAboutMenuitem.addActionListener(_ -> boardFrame.aboutWindow.setVisible(true));
     helpAboutMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("helpAboutMenuitem", helpAboutMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("helpAboutMenuitem", helpAboutMenuitem.getText()));
     this.add(helpAboutMenuitem);
 
     JMenuItem helpSponsorMenuItem = new JMenuItem();
@@ -36,13 +36,14 @@ public class BoardMenuHelp extends JMenu {
     helpSponsorMenuItem.addActionListener(
         _ -> {
           try {
-            Desktop.getDesktop().browse(new URI("https://www.freerouting.app/donate.html"));
+            Desktop.getDesktop()
+                .browse(WindowRoutingSummary.buildDonateUri("help_menu", boardFrame.getLocale()));
           } catch (Exception ex) {
             FRLogger.error("Failed to open sponsor link", ex);
           }
         });
     helpSponsorMenuItem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("helpSponsorMenuItem", helpSponsorMenuItem.getText()));
+        _ -> FRTelemetry.buttonClicked("helpSponsorMenuItem", helpSponsorMenuItem.getText()));
     this.add(helpSponsorMenuItem);
   }
 }

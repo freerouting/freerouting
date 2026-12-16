@@ -10,6 +10,8 @@ import java.io.Serializable;
  */
 public final class IntOctagon extends RegularTileShape implements Serializable {
 
+  private static final long serialVersionUID = 2520427680353094755L;
+
   /** Reusable instance of an empty octagon. */
   public static final IntOctagon EMPTY =
       new IntOctagon(
@@ -380,17 +382,16 @@ public final class IntOctagon extends RegularTileShape implements Serializable {
 
   @Override
   public IntOctagon intersection(IntOctagon other) {
-    IntOctagon result =
-        new IntOctagon(
-            Math.max(leftX, other.leftX),
-            Math.max(bottomY, other.bottomY),
-            Math.min(rightX, other.rightX),
-            Math.min(topY, other.topY),
-            Math.max(upperLeftDiagonalX, other.upperLeftDiagonalX),
-            Math.min(lowerRightDiagonalX, other.lowerRightDiagonalX),
-            Math.max(lowerLeftDiagonalX, other.lowerLeftDiagonalX),
-            Math.min(upperRightDiagonalX, other.upperRightDiagonalX));
-    return result.normalize();
+    // Normalizes the bounds directly, so at most one octagon is allocated.
+    return normalized(
+        Math.max(leftX, other.leftX),
+        Math.max(bottomY, other.bottomY),
+        Math.min(rightX, other.rightX),
+        Math.min(topY, other.topY),
+        Math.max(upperLeftDiagonalX, other.upperLeftDiagonalX),
+        Math.min(lowerRightDiagonalX, other.lowerRightDiagonalX),
+        Math.max(lowerLeftDiagonalX, other.lowerLeftDiagonalX),
+        Math.min(upperRightDiagonalX, other.upperRightDiagonalX));
   }
 
   @Override
@@ -399,8 +400,60 @@ public final class IntOctagon extends RegularTileShape implements Serializable {
   }
 
   /** Returns an equivalent octagon with all redundant bounds tightened. */
-  @SuppressWarnings("checkstyle:VariableDeclarationUsageDistance")
   public IntOctagon normalize() {
+    return normalizeBounds(
+        leftX,
+        bottomY,
+        rightX,
+        topY,
+        upperLeftDiagonalX,
+        lowerRightDiagonalX,
+        lowerLeftDiagonalX,
+        upperRightDiagonalX,
+        this);
+  }
+
+  /**
+   * Returns the normalized octagon with the given bounds (same argument order as the constructor),
+   * or EMPTY. Gives the same result as {@code new IntOctagon(...).normalize()} but allocates at
+   * most one octagon.
+   */
+  public static IntOctagon normalized(
+      int leftX,
+      int bottomY,
+      int rightX,
+      int topY,
+      int upperLeftDiagonalX,
+      int lowerRightDiagonalX,
+      int lowerLeftDiagonalX,
+      int upperRightDiagonalX) {
+    return normalizeBounds(
+        leftX,
+        bottomY,
+        rightX,
+        topY,
+        upperLeftDiagonalX,
+        lowerRightDiagonalX,
+        lowerLeftDiagonalX,
+        upperRightDiagonalX,
+        null);
+  }
+
+  /**
+   * Normalizes the given bounds. Returns EMPTY if they are empty, {@code unchanged} if it is not
+   * null and nothing had to be tightened, else a new octagon.
+   */
+  @SuppressWarnings({"checkstyle:VariableDeclarationUsageDistance", "checkstyle:ParameterNumber"})
+  private static IntOctagon normalizeBounds(
+      int leftX,
+      int bottomY,
+      int rightX,
+      int topY,
+      int upperLeftDiagonalX,
+      int lowerRightDiagonalX,
+      int lowerLeftDiagonalX,
+      int upperRightDiagonalX,
+      IntOctagon unchanged) {
     if (leftX > rightX
         || bottomY > topY
         || lowerLeftDiagonalX > upperRightDiagonalX
@@ -541,7 +594,8 @@ public final class IntOctagon extends RegularTileShape implements Serializable {
     if (newLx > newRx || newLy > newUy || newLlx > newUrx || newUlx > newLrx) {
       return EMPTY;
     }
-    if (leftX == newLx
+    if (unchanged != null
+        && leftX == newLx
         && rightX == newRx
         && bottomY == newLy
         && topY == newUy
@@ -549,7 +603,7 @@ public final class IntOctagon extends RegularTileShape implements Serializable {
         && upperLeftDiagonalX == newUlx
         && lowerRightDiagonalX == newLrx
         && upperRightDiagonalX == newUrx) {
-      return this;
+      return unchanged;
     }
     return new IntOctagon(newLx, newLy, newRx, newUy, newUlx, newLrx, newLlx, newUrx);
   }
@@ -618,6 +672,111 @@ public final class IntOctagon extends RegularTileShape implements Serializable {
       result = Side.COLLINEAR;
     }
     return result;
+  }
+
+  /**
+   * Returns the sign of the determinant that {@code borderLine(borderLineNo).sideOf(new IntPoint(x,
+   * y))} computes: positive for Side.ON_THE_LEFT, negative for Side.ON_THE_RIGHT and 0 for
+   * Side.COLLINEAR. Uses the same integer differences as that call, but allocates no Line or
+   * IntPoint. The border line directions are unit steps, so the determinant is exact.
+   */
+  public int borderLineSideSign(int x, int y, int borderLineNo) {
+    int ax;
+    int ay;
+    int dx;
+    int dy;
+    switch (borderLineNo) {
+      case 0 -> {
+        ax = 0;
+        ay = bottomY;
+        dx = 1;
+        dy = 0;
+      }
+      case 1 -> {
+        ax = lowerRightDiagonalX;
+        ay = 0;
+        dx = 1;
+        dy = 1;
+      }
+      case 2 -> {
+        ax = rightX;
+        ay = 0;
+        dx = 0;
+        dy = 1;
+      }
+      case 3 -> {
+        ax = upperRightDiagonalX;
+        ay = 0;
+        dx = -1;
+        dy = 1;
+      }
+      case 4 -> {
+        ax = 0;
+        ay = topY;
+        dx = -1;
+        dy = 0;
+      }
+      case 5 -> {
+        ax = upperLeftDiagonalX;
+        ay = 0;
+        dx = -1;
+        dy = -1;
+      }
+      case 6 -> {
+        ax = leftX;
+        ay = 0;
+        dx = 0;
+        dy = -1;
+      }
+      case 7 -> {
+        ax = lowerLeftDiagonalX;
+        ay = 0;
+        dx = 1;
+        dy = -1;
+      }
+      default -> throw new IllegalArgumentException("IntOctagon.borderLine: no out of range");
+    }
+    int vx = x - ax;
+    int vy = y - ay;
+    return Long.signum((long) vx * dy - (long) vy * dx);
+  }
+
+  /**
+   * Same result as {@code ((TileShape) this).contains((TileShape) other)}, which tests every corner
+   * of other against every border line of this octagon, but without allocating corners or lines.
+   */
+  public boolean containsCornersOf(IntOctagon other) {
+    for (int i = 0; i < 8; i++) {
+      int x = other.cornerX(i);
+      int y = other.cornerY(i);
+      for (int j = 0; j < 8; j++) {
+        if (borderLineSideSign(x, y, j) > 0) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Same as {@code other.sideOf(this.borderLine(borderLineNo)) == Side.COLLINEAR}: true if the
+   * border line has corners of other strictly on both sides. Allocates nothing.
+   */
+  public boolean borderLineCrossesInterior(int borderLineNo, IntOctagon other) {
+    boolean positive = false;
+    boolean negative = false;
+    for (int i = 0; i < 8; i++) {
+      int sign = borderLineSideSign(other.cornerX(i), other.cornerY(i), borderLineNo);
+      if (sign > 0) {
+        positive = true;
+      } else if (sign < 0) {
+        negative = true;
+      }
+      if (positive && negative) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Checks if this normalized octagon is contained in box. */

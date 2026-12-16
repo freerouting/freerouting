@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardPanel;
@@ -72,7 +72,7 @@ public class WindowDisplayMisc extends BoardSavableSubWindow {
     appearanceMiscSmallCursorCheckbox.addActionListener(new SmallCursorListener());
     appearanceMiscSmallCursorCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscSmallCursorCheckbox", appearanceMiscSmallCursorCheckbox.getText()));
     gridbag.setConstraints(appearanceMiscSmallCursorCheckbox, gridbagConstraints);
     mainPanel.add(appearanceMiscSmallCursorCheckbox, gridbagConstraints);
@@ -81,7 +81,7 @@ public class WindowDisplayMisc extends BoardSavableSubWindow {
     appearanceMiscBigCursorCheckbox.addActionListener(new BigCursorListener());
     appearanceMiscBigCursorCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscBigCursorCheckbox", appearanceMiscBigCursorCheckbox.getText()));
     appearanceMiscBigCursorCheckbox.setToolTipText(tm.getText("cursor_checkbox_tooltip"));
     gridbag.setConstraints(appearanceMiscBigCursorCheckbox, gridbagConstraints);
@@ -131,25 +131,25 @@ public class WindowDisplayMisc extends BoardSavableSubWindow {
     appearanceMiscRotationNoneCheckbox.addActionListener(new RotationNoneListener());
     appearanceMiscRotationNoneCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscRotationNoneCheckbox",
                 appearanceMiscRotationNoneCheckbox.getText()));
     appearanceMiscRotation90DegreeCheckbox.addActionListener(new Rotation90Listener());
     appearanceMiscRotation90DegreeCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscRotation90DegreeCheckbox",
                 appearanceMiscRotation90DegreeCheckbox.getText()));
     appearanceMiscRotation180DegreeCheckbox.addActionListener(new Rotation180Listener());
     appearanceMiscRotation180DegreeCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscRotation180DegreeCheckbox",
                 appearanceMiscRotation180DegreeCheckbox.getText()));
     appearanceMiscRotation270DegreeCheckbox.addActionListener(new Rotation270Listener());
     appearanceMiscRotation270DegreeCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscRotation270DegreeCheckbox",
                 appearanceMiscRotation270DegreeCheckbox.getText()));
 
@@ -172,7 +172,7 @@ public class WindowDisplayMisc extends BoardSavableSubWindow {
     appearanceMiscMirrorNoneCheckbox.addActionListener(new MirrorNoneListener());
     appearanceMiscMirrorNoneCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscMirrorNoneCheckbox", appearanceMiscMirrorNoneCheckbox.getText()));
     gridbag.setConstraints(appearanceMiscMirrorNoneCheckbox, gridbagConstraints);
     mainPanel.add(appearanceMiscMirrorNoneCheckbox, gridbagConstraints);
@@ -181,7 +181,7 @@ public class WindowDisplayMisc extends BoardSavableSubWindow {
     appearanceMiscVerticalMirrorCheckbox.addActionListener(new VerticalMirrorListener());
     appearanceMiscVerticalMirrorCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscVerticalMirrorCheckbox",
                 appearanceMiscVerticalMirrorCheckbox.getText()));
     gridbag.setConstraints(appearanceMiscVerticalMirrorCheckbox, gridbagConstraints);
@@ -191,7 +191,7 @@ public class WindowDisplayMisc extends BoardSavableSubWindow {
     appearanceMiscHorizontalMirrorCheckbox.addActionListener(new HorizontalMirrorListener());
     appearanceMiscHorizontalMirrorCheckbox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "appearanceMiscHorizontalMirrorCheckbox",
                 appearanceMiscHorizontalMirrorCheckbox.getText()));
     gridbag.setConstraints(appearanceMiscHorizontalMirrorCheckbox, gridbagConstraints);

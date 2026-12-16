@@ -59,7 +59,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "meander_single_sided": false
   },
   "usage_and_diagnostic_data": {
-    "disable_analytics": false,
+    "basic_telemetry": true,
+    "extended_telemetry": false,
     "analytics_modulo": 16
   },
   "feature_flags": {
@@ -69,7 +70,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "other_menu": false,
     "snapshots": false,
     "file_load_dialog_at_startup": false,
-    "save_jobs": false
+    "save_jobs": false,
+    "load_adjacent_files": false
   },
   "api_server": {
     "enabled": false,
@@ -144,7 +146,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     - **`max_items`**: Maximum items attempted in the autorouter stage.
     - **`item_order_seed`**: Optional extra seed for signal-item permutations after the first
       autorouter pass, for example `--router.autorouter.item_order_seed=42`. The first pass
-      retains its existing ordering policy.
+      retains its existing ordering policy. The permutation starts from the items in id order, which
+      does not depend on the order of the nets in the design file.
     - **`save_intermediate_stages`**: Save board snapshots between passes.
     - **`ignore_net_classes`**: Net class names the autorouter should skip. KiCad's default class may be given as `kicad_default` or `Default`; a composite KiCad name such as `PWR,Default` may be written as is on the command line.
     - **`priority_net_classes`**: Net classes routed first: in every pass their connections are
@@ -262,7 +265,8 @@ Configures the optional route-optimization stage that runs after autorouting.
     `max_consecutive_failures_pass1 = 100`, `max_consecutive_failures = 250`).
   - `exhaustive`: Exhaustive mode evaluating all candidate items across every pass without early
     abort (`improvement_threshold = 0.00%`, `max_consecutive_failures = 0` / unlimited). Runs until
-    `max_passes` or timeout.
+    `max_passes`, timeout, or two passes in a row without gain with the normal ripup costs (the
+    next passes would repeat them).
   Equivalent CLI flag: `--router.optimizer.patience=<balanced|patient|exhaustive>`.
 - **`max_items`**: Maximum number of item optimization attempts.
 - **`max_threads`**: Optimizer worker-thread cap. Canonical CLI is
@@ -274,7 +278,10 @@ Configures the optional route-optimization stage that runs after autorouting.
   scales with this value.
 - **`improvement_threshold`**: Minimum **relative** optimizer-score percentage gain required to
   continue after a pass (default `2.5`, representing 2.5%). `BatchOptimizer` compares
-  `((scoreAfter - scoreBefore) / scoreBefore) * 100`. Benchmark calibration across golden fixtures
+  `((scoreAfter - scoreBefore) / scoreBefore) * 100`. A pass with the increased ripup costs of the
+  start that gains less than the threshold does not stop the optimizer: it goes on with the normal
+  ripup costs, and the threshold stops it after a pass with those (unless
+  `keep_increased_ripup_costs` keeps the increased costs). Benchmark calibration across golden fixtures
   demonstrates that `2.5` saves ~25% optimizer runtime while retaining >80% of via reductions.
   - *Practical Ranges:*
     - `0.5 – 1.0` (0.5% – 1.0%): Precision mode. Runs full multi-pass tail to eliminate every possible via on complex designs.
@@ -350,8 +357,8 @@ Configures the SMD-pin fanout pre-pass stage.
 
 #### **`usage_and_diagnostic_data` Section**
 
-- **`disable_analytics`**: Disables sending anonymous usage and diagnostic data.
-- **`analytics_modulo`**: Sends usage data after every Nth run, where N is the value of `analytics_modulo`.
+- **`basic_telemetry`**: Enables or disables anonymous basic telemetry (application version, OS, Java version, and aggregate routing metrics; no profile IDs, file paths, or filenames). Default is `true`.
+- **`extended_telemetry`**: Opt-in toggle for pseudonymous extended telemetry (associates events with your persistent profile ID). Default is `false`.
 
 #### **`feature_flags` Section**
 
@@ -361,6 +368,8 @@ Configures the SMD-pin fanout pre-pass stage.
 - **`inspection_mode`**: Enables or disables inspection mode in the GUI.
 - **`other_menu`**: Enables or disables the "Other" menu in the GUI.
 - **`save_jobs`**: Enables or disables saving routing jobs to disk.
+- **`offline_mode`**: When `true`, guarantees zero outbound network requests (disables all telemetry, skips update checks, and leaves `freerouting.json` untouched on CLI runs). Default is `false`.
+- **`load_adjacent_files`**: Loads the KiCad files named like a DSN design and lying next to it (`<boardname>.kicad_pro`, `<boardname>.kicad_dru`, `<boardname>.kicad_pcb`) when they are not given with `-de`, with one `INFO` line per file. Off by default: the inputs stay explicit, and a warning names the adjacent files with the `-de` argument that loads them. In the GUI, the files found next to an opened DSN design are offered in a confirmation dialog; with the flag on, they are loaded without asking. It applies to the command line and the GUI only: the API and the MCP server always route the files they are given, and nothing else. Set it with `--feature_flags.load_adjacent_files=true` or `FREEROUTING__FEATURE_FLAGS__LOAD_ADJACENT_FILES=true`.
 
 #### **`api_server` Section**
 
@@ -452,6 +461,19 @@ FREEROUTING__MCP_SERVER__ENDPOINTS=http://127.0.0.1:37964
 FREEROUTING__MCP_SERVER__TARGET_API_BASE_URL=http://127.0.0.1:37864
 java -jar freerouting.jar
 ```
+
+### Plugin Settings (`plugin.*`)
+
+Desktop EDA integrations (KiCad, Autodesk Fusion, Altium Designer) read their runtime preferences from the `"plugin"` section of `freerouting.json`, CLI flags (`--plugin.<property>=<value>`), or `FREEROUTING__PLUGIN__*` environment variables:
+
+| Setting (`plugin.*`) | Environment Variable | Default | Description |
+| --- | --- | --- | --- |
+| `plugin.cli_path` | `FREEROUTING__PLUGIN__CLI_PATH` | `null` | Explicit override path to `freerouting-cli` |
+| `plugin.dev_mode` | `FREEROUTING__PLUGIN__DEV_MODE` | `false` | Disables Web UI HTTP caching and enables verbose plugin diagnostics |
+| `plugin.ui_mode` | `FREEROUTING__PLUGIN__UI_MODE` | `auto` | Preferred UI host mode (`auto`, `docked`, `app_window`, `browser`) |
+| `plugin.check_for_updates` | `FREEROUTING__PLUGIN__CHECK_FOR_UPDATES` | `true` | Enables non-blocking online update checks (`false` for air-gapped hosts) |
+| `plugin.live_preview` | `FREEROUTING__PLUGIN__LIVE_PREVIEW` | `true` | Enables throttled live canvas preview updates during routing |
+| `plugin.preview_max_hz` | `FREEROUTING__PLUGIN__PREVIEW_MAX_HZ` | `5` | Maximum canvas preview refresh rate (Hz) |
 
 ## Settings Precedence
 

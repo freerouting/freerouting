@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
 import app.freerouting.gui.board.BoardFrame;
@@ -31,7 +31,7 @@ public class PopupMenuStitchRoute extends PopupMenuDisplay {
     popupInsertMenuitem.addActionListener(
         _ -> boardPanel.boardHandling.leftButtonClicked(boardPanel.rightButtonClickLocation));
     popupInsertMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupInsertMenuitem", popupInsertMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupInsertMenuitem", popupInsertMenuitem.getText()));
 
     this.add(popupInsertMenuitem, 0);
 
@@ -39,7 +39,7 @@ public class PopupMenuStitchRoute extends PopupMenuDisplay {
     popupDoneMenuitem.setText(tm.getText("done"));
     popupDoneMenuitem.addActionListener(_ -> boardPanel.boardHandling.returnFromState());
     popupDoneMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupDoneMenuitem", popupDoneMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupDoneMenuitem", popupDoneMenuitem.getText()));
 
     this.add(popupDoneMenuitem, 1);
 
@@ -47,7 +47,7 @@ public class PopupMenuStitchRoute extends PopupMenuDisplay {
     popupCancelMenuitem.setText(tm.getText("cancel"));
     popupCancelMenuitem.addActionListener(_ -> boardPanel.boardHandling.cancelState());
     popupCancelMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
 
     this.add(popupCancelMenuitem, 2);
 

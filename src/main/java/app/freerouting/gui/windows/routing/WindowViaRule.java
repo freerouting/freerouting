@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.windows.board.WindowBase;
 import app.freerouting.gui.windows.board.WindowMessage;
@@ -79,7 +79,7 @@ public class WindowViaRule extends WindowBase {
     rulesViasRulesEditAppendButton.addActionListener(new AppendListener());
     rulesViasRulesEditAppendButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesEditAppendButton", rulesViasRulesEditAppendButton.getText()));
     buttonPanel.add(rulesViasRulesEditAppendButton);
 
@@ -90,7 +90,7 @@ public class WindowViaRule extends WindowBase {
     rulesViasRulesEditRemoveButton.addActionListener(new DeleteListener());
     rulesViasRulesEditRemoveButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesEditRemoveButton", rulesViasRulesEditRemoveButton.getText()));
     buttonPanel.add(rulesViasRulesEditRemoveButton);
 
@@ -101,7 +101,7 @@ public class WindowViaRule extends WindowBase {
     rulesViasRulesEditMoveUpButton.addActionListener(new MoveUpListener());
     rulesViasRulesEditMoveUpButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesEditMoveUpButton", rulesViasRulesEditMoveUpButton.getText()));
     buttonPanel.add(rulesViasRulesEditMoveUpButton);
 
@@ -112,7 +112,7 @@ public class WindowViaRule extends WindowBase {
     rulesViasRulesEditMoveDownButton.addActionListener(new MoveDownListener());
     rulesViasRulesEditMoveDownButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesEditMoveDownButton", rulesViasRulesEditMoveDownButton.getText()));
     buttonPanel.add(rulesViasRulesEditMoveDownButton);
 

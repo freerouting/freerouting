@@ -1085,7 +1085,10 @@ public class RoutingBoard extends BasicBoard implements Serializable {
     ctrlSettings.isFanout = true;
     if (routerSettings.fanout != null
         && Boolean.TRUE.equals(routerSettings.fanout.fallbackToBoardVias)
-        && ctrlSettings.viaRule != null) {
+        && ctrlSettings.viaRule != null
+        && (pinNet == null
+            || pinNet.getNetClass() == null
+            || !pinNet.getNetClass().areViasForbidden())) {
       app.freerouting.rules.NetClass pinNetClass =
           this.rules.nets.get(pinNetNo) != null
               ? this.rules.nets.get(pinNetNo).getNetClass()

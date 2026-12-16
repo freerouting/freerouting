@@ -1,6 +1,6 @@
 package app.freerouting.management.sessions;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.Session;
 import app.freerouting.settings.GlobalSettings;
 import java.util.Arrays;
@@ -106,11 +106,11 @@ public final class SessionManager {
     if (settings != null && settings.statistics != null) {
       settings.statistics.incrementSessionsTotal();
     }
-    FRAnalytics.recordSessionLifecycle(
+    FRTelemetry.recordSessionLifecycle(
         session.id.toString(),
         "SESSION_CREATED",
-        FRAnalytics.getCurrentPipeline(),
-        FRAnalytics.getCurrentActorType(),
+        FRTelemetry.getCurrentPipeline(),
+        FRTelemetry.getCurrentActorType(),
         host,
         userId,
         apiKeyHash);
@@ -124,11 +124,11 @@ public final class SessionManager {
    */
   public void removeSession(String sessionId) {
     sessions.remove(sessionId);
-    FRAnalytics.recordSessionLifecycle(
+    FRTelemetry.recordSessionLifecycle(
         sessionId,
         "SESSION_CLOSED",
-        FRAnalytics.getCurrentPipeline(),
-        FRAnalytics.getCurrentActorType(),
+        FRTelemetry.getCurrentPipeline(),
+        FRTelemetry.getCurrentActorType(),
         null,
         null);
   }

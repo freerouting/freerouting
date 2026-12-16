@@ -153,7 +153,6 @@ class LegacyCliFlagsTest {
           "-ll",
           "WARN",
           "-dl",
-          "-da",
           "-dct",
           "0",
           "--compare-boards=a.dsn,b.dsn",
@@ -165,7 +164,6 @@ class LegacyCliFlagsTest {
     assertEquals("custom.rules", gs.initialRulesFile);
     assertEquals("WARN", gs.logging.console.level);
     assertEquals(false, gs.logging.file.enabled);
-    assertEquals(true, gs.usageAndDiagnosticData.disableAnalytics);
     assertEquals(0, gs.guiSettings.dialogConfirmationTimeout);
     assertEquals("a.dsn", gs.compareFile1);
     assertEquals("b.dsn", gs.compareFile2);
@@ -176,7 +174,6 @@ class LegacyCliFlagsTest {
     assertTrue(warnedAbout(mark, "-dr"));
     assertTrue(warnedAbout(mark, "-ll"));
     assertTrue(warnedAbout(mark, "-dl"));
-    assertTrue(warnedAbout(mark, "-da"));
     assertTrue(warnedAbout(mark, "-dct"));
     assertTrue(warnedAbout(mark, "--compare-boards="));
     assertTrue(warnedAbout(mark, "--calculate-benchmark-scores.input="));

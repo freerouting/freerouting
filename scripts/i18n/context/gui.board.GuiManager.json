@@ -1,4 +1,22 @@
 {
+  "adjacent_kicad_files_confirm": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.board.AdjacentKiCadFilesPrompt"
+    ],
+    "english_hash": "e0a4ebe31b53bde45cdf0dee7d04de67a9787df4ae4cee34c41174ee6733b93b",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.board.GuiManager",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{files}}"
+    ],
+    "related_keys": [],
+    "ui_role": "label"
+  },
   "auto_start_routing_cancel_button": {
     "bundle_desc": "GUI (graphical user interface)",
     "code_references": [

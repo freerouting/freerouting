@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardPanel;
 import app.freerouting.util.TextManager;
@@ -22,7 +22,7 @@ public class PopupMenuInsertCancel extends JPopupMenu {
     popupInsertMenuitem.setText(tm.getText("insert"));
     popupInsertMenuitem.addActionListener(_ -> boardPanel.boardHandling.returnFromState());
     popupInsertMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupInsertMenuitem", popupInsertMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupInsertMenuitem", popupInsertMenuitem.getText()));
 
     this.add(popupInsertMenuitem);
 
@@ -30,7 +30,7 @@ public class PopupMenuInsertCancel extends JPopupMenu {
     popupCancelMenuitem.setText(tm.getText("cancel"));
     popupCancelMenuitem.addActionListener(_ -> boardPanel.boardHandling.cancelState());
     popupCancelMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
 
     this.add(popupCancelMenuitem);
   }

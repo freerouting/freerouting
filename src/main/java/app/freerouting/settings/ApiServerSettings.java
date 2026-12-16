@@ -22,19 +22,11 @@ public class ApiServerSettings implements Serializable {
   @SerializedName("endpoints")
   public String[] endpoints = {"http://127.0.0.1:37864"};
 
-  /** Authentication configuration for API requests. */
-  @SerializedName("authentication")
-  public ApiAuthenticationSettings authentication = new ApiAuthenticationSettings();
-
   /** Comma-separated origins allowed for cross-origin requests. */
   @SerializedName(
       value = "cors_origins",
       alternate = {"corsOrigins"})
   public String corsOrigins = "";
-
-  /** Fixed-window request-rate limiting configuration. */
-  @SerializedName("rate_limit")
-  public RateLimitSettings rateLimit = new RateLimitSettings();
 
   /**
    * Maximum number of routing jobs the scheduler runs concurrently. Defaults to null (resolved at
@@ -42,4 +34,12 @@ public class ApiServerSettings implements Serializable {
    */
   @SerializedName("max_parallel_jobs")
   public Integer maxParallelJobs;
+
+  /** Authentication configuration for API requests. */
+  @SerializedName("authentication")
+  public ApiAuthenticationSettings authentication = new ApiAuthenticationSettings();
+
+  /** Fixed-window request-rate limiting configuration. */
+  @SerializedName("rate_limit")
+  public RateLimitSettings rateLimit = new RateLimitSettings();
 }

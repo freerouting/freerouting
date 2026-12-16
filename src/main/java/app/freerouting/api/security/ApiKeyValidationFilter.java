@@ -93,6 +93,7 @@ public class ApiKeyValidationFilter implements ContainerRequestFilter {
     // Check excluded paths
     return normalizedPath.startsWith("v1/system/")
         || normalizedPath.startsWith("v1/analytics/")
+        || normalizedPath.startsWith("v1/telemetry/")
         || normalizedPath.startsWith("dev/")
         || normalizedPath.startsWith("openapi/")
         || "swagger-ui".equals(normalizedPath)

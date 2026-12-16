@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
 import app.freerouting.gui.board.BoardFrame;
@@ -71,7 +71,7 @@ public class BoardMenuBar extends JMenuBar {
           }
         });
     profileButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("profile_button", profileButton.getText()));
+        _ -> FRTelemetry.buttonClicked("profile_button", profileButton.getText()));
 
     // Add the Profile button to the right
     add(Box.createHorizontalGlue());

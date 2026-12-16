@@ -1,0 +1,501 @@
+(pcb "C:\Users\danbo\Documents\Projects\Autorouter\Test_Cases\KiCad_v10_databases_for_benchmarking\KiCad_databases--unrouted--for_auto-routing\DAC2020_bm05\DAC2020_bm05.dsn"
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+    (host_cad "KiCad's Pcbnew")
+    (host_version "10.0.5")
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer Top
+      (type signal)
+      (property
+        (index 0)
+      )
+    )
+    (layer Bottom
+      (type signal)
+      (property
+        (index 1)
+      )
+    )
+    (boundary
+      (path pcb 0  168501 -125504  128501 -125504  128501 -84503.6  168501 -84503.6
+            168501 -125504)
+    )
+    (via "Via[0-1]_554:300_um")
+    (rule
+      (width 200)
+      (clearance 127)
+      (clearance 31.75 (type smd_smd))
+    )
+  )
+  (placement
+    (component audioCodec:0603
+      (place U1 154321.1 -88673.6 front -90)
+      (place U7 140481.1 -97123.6 front -90)
+      (place U8 151591.1 -95363.6 front -90)
+      (place U24 156251.1 -119643.6 front -90)
+      (place U25 158811.1 -119643.6 front -90)
+      (place U39 156191.1 -115533.6 front -90)
+      (place U40 158841.1 -115523.6 front -90)
+    )
+    (component audioCodec:0603::1
+      (place U2 152461.1 -119643.6 front 90)
+      (place U3 143351.1 -119643.6 front 90)
+      (place U4 145811.1 -119643.6 front 90)
+      (place U11 147051.1 -95363.6 front 90)
+      (place U12 150141.1 -111053.6 front 90)
+      (place U23 155821.1 -103583.6 front 90)
+      (place U26 149801.1 -119643.6 front 90)
+      (place U36 146941.1 -111063.6 front 90)
+      (place U37 144991.1 -111073.6 front 90)
+      (place U38 156611.1 -91443.6 front 90)
+      (place U41 160421.1 -108653.6 front 90)
+      (place U42 149281.1 -95333.6 front 90)
+      (place U44 159071.1 -91443.6 front 90)
+    )
+    (component audioCodec:0603::2
+      (place U5 139761.1 -100293.6 front 180)
+      (place U9 156691.1 -100503.6 front 180)
+      (place U10 156691.1 -98263.6 front 180)
+      (place U13 156741.1 -106703.6 front 180)
+      (place U15 156761.1 -109703.6 front 180)
+      (place U16 156671.1 -96103.6 front 180)
+      (place U17 162751.1 -98983.6 front 180)
+      (place U18 162751.1 -101893.6 front 180)
+      (place U33 162801.1 -96243.6 front 180)
+      (place U47 138001.1 -106603.6 front 180)
+    )
+    (component audioCodec:0603::3
+      (place U6 143971.1 -96233.6 front 0)
+      (place U14 139751.1 -102603.6 front 0)
+      (place U19 131531.1 -90203.6 front 0)
+      (place U20 131581.1 -93003.6 front 0)
+      (place U21 163121.1 -91173.6 front 0)
+      (place U22 163121.1 -93863.6 front 0)
+      (place U34 131491.1 -87213.6 front 0)
+      (place U43 161341.1 -112093.6 front 0)
+    )
+    (component "audioCodec:QFN50P700X700X100-49N"
+      (place U27 147901.1 -103033.6 front 180)
+    )
+    (component "audioCodec:SOT95P284X122-5N"
+      (place U28 157831.1 -87483.6 front 0)
+    )
+    (component audioCodec:1X02
+      (place U29 156251.1 -123553.6 front 0)
+    )
+    (component audioCodec:1X02::1
+      (place U30 152441.1 -123453.6 front 180)
+      (place U31 145891.1 -123453.6 front 180)
+    )
+    (component audioCodec:2X6
+      (place U32 135971.1 -89753.6 front 0)
+    )
+    (component "audioCodec:CMC-2242PBL-A"
+      (place U35 165871.1 -121813.6 front 180)
+    )
+    (component "audioCodec:SJ-43514-SMT-TR"
+      (place U45 138431.1 -123353.6 front 90)
+    )
+    (component audioCodec:NRH2412T2R2MNGH
+      (place U46 162611.1 -87283.6 front -90)
+    )
+    (component audioCodec:1X03
+      (place U48 166101.1 -108003.6 front -90)
+    )
+  )
+  (library
+    (image audioCodec:0603
+      (outline (polygon signal 0  1595 695  1595 -695  -1595 -695  -1595 695))
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 1 -850 0)
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 2 850 0)
+    )
+    (image audioCodec:0603::1
+      (outline (polygon signal 0  -1595 -695  -1595 695  1595 695  1595 -695))
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 1 -850 0)
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 2 850 0)
+    )
+    (image audioCodec:0603::2
+      (outline (polygon signal 0  -1595 695  1595 695  1595 -695  -1595 -695))
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 1 -850 0)
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 2 850 0)
+    )
+    (image audioCodec:0603::3
+      (outline (polygon signal 0  1595 -695  -1595 -695  -1595 695  1595 695))
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 1 -850 0)
+      (pin Rect[T]Pad_1100.000000x1000.000000_um 2 850 0)
+    )
+    (image "audioCodec:QFN50P700X700X100-49N"
+      (outline (polygon signal 0  -3595 3595  3595 3595  3595 -3595  -3595 -3595))
+      (pin Rect[T]Pad_800.000000x200.000000_um 1 -3000 2200)
+      (pin Rect[T]Pad_800.000000x200.000000_um 2 -3000 1800)
+      (pin Rect[T]Pad_800.000000x200.000000_um 3 -3000 1400)
+      (pin Rect[T]Pad_800.000000x200.000000_um 4 -3000 1000)
+      (pin Rect[T]Pad_800.000000x200.000000_um 5 -3000 600)
+      (pin Rect[T]Pad_800.000000x200.000000_um 6 -3000 200)
+      (pin Rect[T]Pad_800.000000x200.000000_um 7 -3000 -200)
+      (pin Rect[T]Pad_800.000000x200.000000_um 8 -3000 -600)
+      (pin Rect[T]Pad_800.000000x200.000000_um 9 -3000 -1000)
+      (pin Rect[T]Pad_800.000000x200.000000_um 10 -3000 -1400)
+      (pin Rect[T]Pad_800.000000x200.000000_um 11 -3000 -1800)
+      (pin Rect[T]Pad_800.000000x200.000000_um 12 -3000 -2200)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 13 -2200 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 14 -1800 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 15 -1400 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 16 -1000 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 17 -600 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 18 -200 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 19 200 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 20 600 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 21 1000 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 22 1400 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 23 1800 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 24 2200 -3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um 25 3000 -2200)
+      (pin Rect[T]Pad_800.000000x200.000000_um 26 3000 -1800)
+      (pin Rect[T]Pad_800.000000x200.000000_um 27 3000 -1400)
+      (pin Rect[T]Pad_800.000000x200.000000_um 28 3000 -1000)
+      (pin Rect[T]Pad_800.000000x200.000000_um 29 3000 -600)
+      (pin Rect[T]Pad_800.000000x200.000000_um 30 3000 -200)
+      (pin Rect[T]Pad_800.000000x200.000000_um 31 3000 200)
+      (pin Rect[T]Pad_800.000000x200.000000_um 32 3000 600)
+      (pin Rect[T]Pad_800.000000x200.000000_um 33 3000 1000)
+      (pin Rect[T]Pad_800.000000x200.000000_um 34 3000 1400)
+      (pin Rect[T]Pad_800.000000x200.000000_um 35 3000 1800)
+      (pin Rect[T]Pad_800.000000x200.000000_um 36 3000 2200)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 37 2200 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 38 1800 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 39 1400 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 40 1000 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 41 600 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 42 200 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 43 -200 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 44 -600 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 45 -1000 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 46 -1400 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 47 -1800 3000)
+      (pin Rect[T]Pad_800.000000x200.000000_um (rotate 90) 48 -2200 3000)
+      (pin Rect[T]Pad_4318.000000x4318.000000_um (rotate 90) 49 0 0)
+    )
+    (image "audioCodec:SOT95P284X122-5N"
+      (outline (polygon signal 0  1895 -1695  -1995 -1695  -1995 1595  1895 1595))
+      (pin Rect[T]Pad_1270.000000x533.400000_um 1 -1219.2 939.8)
+      (pin Rect[T]Pad_1270.000000x533.400000_um 2 -1219.2 0)
+      (pin Rect[T]Pad_1270.000000x533.400000_um 3 -1219.2 -939.8)
+      (pin Rect[T]Pad_1270.000000x533.400000_um 4 1219.2 -939.8)
+      (pin Rect[T]Pad_1270.000000x533.400000_um 5 1219.2 939.8)
+    )
+    (image audioCodec:1X02
+      (outline (polygon signal 0  3895 -1295  -1495 -1295  -1495 1195  3895 1195))
+      (pin Round[A]Pad_1879.600000_um (rotate 90) 1 0 0)
+      (pin Round[A]Pad_1879.600000_um (rotate 90) 2 2540 0)
+    )
+    (image audioCodec:1X02::1
+      (outline (polygon signal 0  -1495 1195  3895 1195  3895 -1295  -1495 -1295))
+      (pin Round[A]Pad_1879.600000_um (rotate 90) 1 0 0)
+      (pin Round[A]Pad_1879.600000_um (rotate 90) 2 2540 0)
+    )
+    (image audioCodec:2X6
+      (outline (polygon signal 0  14095 -1395  -1495 -1395  -1495 3995  14095 3995))
+      (pin Round[A]Pad_1879.600000_um 1 0 0)
+      (pin Round[A]Pad_1879.600000_um 2 0 2540)
+      (pin Round[A]Pad_1879.600000_um 3 2540 0)
+      (pin Round[A]Pad_1879.600000_um 4 2540 2540)
+      (pin Round[A]Pad_1879.600000_um 5 5080 0)
+      (pin Round[A]Pad_1879.600000_um 6 5080 2540)
+      (pin Round[A]Pad_1879.600000_um 7 7620 0)
+      (pin Round[A]Pad_1879.600000_um 8 7620 2540)
+      (pin Round[A]Pad_1879.600000_um 9 10160 0)
+      (pin Round[A]Pad_1879.600000_um 10 10160 2540)
+      (pin Round[A]Pad_1879.600000_um 11 12700 0)
+      (pin Round[A]Pad_1879.600000_um 12 12700 2540)
+    )
+    (image "audioCodec:CMC-2242PBL-A"
+      (outline (polygon signal 0  602.003 -3877.26  258.723 -3816.74  -75.219 -3716.76
+            -395.289 -3578.7  -697.167 -3404.41  -976.78 -3196.24  -1230.33 -2957.03
+            -1454.39 -2690  -1645.94 -2398.77  -1802.38 -2087.26  -1921.61 -1759.7
+            -2001.99 -1420.52  -2042.47 -1074.25  -2045 -900  -2042.47 -725.748
+            -2001.99 -379.484  -1921.61 -40.296  -1802.38 287.259  -1645.94 598.766
+            -1454.39 890.003  -1230.33 1157.03  -976.78 1396.24  -697.167 1604.4
+            -395.289 1778.69  -75.219 1916.76  258.723 2016.73  602.003 2077.26
+            950 2097.53  1298 2077.26  1641.28 2016.73  1975.22 1916.76
+            2295.29 1778.69  2597.17 1604.4  2876.78 1396.24  3130.33 1157.03
+            3354.39 890.003  3545.94 598.766  3702.39 287.259  3821.61 -40.296
+            3901.99 -379.484  3942.46 -725.708  3942.46 -1074.29  3901.99 -1420.52
+            3821.61 -1759.7  3702.39 -2087.26  3545.94 -2398.77  3354.39 -2690
+            3130.33 -2957.03  2876.78 -3196.24  2597.17 -3404.41  2295.29 -3578.7
+            1975.22 -3716.76  1641.28 -3816.74  1298 -3877.26  950 -3897.53))
+      (pin Round[A]Pad_1192.000000_um 1 0 0)
+      (pin Round[A]Pad_1192.000000_um 2 1900 0)
+    )
+    (image "audioCodec:SJ-43514-SMT-TR"
+      (outline (polygon signal 0  -2195 -95  -2195 7995  14995 7995  14995 -95))
+      (pin Rect[T]Pad_2800.000000x2200.000000_um (rotate 90) 1 0 0)
+      (pin Rect[T]Pad_2800.000000x2800.000000_um 2 12200 0)
+      (pin Rect[T]Pad_2800.000000x2000.000000_um (rotate 90) 3 4700 7400)
+      (pin Rect[T]Pad_2800.000000x2200.000000_um (rotate 90) 4 2800 0)
+      (pin Rect[T]Pad_2800.000000x2800.000000_um 5 15735 4450)
+      (pin Rect[T]Pad_2800.000000x2000.000000_um (rotate 90) 6 1900 7400)
+      (keepout "" (circle Top 2200 3900 3700))
+      (keepout "" (circle Bottom 2200 3900 3700))
+      (keepout "" (circle Top 2200 10900 3700))
+      (keepout "" (circle Bottom 2200 10900 3700))
+    )
+    (image audioCodec:NRH2412T2R2MNGH
+      (outline (polygon signal 0  1395 1395  1395 -1395  -1395 -1395  -1395 1395))
+      (pin Rect[T]Pad_2000.000000x700.000000_um (rotate 90) 1 -725 0)
+      (pin Rect[T]Pad_2000.000000x700.000000_um (rotate 90) 2 725 0)
+    )
+    (image audioCodec:1X03
+      (outline (polygon signal 0  6495 1395  6495 -1395  -1395 -1395  -1395 1395))
+      (pin Round[A]Pad_1879.600000_um (rotate 90) 1 0 0)
+      (pin Round[A]Pad_1879.600000_um (rotate 90) 2 2540 0)
+      (pin Round[A]Pad_1879.600000_um (rotate 90) 3 5080 0)
+    )
+    (padstack Round[A]Pad_1192.000000_um
+      (shape (circle Top 1192))
+      (shape (circle Bottom 1192))
+      (attach off)
+    )
+    (padstack Round[A]Pad_1879.600000_um
+      (shape (circle Top 1879.6))
+      (shape (circle Bottom 1879.6))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_2000.000000x700.000000_um
+      (shape (rect Top -1000 -350 1000 350))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_2800.000000x2000.000000_um
+      (shape (rect Top -1400 -1000 1400 1000))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_2800.000000x2200.000000_um
+      (shape (rect Top -1400 -1100 1400 1100))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_2800.000000x2800.000000_um
+      (shape (rect Top -1400 -1400 1400 1400))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_4318.000000x4318.000000_um
+      (shape (rect Top -2159 -2159 2159 2159))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_800.000000x200.000000_um
+      (shape (rect Top -400 -100 400 100))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_1100.000000x1000.000000_um
+      (shape (rect Top -550 -500 550 500))
+      (attach off)
+    )
+    (padstack Rect[T]Pad_1270.000000x533.400000_um
+      (shape (rect Top -635 -266.7 635 266.7))
+      (attach off)
+    )
+    (padstack "Via[0-1]_554:300_um"
+      (shape (circle Top 554))
+      (shape (circle Bottom 554))
+      (attach off)
+    )
+  )
+  (network
+    (net GND
+      (pins U1-1 U2-2 U3-2 U4-2 U5-2 U8-1 U9-1 U10-1 U11-2 U12-1 U13-1 U14-1 U15-1
+        U17-2 U18-2 U19-2 U20-2 U21-2 U22-2 U26-2 U27-5 U27-15 U27-16 U27-22 U27-49
+        U28-2 U32-11 U35-1 U42-2 U44-1 U45-4 U48-2)
+    )
+    (net 5V
+      (pins U1-2 U28-1 U32-12 U33-2 U38-1)
+    )
+    (net /SPOLP
+      (pins U2-1 U27-1 U30-1)
+    )
+    (net /SPORN
+      (pins U3-1 U27-43 U31-2)
+    )
+    (net /SPORP
+      (pins U4-1 U27-45 U31-1)
+    )
+    (net "Net-(C14-Pad1)"
+      (pins U5-1 U27-27)
+    )
+    (net "Net-(C15-Pad1)"
+      (pins U6-1 U27-24)
+    )
+    (net "Net-(C15-Pad2)"
+      (pins U6-2 U27-23)
+    )
+    (net "Net-(C16-Pad1)"
+      (pins U7-1 U27-25)
+    )
+    (net "Net-(C16-Pad2)"
+      (pins U7-2 U27-26)
+    )
+    (net "Net-(C17-Pad2)"
+      (pins U8-2 U27-14)
+    )
+    (net "Net-(C18-Pad2)"
+      (pins U9-2 U27-8)
+    )
+    (net "Net-(C19-Pad2)"
+      (pins U10-2 U27-9)
+    )
+    (net "Net-(C2-Pad1)"
+      (pins U11-1 U27-20)
+    )
+    (net "Net-(C20-Pad2)"
+      (pins U12-2 U27-46)
+    )
+    (net "Net-(C21-Pad2)"
+      (pins U13-2 U27-3)
+    )
+    (net "Net-(C22-Pad2)"
+      (pins U14-2 U27-28)
+    )
+    (net /MICBIAS1
+      (pins U15-2 U27-2 U41-1 U43-1)
+    )
+    (net /IN2P
+      (pins U16-1 U35-2 U43-2 U48-3)
+    )
+    (net "Net-(C24-Pad2)"
+      (pins U16-2 U27-10)
+    )
+    (net /SPKVDD
+      (pins U17-1 U18-1 U27-44 U27-48 U33-1)
+    )
+    (net /3.3VDD
+      (pins U19-1 U20-1 U27-29 U34-1 U36-1 U37-1 U48-1)
+    )
+    (net /1.8VDD
+      (pins U21-1 U22-1 U27-7 U27-13 U27-21 U28-4 U46-2)
+    )
+    (net /IN1P
+      (pins U23-1 U27-4 U41-2 U45-1)
+    )
+    (net "Net-(C6-Pad2)"
+      (pins U23-2 U27-6)
+    )
+    (net "Net-(C7-Pad1)"
+      (pins U24-1 U39-2)
+    )
+    (net "Net-(C7-Pad2)"
+      (pins U24-2 U29-1)
+    )
+    (net "Net-(C8-Pad1)"
+      (pins U25-1 U40-2)
+    )
+    (net "Net-(C8-Pad2)"
+      (pins U25-2 U29-2)
+    )
+    (net /SPOLN
+      (pins U26-1 U27-47 U30-2)
+    )
+    (net /LOUTL
+      (pins U27-11 U39-1)
+    )
+    (net /LOUTR
+      (pins U27-12 U40-1)
+    )
+    (net /CPVREF
+      (pins U27-17 U42-1)
+    )
+    (net /HPOL
+      (pins U27-18 U45-2 U47-1)
+    )
+    (net /HPOR
+      (pins U27-19 U45-3)
+    )
+    (net "Net-(IC1-Pad30)"
+      (pins U27-30)
+    )
+    (net "Net-(IC1-Pad31)"
+      (pins U27-31)
+    )
+    (net "Net-(IC1-Pad32)"
+      (pins U27-32)
+    )
+    (net "Net-(IC1-Pad33)"
+      (pins U27-33)
+    )
+    (net /XAUDIO_I2S0_DOUT
+      (pins U27-34 U32-3)
+    )
+    (net /XAUDIO_I2S0_DIN
+      (pins U27-35 U32-4)
+    )
+    (net /XADUIO_I2S0_LRCKL
+      (pins U27-36 U32-1)
+    )
+    (net /XADUIO_I2S0_BCLK
+      (pins U27-37 U32-5)
+    )
+    (net /XAUDIO_I2S0_MCLK
+      (pins U27-38 U32-6)
+    )
+    (net /XADUIO_SCL
+      (pins U27-39 U32-7 U37-2)
+    )
+    (net /XAUDIO_SDA
+      (pins U27-40 U32-8 U36-2)
+    )
+    (net /XAUDIO_IRQ
+      (pins U27-41 U32-10)
+    )
+    (net "Net-(IC1-Pad42)"
+      (pins U27-42)
+    )
+    (net "Net-(IC2-Pad3)"
+      (pins U28-3 U38-2 U44-2)
+    )
+    (net "Net-(IC2-Pad5)"
+      (pins U28-5 U46-1)
+    )
+    (net 3.3V
+      (pins U32-2 U34-2)
+    )
+    (net "Net-(J4-Pad9)"
+      (pins U32-9)
+    )
+    (net "Net-(R10-Pad2)"
+      (pins U45-5 U47-2)
+    )
+    (net "Net-(U1-Pad6)"
+      (pins U45-6)
+    )
+    (class kicad_default /1.8VDD /CPVREF /HPOL /HPOR /IN1P /IN2P /LOUTL /LOUTR
+      /MICBIAS1 /SPKVDD /SPOLN /SPOLP /SPORN /SPORP /XADUIO_I2S0_BCLK /XADUIO_I2S0_LRCKL
+      /XADUIO_SCL /XAUDIO_I2S0_DIN /XAUDIO_I2S0_DOUT /XAUDIO_I2S0_MCLK /XAUDIO_IRQ
+      /XAUDIO_SDA GND "Net-(C14-Pad1)" "Net-(C15-Pad1)" "Net-(C15-Pad2)" "Net-(C16-Pad1)"
+      "Net-(C16-Pad2)" "Net-(C17-Pad2)" "Net-(C18-Pad2)" "Net-(C19-Pad2)"
+      "Net-(C2-Pad1)" "Net-(C20-Pad2)" "Net-(C21-Pad2)" "Net-(C22-Pad2)" "Net-(C24-Pad2)"
+      "Net-(C6-Pad2)" "Net-(C7-Pad1)" "Net-(C7-Pad2)" "Net-(C8-Pad1)" "Net-(C8-Pad2)"
+      "Net-(IC1-Pad30)" "Net-(IC1-Pad31)" "Net-(IC1-Pad32)" "Net-(IC1-Pad33)"
+      "Net-(IC1-Pad42)" "Net-(IC2-Pad3)" "Net-(IC2-Pad5)" "Net-(J4-Pad9)"
+      "Net-(R10-Pad2)" "Net-(U1-Pad6)"
+      (circuit
+        (use_via "Via[0-1]_554:300_um")
+      )
+      (rule
+        (width 200)
+        (clearance 127)
+      )
+    )
+    (class Power /3.3VDD 3.3V 5V
+      (circuit
+        (use_via "Via[0-1]_554:300_um")
+      )
+      (rule
+        (width 406.4)
+        (clearance 127)
+      )
+    )
+  )
+  (wiring
+  )
+)

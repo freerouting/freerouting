@@ -1155,6 +1155,10 @@ public class Structure extends ScopeKeyword {
     if (flipStyleRotateFirst) {
       board.components.setFlipStyleRotateFirst(true);
     }
+    if (scopeParameter.metadataOnly) {
+      // Keepouts and planes carry no metadata; the metadata parser has no routing job to update.
+      return result;
+    }
 
     // insert the keepouts
     for (Shape.ReadAreaScopeResult currentArea : keepoutList) {

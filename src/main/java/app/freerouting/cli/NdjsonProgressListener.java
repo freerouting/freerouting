@@ -84,7 +84,13 @@ public final class NdjsonProgressListener implements HeadlessRoutingProgressList
     }
   }
 
-  ProgressEvent buildEvent(HeadlessRoutingProgress progress) {
+  /**
+   * Builds an immutable {@link ProgressEvent} snapshot for the given progress update.
+   *
+   * @param progress headless routing progress payload
+   * @return structured NDJSON progress event
+   */
+  public ProgressEvent buildEvent(HeadlessRoutingProgress progress) {
     String eventType = classifyEventType(progress.message());
     String stage = formatStage(progress.stage());
     BoardStatistics stats = progress.statistics();
@@ -100,6 +106,16 @@ public final class NdjsonProgressListener implements HeadlessRoutingProgressList
         stats != null && stats.clearanceViolations != null
             ? stats.clearanceViolations.totalCount
             : null;
+
+    Integer vias = stats != null && stats.vias != null ? stats.vias.totalCount : null;
+
+    Double traceLengthMm = null;
+    if (stats != null
+        && stats.traces != null
+        && stats.traces.totalLengthMm != null
+        && Float.isFinite(stats.traces.totalLengthMm)) {
+      traceLengthMm = Math.round(stats.traces.totalLengthMm * 100.0) / 100.0;
+    }
 
     Double boardScore = null;
     if (stats != null && routerSettings != null) {
@@ -120,6 +136,8 @@ public final class NdjsonProgressListener implements HeadlessRoutingProgressList
         progress.passNumber(),
         unrouted,
         clearanceViolations,
+        vias,
+        traceLengthMm,
         boardScore,
         elapsedSeconds,
         progress.message(),
@@ -128,6 +146,14 @@ public final class NdjsonProgressListener implements HeadlessRoutingProgressList
 
   private FailureSummary buildFailureSummary() {
     RoutingFailureLog failureLog = failureLogSupplier != null ? failureLogSupplier.get() : null;
+    return buildFailureSummary(failureLog);
+  }
+
+  /**
+   * Builds a deterministic {@link FailureSummary} from a {@link RoutingFailureLog}, or returns
+   * {@code null} if no net failures are recorded.
+   */
+  public static FailureSummary buildFailureSummary(RoutingFailureLog failureLog) {
     if (failureLog == null) {
       return null;
     }
@@ -193,6 +219,12 @@ public final class NdjsonProgressListener implements HeadlessRoutingProgressList
     @SerializedName("clearance_violations")
     public final Integer clearanceViolations;
 
+    @SerializedName("vias")
+    public final Integer vias;
+
+    @SerializedName("trace_length_mm")
+    public final Double traceLengthMm;
+
     @SerializedName("board_score")
     public final Double boardScore;
 
@@ -216,11 +248,40 @@ public final class NdjsonProgressListener implements HeadlessRoutingProgressList
         double elapsedSeconds,
         String message,
         FailureSummary failures) {
+      this(
+          event,
+          stage,
+          pass,
+          unrouted,
+          clearanceViolations,
+          null,
+          null,
+          boardScore,
+          elapsedSeconds,
+          message,
+          failures);
+    }
+
+    /** Creates an immutable progress event payload including via count and trace length. */
+    public ProgressEvent(
+        String event,
+        String stage,
+        int pass,
+        Integer unrouted,
+        Integer clearanceViolations,
+        Integer vias,
+        Double traceLengthMm,
+        Double boardScore,
+        double elapsedSeconds,
+        String message,
+        FailureSummary failures) {
       this.event = event;
       this.stage = stage;
       this.pass = pass;
       this.unrouted = unrouted;
       this.clearanceViolations = clearanceViolations;
+      this.vias = vias;
+      this.traceLengthMm = traceLengthMm;
       this.boardScore = boardScore;
       this.elapsedSeconds = elapsedSeconds;
       this.message = message;
