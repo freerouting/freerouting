@@ -135,6 +135,55 @@ public class MinAreaTree extends ShapeTree {
     }
   }
 
+  /**
+   * Appends leaves overlapping at least one shape in {@code shapes} within {@code overallBounds}
+   * into {@code result} in traversal order, while the read lock is held.
+   */
+  protected final void collectOverlapsUnlocked(
+      RegularTileShape overallBounds, RegularTileShape[] shapes, List<Leaf> result) {
+    if (this.root == null || shapes == null || shapes.length == 0) {
+      return;
+    }
+    if (shapes.length == 1) {
+      collectOverlapsUnlocked(shapes[0], result);
+      return;
+    }
+    ArrayStack<TreeNode> stack = acquireScratchStack();
+    try {
+      stack.push(this.root);
+      TreeNode currentNode;
+      while ((currentNode = stack.pop()) != null) {
+        onNodeVisited();
+        if (!currentNode.boundingShape.intersects(overallBounds)) {
+          continue;
+        }
+        if (currentNode instanceof Leaf leaf) {
+          for (RegularTileShape shape : shapes) {
+            if (shape != null && leaf.boundingShape.intersects(shape)) {
+              result.add(leaf);
+              break;
+            }
+          }
+        } else {
+          InnerNode inner = (InnerNode) currentNode;
+          boolean pushAny = false;
+          for (RegularTileShape shape : shapes) {
+            if (shape != null && inner.boundingShape.intersects(shape)) {
+              pushAny = true;
+              break;
+            }
+          }
+          if (pushAny) {
+            stack.push(inner.firstChild);
+            stack.push(inner.secondChild);
+          }
+        }
+      }
+    } finally {
+      releaseScratchStack(stack);
+    }
+  }
+
   /** Extension hook for testing and instrumentation during tree traversal. */
   protected void onNodeVisited() {}
 
