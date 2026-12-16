@@ -142,6 +142,11 @@ public class GuiBoardManager extends HeadlessBoardManager implements WorkspaceCo
   /** GUI workspace member. */
   private InteractiveActionThread interactiveActionThread;
 
+  /** Returns the status-bar screen messages facade for this GUI session. */
+  public ScreenMessages getScreenMessages() {
+    return this.screenMessages;
+  }
+
   /** Creates a GUI board manager. */
   public GuiBoardManager(
       BoardPanel panel,

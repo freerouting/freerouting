@@ -265,13 +265,8 @@ class TraceBatchedContactSearchTest {
             1,
             FixedState.UNFIXED);
     // Tail trace
-    PolylineTrace tail =
-        insertTrace(
-            new Point[] {new IntPoint(4000, 0), new IntPoint(6000, 0)},
-            0,
-            100,
-            1,
-            FixedState.UNFIXED);
+    insertTrace(
+        new Point[] {new IntPoint(4000, 0), new IntPoint(6000, 0)}, 0, 100, 1, FixedState.UNFIXED);
     assertAllTracesMatchExhaustiveReference(board);
 
     // Split trunk at interior junction (2000, 0)
@@ -288,6 +283,63 @@ class TraceBatchedContactSearchTest {
     // Delete branch and verify contacts update immediately (no stale state)
     board.removeItem(branch);
     assertAllTracesMatchExhaustiveReference(board);
+  }
+
+  @Test
+  void unindexedTraceFallbackAndLongTraceBucketsMatchReference() {
+    // Indexed traces on the board (including rational-endpoint and arbitrary-angle targets)
+    Line diag = new Line(new IntPoint(0, 0), new IntPoint(2, 2));
+    Line cut = new Line(new IntPoint(0, 1), new IntPoint(1, 0));
+    Line left = new Line(new IntPoint(-1000, 0), new IntPoint(-1000, 1));
+    PolylineTrace indexedRational =
+        insertTrace(new Polyline(new Line[] {left, diag, cut}), 0, 50, 1, FixedState.UNFIXED);
+
+    PolylineTrace arbitraryTarget =
+        insertTrace(
+            new Point[] {new IntPoint(2000, 4000), new IntPoint(2300, 5700)},
+            0,
+            75,
+            1,
+            FixedState.UNFIXED);
+
+    // Construct an unindexed trace (not inserted into the board's search tree) that shares the
+    // rational endpoint (0.5, 0.5) and meets arbitraryTarget at (2000, 4000) along its interior.
+    Line right = new Line(new IntPoint(3000, 4000), new IntPoint(3000, 4001));
+    Line midSeg = new Line(new IntPoint(0, 0), new IntPoint(2000, 4000));
+    Polyline unindexedPolyline =
+        new Polyline(
+            new Line[] {
+              cut, diag, midSeg, new Line(new IntPoint(2000, 4000), new IntPoint(3000, 4000)), right
+            });
+    PolylineTrace unindexedTrace =
+        new PolylineTrace(
+            unindexedPolyline, 0, 50, new int[] {1}, 1, 0, 0, FixedState.UNFIXED, board);
+    assertEquals(
+        null, unindexedTrace.getSearchTreeEntries(board.searchTreeManager.getDefaultTree()));
+    assertEquals(Set.of(indexedRational, arbitraryTarget), unindexedTrace.getNormalContacts());
+    assertEquals(
+        new ArrayList<>(exhaustiveReferenceContacts(board, unindexedTrace)),
+        new ArrayList<>(unindexedTrace.getNormalContacts()));
+
+    // Long >64-segment winding trace exercises the 64-bucket partitioning path in MinAreaTree
+    Point[] manyCorners = new Point[70];
+    for (int i = 0; i < manyCorners.length; i++) {
+      int x = i * 200;
+      int y = (i % 2 == 0) ? 0 : 1000;
+      manyCorners[i] = new IntPoint(x, y);
+    }
+    PolylineTrace longTrace = insertTrace(manyCorners, 0, 40, 1, FixedState.UNFIXED);
+    PolylineTrace branchOnSegment66 =
+        insertTrace(
+            new Point[] {new IntPoint(66 * 200, 0), new IntPoint(66 * 200, -1000)},
+            0,
+            40,
+            1,
+            FixedState.UNFIXED);
+    assertTrue(longTrace.getNormalContacts().contains(branchOnSegment66));
+    assertEquals(
+        new ArrayList<>(exhaustiveReferenceContacts(board, longTrace)),
+        new ArrayList<>(longTrace.getNormalContacts()));
   }
 
   @Test

@@ -13,6 +13,7 @@ import app.freerouting.datastructures.ShapeTree;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntOctagon;
 import app.freerouting.geometry.planar.Point;
+import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.RegularTileShape;
 import app.freerouting.geometry.planar.ShapeBoundingDirections;
 import app.freerouting.geometry.planar.TileShape;
@@ -338,18 +339,21 @@ public abstract class Trace extends Item implements Connectable, Serializable {
       }
     }
     ShapeBoundingDirections directions = defaultTree.getBoundingDirections();
-    if (this instanceof PolylineTrace polylineTrace && polylineTrace.cornerCount() >= 2) {
-      int segmentCount = polylineTrace.cornerCount() - 1;
-      RegularTileShape[] bounds = new RegularTileShape[segmentCount];
-      for (int i = 0; i < segmentCount; i++) {
-        bounds[i] =
-            polylineTrace
-                .polyline()
-                .boundingOctagon(i, i + 1)
-                .offset(this.getHalfWidth())
-                .boundingShape(directions);
+    if (this instanceof PolylineTrace polylineTrace) {
+      Polyline polyline = polylineTrace.polyline();
+      int cornerCount = polyline == null ? 0 : polylineTrace.cornerCount();
+      if (cornerCount >= 2) {
+        int segmentCount = cornerCount - 1;
+        RegularTileShape[] bounds = new RegularTileShape[segmentCount];
+        for (int i = 0; i < segmentCount; i++) {
+          bounds[i] =
+              polyline
+                  .boundingOctagon(i, i + 1)
+                  .offset(this.getHalfWidth())
+                  .boundingShape(directions);
+        }
+        return bounds;
       }
-      return bounds;
     }
     if (startCorner != null) {
       return new RegularTileShape[] {TileShape.getInstance(startCorner).boundingShape(directions)};

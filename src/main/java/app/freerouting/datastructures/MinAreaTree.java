@@ -4,6 +4,7 @@ import app.freerouting.geometry.planar.RegularTileShape;
 import app.freerouting.geometry.planar.ShapeBoundingDirections;
 import app.freerouting.logger.FRLogger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
@@ -138,6 +139,10 @@ public class MinAreaTree extends ShapeTree {
   /**
    * Appends leaves overlapping at least one shape in {@code shapes} within {@code overallBounds}
    * into {@code result} in traversal order, while the read lock is held.
+   *
+   * <p>Active query shapes are partitioned per tree branch via a 64-bit mask (using up to 64
+   * contiguous shape buckets when {@code shapes.length > 64}) so subtrees only test shapes that
+   * intersected their ancestors.
    */
   protected final void collectOverlapsUnlocked(
       RegularTileShape overallBounds, RegularTileShape[] shapes, List<Leaf> result) {
@@ -148,39 +153,100 @@ public class MinAreaTree extends ShapeTree {
       collectOverlapsUnlocked(shapes[0], result);
       return;
     }
-    ArrayStack<TreeNode> stack = acquireScratchStack();
-    try {
-      stack.push(this.root);
-      TreeNode currentNode;
-      while ((currentNode = stack.pop()) != null) {
-        onNodeVisited();
-        if (!currentNode.boundingShape.intersects(overallBounds)) {
-          continue;
+    final int numBuckets;
+    final RegularTileShape[] bucketBounds;
+    final int[] bucketStarts;
+    if (shapes.length <= Long.SIZE) {
+      numBuckets = shapes.length;
+      bucketBounds = shapes;
+      bucketStarts = null;
+    } else {
+      numBuckets = Long.SIZE;
+      bucketBounds = new RegularTileShape[numBuckets];
+      bucketStarts = new int[numBuckets + 1];
+      for (int b = 0; b < numBuckets; b++) {
+        int start = (int) (((long) b * shapes.length) / numBuckets);
+        int end = (int) (((long) (b + 1) * shapes.length) / numBuckets);
+        bucketStarts[b] = start;
+        RegularTileShape union = null;
+        for (int i = start; i < end; i++) {
+          if (shapes[i] != null) {
+            union = union == null ? shapes[i] : union.union(shapes[i]);
+          }
         }
-        if (currentNode instanceof Leaf leaf) {
-          for (RegularTileShape shape : shapes) {
-            if (shape != null && leaf.boundingShape.intersects(shape)) {
-              result.add(leaf);
-              break;
-            }
-          }
-        } else {
-          InnerNode inner = (InnerNode) currentNode;
-          boolean pushAny = false;
-          for (RegularTileShape shape : shapes) {
-            if (shape != null && inner.boundingShape.intersects(shape)) {
-              pushAny = true;
-              break;
-            }
-          }
-          if (pushAny) {
-            stack.push(inner.firstChild);
-            stack.push(inner.secondChild);
-          }
+        bucketBounds[b] = union;
+      }
+      bucketStarts[numBuckets] = shapes.length;
+    }
+
+    long initialMask = 0L;
+    for (int b = 0; b < numBuckets; b++) {
+      if (bucketBounds[b] != null) {
+        initialMask |= (1L << b);
+      }
+    }
+    if (initialMask == 0L) {
+      return;
+    }
+
+    TreeNode[] nodeStack = new TreeNode[64];
+    long[] maskStack = new long[64];
+    int top = 0;
+    nodeStack[top] = this.root;
+    maskStack[top] = initialMask;
+    top++;
+    while (top > 0) {
+      top--;
+      TreeNode currentNode = nodeStack[top];
+      long parentMask = maskStack[top];
+      onNodeVisited();
+      if (currentNode == null || !currentNode.boundingShape.intersects(overallBounds)) {
+        continue;
+      }
+      long activeMask = 0L;
+      long m = parentMask;
+      while (m != 0L) {
+        int b = Long.numberOfTrailingZeros(m);
+        m &= m - 1L;
+        if (currentNode.boundingShape.intersects(bucketBounds[b])) {
+          activeMask |= (1L << b);
         }
       }
-    } finally {
-      releaseScratchStack(stack);
+      if (activeMask == 0L) {
+        continue;
+      }
+      if (currentNode instanceof Leaf leaf) {
+        if (bucketStarts == null) {
+          result.add(leaf);
+        } else {
+          long lm = activeMask;
+          boolean matched = false;
+          while (lm != 0L && !matched) {
+            int b = Long.numberOfTrailingZeros(lm);
+            lm &= lm - 1L;
+            for (int i = bucketStarts[b]; i < bucketStarts[b + 1]; i++) {
+              if (shapes[i] != null && leaf.boundingShape.intersects(shapes[i])) {
+                result.add(leaf);
+                matched = true;
+                break;
+              }
+            }
+          }
+        }
+      } else {
+        InnerNode inner = (InnerNode) currentNode;
+        if (top + 2 > nodeStack.length) {
+          int newCapacity = nodeStack.length * 2;
+          nodeStack = Arrays.copyOf(nodeStack, newCapacity);
+          maskStack = Arrays.copyOf(maskStack, newCapacity);
+        }
+        nodeStack[top] = inner.firstChild;
+        maskStack[top] = activeMask;
+        top++;
+        nodeStack[top] = inner.secondChild;
+        maskStack[top] = activeMask;
+        top++;
+      }
     }
   }
 
