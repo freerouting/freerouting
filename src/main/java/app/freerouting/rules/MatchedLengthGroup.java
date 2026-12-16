@@ -29,10 +29,33 @@ public record MatchedLengthGroup(
     long toleranceNm,
     double ratioTolerance,
     long targetLengthNm,
-    double minSelfSpacingFactor)
+    double minSelfSpacingFactor,
+    double targetDelayPs,
+    double tolerancePs,
+    double phaseFrequencyHz)
     implements Serializable {
 
   private static final long serialVersionUID = 1L;
+
+  /** Backward-compatible 6-argument constructor for physical-length-only matched groups. */
+  public MatchedLengthGroup(
+      String name,
+      List<String> netNames,
+      long toleranceNm,
+      double ratioTolerance,
+      long targetLengthNm,
+      double minSelfSpacingFactor) {
+    this(
+        name,
+        netNames,
+        toleranceNm,
+        ratioTolerance,
+        targetLengthNm,
+        minSelfSpacingFactor,
+        0.0,
+        0.0,
+        0.0);
+  }
 
   /**
    * Compact constructor enforcing non-null fields, defensive list copy, and non-negative bounds.
@@ -64,6 +87,15 @@ public record MatchedLengthGroup(
     if (!Double.isFinite(minSelfSpacingFactor) || minSelfSpacingFactor < 0.0) {
       minSelfSpacingFactor = 0.0;
     }
+    if (!Double.isFinite(targetDelayPs) || targetDelayPs < 0.0) {
+      targetDelayPs = 0.0;
+    }
+    if (!Double.isFinite(tolerancePs) || tolerancePs < 0.0) {
+      tolerancePs = 0.0;
+    }
+    if (!Double.isFinite(phaseFrequencyHz) || phaseFrequencyHz < 0.0) {
+      phaseFrequencyHz = 0.0;
+    }
   }
 
   /**
@@ -77,5 +109,19 @@ public record MatchedLengthGroup(
       return Math.round(referenceLengthNm * this.ratioTolerance);
     }
     return 0L;
+  }
+
+  /**
+   * Returns the effective delay tolerance in picoseconds given the reference group delay in
+   * picoseconds.
+   */
+  public double effectiveTolerancePs(double referenceDelayPs) {
+    if (this.tolerancePs > 0.0) {
+      return this.tolerancePs;
+    }
+    if (this.ratioTolerance > 0.0 && Double.isFinite(referenceDelayPs) && referenceDelayPs > 0.0) {
+      return referenceDelayPs * this.ratioTolerance;
+    }
+    return 0.0;
   }
 }

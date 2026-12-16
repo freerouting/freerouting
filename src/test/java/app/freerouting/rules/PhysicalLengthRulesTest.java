@@ -232,5 +232,19 @@ class PhysicalLengthRulesTest {
     NetClass cloned = board.rules.appendNetClass("HS_CLONE");
     cloned.copySettingsFrom(netClass);
     assertEquals("DDR_50", cloned.getTuningProfileName());
+
+    // Phase-to-delay and delay-to-phase conversions (5.8 GHz, 90 deg = 43.1034 ps)
+    double ps90 = PhysicalLengthUnits.phaseDegToPs(90.0, 5.8e9);
+    assertEquals(43.1034, ps90, 1e-3);
+    assertEquals(90.0, PhysicalLengthUnits.psToPhaseDeg(ps90, 5.8e9), 1e-6);
+    assertEquals(0.0, PhysicalLengthUnits.phaseDegToPs(0.0, 5.8e9), 1e-9);
+    assertEquals(0.0, PhysicalLengthUnits.phaseDegToPs(90.0, -1.0), 1e-9);
+
+    MatchedLengthGroup phaseGroup =
+        new MatchedLengthGroup(
+            "RF_ARRAY", List.of("CH0", "CH1"), 0L, 0.0, 0L, 3.5, 250.0, ps90, 5.8e9);
+    assertEquals(ps90, phaseGroup.effectiveTolerancePs(250.0), 1e-9);
+    assertNotNull(net.getLogicalEffectiveDelayPs());
+    assertEquals(73.0, net.getLogicalEffectiveDelayPs(), 1e-3);
   }
 }

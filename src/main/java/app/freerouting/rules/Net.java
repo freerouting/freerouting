@@ -478,6 +478,38 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
     return total;
   }
 
+  /**
+   * Returns the effective length across all subnets sharing {@link #name} in physical nanometers.
+   */
+  public long getLogicalEffectiveLengthNm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToNm(
+        getLogicalEffectiveLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
+   * Returns the effective propagation delay across all subnets sharing {@link #name} in
+   * picoseconds, or {@code null} if any subnet lacks a tuning profile / propagation velocity.
+   */
+  public Double getLogicalEffectiveDelayPs() {
+    if (this.netList == null) {
+      return getEffectiveDelayPs();
+    }
+    Collection<Net> subnets = this.netList.get(this.name);
+    if (subnets.size() <= 1) {
+      return getEffectiveDelayPs();
+    }
+    double total = 0.0;
+    for (Net subnet : subnets) {
+      Double subDelay = subnet.getEffectiveDelayPs();
+      if (subDelay == null) {
+        return null;
+      }
+      total += subDelay;
+    }
+    return total;
+  }
+
   /** Returns the count of vias on the board belonging to this net. */
   public int getViaCount() {
     int result = 0;

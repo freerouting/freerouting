@@ -77,6 +77,34 @@ public final class PhysicalLengthUnits {
     return (picoseconds / psPerCm) * MM_PER_CM;
   }
 
+  /**
+   * Converts phase in degrees at {@code frequencyHz} to propagation delay in picoseconds. Returns
+   * {@code 0.0} if either input is non-finite or non-positive.
+   */
+  public static double phaseDegToPs(double degrees, double frequencyHz) {
+    if (!Double.isFinite(degrees)
+        || degrees <= 0.0
+        || !Double.isFinite(frequencyHz)
+        || frequencyHz <= 0.0) {
+      return 0.0;
+    }
+    return (degrees / 360.0) * (1.0e12 / frequencyHz);
+  }
+
+  /**
+   * Converts propagation delay in picoseconds to phase in degrees at {@code frequencyHz}. Returns
+   * {@code 0.0} if either input is non-finite or non-positive.
+   */
+  public static double psToPhaseDeg(double picoseconds, double frequencyHz) {
+    if (!Double.isFinite(picoseconds)
+        || picoseconds <= 0.0
+        || !Double.isFinite(frequencyHz)
+        || frequencyHz <= 0.0) {
+      return 0.0;
+    }
+    return picoseconds * 1.0e-12 * frequencyHz * 360.0;
+  }
+
   /** Converts physical nanometers to millimeters. */
   public static double nmToMm(long nanometers) {
     return nanometers / (double) NM_PER_MM;
