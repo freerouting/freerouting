@@ -163,7 +163,9 @@ public class BoardHistory {
       boards.sort((o1, o2) -> Float.compare(o2.score, o1.score));
 
       for (BoardHistoryEntry entry : boards) {
-        if (entry.restoreCount <= maxAllowedRestoreCount) {
+        // restoreCount is the number of restores already performed. A budget of 3 therefore
+        // allows restoreCount 0, 1, and 2 (three restores), not a fourth when count == 3.
+        if (entry.restoreCount < maxAllowedRestoreCount) {
           entry.restoreCount++;
           RoutingBoard restored = (RoutingBoard) BasicBoard.deserialize(entry.board);
           // The baseline is transient: without it, every pre-existing violation counts as new.

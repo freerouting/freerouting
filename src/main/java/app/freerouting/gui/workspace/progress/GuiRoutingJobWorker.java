@@ -412,6 +412,14 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
         RouteProgress.status(generation, tm.getText("batch_optimizer_start_message")));
   }
 
+  private void finishGuiJob(RoutingJobState state, boolean countCompleted) {
+    routingJob.finishedAt = Instant.now();
+    routingJob.state = state;
+    if (countCompleted) {
+      globalSettings.statistics.incrementJobsCompleted();
+    }
+  }
+
   private void handleOptimizationStageFinished() {
     var boardStatistics = new BoardStatistics(routingJob.board);
     var scoreAfterOptimization = boardStatistics.getRouterScore(routingJob.routerSettings);
@@ -653,6 +661,7 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
           }
         } catch (Exception e) {
           routingJob.logError("Couldn't save the output into the job object.", e);
+          finishGuiJob(RoutingJobState.TERMINATED, false);
         }
       }
 
@@ -665,15 +674,15 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
       }
     } catch (Exception e) {
       routingJob.logError(e.getMessage(), e);
+      finishGuiJob(RoutingJobState.TERMINATED, false);
     }
 
-    if (this.isStopRequested()) {
-      routingJob.finishedAt = Instant.now();
-      routingJob.state = RoutingJobState.CANCELLED;
-    } else {
-      routingJob.finishedAt = Instant.now();
-      routingJob.state = RoutingJobState.COMPLETED;
-      globalSettings.statistics.incrementJobsCompleted();
+    if (routingJob.state != RoutingJobState.TERMINATED) {
+      if (this.isStopRequested()) {
+        finishGuiJob(RoutingJobState.CANCELLED, false);
+      } else {
+        finishGuiJob(RoutingJobState.COMPLETED, true);
+      }
     }
 
     int incompleteCount =

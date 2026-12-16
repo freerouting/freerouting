@@ -1335,13 +1335,17 @@ public class RouterSettings implements Serializable, Cloneable {
     if (this.autorouter != null && this.autorouter.maxPasses != null) {
       if (this.autorouter.maxPasses < 0
           || (this.autorouter.maxPasses > 9999 && this.autorouter.maxPasses != Integer.MAX_VALUE)) {
+        int invalid = this.autorouter.maxPasses;
+        int clamped = invalid < 0 ? 0 : 9999;
         String warning =
             "Invalid maxPasses value: "
-                + this.autorouter.maxPasses
-                + ", using default 0 (no limit)";
+                + invalid
+                + ", clamping to "
+                + clamped
+                + (clamped == 0 ? " (no limit)" : "");
         FRLogger.warn(warning);
         this.validationWarnings.add(warning);
-        this.autorouter.maxPasses = 0;
+        this.autorouter.maxPasses = clamped;
       }
     }
 
