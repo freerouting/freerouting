@@ -495,6 +495,53 @@ public class ShapeSearchTree extends MinAreaTree {
   }
 
   /**
+   * Returns all objects on {@code layer} whose tree bounding shape overlaps at least one of {@code
+   * shapes} and for which {@code accept} answers true. If {@code layer} {@literal <} 0, the layer
+   * is ignored.
+   *
+   * <p>Unlike {@link #overlappingObjects(ConvexShape, int, Predicate)}, this method skips the
+   * per-leaf exact {@code getTreeShape().intersects()} check and relies on the caller's exact
+   * geometric predicates, performing a single tree traversal across all {@code shapes}.
+   */
+  public Set<SearchTreeObject> overlappingCandidates(
+      RegularTileShape[] shapes, int layer, Predicate<SearchTreeObject> accept) {
+    Set<SearchTreeObject> result = new TreeSet<>();
+    if (shapes == null || shapes.length == 0) {
+      return result;
+    }
+    RegularTileShape overallBounds = null;
+    for (RegularTileShape shape : shapes) {
+      if (shape != null) {
+        overallBounds = overallBounds == null ? shape : overallBounds.union(shape);
+      }
+    }
+    if (overallBounds == null) {
+      return result;
+    }
+    Lock lock = readLock();
+    lock.lock();
+    List<Leaf> leaves = QUERY_LEAF_BUFFER.get();
+    try {
+      leaves.clear();
+      this.collectOverlapsUnlocked(overallBounds, shapes, leaves);
+      for (Leaf currentLeaf : leaves) {
+        SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
+        int shapeIndex = currentLeaf.shapeIndexInObject;
+        if ((layer >= 0 && currentObject.shapeLayer(shapeIndex) != layer)
+            || result.contains(currentObject)
+            || !accept.test(currentObject)) {
+          continue;
+        }
+        result.add(currentObject);
+      }
+    } finally {
+      leaves.clear();
+      lock.unlock();
+    }
+    return result;
+  }
+
+  /**
    * Returns all SearchTreeObjects on layer layer, which overlap with shape. If layer {@literal <}
    * 0, the layer is ignored
    */

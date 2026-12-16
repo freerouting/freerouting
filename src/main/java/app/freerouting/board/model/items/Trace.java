@@ -9,10 +9,13 @@ import app.freerouting.board.optimize.TraceTightener;
 import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.board.searchtree.ShapeSearchTree;
 import app.freerouting.board.trace.PolylineTrace;
+import app.freerouting.datastructures.ShapeTree;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntOctagon;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.Polyline;
+import app.freerouting.geometry.planar.RegularTileShape;
+import app.freerouting.geometry.planar.ShapeBoundingDirections;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.Net;
@@ -22,7 +25,6 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -261,71 +263,105 @@ public abstract class Trace extends Item implements Connectable, Serializable {
   @Override
   public Set<Item> getNormalContacts() {
     Set<Item> result = new TreeSet<>();
+    if (board == null || board.searchTreeManager == null) {
+      return result;
+    }
     Point startCorner = this.firstCorner();
-    if (startCorner != null) {
-      result.addAll(getNormalContacts(startCorner, false));
-    }
     Point endCorner = this.lastCorner();
-    if (endCorner != null) {
-      result.addAll(getNormalContacts(endCorner, false));
+    boolean checkEndCorner = endCorner != null && !endCorner.equals(startCorner);
+    ShapeSearchTree defaultTree = board.searchTreeManager.getDefaultTree();
+    RegularTileShape[] queryBounds = contactQueryBounds(defaultTree, startCorner, endCorner);
+    if (queryBounds.length == 0) {
+      return result;
     }
-
-    // Query same-net items in the trace bounds to capture branches meeting
-    // this trace at internal bends or along the centerline (e.g. preserved T-junctions)
-    if (board != null) {
-      if (this instanceof PolylineTrace polylineTrace) {
-        Polyline polyline = polylineTrace.polyline();
-        int cornerCount = polyline == null ? 0 : polylineTrace.cornerCount();
-        if (cornerCount >= 2) {
-          int halfWidth = this.getHalfWidth();
-          if (cornerCount == 2) {
-            TileShape contactBounds = polyline.boundingOctagon(0, 1).offset(halfWidth);
-            collectCentreLineContacts(
-                board.overlappingObjects(contactBounds, this.layer), result, null);
-          } else {
-            Set<SearchTreeObject> seen = new HashSet<>();
-            for (int i = 0; i < cornerCount - 1; i++) {
-              TileShape segmentBounds = polyline.boundingOctagon(i, i + 1).offset(halfWidth);
-              collectCentreLineContacts(
-                  board.overlappingObjects(segmentBounds, this.layer), result, seen);
-            }
-          }
+    Set<SearchTreeObject> candidates =
+        defaultTree.overlappingCandidates(
+            queryBounds,
+            this.layer,
+            obj ->
+                obj instanceof Item item
+                    && item != this
+                    && item.sharesLayer(this)
+                    && item.sharesNet(this)
+                    && (item instanceof Trace
+                        || item instanceof DrillItem
+                        || item instanceof ConductionArea));
+    for (SearchTreeObject obj : candidates) {
+      if (obj instanceof Trace otherTrace) {
+        if ((startCorner != null && otherTrace.isConnectionPoint(startCorner))
+            || (checkEndCorner && otherTrace.isConnectionPoint(endCorner))) {
+          result.add(otherTrace);
+          continue;
         }
-      } else {
-        TileShape contactBounds = this.boundingBox();
-        collectCentreLineContacts(
-            board.overlappingObjects(contactBounds, this.layer), result, null);
+        Point p1 = otherTrace.firstCorner();
+        Point p2 = otherTrace.lastCorner();
+        if ((p1 != null && this.centreLineContains(p1))
+            || (p2 != null && this.centreLineContains(p2))) {
+          result.add(otherTrace);
+        }
+      } else if (obj instanceof DrillItem drillItem) {
+        Point center = drillItem.getCenter();
+        if (center != null
+            && (center.equals(startCorner)
+                || (checkEndCorner && center.equals(endCorner))
+                || this.centreLineContains(center))) {
+          result.add(drillItem);
+        }
+      } else if (obj instanceof ConductionArea area) {
+        if ((startCorner != null && area.getArea().contains(startCorner))
+            || (checkEndCorner && area.getArea().contains(endCorner))) {
+          result.add(area);
+        }
       }
     }
     return result;
   }
 
-  private void collectCentreLineContacts(
-      Set<SearchTreeObject> overlaps, Set<Item> result, Set<SearchTreeObject> seen) {
-    for (SearchTreeObject obj : overlaps) {
-      if (seen != null && !seen.add(obj)) {
-        continue;
-      }
-      if (!(obj instanceof Item item)
-          || item == this
-          || !item.sharesNet(this)
-          || !item.sharesLayer(this)) {
-        continue;
-      }
-      if (item instanceof Trace otherTrace) {
-        Point p1 = otherTrace.firstCorner();
-        Point p2 = otherTrace.lastCorner();
-        if ((p1 != null && this.centreLineContains(p1))
-            || (p2 != null && this.centreLineContains(p2))) {
-          result.add(item);
+  private RegularTileShape[] contactQueryBounds(
+      ShapeSearchTree defaultTree, Point startCorner, Point endCorner) {
+    ShapeTree.Leaf[] treeEntries = this.getSearchTreeEntries(defaultTree);
+    if (treeEntries != null && treeEntries.length > 0) {
+      int count = 0;
+      for (ShapeTree.Leaf entry : treeEntries) {
+        if (entry != null && entry.boundingShape != null) {
+          count++;
         }
-      } else if (item instanceof DrillItem drillItem) {
-        Point center = drillItem.getCenter();
-        if (center != null && this.centreLineContains(center)) {
-          result.add(item);
+      }
+      if (count > 0) {
+        RegularTileShape[] bounds = new RegularTileShape[count];
+        int index = 0;
+        for (ShapeTree.Leaf entry : treeEntries) {
+          if (entry != null && entry.boundingShape != null) {
+            bounds[index++] = entry.boundingShape;
+          }
         }
+        return bounds;
       }
     }
+    ShapeBoundingDirections directions = defaultTree.getBoundingDirections();
+    if (this instanceof PolylineTrace polylineTrace) {
+      Polyline polyline = polylineTrace.polyline();
+      int cornerCount = polyline == null ? 0 : polylineTrace.cornerCount();
+      if (cornerCount >= 2) {
+        int segmentCount = cornerCount - 1;
+        RegularTileShape[] bounds = new RegularTileShape[segmentCount];
+        for (int i = 0; i < segmentCount; i++) {
+          bounds[i] =
+              polyline
+                  .boundingOctagon(i, i + 1)
+                  .offset(this.getHalfWidth())
+                  .boundingShape(directions);
+        }
+        return bounds;
+      }
+    }
+    if (startCorner != null) {
+      return new RegularTileShape[] {TileShape.getInstance(startCorner).boundingShape(directions)};
+    }
+    if (endCorner != null) {
+      return new RegularTileShape[] {TileShape.getInstance(endCorner).boundingShape(directions)};
+    }
+    return new RegularTileShape[] {this.boundingBox().boundingShape(directions)};
   }
 
   /**
