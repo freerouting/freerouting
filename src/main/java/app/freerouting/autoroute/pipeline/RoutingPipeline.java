@@ -9,7 +9,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
-/** Sequences the shared fanout, autoroute, and optimization stages for a routing job. */
+/**
+ * Sequences the shared pipeline stages for a routing job: {@code Fanout -> Autoroute -> Optimize ->
+ * ViaDemotion -> LengthTuning -> SignalIntegrity}.
+ */
 public final class RoutingPipeline {
 
   /** Receives lifecycle callbacks between pipeline stages. */
@@ -22,6 +25,24 @@ public final class RoutingPipeline {
 
     /** Invoked after optimization has completed. */
     default void afterOptimization(BatchOptimizer optimizer) {}
+
+    /** Invoked immediately before post-route via demotion starts. */
+    default void beforeViaDemotion(RoutingJob job) {}
+
+    /** Invoked after post-route via demotion has completed. */
+    default void afterViaDemotion(RoutingJob job) {}
+
+    /** Invoked immediately before post-route length tuning starts. */
+    default void beforeLengthTuning(RoutingJob job) {}
+
+    /** Invoked after post-route length tuning has completed. */
+    default void afterLengthTuning(RoutingJob job) {}
+
+    /** Invoked immediately before post-route signal-integrity polish starts. */
+    default void beforeSignalIntegrity(RoutingJob job) {}
+
+    /** Invoked after post-route signal-integrity polish has completed. */
+    default void afterSignalIntegrity(RoutingJob job) {}
   }
 
   private final RoutingJob job;
@@ -98,6 +119,9 @@ public final class RoutingPipeline {
     }
     runRoutingStage();
     runOptimizationStage();
+    runViaDemotionStage();
+    runLengthTuningStage();
+    runSignalIntegrityStage();
     releaseExitStubs();
     removeDanglingCopper();
     this.job.stage = RoutingStage.IDLE;
@@ -196,6 +220,44 @@ public final class RoutingPipeline {
     for (StageListener listener : this.stageListeners) {
       listener.afterOptimization(this.optimizer);
     }
+  }
+
+  /**
+   * Stage 4 ({@link RoutingStage#VIA_DEMOTION}): replaces expensive blind/buried vias with cheaper
+   * through-hole (or lower-cost span) vias where clearance permits.
+   */
+  private void runViaDemotionStage() {
+    if (this.job == null || this.job.thread.isStopRequested()) {
+      return;
+    }
+    // Hook for post-route via demotion (e.g., ViaOptimizer.demoteExpensiveVias).
+    // When enabled, set this.job.stage = RoutingStage.VIA_DEMOTION and notify StageListeners.
+  }
+
+  /**
+   * Stage 5 ({@link RoutingStage#LENGTH_TUNING}): inserts meanders and equalizes differential-pair
+   * / matched-group skew before signal-integrity polish, locking tuned traces against later moves.
+   */
+  private void runLengthTuningStage() {
+    if (this.job == null || this.job.thread.isStopRequested()) {
+      return;
+    }
+    // Hook for post-route length and skew tuning.
+    // When enabled, set this.job.stage = RoutingStage.LENGTH_TUNING and notify StageListeners.
+  }
+
+  /**
+   * Stage 6 ({@link RoutingStage#SIGNAL_INTEGRITY}): improves signal quality and manufacturing
+   * margin (parallel trace spreading, channel centering, ground via stitching) while preserving
+   * hard invariants (no new unrouted nets, DRC violations, or tuned-length regressions) within a
+   * bounded wire-length/via trade-off budget.
+   */
+  private void runSignalIntegrityStage() {
+    if (this.job == null || this.job.thread.isStopRequested()) {
+      return;
+    }
+    // Hook for post-route signal-integrity polish.
+    // When enabled, set this.job.stage = RoutingStage.SIGNAL_INTEGRITY and notify StageListeners.
   }
 
   private static String knownStrategyNames() {
