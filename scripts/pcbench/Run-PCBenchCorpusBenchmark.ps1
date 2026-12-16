@@ -8,8 +8,9 @@
     writes records to benchmarks.json, and regenerates Markdown & HTML summaries.
 
 .PARAMETER Tier
-    Filter by tier. Default "All" runs T, then D, then C, then B, then A.
-    A comma-separated list keeps that order, for example "C,A".
+    Filter by tier. Default "All" runs the <8h nightly suite (T, D, C, B, A) and
+    excludes opt-in Stress Tier S. A comma-separated list keeps that order, for
+    example "T", "C,A", "S", or "T,D,C,B,A,S".
 
 .PARAMETER Workers
     Number of parallel routing workers. Defaults to round(logical processors * 0.75).

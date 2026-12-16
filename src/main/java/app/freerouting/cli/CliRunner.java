@@ -2,6 +2,7 @@ package app.freerouting.cli;
 
 import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.model.JobLifecycleStatus;
+import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.facade.CancellationToken;
@@ -9,9 +10,11 @@ import app.freerouting.core.facade.HeadlessRoutingProgressListener;
 import app.freerouting.core.facade.HeadlessRoutingResult;
 import app.freerouting.core.facade.HeadlessRoutingSession;
 import app.freerouting.core.results.RoutingResultManifest;
+import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.io.FileFormat;
+import app.freerouting.io.MultiOutputGenerator;
+import app.freerouting.io.kicad.KiCadJsonWriter;
 import app.freerouting.logger.FRLogger;
-import app.freerouting.management.jobs.RoutingJobOutputWriter;
 import app.freerouting.settings.CliApplicationSettings;
 import app.freerouting.settings.CliDeprecationWarnings;
 import app.freerouting.settings.GlobalSettings;
@@ -257,8 +260,8 @@ public final class CliRunner {
         routingJob.board = result.board();
       }
 
-      // Publish output using RoutingJobOutputWriter
-      RoutingJobOutputWriter.write(routingJob);
+      // Serialize primary output directly via core/io without management.jobs
+      populateCliOutput(routingJob);
       outputWritten = writeCliOutputIfAvailable(globalSettings, routingJob);
 
       cliExitCode = computeCliExitCode(routingJob, outputWritten);
@@ -357,6 +360,48 @@ public final class CliRunner {
 
     globalSettings.cliExitCode = cliExitCode;
     return cliExitCode == 0;
+  }
+
+  private static void populateCliOutput(RoutingJob job) {
+    try {
+      if (job.board == null) {
+        throw new IOException("The final routing board is unavailable");
+      }
+      if (job.output == null) {
+        job.output = new BoardFileDetails(job.board);
+        job.output.addUpdatedEventListener(_ -> job.fireOutputUpdatedEvent());
+        String name = job.input != null ? job.input.getFilenameWithoutExtension() : job.name;
+        if (job.input != null && job.input.format == FileFormat.KICAD_DESIGN_JSON) {
+          job.output.format = FileFormat.KICAD_SESSION_JSON;
+          job.output.setFilename(name + ".json");
+        } else {
+          job.output.format = FileFormat.SES;
+          job.output.setFilename(name + ".ses");
+        }
+      }
+      byte[] bytes;
+      if (job.output.format == FileFormat.KICAD_SESSION_JSON) {
+        bytes =
+            KiCadJsonWriter.write(job.board, job.name)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      } else if (job.output.format == FileFormat.SES || job.output.format == FileFormat.SCR) {
+        var outResult =
+            MultiOutputGenerator.generateOutputs(
+                job.board, job.name, java.util.Set.of(job.output.format), job.drcSettings, false);
+        bytes = outResult.getFile(job.output.format);
+      } else {
+        throw new IOException("Unsupported routing output format");
+      }
+      if (bytes == null || bytes.length == 0) {
+        throw new IOException("The current routing board produced empty output");
+      }
+      job.output.setData(bytes, BoardStatistics.extractUnroutedNetFailures(job.board));
+    } catch (Exception error) {
+      if (job.output != null) {
+        job.output.invalidateData();
+      }
+      FRLogger.error("Couldn't save the output file.", error);
+    }
   }
 
   private static byte[] readOptionalSidecar(String filePath) {

@@ -97,11 +97,11 @@ public class GlobalSettings implements Serializable {
 
   public final transient RuntimeEnvironment runtimeEnvironment = new RuntimeEnvironment();
 
+  @SerializedName("version")
+  public String version;
+
   @SerializedName("profile")
   public final UserProfileSettings userProfileSettings = new UserProfileSettings();
-
-  @SerializedName("gui")
-  public final GuiApplicationSettings guiSettings = new GuiApplicationSettings();
 
   /**
    * Legacy router settings bridge retained for JSON serialization and compatibility.
@@ -121,12 +121,11 @@ public class GlobalSettings implements Serializable {
   @SerializedName("drc")
   public final DesignRulesCheckerSettings drcSettings = new DesignRulesCheckerSettings();
 
-  @SerializedName("usage_and_diagnostic_data")
-  public final UsageAndDiagnosticDataSettings usageAndDiagnosticData =
-      new UsageAndDiagnosticDataSettings();
+  @SerializedName("gui")
+  public final GuiApplicationSettings guiSettings = new GuiApplicationSettings();
 
-  @SerializedName("feature_flags")
-  public final FeatureFlagsSettings featureFlags = new FeatureFlagsSettings();
+  @SerializedName("plugin")
+  public final PluginSettings pluginSettings = new PluginSettings();
 
   @SerializedName("api_server")
   public final ApiServerSettings apiServerSettings = new ApiServerSettings();
@@ -134,14 +133,21 @@ public class GlobalSettings implements Serializable {
   @SerializedName("mcp_server")
   public final McpServerSettings mcpServerSettings = new McpServerSettings();
 
-  @SerializedName("statistics")
-  public final StatisticsSettings statistics = new StatisticsSettings();
+  @SerializedName("network")
+  public final NetworkSettings networkSettings = new NetworkSettings();
 
   @SerializedName("logging")
   public final LoggingSettings logging = new LoggingSettings();
 
-  @SerializedName("network")
-  public final NetworkSettings networkSettings = new NetworkSettings();
+  @SerializedName("feature_flags")
+  public final FeatureFlagsSettings featureFlags = new FeatureFlagsSettings();
+
+  @SerializedName("usage_and_diagnostic_data")
+  public final UsageAndDiagnosticDataSettings usageAndDiagnosticData =
+      new UsageAndDiagnosticDataSettings();
+
+  @SerializedName("statistics")
+  public final StatisticsSettings statistics = new StatisticsSettings();
 
   @SerializedName("debug")
   public final transient DebugSettings debugSettings = new DebugSettings();
@@ -154,9 +160,6 @@ public class GlobalSettings implements Serializable {
     "pl", "nl", "tr", "vi", "id", "uk", "cs", "hu", "th", "sv", "ro", "ca", "da", "el", "fi", "he",
     "hr", "lt", "nb", "sk", "sl"
   };
-
-  @SerializedName("version")
-  public String version;
 
   public transient boolean showHelpOption;
   public transient String compareFile1;
@@ -782,6 +785,113 @@ public class GlobalSettings implements Serializable {
         cliSettings.progressFormat = parsed;
         return true;
       }
+      if ("cli.daemon".equalsIgnoreCase(propertyName)) {
+        CliApplicationSettings.DaemonMode parsed =
+            CliApplicationSettings.DaemonMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'cli.daemon'. Supported values: none, stdio, pipe. Keeping '"
+                  + cliSettings.daemon.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        cliSettings.daemon = parsed;
+        return true;
+      }
+      if ("cli.daemon_pipe".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_pipe'.");
+          return false;
+        }
+        cliSettings.daemonPipe = newValue.trim();
+        return true;
+      }
+      if ("cli.daemon_max_frame_bytes".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+        try {
+          int parsedBytes = Integer.parseInt(newValue.trim());
+          if (parsedBytes <= 0) {
+            FRLogger.warn(
+                "Invalid value '"
+                    + newValue
+                    + "' for 'cli.daemon_max_frame_bytes': must be positive.");
+            return false;
+          }
+          cliSettings.daemonMaxFrameBytes = parsedBytes;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn(
+              "Invalid integer value '" + newValue + "' for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+      }
+      if ("plugin.ui_mode".equalsIgnoreCase(propertyName)) {
+        PluginSettings.UiMode parsed = PluginSettings.UiMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'plugin.ui_mode'. Supported values: auto, docked, app_window, browser."
+                  + " Keeping '"
+                  + pluginSettings.uiMode.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        pluginSettings.uiMode = parsed;
+        return true;
+      }
+      if ("plugin.preview_max_hz".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'plugin.preview_max_hz'.");
+          return false;
+        }
+        try {
+          int parsedHz = Integer.parseInt(newValue.trim());
+          if (parsedHz <= 0) {
+            FRLogger.warn(
+                "Invalid value '" + newValue + "' for 'plugin.preview_max_hz': must be positive.");
+            return false;
+          }
+          pluginSettings.previewMaxHz = parsedHz;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn("Invalid integer value '" + newValue + "' for 'plugin.preview_max_hz'.");
+          return false;
+        }
+      }
+      if ("plugin.cli_path".equalsIgnoreCase(propertyName)) {
+        pluginSettings.cliPath = (newValue == null || newValue.isBlank()) ? null : newValue.trim();
+        return true;
+      }
+      if ("plugin.dev_mode".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.devMode = parsed;
+        return true;
+      }
+      if ("plugin.check_for_updates".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.checkForUpdates = parsed;
+        return true;
+      }
+      if ("plugin.live_preview".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.livePreview = parsed;
+        return true;
+      }
       if (propertyName.startsWith("router.")) {
         String relative = propertyName.substring("router.".length());
         String canonical = LegacyRouterSettingsBridge.canonicalCliPath(relative);
@@ -805,6 +915,22 @@ public class GlobalSettings implements Serializable {
   /** Returns the locale currently selected for the application. */
   public Locale getCurrentLocale() {
     return currentLocale;
+  }
+
+  private static Boolean parseBooleanFlag(String newValue, String propertyName) {
+    if (newValue == null) {
+      FRLogger.warn("Invalid boolean value 'null' for '" + propertyName + "'.");
+      return null;
+    }
+    String normalized = newValue.trim().toLowerCase(Locale.ROOT);
+    if ("true".equals(normalized) || "1".equals(normalized)) {
+      return Boolean.TRUE;
+    }
+    if ("false".equals(normalized) || "0".equals(normalized)) {
+      return Boolean.FALSE;
+    }
+    FRLogger.warn("Invalid boolean value '" + newValue + "' for '" + propertyName + "'.");
+    return null;
   }
 
   /**

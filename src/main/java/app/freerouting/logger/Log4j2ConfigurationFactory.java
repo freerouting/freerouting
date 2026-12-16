@@ -45,6 +45,11 @@ public class Log4j2ConfigurationFactory extends ConfigurationFactory {
 
     // Read configuration from system properties
     boolean consoleEnabled = getBooleanProperty("freerouting.logging.console.enabled", true);
+    String consoleTargetProp = getProperty("freerouting.logging.console.target", "SYSTEM_OUT");
+    ConsoleAppender.Target consoleTarget =
+        "SYSTEM_ERR".equalsIgnoreCase(consoleTargetProp)
+            ? ConsoleAppender.Target.SYSTEM_ERR
+            : ConsoleAppender.Target.SYSTEM_OUT;
 
     // Set configuration name and status
     builder.setConfigurationName("FreeroutingConfiguration");
@@ -55,7 +60,7 @@ public class Log4j2ConfigurationFactory extends ConfigurationFactory {
       AppenderComponentBuilder consoleAppender =
           builder
               .newAppender("Console", "Console")
-              .addAttribute("target", ConsoleAppender.Target.SYSTEM_OUT)
+              .addAttribute("target", consoleTarget)
               .add(builder.newLayout("PatternLayout").addAttribute("pattern", PATTERN));
       builder.add(consoleAppender);
     }
@@ -117,8 +122,12 @@ public class Log4j2ConfigurationFactory extends ConfigurationFactory {
       rootLogger.add(builder.newAppenderRef("File").addAttribute("level", fileLevel));
     }
 
-    // Always add stderr for ERROR level
-    rootLogger.add(builder.newAppenderRef("stderr").addAttribute("level", Level.ERROR));
+    // Always add stderr for ERROR level unless Console already targets SYSTEM_ERR at <= ERROR
+    if (!consoleEnabled
+        || consoleTarget != ConsoleAppender.Target.SYSTEM_ERR
+        || !Level.ERROR.isMoreSpecificThan(consoleLevel)) {
+      rootLogger.add(builder.newAppenderRef("stderr").addAttribute("level", Level.ERROR));
+    }
 
     builder.add(rootLogger);
 

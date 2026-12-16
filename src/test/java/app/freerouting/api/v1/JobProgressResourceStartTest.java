@@ -42,7 +42,11 @@ class JobProgressResourceStartTest {
   @AfterEach
   void tearDown() {
     if (job != null) {
-      RoutingJobScheduler.getInstance().cancelJob(job);
+      RoutingJobScheduler scheduler = RoutingJobScheduler.getInstance();
+      scheduler.cancelJob(job);
+      synchronized (scheduler.jobs) {
+        scheduler.jobs.remove(job);
+      }
     }
   }
 
@@ -74,6 +78,19 @@ class JobProgressResourceStartTest {
     assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
     assertTrue(response.getEntity().toString().contains("no valid input"));
     assertEquals(RoutingJobState.QUEUED, job.state);
+  }
+
+  @Test
+  void startOfCancelledJobNamesItsState() {
+    RoutingJobScheduler.getInstance().cancelJob(job);
+    assertEquals(RoutingJobState.CANCELLED, job.state);
+
+    Response response = resource.startJob(job.id.toString());
+
+    assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), response.getStatus());
+    String body = response.getEntity().toString();
+    assertTrue(body.contains("CANCELLED"), body);
+    assertFalse(body.contains("already started"), body);
   }
 
   @Test

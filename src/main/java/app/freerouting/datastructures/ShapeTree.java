@@ -33,6 +33,11 @@ public abstract class ShapeTree {
     leafCount = 0;
   }
 
+  /** Returns the bounding directions used by this tree. */
+  public ShapeBoundingDirections getBoundingDirections() {
+    return boundingDirections;
+  }
+
   /** Returns the read lock used by this tree hierarchy. */
   protected final Lock readLock() {
     return treeLock.readLock();

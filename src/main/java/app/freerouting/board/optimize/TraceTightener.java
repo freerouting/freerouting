@@ -200,7 +200,16 @@ public abstract class TraceTightener {
         changedRegion = changedRegion.enlarge(changedAreaOffset);
         // search in the ShapeSearchTree for all overlapping traces
         // with clipShape on layer i
-        Collection<SearchTreeObject> items = board.overlappingObjects(changedRegion, i);
+        // Only traces and vias are optimized below: the other objects of the region, such as the
+        // tiles of its planes, are left out before they are tested against it.
+        Collection<SearchTreeObject> items =
+            board
+                .searchTreeManager
+                .getDefaultTree()
+                .overlappingObjects(
+                    changedRegion,
+                    i,
+                    object -> object instanceof PolylineTrace || object instanceof Via);
         for (SearchTreeObject currentObject : items) {
           if (this.isStopRequested()) {
             return;

@@ -87,6 +87,8 @@ public final class GuiBoardInteractionController {
     if (stateController() != null && graphicsContext() != null) {
       FloatPoint location = screenToBoard(point);
       manager.setInteractionMousePosition(location);
+      manager.screenMessages.setMousePosition(
+          manager.getCoordinateTransform().boardToUser(location));
       EditorStateHandle returnState = dispatch(new EditorEvent.MouseDragged(location));
       applyStateChange(returnState, true, false);
     }

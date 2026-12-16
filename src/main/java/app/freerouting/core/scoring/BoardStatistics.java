@@ -18,7 +18,6 @@ import app.freerouting.datastructures.UndoableObjects;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.Line;
 import app.freerouting.geometry.planar.Polyline;
-import app.freerouting.gui.workspace.progress.RatsNest;
 import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.BoardRules;
@@ -133,7 +132,7 @@ public class BoardStatistics implements Serializable {
    * Creates board statistics with optional clearance and connection (incomplete) analysis.
    *
    * @param includeConnections when {@code false}, skips {@code calculateAllIncompletes()} — use
-   *     when a {@link RatsNest} will be created immediately after load
+   *     when a {@code RatsNest} will be created immediately after load
    */
   public BoardStatistics(
       BasicBoard board, Unit unit, boolean includeClearanceViolations, boolean includeConnections) {

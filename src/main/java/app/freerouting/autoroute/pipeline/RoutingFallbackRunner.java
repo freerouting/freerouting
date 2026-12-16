@@ -190,7 +190,21 @@ final class RoutingFallbackRunner {
         job.logWarning("Exploration stopped; the best board could not be saved: " + e.getMessage());
         break;
       }
-      RoutingBoard copy = (RoutingBoard) BasicBoard.deserialize(input);
+      RoutingBoard copy = null;
+      String restoreFailure = null;
+      try {
+        copy = (RoutingBoard) BasicBoard.deserialize(input);
+      } catch (RuntimeException e) {
+        restoreFailure = e.getMessage();
+      }
+      if (copy == null) {
+        job.logWarning(
+            "Exploration attempt skipped; the best board could not be restored"
+                + (restoreFailure != null ? ": " + restoreFailure : "."));
+        supervisor.attemptDone(
+            planned, bestAttempt.outcome.unrouted, bestAttempt.outcome.unrouted, false);
+        continue;
+      }
       if (copy.clearanceBaseline == null) {
         copy.clearanceBaseline = bestAttempt.board.clearanceBaseline;
       }
@@ -269,7 +283,24 @@ final class RoutingFallbackRunner {
       RoutingFallback.Strategy strategy,
       boolean keepFanoutVias,
       ClearanceBaseline inputBaseline) {
-    RoutingBoard board = (RoutingBoard) BasicBoard.deserialize(input);
+    RoutingBoard board;
+    try {
+      board = (RoutingBoard) BasicBoard.deserialize(input);
+    } catch (RuntimeException e) {
+      job.logError(
+          "Routing fallback attempt '"
+              + strategy.name
+              + "' failed to restore the board and was skipped.",
+          e);
+      return null;
+    }
+    if (board == null) {
+      job.logWarning(
+          "Routing fallback attempt '"
+              + strategy.name
+              + "' failed to restore the board and was skipped.");
+      return null;
+    }
     if (board.clearanceBaseline == null) {
       board.clearanceBaseline = inputBaseline;
     }

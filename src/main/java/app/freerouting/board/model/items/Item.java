@@ -41,6 +41,8 @@ import java.util.TreeSet;
 public abstract class Item
     implements SearchTreeObject, ItemInfoPrinter.Printable, UndoableObjects.Storable, Serializable {
 
+  private static final long serialVersionUID = -1104631693819323763L;
+
   private static final double PROTECT_FANOUT_LENGTH = 400;
   private final int id;
 
@@ -779,7 +781,7 @@ public abstract class Item
    * The normal contacts, for a walk over the connected items that only reads them: they are reused
    * while no item of the board changes.
    */
-  private Collection<Item> normalContactsForWalk() {
+  Collection<Item> normalContactsForWalk() {
     return board == null ? getNormalContacts() : board.cachedNormalContacts(this);
   }
 
@@ -812,74 +814,24 @@ public abstract class Item
 
   /**
    * Returns the set of all Connectable items of the net with number netNumber which can be reached
-   * recursively via normal contacts from this item. If netNumber {@literal <}= 0, the net number is
-   * ignored. If stopAtPlane, the recursive algorithm stops, when a conduction area is reached,
-   * which does not belong to a component.
+   * via normal contacts from this item. If netNumber {@literal <}= 0, the net number is ignored. If
+   * stopAtPlane, the traversal stops when a conduction area is reached which does not belong to a
+   * component.
    */
   public Set<Item> getConnectedSet(int netNumber, boolean stopAtPlane) {
-    Set<Item> result = new TreeSet<>();
-    if (netNumber > 0 && !this.containsNet(netNumber)) {
-      return result;
-    }
-    result.add(this);
-    getConnectedSetRecu(result, netNumber, stopAtPlane);
-    ConductionArea.addLaterReachedIslands(result, netNumber, stopAtPlane);
-    return result;
+    return ConnectivityTraversal.connectedSet(this, netNumber, stopAtPlane);
   }
 
-  /** Recursive part of get_connected_set. */
-  void getConnectedSetRecu(Set<Item> result, int netNumber, boolean stopAtPlane) {
-    Collection<Item> contactList = normalContactsForWalk();
-    if (contactList == null) {
-      return;
-    }
-    for (Item currentContact : contactList) {
-      if (stopAtPlane
-          && currentContact instanceof ConductionArea
-          && currentContact.getComponentId() <= 0) {
-        continue;
-      }
-      if (netNumber > 0 && !currentContact.containsNet(netNumber)) {
-        continue;
-      }
-      if (result.add(currentContact)
-          || (currentContact instanceof ConductionArea ca && ca.isFractured())) {
-        currentContact.getConnectedSetRecu(result, netNumber, stopAtPlane);
-      }
-    }
+  /**
+   * Returns {@code true} if {@code target} is reachable from this item in {@code netNumber} via
+   * normal contacts, stopping as soon as {@code target} is found.
+   */
+  public boolean isConnectedTo(Item target, int netNumber) {
+    return ConnectivityTraversal.isConnectedTo(this, target, netNumber, false);
   }
 
   /** Returns true, if this item contains some overlap to be cleaned. */
   public boolean isOverlap() {
-    return false;
-  }
-
-  /**
-   * Recursive part of Trace.is_cycle. If ignoreAreas is true, cycles where conduction areas are
-   * involved are ignored.
-   */
-  boolean isCycleRecu(
-      Set<Item> visitedItems, Item searchItem, Item comeFromItem, boolean ignoreAreas) {
-    if (ignoreAreas && this instanceof ConductionArea) {
-      return false;
-    }
-    Collection<Item> contactList = normalContactsForWalk();
-    if (contactList == null) {
-      return false;
-    }
-    for (Item currentContact : contactList) {
-      if (currentContact == comeFromItem) {
-        continue;
-      }
-      if (currentContact == searchItem) {
-        return true;
-      }
-      if (visitedItems.add(currentContact)) {
-        if (currentContact.isCycleRecu(visitedItems, searchItem, this, ignoreAreas)) {
-          return true;
-        }
-      }
-    }
     return false;
   }
 

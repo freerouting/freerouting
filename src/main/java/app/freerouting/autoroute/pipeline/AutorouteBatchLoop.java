@@ -401,7 +401,7 @@ final class AutorouteBatchLoop {
 
             int boardToRestoreRank = bh.getRank(boardToRestore);
 
-            if (stagnationPassLimit > 0 && boardToRestoreRank > BOARD_RANK_LIMIT) {
+            if (stagnationPassLimit > 0 && deepRestoreExhausted(boardToRestoreRank)) {
               stopFor(BatchAutorouter.StopReason.STAGNATION);
               break;
             }
@@ -760,6 +760,14 @@ final class AutorouteBatchLoop {
     }
 
     return !router.thread.isStopAutoRouterRequested();
+  }
+
+  /**
+   * {@link BoardHistory#getRank} is 1-indexed and capped at {@link
+   * BatchAutorouter#BOARD_RANK_LIMIT}, so a strict greater-than comparison never fires.
+   */
+  static boolean deepRestoreExhausted(int boardToRestoreRank) {
+    return boardToRestoreRank >= BOARD_RANK_LIMIT;
   }
 
   private int calculateIncompleteCount(RoutingBoard board) {

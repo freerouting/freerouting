@@ -18,11 +18,12 @@ import java.util.Set;
  * <p>KiCad writes only the net class clearances into a Specctra design: the custom rules (a larger
  * clearance between a mains class and the rest of the board, a smaller one under a fine-pitch
  * part...) are lost on the way. This class reads them back; {@link KiCadDesignRulesTranslator}
- * turns their clearance constraints into clearance classes of the loaded board.
+ * turns their clearance constraints into clearance classes of the loaded board, and their {@code
+ * via_count} limits of zero into net classes without vias.
  *
  * <p>Only the rules matter here, in file order (a later matching rule overrides an earlier one, as
- * in KiCad). What is read but not translated (constraints other than a minimum clearance, the
- * severity) is kept, so that the translator can report it.
+ * in KiCad). What is read but not translated (constraints other than a minimum clearance, a
+ * creepage or a via count, the severity) is kept, so that the translator can report it.
  */
 public final class KiCadDesignRules {
 
@@ -64,6 +65,7 @@ public final class KiCadDesignRules {
    * @param condition its condition, or null if it has none (it then applies to every pair)
    * @param clearanceUm its minimum clearance in micrometres, or null if it sets none
    * @param creepageUm its minimum creepage in micrometres, or null if it sets none
+   * @param maxVias the maximum of its {@code via_count} constraint, or null if it sets none
    * @param ignored true for {@code (severity ignore)}: KiCad then reports nothing
    * @param otherConstraints the constraints Freerouting does not translate, as written
    * @param warnings what could not be read in the rule
@@ -75,6 +77,7 @@ public final class KiCadDesignRules {
       KiCadRuleCondition condition,
       Double clearanceUm,
       Double creepageUm,
+      Integer maxVias,
       boolean ignored,
       List<String> otherConstraints,
       List<String> warnings,
@@ -166,6 +169,7 @@ public final class KiCadDesignRules {
     KiCadRuleCondition condition = null;
     Double clearance = null;
     Double creepage = null;
+    Integer maxVias = null;
     boolean ignored = false;
     List<String> other = new ArrayList<>();
     List<String> warnings = new ArrayList<>();
@@ -185,6 +189,15 @@ public final class KiCadDesignRules {
             ignored = clause.size() > 1 && "ignore".equals(String.valueOf(clause.get(1)));
         case "constraint" -> {
           String type = clause.size() > 1 ? String.valueOf(clause.get(1)) : "";
+          if ("via_count".equals(type)) {
+            Integer max = maximumCount(clause, warnings);
+            if (max != null) {
+              maxVias = maxVias == null ? max : Math.min(maxVias, max);
+            } else {
+              other.add(type);
+            }
+            continue;
+          }
           int warningsBefore = warnings.size();
           ConstraintBounds bounds = parseBounds(type, clause, warnings);
           if ("clearance".equals(type) && bounds.minUm() != null) {
@@ -210,6 +223,7 @@ public final class KiCadDesignRules {
         condition,
         clearance,
         creepage,
+        maxVias,
         ignored,
         other,
         warnings,
@@ -249,6 +263,30 @@ public final class KiCadDesignRules {
       }
     }
     return new ConstraintBounds(min, opt, max);
+  }
+
+  /**
+   * The {@code (max N)} of a count constraint such as {@code via_count}, or null if it has none.
+   */
+  private static Integer maximumCount(List<?> clause, List<String> warnings) {
+    Integer max = null;
+    for (Object argument : clause.subList(Math.min(2, clause.size()), clause.size())) {
+      if (argument instanceof List<?> arg
+          && arg.size() > 1
+          && "max".equals(String.valueOf(arg.getFirst()))) {
+        try {
+          max = Integer.parseInt(String.valueOf(arg.get(1)));
+        } catch (NumberFormatException e) {
+          max = null;
+        }
+        if (max == null || max < 0) {
+          warnings.add("maximum '" + arg.get(1) + "' of constraint " + clause.get(1) + " not read");
+          max = null;
+        }
+      }
+    }
+    return max;
+>>>>>>> upstream/master
   }
 
   /** A length in micrometres, written in millimetres for messages. */

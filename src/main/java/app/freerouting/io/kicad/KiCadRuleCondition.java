@@ -217,11 +217,11 @@ public final class KiCadRuleCondition {
   }
 
   /**
-   * Evaluates the condition for a single item (without a second {@code B} item), used by
-   * single-net/pair rules such as {@code length}, {@code skew}, or {@code diff_pair_gap}. Any
-   * {@code B.*} reference evaluates to {@link Tri#UNKNOWN}.
+   * Evaluates the condition for a single item, as KiCad does for the constraints of one item (such
+   * as {@code via_count}, {@code length}, {@code skew}, or {@code diff_pair_gap}): {@code B} is
+   * then no item, and what it is asked about is unknown.
    */
-  public Tri evaluateSingle(Item a) {
+  public Tri evaluate(Item a) {
     if (expression.isEmpty()) {
       return Tri.TRUE;
     }
@@ -230,6 +230,11 @@ public final class KiCadRuleCondition {
       result = agree(result, truth(root.eval(a.renamed(), null)));
     }
     return result;
+  }
+
+  /** Alias for {@link #evaluate(Item)} used by high-speed rule translators. */
+  public Tri evaluateSingle(Item a) {
+    return evaluate(a);
   }
 
   private Tri evaluateOnce(Item a, Item b) {
@@ -616,7 +621,7 @@ public final class KiCadRuleCondition {
     public Value eval(Item a, Item b) {
       Item item = sideA ? a : b;
       if (item == null) {
-        return new Bool(Tri.UNKNOWN);
+        return new Undefined();
       }
       boolean pad = item.type() == ItemType.PAD;
       String arg = args.isEmpty() ? "" : args.getFirst();

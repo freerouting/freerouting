@@ -21,7 +21,6 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.ItemListener;
 import java.io.IOException;
-import java.net.URI;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -335,7 +334,9 @@ public final class WindowUserSettings {
     sponsorButton.addActionListener(
         _ -> {
           try {
-            Desktop.getDesktop().browse(new URI("https://www.freerouting.app/donate.html"));
+            Desktop.getDesktop()
+                .browse(
+                    WindowRoutingSummary.buildDonateUri("user_settings", boardFrame.getLocale()));
           } catch (Exception ex) {
             FRLogger.error("Failed to open sponsor link", ex);
           }

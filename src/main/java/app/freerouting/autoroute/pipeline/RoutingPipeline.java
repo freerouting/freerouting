@@ -13,7 +13,10 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
-/** Sequences the shared fanout, autoroute, and optimization stages for a routing job. */
+/**
+ * Sequences the shared pipeline stages for a routing job: {@code Fanout -> Autoroute -> Optimize ->
+ * ViaDemotion -> LengthTuning -> SignalIntegrity}.
+ */
 public final class RoutingPipeline {
 
   /** Receives lifecycle callbacks between pipeline stages. */
@@ -27,11 +30,23 @@ public final class RoutingPipeline {
     /** Invoked after optimization has completed. */
     default void afterOptimization(BatchOptimizer optimizer) {}
 
-    /** Invoked immediately before post-route length tuning starts. */
-    default void beforeLengthTuning() {}
+    /** Invoked immediately before post-route via demotion starts. */
+    default void beforeViaDemotion(RoutingJob job) {}
 
-    /** Invoked after post-route length tuning completes. */
-    default void afterLengthTuning() {}
+    /** Invoked after post-route via demotion has completed. */
+    default void afterViaDemotion(RoutingJob job) {}
+
+    /** Invoked immediately before post-route length tuning starts. */
+    default void beforeLengthTuning(RoutingJob job) {}
+
+    /** Invoked after post-route length tuning has completed. */
+    default void afterLengthTuning(RoutingJob job) {}
+
+    /** Invoked immediately before post-route signal-integrity polish starts. */
+    default void beforeSignalIntegrity(RoutingJob job) {}
+
+    /** Invoked after post-route signal-integrity polish has completed. */
+    default void afterSignalIntegrity(RoutingJob job) {}
   }
 
   private final RoutingJob job;
@@ -108,19 +123,29 @@ public final class RoutingPipeline {
     }
     runRoutingStage();
     runOptimizationStage();
+    runViaDemotionStage();
+    runLengthTuningStage();
+    runSignalIntegrityStage();
     releaseExitStubs();
     removeDanglingCopper();
     runLengthTuningStage();
     this.job.stage = RoutingStage.IDLE;
   }
 
+  /**
+   * Last-stage dangling-copper cleanup runs after the optimizer whenever the autorouter ran. {@code
+   * maxPasses == 0} means unlimited passes (same as the pass loop), so it must still run.
+   */
+  static boolean runsLastStageDanglingCopper(RouterSettings settings) {
+    if (settings == null || !settings.getRunRouter()) {
+      return false;
+    }
+    Integer maxPasses = settings.autorouter == null ? null : settings.autorouter.maxPasses;
+    return maxPasses == null || maxPasses >= 0;
+  }
+
   private void removeDanglingCopper() {
-    boolean routerRan =
-        this.job != null
-            && this.job.routerSettings != null
-            && this.job.routerSettings.getRunRouter()
-            && (this.job.routerSettings.autorouter.maxPasses == null
-                || this.job.routerSettings.autorouter.maxPasses > 0);
+    boolean routerRan = this.job != null && runsLastStageDanglingCopper(this.job.routerSettings);
     if (routerRan && this.job.board != null) {
       String line = DanglingCopper.remove(this.job.board, "the last stage");
       if (line != null) {
@@ -209,45 +234,56 @@ public final class RoutingPipeline {
     }
   }
 
+  /**
+   * Stage 4 ({@link RoutingStage#VIA_DEMOTION}): replaces expensive blind/buried vias with cheaper
+   * through-hole (or lower-cost span) vias where clearance permits.
+   */
+  private void runViaDemotionStage() {
+    if (this.job == null || this.job.thread.isStopRequested()) {
+      return;
+    }
+    if (ViaDemotionStage.run(this.job)) {
+      this.job.stage = RoutingStage.VIA_DEMOTION;
+      for (StageListener listener : this.stageListeners) {
+        listener.afterViaDemotion(this.job);
+      }
+    }
+  }
+
+  /**
+   * Stage 5 ({@link RoutingStage#LENGTH_TUNING}): inserts meanders and equalizes differential-pair
+   * / matched-group skew before signal-integrity polish, locking tuned traces against later moves.
+   */
   private void runLengthTuningStage() {
-    if (this.job == null
-        || this.job.board == null
-        || this.job.routerSettings == null
-        || !this.job.routerSettings.isLengthTuningEnabled()) {
+    if (this.job == null || this.job.thread.isStopRequested()) {
       return;
     }
-    BooleanSupplier stopRequested =
-        () -> this.job.thread != null && this.job.thread.isStopRequested();
-    if (stopRequested.getAsBoolean()) {
+    for (StageListener listener : this.stageListeners) {
+      listener.beforeLengthTuning(this.job);
+    }
+    if (LengthTuningStage.run(this.job)) {
+      this.job.stage = RoutingStage.LENGTH_TUNING;
+      for (StageListener listener : this.stageListeners) {
+        listener.afterLengthTuning(this.job);
+      }
+    }
+  }
+
+  /**
+   * Stage 6 ({@link RoutingStage#SIGNAL_INTEGRITY}): improves signal quality and manufacturing
+   * margin (parallel trace spreading, channel centering, ground via stitching) while preserving
+   * hard invariants (no new unrouted nets, DRC violations, or tuned-length regressions) within a
+   * bounded wire-length/via trade-off budget.
+   */
+  private void runSignalIntegrityStage() {
+    if (this.job == null || this.job.thread.isStopRequested()) {
       return;
     }
-
-    this.job.stage = RoutingStage.LENGTH_TUNING;
-    for (StageListener listener : this.stageListeners) {
-      listener.beforeLengthTuning();
-    }
-
-    var skewReport = DifferentialPairSkewTuner.tune(this.job.board, stopRequested);
-    var lengthReport = PostRouteLengthTuner.tune(this.job.board, stopRequested);
-    var groupReport = MatchedGroupTuner.tune(this.job.board, stopRequested);
-
-    if (skewReport.bumpsInserted() > 0
-        || lengthReport.totalMeandersInserted() > 0
-        || groupReport.totalMeandersInserted() > 0) {
-      this.job.logInfo(
-          String.format(
-              "Length tuning completed: inserted %d diff-pair skew bump(s) (%.3f mm), "
-                  + "%d single-net meander(s) (%.3f mm), and %d matched-group meander(s) (%.3f mm).",
-              skewReport.bumpsInserted(),
-              skewReport.totalSkewCompensatedMm(),
-              lengthReport.totalMeandersInserted(),
-              lengthReport.totalLengthAddedMm(),
-              groupReport.totalMeandersInserted(),
-              groupReport.totalLengthAddedMm()));
-    }
-
-    for (StageListener listener : this.stageListeners) {
-      listener.afterLengthTuning();
+    if (SignalIntegrityStage.run(this.job)) {
+      this.job.stage = RoutingStage.SIGNAL_INTEGRITY;
+      for (StageListener listener : this.stageListeners) {
+        listener.afterSignalIntegrity(this.job);
+      }
     }
   }
 

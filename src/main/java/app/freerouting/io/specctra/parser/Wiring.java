@@ -391,7 +391,7 @@ public class Wiring extends ScopeKeyword {
   private static boolean isConnected(Trace wire, DrillItem pad) {
     if (wire.netNumbers != null) {
       for (int netNo : wire.netNumbers) {
-        if (pad.containsNet(netNo) && wire.getConnectedSet(netNo).contains(pad)) {
+        if (pad.containsNet(netNo) && wire.isConnectedTo(pad, netNo)) {
           return true;
         }
       }
