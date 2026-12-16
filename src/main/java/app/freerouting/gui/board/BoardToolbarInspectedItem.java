@@ -1,6 +1,6 @@
 package app.freerouting.gui.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
 import app.freerouting.gui.support.GuiTextManager;
@@ -38,7 +38,13 @@ public class BoardToolbarInspectedItem extends JToolBar {
 
     addSeparator();
 
-    // Group 2: Extend selection
+    // Group 2: Fix and Unfix
+    addInspectButton(tm, "fix", GuiLocators.INSPECT_FIX, "toolbarFixButton", actionListener);
+    addInspectButton(tm, "unfix", GuiLocators.INSPECT_UNFIX, "toolbarUnfixButton", actionListener);
+
+    addSeparator();
+
+    // Group 3: Extend selection
     addInspectButton(
         tm, "nets", GuiLocators.INSPECT_EXTEND_NETS, "toolbarWholeNetsButton", actionListener);
     addInspectButton(
@@ -112,7 +118,7 @@ public class BoardToolbarInspectedItem extends JToolBar {
     if (actionListener != null) {
       button.addActionListener(_ -> actionListener.accept(locator));
     }
-    button.addActionListener(_ -> FRAnalytics.buttonClicked(analyticsId, button.getText()));
+    button.addActionListener(_ -> FRTelemetry.buttonClicked(analyticsId, button.getText()));
     this.add(button);
   }
 
@@ -135,6 +141,8 @@ public class BoardToolbarInspectedItem extends JToolBar {
       case GuiLocators.INSPECT_CANCEL -> boardFrame.boardPanel.boardHandling.cancelState();
       case GuiLocators.INSPECT_INFO ->
           boardFrame.boardPanel.boardHandling.displaySelectedItemInfo();
+      case GuiLocators.INSPECT_FIX -> boardFrame.boardPanel.boardHandling.fixSelectedItems();
+      case GuiLocators.INSPECT_UNFIX -> boardFrame.boardPanel.boardHandling.unfixSelectedItems();
       case GuiLocators.INSPECT_EXTEND_NETS ->
           boardFrame.boardPanel.boardHandling.extendSelectionToWholeNets();
       case GuiLocators.INSPECT_EXTEND_CONNECTED_SETS ->

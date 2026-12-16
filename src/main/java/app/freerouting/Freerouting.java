@@ -1,6 +1,6 @@
 package app.freerouting;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.AppContextListener;
 import app.freerouting.api.mcp.McpApplication;
 import app.freerouting.api.mcp.McpContextListener;
@@ -82,7 +82,7 @@ public class Freerouting {
       FRLogger.error("Error stopping API server", e);
     }
 
-    FRAnalytics.appClosed();
+    FRTelemetry.appClosed();
   }
 
   /**
@@ -465,9 +465,7 @@ public class Freerouting {
                                 StandardCharsets.UTF_8));
                     String responseBody = response.body();
                     if (responseBody != null) {
-                      String singleLineResponse = responseBody.replace("\r", "").replace("\n", "");
-                      originalOut.println(singleLineResponse);
-                      originalOut.flush();
+                      writeMcpStdioMessage(originalOut, responseBody);
                     }
                   } catch (Exception e) {
                     FRLogger.error("Error in MCP stdio bridge request forwarding", e);
@@ -483,6 +481,25 @@ public class Freerouting {
             "mcp-stdio-bridge");
     bridgeThread.setDaemon(true);
     bridgeThread.start();
+  }
+
+  /**
+   * Writes one MCP stdio message as a single UTF-8 line.
+   *
+   * <p>The bridge reads requests as UTF-8, so responses must be UTF-8 too. Printing through the
+   * {@link java.io.PrintStream} would encode the text with {@code stdout.encoding}, which on
+   * Windows is the console code page (for example cp1252 or cp950), and every non-ASCII character
+   * in a response would reach the client as {@code ?}.
+   *
+   * @param out stream receiving the message bytes
+   * @param responseBody JSON-RPC message; line breaks are removed so it stays on one line
+   * @throws IOException if writing to the stream fails
+   */
+  static void writeMcpStdioMessage(java.io.OutputStream out, String responseBody)
+      throws IOException {
+    String singleLineResponse = responseBody.replace("\r", "").replace("\n", "");
+    out.write((singleLineResponse + System.lineSeparator()).getBytes(StandardCharsets.UTF_8));
+    out.flush();
   }
 
   private static Set<String> splitCommaSeparated(String value) {
@@ -506,6 +523,11 @@ public class Freerouting {
    * @param args command-line arguments
    */
   void main(String[] args) {
+    if (GlobalSettings.isVersionRequested(args)) {
+      System.out.println(GlobalSettings.getVersionLine());
+      System.exit(0);
+    }
+
     originalSystemOut = System.out;
     boolean isStdioMode = false;
     if (args.length > 0) {
@@ -523,6 +545,9 @@ public class Freerouting {
       if ("true".equalsIgnoreCase(envVal) || "1".equals(envVal)) {
         isStdioMode = true;
       }
+    }
+    if (LoggingBootstrap.isStdioProtocolRequested(args)) {
+      isStdioMode = true;
     }
     if (isStdioMode) {
       System.setOut(System.err);
@@ -550,6 +575,19 @@ public class Freerouting {
     Thread.setDefaultUncaughtExceptionHandler(new DefaultExceptionHandler());
 
     globalSettings = GlobalSettingsBootstrap.initialize(args, loggingConfig.fileLoggingLocation());
+
+    // If CLI daemon mode is requested, skip GUI/API/MCP initialization and run daemon directly
+    if (globalSettings.cliSettings.daemon
+        != app.freerouting.settings.CliApplicationSettings.DaemonMode.NONE) {
+      globalSettings.guiSettings.isEnabled = false;
+      globalSettings.apiServerSettings.isEnabled = false;
+      globalSettings.mcpServerSettings.isEnabled = false;
+      int daemonExitCode =
+          app.freerouting.cli.daemon.DaemonRunner.run(globalSettings, System.in, originalSystemOut);
+      shutdownApplication();
+      FRLogger.traceExit("MainApplication.main()");
+      System.exit(daemonExitCode);
+    }
 
     // Warn if mcp_server.stdio was set in freerouting.json but not via CLI/env.
     if (!isStdioMode
@@ -621,19 +659,21 @@ public class Freerouting {
       }
     }
 
-    AnalyticsBootstrap.initialize(globalSettings, args, true, width, height, dpi);
-
-    // check for new version
-    VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
-    Thread versionThread = new Thread(checker, "version-checker");
-    versionThread.setDaemon(true);
-    versionThread.start();
-
     // Check if the user requested help
     if (globalSettings.showHelpOption) {
       TextManager ctm = new TextManager(Freerouting.class, globalSettings.currentLocale);
       System.out.print(ctm.getText("command_line_help"));
       System.exit(0);
+    }
+
+    AnalyticsBootstrap.initialize(globalSettings, args, true, width, height, dpi);
+
+    // Check for new version (skipped in offline mode)
+    if (!globalSettings.featureFlags.offlineMode) {
+      VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
+      Thread versionThread = new Thread(checker, "version-checker");
+      versionThread.setDaemon(true);
+      versionThread.start();
     }
 
     // Disable GUI and API if in DRC-only mode

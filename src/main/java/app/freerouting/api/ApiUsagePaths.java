@@ -21,6 +21,7 @@ public final class ApiUsagePaths {
     }
     String normalized = path.startsWith("/") ? path.substring(1) : path;
     return normalized.startsWith("v1/analytics/")
+        || normalized.startsWith("v1/telemetry/")
         || normalized.startsWith("dev/")
         || normalized.startsWith(".well-known/")
         || normalized.startsWith("openapi/")

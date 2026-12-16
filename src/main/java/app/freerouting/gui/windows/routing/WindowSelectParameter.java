@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.actions.ItemSelectionFilter;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
@@ -78,12 +78,12 @@ public class WindowSelectParameter extends BoardSavableSubWindow {
     settingsSelectAllVisibleButton.addActionListener(new AllVisibleListener());
     settingsSelectAllVisibleButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsSelectAllVisibleButton", settingsSelectAllVisibleButton.getText()));
     settingsSelectCurrentOnlyButton.addActionListener(new CurrentOnlyListener());
     settingsSelectCurrentOnlyButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsSelectCurrentOnlyButton", settingsSelectCurrentOnlyButton.getText()));
 
     ButtonGroup selectionLayerButtonGroup = new ButtonGroup();
@@ -119,7 +119,7 @@ public class WindowSelectParameter extends BoardSavableSubWindow {
       mainPanel.add(this.settingsSelectItemSelectionChoices[i], gridbagConstraints);
       settingsSelectItemSelectionChoices[i].addActionListener(new ItemSelectionListener(i));
       settingsSelectItemSelectionChoices[i].addActionListener(
-          _ -> FRAnalytics.buttonClicked("settingsSelectItemSelectionChoices", null));
+          _ -> FRTelemetry.buttonClicked("settingsSelectItemSelectionChoices", null));
     }
 
     JLabel separator2 = new JLabel("   –––––––––––––––––––––––––––––  ");
@@ -171,7 +171,7 @@ public class WindowSelectParameter extends BoardSavableSubWindow {
         btn.setToolTipText(tm.getText("disabled_layer_tooltip"));
       }
       btn.addActionListener(new CurrentLayerListener(i, layerIndex));
-      btn.addActionListener(_ -> FRAnalytics.buttonClicked("settingsSelectLayerNameArr", null));
+      btn.addActionListener(_ -> FRTelemetry.buttonClicked("settingsSelectLayerNameArr", null));
       settingsSelectLayerNameArr[i] = btn;
       layerSelectionGroup.add(btn);
 

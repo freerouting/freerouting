@@ -1,7 +1,7 @@
 package app.freerouting.gui.board;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.actions.ItemIdGenerator;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.structure.Unit;
@@ -353,18 +353,19 @@ public class BoardFrame extends WindowBase {
     if (this.routingJob != null) {
       if (this.routingJob.input != null) {
         String filename = this.routingJob.input.getFilename();
-        if (filename != null
-            && !filename.isBlank()
-            && !"tutorial_board.dsn".equals(filename)
-            && !"empty_board.dsn".equals(filename)) {
+        boolean isBuiltInBoard =
+            "tutorial_board.dsn".equals(filename) || "empty_board.dsn".equals(filename);
+        boolean isUserDesignFile = filename != null && !filename.isBlank() && !isBuiltInBoard;
+        if (isUserDesignFile) {
           boardName = filename;
         }
       }
-      if (boardName == null
-          && this.routingJob.name != null
-          && !this.routingJob.name.isBlank()
-          && !this.routingJob.name.startsWith("J-")) {
-        boardName = this.routingJob.name;
+      String jobName = this.routingJob.name;
+      // Job names starting with "J-" are generated automatically and mean nothing to the user.
+      boolean hasUserGivenJobName =
+          jobName != null && !jobName.isBlank() && !jobName.startsWith("J-");
+      if (boardName == null && hasUserGivenJobName) {
+        boardName = jobName;
       }
     }
 
@@ -374,6 +375,19 @@ public class BoardFrame extends WindowBase {
     } else {
       this.setTitle(appTitle);
     }
+  }
+
+  /**
+   * Prepares the KiCad files of a design opened from the GUI: drops those of the previous design
+   * and loads, or offers to load, those lying next to a DSN design. Call it before loading the
+   * design, so that the board and the router settings get them.
+   *
+   * @param design the opened design file
+   * @param globalSettings the settings holding the feature flags and the locale
+   */
+  void prepareKiCadFilesOfOpenedDesign(File design, GlobalSettings globalSettings) {
+    AdjacentKiCadFilesPrompt.prepareOpenedDesign(
+        routingJob, design, globalSettings, settingsMerger);
   }
 
   /**
@@ -1211,8 +1225,9 @@ public class BoardFrame extends WindowBase {
       }
 
       if (format == FileFormat.DSN || format == FileFormat.KICAD_DESIGN_JSON) {
+        prepareKiCadFilesOfOpenedDesign(file, Freerouting.globalSettings);
         loadFromBytesAsync(fileContent, format, routingJob);
-        FRAnalytics.buttonClicked(
+        FRTelemetry.buttonClicked(
             "file_dropped_" + format.name().toLowerCase(), routingJob.getInputFileDetails());
       }
     }
@@ -1285,7 +1300,7 @@ public class BoardFrame extends WindowBase {
           return false; // Cancel loading
         } else if (selectedValue.equals(tm.getText("confirm_save_yes"))) {
           // User wants to save - trigger save dialog via menu action
-          FRAnalytics.buttonClicked("drop_load_confirm_save", "save");
+          FRTelemetry.buttonClicked("drop_load_confirm_save", "save");
           // The actual save would be handled by the file menu save action
           // For now, we proceed with loading since the user confirmed they want to save
         }
@@ -1326,7 +1341,7 @@ public class BoardFrame extends WindowBase {
         Object selectedValue = optionPane.getValue();
         if (selectedValue == null || selectedValue.equals(tm.getText("confirm_exit_no"))) {
           setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-          FRAnalytics.buttonClicked("board_confirm_exit_dialog_no", tm.getText("confirm_cancel"));
+          FRTelemetry.buttonClicked("board_confirm_exit_dialog_no", tm.getText("confirm_cancel"));
           return;
         }
       }

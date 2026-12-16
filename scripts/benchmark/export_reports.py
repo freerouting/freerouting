@@ -317,6 +317,7 @@ def generate_reports(
     catalog_path = fixtures_dir / "PCBench" / "catalog.json"
     catalog_lookup: dict[str, str] = {}
     catalog_budget_lookup: dict[str, str] = {}
+    catalog_tier_t_ids: set[str] = set()
     if catalog_path.exists():
         try:
             with open(catalog_path, "r", encoding="utf-8") as f:
@@ -328,20 +329,30 @@ def generate_reports(
                             catalog_lookup[b_id] = b["tier"]
                         if b.get("timeout_budget"):
                             catalog_budget_lookup[b_id] = b["timeout_budget"]
+                        if b.get("tier_t") is True or "tier-t" in (b.get("tags") or []):
+                            catalog_tier_t_ids.add(b_id)
         except Exception:
             pass
 
+    def get_board_id(run: dict[str, Any]) -> str | None:
+        fix = run.get("fixture", {})
+        rel = str(fix.get("relative_path") or "")
+        m = re.search(r"PCBench[/\\]([^/\\]+)", rel)
+        return m.group(1) if m else None
+
     def get_tier(run: dict[str, Any]) -> str:
+        # Prefer current catalog tier so historical versions compare apples-to-apples
+        b_id = get_board_id(run)
+        if b_id and b_id in catalog_lookup:
+            return catalog_lookup[b_id]
         fix = run.get("fixture", {})
         if fix.get("tier"):
             return str(fix["tier"])
-        rel = str(fix.get("relative_path") or "")
-        m = re.search(r"PCBench[/\\]([^/\\]+)", rel)
-        if m:
-            b_id = m.group(1)
-            if b_id in catalog_lookup:
-                return catalog_lookup[b_id]
         return "Other"
+
+    def is_tier_t_run(run: dict[str, Any]) -> bool:
+        b_id = get_board_id(run)
+        return bool(b_id and b_id in catalog_tier_t_ids)
 
     # Group runs by fixture relative_path -> version -> list of runs
     fixture_version_runs: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
@@ -711,24 +722,34 @@ def generate_reports(
     # 4. Generate summary sections
     tier_buckets = [
         (
+            "T",
+            "Tier T: Quick Canary & Improvement Suite (~30m)",
+            "Cross-cutting ~30-minute suite combining regression sentinels, fast imperfect boards, and DRC guards.",
+        ),
+        (
             "A",
-            "Tier A: Canary Gate",
-            "Fast-solving 2-layer boards (0 unrouted, 0 clearance violations expected).",
+            "Tier A: Fast Regression Gate (<= 1m)",
+            "Fast-solving clean boards (0 unrouted, 0 clearance violations expected).",
         ),
         (
             "B",
-            "Tier B: Routine Benchmarks",
-            "Standard 2-4 layer boards evaluated for routine optimization progress.",
+            "Tier B: Routine Mixed Suite (1-5m)",
+            "Standard 2-4 layer boards combining routine regression checks with fast improvement headroom.",
         ),
         (
             "C",
-            "Tier C: Complex / Multi-Layer",
-            "Dense and 6+ layer boards requiring deeper pathfinding.",
+            "Tier C: Challenging / High-Signal (5-18m)",
+            "Dense, multi-layer, and plane-heavy boards with high routing sensitivity and improvement headroom.",
         ),
         (
             "D",
-            "Tier D: Extreme Stress / Diagnostic",
-            "High net-count and large surface-area stress boards.",
+            "Tier D: Nightly Heavy & Headroom (18-35m)",
+            "Hardest boards that still complete cleanly inside the <8h nightly benchmark window.",
+        ),
+        (
+            "S",
+            "Tier S: Extreme Stress / Release-Only (> 35m)",
+            "Multi-hour stress boards excluded from the nightly loop (run opt-in via --tier S).",
         ),
         (
             "Other",
@@ -747,7 +768,10 @@ def generate_reports(
     tier_md_sections = []
     tier_html_sections = []
     for t_key, t_title, t_desc in tier_buckets:
-        matching = [r for r in active_runs if get_tier(r) == t_key]
+        if t_key == "T":
+            matching = [r for r in active_runs if is_tier_t_run(r)]
+        else:
+            matching = [r for r in active_runs if get_tier(r) == t_key]
         if matching:
             m_md, m_html = build_summary_table(t_title, matching, t_desc)
             tier_md_sections.append(m_md)

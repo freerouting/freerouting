@@ -18,13 +18,18 @@ class RuntimeTelemetryProviderTest {
       assertInstanceOf(JvmRuntimeTelemetryProvider.class, provider);
     }
 
+    long currentId = Thread.currentThread().threadId();
     long cpuNanos = provider.currentThreadCpuNanos();
     assertTrue(cpuNanos == -1L || cpuNanos >= 0L);
+    long threadCpuNanos = provider.threadCpuNanos(currentId);
+    assertTrue(threadCpuNanos == -1L || threadCpuNanos >= cpuNanos);
     float cpuSeconds = provider.currentThreadCpuSeconds();
     assertTrue(cpuNanos < 0L ? cpuSeconds == -1f : cpuSeconds >= 0f);
 
     long allocatedBytes = provider.currentThreadAllocatedBytes();
     assertTrue(allocatedBytes == -1L || allocatedBytes >= 0L);
+    long threadAllocatedBytes = provider.threadAllocatedBytes(currentId);
+    assertTrue(threadAllocatedBytes == -1L || threadAllocatedBytes >= allocatedBytes);
     float allocatedMb = provider.currentThreadAllocatedMb();
     assertTrue(allocatedBytes < 0L ? allocatedMb == -1f : allocatedMb >= 0f);
 
@@ -34,9 +39,12 @@ class RuntimeTelemetryProviderTest {
   @Test
   void fallbackReturnsUnsupportedMarkersAndPositiveHeapUsage() {
     RuntimeTelemetryProvider fallback = RuntimeTelemetryProvider.fallback();
+    long currentId = Thread.currentThread().threadId();
     assertEquals(-1L, fallback.currentThreadCpuNanos());
+    assertEquals(-1L, fallback.threadCpuNanos(currentId));
     assertEquals(-1f, fallback.currentThreadCpuSeconds());
     assertEquals(-1L, fallback.currentThreadAllocatedBytes());
+    assertEquals(-1L, fallback.threadAllocatedBytes(currentId));
     assertEquals(-1f, fallback.currentThreadAllocatedMb());
     assertTrue(fallback.currentHeapUsageMb() > 0f);
   }

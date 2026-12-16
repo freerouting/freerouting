@@ -22,13 +22,13 @@
     "code_references": [
       "app.freerouting.gui.windows.board.WindowUserSettings"
     ],
-    "english_hash": "90d5f9a27d38ce14b7275b2116a237fcb53146a4d218f6a8390953fc33589b4f",
+    "english_hash": "31f9432ce874403e6186e6e61c249d3b7711e633730e49e4b86a12d8f52782aa",
     "grammatical_role": "fragment",
     "has_placeholders": false,
     "is_html": true,
     "java_class": "app.freerouting.gui.windows.board.WindowUserSettings",
     "max_length_hint": null,
-    "needs_retranslation": false,
+    "needs_retranslation": true,
     "placeholders": [],
     "related_keys": [
       "allow_contact"

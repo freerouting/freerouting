@@ -18,6 +18,10 @@ public class OptimizerSettings implements Serializable, Cloneable {
   @SerializedName("algorithm")
   public String algorithm;
 
+  /** Timeout for the optimizer stage (e.g., "5m", "300s"). Default is null (no timeout). */
+  @SerializedName("timeout")
+  public String timeoutString;
+
   /** The maximum number of full optimization passes (sweeps over the board's items) to run. */
   @SerializedName("max_passes")
   public Integer maxPasses;
@@ -65,6 +69,34 @@ public class OptimizerSettings implements Serializable, Cloneable {
   public Integer maxConsecutiveFailuresPass1;
 
   /**
+   * The strategy to update the board: GLOBAL_OPTIMAL (calculate updates and apply the single best
+   * improvement).
+   */
+  @SerializedName("board_update_strategy")
+  public transient BoardUpdateStrategy boardUpdateStrategy;
+
+  /**
+   * The strategy for selecting and ordering the items to be optimized (e.g., SEQUENTIAL or
+   * PRIORITIZED).
+   */
+  @SerializedName("item_selection_strategy")
+  public transient ItemSelectionStrategy itemSelectionStrategy;
+
+  /**
+   * The maximum number of autoroute passes allowed when ripping up and rerouting a single item (and
+   * its connected items) during optimization.
+   */
+  @SerializedName("max_autoroute_passes")
+  public Integer maxAutoroutePasses;
+
+  /**
+   * A cost discount factor applied when ripping up trace items (as opposed to vias). Typically less
+   * than 1.0 to make traces easier to rip up and reroute than vias.
+   */
+  @SerializedName("trace_ripup_cost_factor")
+  public Float traceRipupCostFactor;
+
+  /**
    * A multiplier applied to the base ripup cost at the start of optimization. Higher values make
    * ripping up existing traces more expensive, prioritizing routing speed.
    */
@@ -96,40 +128,6 @@ public class OptimizerSettings implements Serializable, Cloneable {
    */
   @SerializedName("step_slide_enabled")
   public Boolean stepSlideEnabled;
-
-  /**
-   * A cost discount factor applied when ripping up trace items (as opposed to vias). Typically less
-   * than 1.0 to make traces easier to rip up and reroute than vias.
-   */
-  @SerializedName("trace_ripup_cost_factor")
-  public Float traceRipupCostFactor;
-
-  /**
-   * The maximum number of autoroute passes allowed when ripping up and rerouting a single item (and
-   * its connected items) during optimization.
-   */
-  @SerializedName("max_autoroute_passes")
-  public Integer maxAutoroutePasses;
-
-  // -------------------------------
-
-  /**
-   * The strategy to update the board: GLOBAL_OPTIMAL (calculate updates and apply the single best
-   * improvement).
-   */
-  @SerializedName("board_update_strategy")
-  public transient BoardUpdateStrategy boardUpdateStrategy;
-
-  /**
-   * The strategy for selecting and ordering the items to be optimized (e.g., SEQUENTIAL or
-   * PRIORITIZED).
-   */
-  @SerializedName("item_selection_strategy")
-  public transient ItemSelectionStrategy itemSelectionStrategy;
-
-  /** Timeout for the optimizer stage (e.g., "5m", "300s"). Default is null (no timeout). */
-  @SerializedName("timeout")
-  public String timeoutString;
 
   /** Configuration for the standalone post-route physics optimization pass. */
   @SerializedName("physics")

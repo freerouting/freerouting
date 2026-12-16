@@ -102,8 +102,12 @@ Content-Type: application/json
 X-API-Key: {{api_key}}
 
 {
-    "max_passes": 5,
-    "via_costs": 42,
+    "autorouter": {
+        "max_passes": 5
+    },
+    "scoring": {
+        "via_costs": 42
+    },
     "job_timeout": "00:00:15"
 }
 

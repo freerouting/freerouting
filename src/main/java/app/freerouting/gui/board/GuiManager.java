@@ -1,7 +1,7 @@
 package app.freerouting.gui.board;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.gui.rendering.TutorialBoardPalette;
@@ -10,6 +10,7 @@ import app.freerouting.gui.windows.board.WindowMessage;
 import app.freerouting.gui.workspace.GuiBoardManager;
 import app.freerouting.gui.workspace.session.InteractiveActionThread;
 import app.freerouting.io.FileFormat;
+import app.freerouting.io.kicad.KiCadAdjacentFiles;
 import app.freerouting.io.specctra.RulesReader;
 import app.freerouting.io.specctra.SesImportSummary;
 import app.freerouting.io.specctra.SesReader;
@@ -150,6 +151,19 @@ public class GuiManager {
         FRLogger.warn("File '" + globalSettings.initialInputFile + "' not found.");
         return false;
       }
+      // KiCad files named like the design that lie next to it, not given with -de: loaded with
+      // feature_flags.load_adjacent_files or if the user confirms the dialog, else named in the log
+      if (AdjacentKiCadFilesPrompt.shouldLoad(
+          KiCadAdjacentFiles.notGiven(
+              globalSettings.initialInputFile,
+              globalSettings.initialKiCadDesignRulesFile,
+              globalSettings.initialKiCadProjectFile,
+              globalSettings.initialKiCadBoardFile),
+          globalSettings)) {
+        globalSettings.loadAdjacentKiCadFiles();
+      } else {
+        globalSettings.warnAboutAdjacentKiCadFiles();
+      }
       // the error, if a .kicad_dru given with -de cannot be read, is in the log
       routingJob.loadKiCadDesignRules(globalSettings.initialKiCadDesignRulesFile);
       routingJob.loadKiCadProject(globalSettings.initialKiCadProjectFile);
@@ -270,7 +284,7 @@ public class GuiManager {
         startNowButton.addActionListener(_ -> autoStartRoutingDialog.setValue(options[0]));
         startNowButton.addActionListener(
             _ ->
-                FRAnalytics.buttonClicked(
+                FRTelemetry.buttonClicked(
                     "auto_start_routing_dialog_start", startNowButton.getText()));
 
         final String autostartTitle = tm.getText("auto_start_routing_title");
@@ -292,7 +306,7 @@ public class GuiManager {
                         startNowButton.setText(startNowText + " (" + secondsLeft + ")");
                       } else {
                         autoStartRoutingDialog.setValue(options[0]);
-                        FRAnalytics.buttonClicked(
+                        FRTelemetry.buttonClicked(
                             "auto_start_routing_dialog_start_with_timeout",
                             startNowButton.getText());
                       }
@@ -326,7 +340,7 @@ public class GuiManager {
 
         if (choice == options[1]) {
           globalSettings.guiSettings.exitWhenFinished = false;
-          FRAnalytics.buttonClicked("auto_start_routing_dialog_cancel", "Cancel");
+          FRTelemetry.buttonClicked("auto_start_routing_dialog_cancel", "Cancel");
         }
       }
     } else {
@@ -428,7 +442,7 @@ public class GuiManager {
       newFrame.boardPanel.setBackground(TutorialBoardPalette.backgroundColor());
     }
 
-    FRAnalytics.buttonClicked("fileio_loaddsn", routingJob.getInputFileDetails());
+    FRTelemetry.buttonClicked("fileio_loaddsn", routingJob.getInputFileDetails());
 
     if (!globalSettings.featureFlags.inspectionMode) {
       newFrame.boardPanel.boardHandling.setRouteMenuState();
@@ -459,7 +473,8 @@ public class GuiManager {
             parentFolderName,
             rulesFileName,
             newFrame.boardPanel.boardHandling,
-            confirmImportRulesMessage);
+            confirmImportRulesMessage,
+            globalSettings.guiSettings.dialogConfirmationTimeout);
       }
 
       // ignore net classes if they were defined by a command line argument, with the same name
@@ -492,7 +507,8 @@ public class GuiManager {
       String parentName,
       String rulesFileName,
       GuiBoardManager boardHandling,
-      String confirmMessage) {
+      String confirmMessage,
+      int dialogConfirmationTimeout) {
 
     boolean dsnFileGeneratedByHost =
         boardHandling.getRoutingBoard().communication.specctraParserInfo.dsnFileGeneratedByHost;
@@ -501,7 +517,9 @@ public class GuiManager {
       File rulesFile = new File(parentName, rulesFileName);
       FRLogger.info("Opening '" + rulesFileName + "'...");
       try (InputStream inputStream = new FileInputStream(rulesFile)) {
-        if (dsnFileGeneratedByHost && WindowMessage.confirm(confirmMessage)) {
+        if (dsnFileGeneratedByHost
+            && WindowMessage.confirm(
+                confirmMessage, JOptionPane.YES_OPTION, dialogConfirmationTimeout)) {
           return RulesReader.read(
               inputStream,
               designName,
@@ -539,12 +557,7 @@ public class GuiManager {
       return;
     }
 
-    var filenameLowerCase = filename.toLowerCase();
-
-    if (!(filenameLowerCase.endsWith(".dsn")
-        || filenameLowerCase.endsWith(".ses")
-        || filenameLowerCase.endsWith(".scr")
-        || filenameLowerCase.endsWith(".json"))) {
+    if (!isSupportedExportFormat(filename)) {
       FRLogger.warn("Couldn't export board to '" + filename + "', unsupported extension");
       return;
     }
@@ -552,21 +565,27 @@ public class GuiManager {
     FRLogger.info("Saving '" + filename + "'...");
     try {
       String filenameOnly = new File(filename).getName();
-      int dotIdx = filenameOnly.lastIndexOf('.');
-      String designName = dotIdx > 0 ? filenameOnly.substring(0, dotIdx) : filenameOnly;
-      String extension = dotIdx >= 0 ? filenameOnly.substring(dotIdx).toLowerCase() : "";
+      int extensionStart = filenameOnly.lastIndexOf('.');
+      String designName =
+          extensionStart > 0 ? filenameOnly.substring(0, extensionStart) : filenameOnly;
+      String extension =
+          extensionStart >= 0 ? filenameOnly.substring(extensionStart).toLowerCase() : "";
 
-      ByteArrayOutputStream baos = new ByteArrayOutputStream();
+      ByteArrayOutputStream exportBuffer = new ByteArrayOutputStream();
       boolean saved = false;
       switch (extension) {
         case ".dsn" ->
             saved =
-                newFrame.boardPanel.boardHandling.saveAsSpecctraDesignDsn(baos, designName, false);
+                newFrame.boardPanel.boardHandling.saveAsSpecctraDesignDsn(
+                    exportBuffer, designName, false);
         case ".ses" -> {
           saved =
-              newFrame.boardPanel.boardHandling.saveHeadlessSpecctraSessionSes(baos, designName);
+              newFrame.boardPanel.boardHandling.saveHeadlessSpecctraSessionSes(
+                  exportBuffer, designName);
           if (!saved) {
-            saved = newFrame.boardPanel.boardHandling.saveAsSpecctraSessionSes(baos, designName);
+            saved =
+                newFrame.boardPanel.boardHandling.saveAsSpecctraSessionSes(
+                    exportBuffer, designName);
           }
         }
         case ".scr" -> {
@@ -583,7 +602,7 @@ public class GuiManager {
             InputStream inputStream = new ByteArrayInputStream(sessionOutputStream.toByteArray());
             saved =
                 newFrame.boardPanel.boardHandling.saveSpecctraSessionSesAsFusionScriptScr(
-                    inputStream, baos);
+                    inputStream, exportBuffer);
           }
         }
         case ".json" -> {
@@ -591,7 +610,7 @@ public class GuiManager {
               app.freerouting.io.kicad.KiCadJsonWriter.write(
                   newFrame.boardPanel.boardHandling.getRoutingBoard(), designName);
           if (jsonContent != null && !jsonContent.isEmpty()) {
-            baos.write(jsonContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            exportBuffer.write(jsonContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             saved = true;
           }
         }
@@ -600,9 +619,9 @@ public class GuiManager {
         }
       }
 
-      if (saved && baos.size() > 0) {
-        java.nio.file.Files.write(new File(filename).toPath(), baos.toByteArray());
-        FRLogger.info("Saved " + baos.size() + " bytes to '" + filename + "'.");
+      if (saved && exportBuffer.size() > 0) {
+        java.nio.file.Files.write(new File(filename).toPath(), exportBuffer.toByteArray());
+        FRLogger.info("Saved " + exportBuffer.size() + " bytes to '" + filename + "'.");
       } else {
         FRLogger.warn(
             "Board export produced 0 bytes or failed; not overwriting '" + filename + "'.");
@@ -614,5 +633,14 @@ public class GuiManager {
     } catch (Exception e) {
       FRLogger.error("Couldn't export board to file", e);
     }
+  }
+
+  /** Returns whether {@code filename} has an extension that the board can be exported to. */
+  private static boolean isSupportedExportFormat(String filename) {
+    String lowerCaseFilename = filename.toLowerCase();
+    return lowerCaseFilename.endsWith(".dsn")
+        || lowerCaseFilename.endsWith(".ses")
+        || lowerCaseFilename.endsWith(".scr")
+        || lowerCaseFilename.endsWith(".json");
   }
 }

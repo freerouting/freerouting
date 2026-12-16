@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.security.ApiKeyValidationService;
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
@@ -56,7 +56,7 @@ class JobOutputHttpStreamTest {
     GlobalSettings settings = new GlobalSettings();
     GlobalSettings.setCurrent(settings);
     Freerouting.globalSettings = settings;
-    FRAnalytics.setEnabled(false);
+    FRTelemetry.setEnabled(false);
     settings.apiServerSettings.isEnabled = true;
     settings.apiServerSettings.isHttpAllowed = true;
     settings.apiServerSettings.endpoints = new String[] {"http://127.0.0.1:0"};

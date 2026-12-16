@@ -1,10 +1,12 @@
 package app.freerouting.api.dto;
 
 import app.freerouting.core.RoutingJobState;
+import app.freerouting.core.scoring.UnroutedNetFailure;
 import app.freerouting.drc.DrcSummaryResponse;
 import com.google.gson.annotations.SerializedName;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -86,6 +88,16 @@ public class AutorouteResponse {
       name = "drc_summary",
       description = "Diagnostic DRC summary with root causes and layout hints if requested")
   public DrcSummaryResponse drcSummary;
+
+  @SerializedName(
+      value = "unrouted_net_failures",
+      alternate = {"unroutedNetFailures"})
+  @Schema(
+      name = "unrouted_net_failures",
+      description =
+          "Structured failure reasons for currently unrouted nets, ordered deterministically by"
+              + " net name; omitted when all nets are routed or no failure reasons are recorded")
+  public List<UnroutedNetFailure> unroutedNetFailures;
 
   @SerializedName("message")
   @Schema(name = "message", description = "Status or informational message")

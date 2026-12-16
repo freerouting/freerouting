@@ -224,6 +224,20 @@ public final class GuiBoardInteractionController {
     stateController().displaySelectedItemInfo();
   }
 
+  public void fixSelectedItems() {
+    if (isReadOnlyInspectedState()) {
+      return;
+    }
+    stateController().fixSelectedItems();
+  }
+
+  public void unfixSelectedItems() {
+    if (isReadOnlyInspectedState()) {
+      return;
+    }
+    stateController().unfixSelectedItems();
+  }
+
   public void extendSelectionToWholeNets() {
     if (isReadOnlyInspectedState()) {
       return;

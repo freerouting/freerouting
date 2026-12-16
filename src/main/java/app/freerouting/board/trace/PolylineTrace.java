@@ -35,6 +35,7 @@ import java.io.Serializable;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.LinkedList;
+import java.util.List;
 
 /** Objects of class Trace, whose geometry is described by a Polyline. */
 public class PolylineTrace extends Trace implements Serializable {
@@ -863,6 +864,20 @@ public class PolylineTrace extends Trace implements Serializable {
       if (!this.board.rules.nets.get(this.netNumbers[0]).getNetClass().getPullTight()) {
         return false;
       }
+    }
+    if (this.hasInteriorContacts()) {
+      List<Trace> pieces = this.splitAtReturningPieces(this.interiorJunctions());
+      if (this.isOnTheBoard() || pieces.size() <= 1) {
+        // Could not split at the interior junction (e.g. component trace or unrepresentable
+        // rational point); do not mutate the trace across the junction.
+        return false;
+      }
+      for (Trace piece : pieces) {
+        if (piece.isOnTheBoard() && !piece.hasInteriorContacts()) {
+          piece.pullTight(pullTightAlgo);
+        }
+      }
+      return true;
     }
     Polyline newLines =
         pullTightAlgo.pullTight(

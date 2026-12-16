@@ -1,19 +1,19 @@
 package app.freerouting.management.jobs;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.model.JobLifecycleStatus;
 import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.pipeline.BatchAutorouter;
 import app.freerouting.autoroute.pipeline.BatchOptimizer;
+import app.freerouting.autoroute.pipeline.RoutingJobSummaryLog;
 import app.freerouting.autoroute.pipeline.RoutingPipeline;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.StoppableThread;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.util.TextManager;
-import com.sun.management.ThreadMXBean;
-import java.lang.management.ManagementFactory;
 import java.time.Instant;
 
 /** Runs a stoppable routing action on behalf of the job scheduler. */
@@ -51,6 +51,8 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
         job.timeoutAt = job.startedAt.plusSeconds(timeout);
       }
 
+      RoutingJobResourceSampler resourceSampler = RoutingJobResourceSampler.forCurrentThread(job);
+
       // Start a new thread that will monitor the job thread
       Thread monitorThread =
           new Thread(
@@ -72,7 +74,7 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
                   if (job.state == RoutingJobState.RUNNING
                       || job.state == RoutingJobState.STOPPING) {
                     // Get the CPU time and memory usage of the job thread
-                    this.monitorCpuAndMemoryUsage(job);
+                    resourceSampler.sample();
 
                     // Check for timeout
                     if (job.timeoutAt != null && !Instant.now().isBefore(job.timeoutAt)) {
@@ -98,22 +100,19 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       monitorThread.setDaemon(true);
       monitorThread.start();
 
-      boolean routerEnabled =
-          job.routerSettings.getRunRouter()
-              && (job.routerSettings.autorouter.maxPasses == null
-                  || job.routerSettings.autorouter.maxPasses >= 0);
+      boolean routerEnabled = RoutingJobSummaryLog.isRouterEnabled(job);
       if (routerEnabled) {
-        FRAnalytics.autorouterStarted();
+        FRTelemetry.autorouterStarted();
       }
 
       String inputFormat =
           job.input != null && job.input.format != null ? job.input.format.name() : null;
-      FRAnalytics.recordJobLifecycle(
+      FRTelemetry.recordJobLifecycle(
           job.id.toString(),
           job.sessionId != null ? job.sessionId.toString() : null,
           JobLifecycleStatus.STARTED,
-          FRAnalytics.getCurrentPipeline(),
-          FRAnalytics.getCurrentActorType(),
+          FRTelemetry.getCurrentPipeline(),
+          FRTelemetry.getCurrentActorType(),
           null,
           null,
           null,
@@ -140,17 +139,13 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
                 return;
               }
 
-              Instant sessionStartTime = batchRouter.getSessionStartTime();
-              if (sessionStartTime == null) {
+              if (batchRouter.getSessionStartTime() == null) {
                 return;
               }
 
-              Instant sessionEndTime = Instant.now();
-              double totalTime =
-                  java.time.Duration.between(sessionStartTime, sessionEndTime).toMillis() / 1000.0;
               var finalStats = job.board.getStatistics();
               float normalizedScore = finalStats.getRouterScore(job.routerSettings);
-              FRAnalytics.autorouterFinished(
+              FRTelemetry.autorouterFinished(
                   finalStats.nets.totalCount,
                   finalStats.connections.incompleteCount,
                   finalStats.clearanceViolations.totalCount,
@@ -170,64 +165,36 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
                 completionStatus = job.isCancelledByUser() ? "cancelled:" : "interrupted:";
               }
 
-              job.logInfo(
-                  String.format(
-                      java.util.Locale.US,
-                      "Auto-routing stage %s started with %d unrouted nets, completed in %.2f "
-                          + "seconds, final score: %s, using %.2f total CPU seconds, %.2f GB total "
-                          + "allocated, and %.1f MB peak heap usage.",
-                      completionStatus,
-                      batchRouter.getInitialUnroutedCount(),
-                      totalTime,
-                      FRLogger.formatScore(
-                          normalizedScore,
-                          finalStats.connections.incompleteCount,
-                          finalStats.clearanceViolations.totalCount),
-                      job.resourceUsage.cpuTimeUsed,
-                      job.resourceUsage.maxMemoryUsed / 1024.0f,
-                      job.resourceUsage.peakMemoryUsed));
+              resourceSampler.sample();
+              RoutingJobSummaryLog.logRoutingStageFinished(
+                  job, batchRouter, finalStats, completionStatus);
             }
 
             @Override
             public void beforeOptimization(BatchOptimizer optimizer) {
-              FRAnalytics.routeOptimizerStarted();
+              FRTelemetry.routeOptimizerStarted();
             }
 
             @Override
             public void afterOptimization(BatchOptimizer optimizer) {
-              FRAnalytics.routeOptimizerFinished();
+              resourceSampler.sample();
+              FRTelemetry.routeOptimizerFinished();
             }
           });
-      pipeline.run();
+      try {
+        pipeline.run();
+      } finally {
+        resourceSampler.sample();
+      }
       boolean outputReady = RoutingJobOutputWriter.write(job);
 
-      boolean fanoutTimedOut = pipeline.getAutorouter().isFanoutTimedOut();
-      final boolean optimizerTimedOut =
-          pipeline.getOptimizer() != null && pipeline.getOptimizer().isTimedOut();
+      String details = RoutingJobSummaryLog.timedOutStages(pipeline);
 
       job.finishedAt = Instant.now();
       assignTerminalState(outputReady);
-
-      long durationMs = java.time.Duration.between(job.startedAt, job.finishedAt).toMillis();
-      double durationSec = durationMs / 1000.0;
-      StringBuilder details = new StringBuilder();
-      if (fanoutTimedOut) {
-        details.append(" (fanout stage timed out)");
-      }
-      if (optimizerTimedOut) {
-        details.append(" (optimizer stage timed out)");
-      }
-      job.logInfo(
-          "Job '"
-              + job.shortName
-              + "' finished with state: "
-              + job.state.toString()
-              + details.toString()
-              + " (elapsed: "
-              + FRLogger.formatDuration(durationSec)
-              + ", finished at UTC: "
-              + job.finishedAt.toString()
-              + ").");
+      double durationSec =
+          java.time.Duration.between(job.startedAt, job.finishedAt).toMillis() / 1000.0;
+      RoutingJobSummaryLog.logJobFinished(job, pipeline, job.finishedAt);
 
       JobLifecycleStatus lifecycleStatus =
           switch (job.state) {
@@ -255,13 +222,13 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
               ? finalBoardStats.getRouterScore(job.routerSettings)
               : null;
 
-      FRAnalytics.recordJobLifecycle(
+      FRTelemetry.recordJobLifecycle(
           job.id.toString(),
           job.sessionId != null ? job.sessionId.toString() : null,
           lifecycleStatus,
-          FRAnalytics.getCurrentPipeline(),
-          FRAnalytics.getCurrentActorType(),
-          details.length() > 0 ? details.toString().trim() : null,
+          FRTelemetry.getCurrentPipeline(),
+          FRTelemetry.getCurrentActorType(),
+          details.isEmpty() ? null : details.trim(),
           netsTotal,
           netsIncomplete,
           clearanceViolations,
@@ -286,57 +253,6 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
         }
       }
       job.logError("Job '" + job.shortName + "' terminated due to an error: " + t.getMessage(), t);
-    }
-  }
-
-  private void monitorCpuAndMemoryUsage(RoutingJob job) {
-    try {
-      // Get the ThreadMXBean instance and cast it to com.sun.management.ThreadMXBean
-      ThreadMXBean threadManagementBean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-
-      // Get all live thread IDs
-      long[] threadIds = threadManagementBean.getAllThreadIds();
-
-      // Iterate through the thread IDs and get memory usage
-      for (long threadId : threadIds) {
-        if (threadId == job.thread.threadId()) {
-          // CPU time and memory usage
-          float cpuTime =
-              threadManagementBean.getThreadCpuTime(threadId) / 1000.0f / 1000.0f / 1000.0f;
-
-          // Enable thread memory allocation measurement
-          threadManagementBean.setThreadAllocatedMemoryEnabled(true);
-
-          // Get the thread's allocated memory in bytes
-          long allocatedMemory = threadManagementBean.getThreadAllocatedBytes(threadId);
-          float allocatedMemoryMb = allocatedMemory / (1024.0f * 1024.0f);
-
-          // Update the job's resource usage
-          // Fix: Use assignment instead of accumulation for total time, as
-          // getThreadCpuTime returns cumulative time
-          // Note: This only tracks the main thread. Worker threads add their stats
-          // separately.
-          job.resourceUsage.cpuTimeUsed = cpuTime;
-          // Fix: maxMemoryUsed represents total allocated bytes here, so we accumulate if
-          // we track partials,
-          // but here it tracks the monotonically increasing allocation of the main
-          // thread.
-          job.resourceUsage.maxMemoryUsed = allocatedMemoryMb;
-        }
-      }
-
-      // Track peak heap memory usage across all threads
-      java.lang.management.MemoryMXBean memoryManagementBean = ManagementFactory.getMemoryMXBean();
-      long heapUsed = memoryManagementBean.getHeapMemoryUsage().getUsed();
-      float heapUsedMb = heapUsed / (1024.0f * 1024.0f);
-
-      // Update peak memory if current usage is higher
-      if (heapUsedMb > job.resourceUsage.peakMemoryUsed) {
-        job.resourceUsage.peakMemoryUsed = heapUsedMb;
-      }
-    } catch (Throwable t) {
-      // java.management or jdk.management module may not be available in minimal JRE builds;
-      // resource usage stats will remain at their current values.
     }
   }
 

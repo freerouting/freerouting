@@ -23,6 +23,17 @@ public class FanoutSettings implements Serializable, Cloneable {
   public Boolean enabled;
 
   /**
+   * Erik Gavriluk (freerouting.net): fanout strategy, "eager" or "direct_first". direct_first
+   * routes same-layer pin connections before any escape via.
+   */
+  @SerializedName("strategy")
+  public String strategy;
+
+  /** Timeout for the fanout stage (e.g., "5m", "300s"). Default is null (no timeout). */
+  @SerializedName("timeout")
+  public String timeoutString;
+
+  /**
    * Maximum number of fanout passes. Each pass iterates over all SMD pins once; passes continue
    * until every pin is escaped <em>or</em> this limit is reached. Typical boards converge in 1–3
    * passes; the limit exists only as a safety cap.
@@ -59,6 +70,28 @@ public class FanoutSettings implements Serializable, Cloneable {
   public Boolean ripupAllowed;
 
   /**
+   * Whether to fallback to board-wide via rules if a net has no via rules defined or an empty via
+   * list during fanout.
+   */
+  @SerializedName("fallback_to_board_vias")
+  public Boolean fallbackToBoardVias;
+
+  /**
+   * Erik Gavriluk (freerouting.net): a pin whose escape fails inside the escape length window is
+   * retried once without the window.
+   */
+  @SerializedName("retry_without_escape_window")
+  public Boolean retryWithoutEscapeWindow;
+
+  /**
+   * The sorting order for SMD pins within a component. "inner_first" (v1.9 default) - pins closer
+   * to the component center first. "outer_first" - pins further from the component center first.
+   * "unsorted" - sorted by pin number only.
+   */
+  @SerializedName("pin_sorting_order")
+  public String pinSortingOrder;
+
+  /**
    * The minimum physical escape wire length (in millimeters). Vias will not be placed closer than
    * this distance from the starting pin center during fanout.
    */
@@ -87,46 +120,6 @@ public class FanoutSettings implements Serializable, Cloneable {
   public Double endViaDiameterMm;
 
   /**
-   * The sorting order for SMD pins within a component. "inner_first" (v1.9 default) - pins closer
-   * to the component center first. "outer_first" - pins further from the component center first.
-   * "unsorted" - sorted by pin number only.
-   */
-  @SerializedName("pin_sorting_order")
-  public String pinSortingOrder;
-
-  /**
-   * Whether to fallback to board-wide via rules if a net has no via rules defined or an empty via
-   * list during fanout.
-   */
-  @SerializedName("fallback_to_board_vias")
-  public Boolean fallbackToBoardVias;
-
-  /**
-   * Erik Gavriluk (freerouting.net): a pin whose escape fails inside the escape length window is
-   * retried once without the window.
-   */
-  @SerializedName("retry_without_escape_window")
-  public Boolean retryWithoutEscapeWindow;
-
-  /**
-   * Erik Gavriluk (freerouting.net): fanout strategy, "eager" or "direct_first". direct_first
-   * routes same-layer pin connections before any escape via.
-   */
-  @SerializedName("strategy")
-  public String strategy;
-
-  /**
-   * Erik Gavriluk (freerouting.net): how fanout starts on a 2-signal-layer board with a BGA: "off",
-   * "no_fanout", or "direct_first".
-   */
-  @SerializedName("two_layer_bga")
-  public String twoLayerBga;
-
-  /** Timeout for the fanout stage (e.g., "5m", "300s"). Default is null (no timeout). */
-  @SerializedName("timeout")
-  public String timeoutString;
-
-  /**
    * Whether the deterministic multi-layer BGA escape pre-pass is enabled during fanout. When {@code
    * true}, dense area-array BGA footprints are escaped with ring-peeled dogbone vias and breakout
    * traces before the sequential SMD fanout pass runs.
@@ -140,6 +133,13 @@ public class FanoutSettings implements Serializable, Cloneable {
    */
   @SerializedName("bga_escape_min_pins")
   public Integer bgaEscapeMinPins;
+
+  /**
+   * Erik Gavriluk (freerouting.net): how fanout starts on a 2-signal-layer board with a BGA: "off",
+   * "no_fanout", or "direct_first".
+   */
+  @SerializedName("two_layer_bga")
+  public String twoLayerBga;
 
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public FanoutSettings() {}

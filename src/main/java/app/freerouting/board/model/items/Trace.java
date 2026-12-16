@@ -12,6 +12,7 @@ import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntOctagon;
 import app.freerouting.geometry.planar.Point;
+import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.Net;
@@ -21,6 +22,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -163,6 +165,14 @@ public abstract class Trace extends Item implements Connectable, Serializable {
    * Splits this trace at each of points inside it; a point the trace cannot be split at is skipped.
    */
   public void splitAt(List<Point> points) {
+    splitAtReturningPieces(points);
+  }
+
+  /**
+   * Splits this trace at each of points inside it; a point the trace cannot be split at is skipped.
+   * Returns the resulting trace pieces (containing {@code this} if no split occurred).
+   */
+  public List<Trace> splitAtReturningPieces(List<Point> points) {
     List<Trace> pieces = new ArrayList<>();
     pieces.add(this);
     for (Point point : points) {
@@ -188,6 +198,7 @@ public abstract class Trace extends Item implements Connectable, Serializable {
       pieces.remove(index);
       pieces.addAll(Arrays.asList(split));
     }
+    return pieces;
   }
 
   @Override
@@ -262,40 +273,59 @@ public abstract class Trace extends Item implements Connectable, Serializable {
     // Query same-net items in the trace bounds to capture branches meeting
     // this trace at internal bends or along the centerline (e.g. preserved T-junctions)
     if (board != null) {
-      TileShape contactBounds;
       if (this instanceof PolylineTrace polylineTrace) {
-        contactBounds =
-            polylineTrace
-                .polyline()
-                .boundingOctagon(0, polylineTrace.cornerCount() - 1)
-                .offset(this.getHalfWidth());
+        Polyline polyline = polylineTrace.polyline();
+        int cornerCount = polyline == null ? 0 : polylineTrace.cornerCount();
+        if (cornerCount >= 2) {
+          int halfWidth = this.getHalfWidth();
+          if (cornerCount == 2) {
+            TileShape contactBounds = polyline.boundingOctagon(0, 1).offset(halfWidth);
+            collectCentreLineContacts(
+                board.overlappingObjects(contactBounds, this.layer), result, null);
+          } else {
+            Set<SearchTreeObject> seen = new HashSet<>();
+            for (int i = 0; i < cornerCount - 1; i++) {
+              TileShape segmentBounds = polyline.boundingOctagon(i, i + 1).offset(halfWidth);
+              collectCentreLineContacts(
+                  board.overlappingObjects(segmentBounds, this.layer), result, seen);
+            }
+          }
+        }
       } else {
-        contactBounds = this.boundingBox();
-      }
-      Set<SearchTreeObject> overlaps = board.overlappingObjects(contactBounds, this.layer);
-      for (SearchTreeObject obj : overlaps) {
-        if (!(obj instanceof Item item)
-            || item == this
-            || !item.sharesNet(this)
-            || !item.sharesLayer(this)) {
-          continue;
-        }
-        if (item instanceof Trace otherTrace) {
-          Point p1 = otherTrace.firstCorner();
-          Point p2 = otherTrace.lastCorner();
-          if ((p1 != null && this.centreLineContains(p1))
-              || (p2 != null && this.centreLineContains(p2))) {
-            result.add(item);
-          }
-        } else if (item instanceof DrillItem drillItem) {
-          Point center = drillItem.getCenter();
-          if (center != null && this.centreLineContains(center)) {
-            result.add(item);
-          }
-        }
+        TileShape contactBounds = this.boundingBox();
+        collectCentreLineContacts(
+            board.overlappingObjects(contactBounds, this.layer), result, null);
       }
     }
     return result;
+  }
+
+  private void collectCentreLineContacts(
+      Set<SearchTreeObject> overlaps, Set<Item> result, Set<SearchTreeObject> seen) {
+    for (SearchTreeObject obj : overlaps) {
+      if (seen != null && !seen.add(obj)) {
+        continue;
+      }
+      if (!(obj instanceof Item item)
+          || item == this
+          || !item.sharesNet(this)
+          || !item.sharesLayer(this)) {
+        continue;
+      }
+      if (item instanceof Trace otherTrace) {
+        Point p1 = otherTrace.firstCorner();
+        Point p2 = otherTrace.lastCorner();
+        if ((p1 != null && this.centreLineContains(p1))
+            || (p2 != null && this.centreLineContains(p2))) {
+          result.add(item);
+        }
+      } else if (item instanceof DrillItem drillItem) {
+        Point center = drillItem.getCenter();
+        if (center != null && this.centreLineContains(center)) {
+          result.add(item);
+        }
+      }
+    }
   }
 
   /**
@@ -475,7 +505,7 @@ public abstract class Trace extends Item implements Connectable, Serializable {
       }
     }
     for (Item currentContact : startContacts) {
-      if (currentContact.isCycleRecu(visitedItems, this, this, ignoreAreas)) {
+      if (ConnectivityTraversal.isCycleFrom(currentContact, this, visitedItems, ignoreAreas)) {
         if (debugNet49) {
           FRLogger.trace(
               "compare_trace_is_cycle_dfs net=49, id="

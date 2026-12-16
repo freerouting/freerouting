@@ -2,7 +2,7 @@ package app.freerouting.gui.menus;
 
 import static app.freerouting.Freerouting.globalSettings;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
 import app.freerouting.gui.board.BoardFrame;
@@ -49,7 +49,7 @@ public class BoardMenuFile extends JMenu {
           openEventListeners.forEach(listener -> listener.accept(selectedFile));
         });
     fileOpenMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("fileOpenMenuitem", fileOpenMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("fileOpenMenuitem", fileOpenMenuitem.getText()));
     add(fileOpenMenuitem);
 
     // File / Save as...
@@ -67,7 +67,7 @@ public class BoardMenuFile extends JMenu {
           saveAsEventListeners.forEach(listener -> listener.accept(selectedFile));
         });
     fileSaveAsMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("fileSaveAsMenuitem", fileSaveAsMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("fileSaveAsMenuitem", fileSaveAsMenuitem.getText()));
 
     add(fileSaveAsMenuitem);
 
@@ -78,7 +78,7 @@ public class BoardMenuFile extends JMenu {
     fileExitMenuitem.setAccelerator(
         KeyStroke.getKeyStroke(KeyEvent.VK_F4, InputEvent.ALT_DOWN_MASK));
     fileExitMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("fileExitMenuitem", fileExitMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("fileExitMenuitem", fileExitMenuitem.getText()));
     fileExitMenuitem.addActionListener(
         _ -> boardFrame.dispatchEvent(new WindowEvent(boardFrame, WindowEvent.WINDOW_CLOSING)));
 

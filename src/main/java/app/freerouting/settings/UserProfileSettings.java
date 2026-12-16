@@ -14,11 +14,7 @@ public class UserProfileSettings implements Serializable {
   @SerializedName("email")
   public String userEmail = "";
 
-  /** Whether telemetry collection is permitted. */
-  @SerializedName("allow_telemetry")
-  public Boolean isTelemetryAllowed = true;
-
   /** Whether Freerouting may contact the user. */
   @SerializedName("allow_contact")
-  public Boolean isContactAllowed = true;
+  public Boolean isContactAllowed = false;
 }

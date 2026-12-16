@@ -171,6 +171,8 @@ class BoardMenuToolbarA11yTest {
           String[] locators = {
             GuiLocators.INSPECT_CANCEL,
             GuiLocators.INSPECT_INFO,
+            GuiLocators.INSPECT_FIX,
+            GuiLocators.INSPECT_UNFIX,
             GuiLocators.INSPECT_EXTEND_NETS,
             GuiLocators.INSPECT_EXTEND_CONNECTED_SETS,
             GuiLocators.INSPECT_EXTEND_CONNECTIONS,
@@ -194,7 +196,7 @@ class BoardMenuToolbarA11yTest {
                       c -> c instanceof javax.swing.JSeparator || c instanceof JToolBar.Separator)
                   .count();
           assertEquals(
-              3, separatorCount, "Expect exactly 3 group separators between 4 action groups");
+              4, separatorCount, "Expect exactly 4 group separators between 5 action groups");
 
           GuiA11yHarness.requireUniqueSiblingNames(toolbar);
           GuiA11yHarness.requireNoLeakedGuiResources();

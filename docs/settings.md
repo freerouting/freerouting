@@ -30,21 +30,26 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "dialog_confirmation_timeout": 5
   },
   "router": {
-    "default_preferred_direction_trace_cost": 1.0,
-    "default_undesired_direction_trace_cost": 2.5,
     "autorouter": {
       "enabled": true,
       "max_passes": 100
     },
+    "optimizer": {
+      "enabled": true,
+      "improvement_threshold": 2.5
+    },
+    "scoring": {
+      "default_preferred_direction_trace_cost": 1.0,
+      "default_undesired_direction_trace_cost": 2.5,
+      "via_costs": 50,
+      "plane_via_costs": 5,
+      "start_ripup_costs": 100
+    },
     "max_threads": 11,
-    "improvement_threshold": 2.5,
     "trace_pull_tight_accuracy": 500,
     "allowed_via_types": true,
-    "via_costs": 50,
-    "plane_via_costs": 5,
     "plane_nets": ["GND", "VCC"],
     "plane_as_obstacle": false,
-    "start_ripup_costs": 100,
     "automatic_neckdown": true,
     "meander_min_amplitude_mm": 0.2,
     "meander_max_amplitude_mm": 1.0,
@@ -54,7 +59,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "meander_single_sided": false
   },
   "usage_and_diagnostic_data": {
-    "disable_analytics": false,
+    "basic_telemetry": true,
+    "extended_telemetry": false,
     "analytics_modulo": 16
   },
   "feature_flags": {
@@ -64,7 +70,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "other_menu": false,
     "snapshots": false,
     "file_load_dialog_at_startup": false,
-    "save_jobs": false
+    "save_jobs": false,
+    "load_adjacent_files": false
   },
   "api_server": {
     "enabled": false,
@@ -129,8 +136,6 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 
 #### **`router` Section**
 
-- **`default_preferred_direction_trace_cost`**: Cost factor for routing traces in the preferred direction.
-- **`default_undesired_direction_trace_cost`**: Cost factor for routing traces in undesired directions.
 - **`autorouter`**: Batch autorouter stage knobs. Canonical CLI is
   `--router.autorouter.max_passes`. Flat keys (`--router.max_passes`, `-mp`,
   `FREEROUTING__ROUTER__MAX_PASSES`) still apply and warn until they are removed.
@@ -141,7 +146,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     - **`max_items`**: Maximum items attempted in the autorouter stage.
     - **`item_order_seed`**: Optional extra seed for signal-item permutations after the first
       autorouter pass, for example `--router.autorouter.item_order_seed=42`. The first pass
-      retains its existing ordering policy.
+      retains its existing ordering policy. The permutation starts from the items in id order, which
+      does not depend on the order of the nets in the design file.
     - **`save_intermediate_stages`**: Save board snapshots between passes.
     - **`ignore_net_classes`**: Net class names the autorouter should skip. KiCad's default class may be given as `kicad_default` or `Default`; a composite KiCad name such as `PWR,Default` may be written as is on the command line.
     - **`priority_net_classes`**: Net classes routed first: in every pass their connections are
@@ -150,7 +156,7 @@ The primary way to configure Freerouting is through a JSON settings file. This f
       other. Use it for nets that must stay short or direct, such as differential pairs or analog
       inputs. Names resolve as for `ignore_net_classes`. CLI:
       `--router.autorouter.priority_net_classes=ETH_DIFF,ANALOG`.
-    - **`priority_via_costs`**: Via costs of the nets of `priority_net_classes`. Unset: `via_costs`.
+    - **`priority_via_costs`**: Via costs of the nets of `priority_net_classes`. Unset: `router.scoring.via_costs`.
     - **`plane_as_priority`**: For nets with a plane on a power layer, leave each SMD pad out of
       the fanout and route it to its plane first, so that it drops into the plane through a via of
       its own instead of being joined to the nearest pad of the net. While it searches, copper of the
@@ -170,15 +176,11 @@ The primary way to configure Freerouting is through a JSON settings file. This f
   processors. Nested stage settings (`--router.autorouter.max_threads`,
   `--router.optimizer.max_threads`) allow stage-specific fine-tuning within this ceiling.
   Legacy `-mt` maps here; `-mt 0` disables the optimizer like `--router.optimizer.enabled=false`.
-- **`improvement_threshold`**: Minimum improvement required to continue routing.
 - **`trace_pull_tight_accuracy`**: Accuracy for pulling traces tight.
 - **`allowed_via_types`**: Enables or disables the use of different via types.
-- **`via_costs`**: Cost factor for using vias.
-- **`plane_via_costs`**: Cost factor for using vias on plane layers: a via that drops into a plane is priced with this factor, separately from a signal layer change (`via_costs`).
 - **`plane_nets`**: Explicit array of net names to treat as power-plane nets, enabling plane-routing mode and discounted plane via costs for these nets.
 - **`plane_as_obstacle`**: Boolean controlling whether conduction areas (copper pours) act as obstacles blocking foreign traces from passing through. Default is `false` (foreign traces may route through fills).
-- **`start_ripup_costs`**: Cost factor for ripping up existing traces.
-- **`automatic_neckdown`**: Enables or disables automatic neckdown of traces.
+- **`automatic_neckdown`**: Enables or disables automatic neckdown of traces. When disabled, the router narrows no trace on its own: neither at the pins, nor with the `continue-auto-neck` fallback strategy (150 um when the routing stays incomplete). A `neck_width_um` that is set still applies.
 - **`meander_min_amplitude_mm`**: Minimum excursion amplitude for trace length tuning meanders in millimeters. Default is `0.2`.
 - **`meander_max_amplitude_mm`**: Maximum excursion amplitude for trace length tuning meanders in millimeters. Default is `1.0`.
 - **`meander_spacing_mm`**: Spacing between parallel meander traces in millimeters. Default is `0.6` (for single track and diff-pair skew; diff-pair preset spacing is `1.0`).
@@ -230,6 +232,17 @@ runs. This guarantee does not canonicalize other DSN scopes or electrically equi
 representations. In particular, KiCad can join fixed track segments differently on separate
 exports; matching the seed alone does not make those different router inputs identical.
 
+##### **`scoring` Sub-section**
+
+Configures maze-search and rip-up costs used during routing (separate from the board-quality scores in `router_scoring` and `optimizer_scoring`; see [docs/scoring.md](scoring.md)). Canonical CLI prefix is `--router.scoring.*` (e.g., `--router.scoring.via_costs=100`, `--router.scoring.plane_via_costs=5`).
+
+- **`default_preferred_direction_trace_cost`**: Default cost of 1 mm of trace length routed in the preferred direction.
+- **`default_undesired_direction_trace_cost`**: Default cost of 1 mm of trace length routed in the undesired direction.
+- **`via_costs`**: Cost factor for using vias on regular (non-plane) nets. Default is `50`.
+- **`plane_via_costs`**: Cost factor for using vias on plane layers: a via that drops into a plane is priced with this factor, separately from a signal layer change (`via_costs`). Default is `5`.
+- **`start_ripup_costs`**: Base cost factor for ripping up existing traces in the first pass. Default is `100`.
+- **`default_bend_cost`**: Default bend cost/penalty per direction change on a layer.
+
 ##### **`optimizer` Sub-section**
 
 Configures the optional route-optimization stage that runs after autorouting.
@@ -245,7 +258,8 @@ Configures the optional route-optimization stage that runs after autorouting.
     `max_consecutive_failures_pass1 = 100`, `max_consecutive_failures = 250`).
   - `exhaustive`: Exhaustive mode evaluating all candidate items across every pass without early
     abort (`improvement_threshold = 0.00%`, `max_consecutive_failures = 0` / unlimited). Runs until
-    `max_passes` or timeout.
+    `max_passes`, timeout, or two passes in a row without gain with the normal ripup costs (the
+    next passes would repeat them).
   Equivalent CLI flag: `--router.optimizer.patience=<balanced|patient|exhaustive>`.
 - **`max_items`**: Maximum number of item optimization attempts.
 - **`max_threads`**: Optimizer worker-thread cap. Canonical CLI is
@@ -257,7 +271,10 @@ Configures the optional route-optimization stage that runs after autorouting.
   scales with this value.
 - **`improvement_threshold`**: Minimum **relative** optimizer-score percentage gain required to
   continue after a pass (default `2.5`, representing 2.5%). `BatchOptimizer` compares
-  `((scoreAfter - scoreBefore) / scoreBefore) * 100`. Benchmark calibration across golden fixtures
+  `((scoreAfter - scoreBefore) / scoreBefore) * 100`. A pass with the increased ripup costs of the
+  start that gains less than the threshold does not stop the optimizer: it goes on with the normal
+  ripup costs, and the threshold stops it after a pass with those (unless
+  `keep_increased_ripup_costs` keeps the increased costs). Benchmark calibration across golden fixtures
   demonstrates that `2.5` saves ~25% optimizer runtime while retaining >80% of via reductions.
   - *Practical Ranges:*
     - `0.5 – 1.0` (0.5% – 1.0%): Precision mode. Runs full multi-pass tail to eliminate every possible via on complex designs.
@@ -339,8 +356,8 @@ Configures the SMD-pin fanout pre-pass stage.
 
 #### **`usage_and_diagnostic_data` Section**
 
-- **`disable_analytics`**: Disables sending anonymous usage and diagnostic data.
-- **`analytics_modulo`**: Sends usage data after every Nth run, where N is the value of `analytics_modulo`.
+- **`basic_telemetry`**: Enables or disables anonymous basic telemetry (application version, OS, Java version, and aggregate routing metrics; no profile IDs, file paths, or filenames). Default is `true`.
+- **`extended_telemetry`**: Opt-in toggle for pseudonymous extended telemetry (associates events with your persistent profile ID). Default is `false`.
 
 #### **`feature_flags` Section**
 
@@ -350,6 +367,8 @@ Configures the SMD-pin fanout pre-pass stage.
 - **`inspection_mode`**: Enables or disables inspection mode in the GUI.
 - **`other_menu`**: Enables or disables the "Other" menu in the GUI.
 - **`save_jobs`**: Enables or disables saving routing jobs to disk.
+- **`offline_mode`**: When `true`, guarantees zero outbound network requests (disables all telemetry, skips update checks, and leaves `freerouting.json` untouched on CLI runs). Default is `false`.
+- **`load_adjacent_files`**: Loads the KiCad files named like a DSN design and lying next to it (`<boardname>.kicad_pro`, `<boardname>.kicad_dru`, `<boardname>.kicad_pcb`) when they are not given with `-de`, with one `INFO` line per file. Off by default: the inputs stay explicit, and a warning names the adjacent files with the `-de` argument that loads them. In the GUI, the files found next to an opened DSN design are offered in a confirmation dialog; with the flag on, they are loaded without asking. It applies to the command line and the GUI only: the API and the MCP server always route the files they are given, and nothing else. Set it with `--feature_flags.load_adjacent_files=true` or `FREEROUTING__FEATURE_FLAGS__LOAD_ADJACENT_FILES=true`.
 
 #### **`api_server` Section**
 
@@ -441,6 +460,19 @@ FREEROUTING__MCP_SERVER__ENDPOINTS=http://127.0.0.1:37964
 FREEROUTING__MCP_SERVER__TARGET_API_BASE_URL=http://127.0.0.1:37864
 java -jar freerouting.jar
 ```
+
+### Plugin Settings (`plugin.*`)
+
+Desktop EDA integrations (KiCad, Autodesk Fusion, Altium Designer) read their runtime preferences from the `"plugin"` section of `freerouting.json`, CLI flags (`--plugin.<property>=<value>`), or `FREEROUTING__PLUGIN__*` environment variables:
+
+| Setting (`plugin.*`) | Environment Variable | Default | Description |
+| --- | --- | --- | --- |
+| `plugin.cli_path` | `FREEROUTING__PLUGIN__CLI_PATH` | `null` | Explicit override path to `freerouting-cli` |
+| `plugin.dev_mode` | `FREEROUTING__PLUGIN__DEV_MODE` | `false` | Disables Web UI HTTP caching and enables verbose plugin diagnostics |
+| `plugin.ui_mode` | `FREEROUTING__PLUGIN__UI_MODE` | `auto` | Preferred UI host mode (`auto`, `docked`, `app_window`, `browser`) |
+| `plugin.check_for_updates` | `FREEROUTING__PLUGIN__CHECK_FOR_UPDATES` | `true` | Enables non-blocking online update checks (`false` for air-gapped hosts) |
+| `plugin.live_preview` | `FREEROUTING__PLUGIN__LIVE_PREVIEW` | `true` | Enables throttled live canvas preview updates during routing |
+| `plugin.preview_max_hz` | `FREEROUTING__PLUGIN__PREVIEW_MAX_HZ` | `5` | Maximum canvas preview refresh rate (Hz) |
 
 ## Settings Precedence
 

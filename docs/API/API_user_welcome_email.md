@@ -296,6 +296,7 @@ If you encounter anything not covered here, check the full reference docs (link 
 - **Interactive docs (Swagger UI):** [https://api.freerouting.app/swagger-ui/index.html](https://api.freerouting.app/swagger-ui/index.html)
 - **Bug reports & feature requests:** [GitHub Issues](https://github.com/freerouting/freerouting/issues)
 - **Community & discussions:** [GitHub Discussions](https://github.com/freerouting/freerouting/discussions)
+- **Support ongoing development:** [Sponsor Freerouting](https://www.freerouting.app/donate.html?utm_source=api&utm_medium=welcome_email) — Freerouting and its public API are maintained independently; if the API saves you or your team time, consider becoming a monthly sponsor (official EU VAT invoicing is available for companies).
 
 ---
 

@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.structure.AngleRestriction;
 import app.freerouting.board.model.structure.BoardOutline;
@@ -117,17 +117,17 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingSnapAngle90Button.addActionListener(new SnapAngle90Listener());
     settingsRoutingSnapAngle90Button.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingSnapAngle90Button", settingsRoutingSnapAngle90Button.getText()));
     settingsRoutingSnapAngle45Button.addActionListener(new SnapAngle45Listener());
     settingsRoutingSnapAngle45Button.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingSnapAngle45Button", settingsRoutingSnapAngle45Button.getText()));
     settingsRoutingSnapAngleNoneButton.addActionListener(new SnapAngleNoneListener());
     settingsRoutingSnapAngleNoneButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingSnapAngleNoneButton",
                 settingsRoutingSnapAngleNoneButton.getText()));
 
@@ -164,12 +164,12 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingDynamicButton.addActionListener(new DynamicRouteListener());
     settingsRoutingDynamicButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingDynamicButton", settingsRoutingDynamicButton.getText()));
     settingsRoutingStitchButton.addActionListener(new StitchRouteListener());
     settingsRoutingStitchButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingStitchButton", settingsRoutingStitchButton.getText()));
 
     ButtonGroup routeModeButtonGroup = new ButtonGroup();
@@ -202,13 +202,13 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingAutomaticButton.addActionListener(new AutomaticTraceWidthListener());
     settingsRoutingAutomaticButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingAutomaticButton", settingsRoutingAutomaticButton.getText()));
     manualTraceWidthListener = new ManualTraceWidthListener();
     settingsRoutingManualButton.addActionListener(manualTraceWidthListener);
     settingsRoutingManualButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingManualButton", settingsRoutingManualButton.getText()));
 
     ButtonGroup traceWidthsButtonGroup = new ButtonGroup();
@@ -237,7 +237,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingShoveCheckBox.addActionListener(new ShoveListener());
     settingsRoutingShoveCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingShoveCheckBox", settingsRoutingShoveCheckBox.getText()));
     gridbag.setConstraints(settingsRoutingShoveCheckBox, gridbagConstraints);
     settingsRoutingShoveCheckBox.setToolTipText(tm.getText("push&shove_enabled_tooltip"));
@@ -247,7 +247,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingDragComponentCheckBox.addActionListener(new DragComponentListener());
     settingsRoutingDragComponentCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingDragComponentCheckBox",
                 settingsRoutingDragComponentCheckBox.getText()));
     gridbag.setConstraints(settingsRoutingDragComponentCheckBox, gridbagConstraints);
@@ -259,7 +259,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingViaSnapToSmdCenterCheckBox.addActionListener(new ViaSnapToSmdCenterListener());
     settingsRoutingViaSnapToSmdCenterCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingViaSnapToSmdCenterCheckBox",
                 settingsRoutingViaSnapToSmdCenterCheckBox.getText()));
     gridbag.setConstraints(settingsRoutingViaSnapToSmdCenterCheckBox, gridbagConstraints);
@@ -273,7 +273,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
         new HighlightObstacleListener());
     settingsRoutingHighlightRoutingObstacleCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingHighlightRoutingObstacleCheckBox",
                 settingsRoutingHighlightRoutingObstacleCheckBox.getText()));
     gridbag.setConstraints(settingsRoutingHighlightRoutingObstacleCheckBox, gridbagConstraints);
@@ -285,7 +285,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingIgnoreConductionCheckBox.addActionListener(new IgnoreConductionListener());
     settingsRoutingIgnoreConductionCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingIgnoreConductionCheckBox",
                 settingsRoutingIgnoreConductionCheckBox.getText()));
     gridbag.setConstraints(settingsRoutingIgnoreConductionCheckBox, gridbagConstraints);
@@ -297,7 +297,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
     settingsRoutingNeckdownCheckBox.addActionListener(new NeckDownListener());
     settingsRoutingNeckdownCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingNeckdownCheckBox", settingsRoutingNeckdownCheckBox.getText()));
     gridbag.setConstraints(settingsRoutingNeckdownCheckBox, gridbagConstraints);
     settingsRoutingNeckdownCheckBox.setToolTipText(tm.getText("automatic_neckdown_tooltip"));
@@ -312,7 +312,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
         new RestrictPinExitDirectionsListener());
     settingsRoutingRestrictPinExitDirectionsCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsRoutingRestrictPinExitDirectionsCheckBox",
                 settingsRoutingRestrictPinExitDirectionsCheckBox.getText()));
     gridbag.setConstraints(settingsRoutingRestrictPinExitDirectionsCheckBox, gridbagConstraints);
@@ -393,7 +393,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
         new WindowRouteParameter.CompensationCheckboxListener());
     clearanceCompensationCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "clearanceCompensationCheckBox", clearanceCompensationCheckBox.getText()));
 
     gridbagConstraints.gridwidth = GridBagConstraints.RELATIVE;
@@ -460,7 +460,7 @@ public class WindowRouteParameter extends BoardSavableSubWindow {
         new WindowRouteParameter.OutLineKeepoutListener());
     routeDetailOutlineKeepoutCheckBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "routeDetailOutlineKeepoutCheckBox", routeDetailOutlineKeepoutCheckBox.getText()));
     gridbag.setConstraints(routeDetailOutlineKeepoutCheckBox, gridbagConstraints);
     routeDetailOutlineKeepoutCheckBox.setToolTipText(tm.getText("keepout_outside_outline_tooltip"));

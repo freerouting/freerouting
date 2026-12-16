@@ -6,6 +6,7 @@ import app.freerouting.api.v1.JobOutputResource;
 import app.freerouting.api.v1.JobProgressResource;
 import app.freerouting.api.v1.SessionControllerV1;
 import app.freerouting.api.v1.SystemControllerV1;
+import app.freerouting.api.v1.TelemetryControllerV1;
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.core.Application;
 import java.util.HashSet;
@@ -44,6 +45,7 @@ public class FreeroutingApplication extends Application {
                 JobProgressResource.class,
                 SessionControllerV1.class,
                 SystemControllerV1.class,
+                TelemetryControllerV1.class,
                 OpenApiResource.class,
                 SwaggerUIResource.class,
                 ApiExceptionMapper.class,

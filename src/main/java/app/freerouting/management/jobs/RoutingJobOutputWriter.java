@@ -2,16 +2,23 @@ package app.freerouting.management.jobs;
 
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.management.HeadlessBoardManager;
 import java.io.ByteArrayOutputStream;
 
 /** Publishes complete output snapshots without losing the caller's output configuration. */
-final class RoutingJobOutputWriter {
+public final class RoutingJobOutputWriter {
   private RoutingJobOutputWriter() {}
 
-  static boolean write(RoutingJob job) {
+  /**
+   * Serializes the current board to the configured output format on the job.
+   *
+   * @param job target routing job containing board and output details
+   * @return true if output bytes were successfully written to job.output
+   */
+  public static boolean write(RoutingJob job) {
     try {
       if (job.board == null) {
         throw new java.io.IOException("The final routing board is unavailable");
@@ -56,7 +63,7 @@ final class RoutingJobOutputWriter {
       }
       // Publish only the complete current snapshot. A failed export must not
       // leave an earlier preview available as a completed routing result.
-      job.output.setData(bytes);
+      job.output.setData(bytes, BoardStatistics.extractUnroutedNetFailures(job.board));
       return true;
     } catch (Exception error) {
       if (job.output != null) {

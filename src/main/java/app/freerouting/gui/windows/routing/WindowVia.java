@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
@@ -89,7 +89,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasPadstacksInfoButton.addActionListener(new ShowPadstacksListener());
     rulesViasPadstacksInfoButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasPadstacksInfoButton", rulesViasPadstacksInfoButton.getText()));
     padstackButtonPanel.add(rulesViasPadstacksInfoButton);
 
@@ -98,7 +98,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasPadstacksCreateButton.addActionListener(new AddPadstackListener());
     rulesViasPadstacksCreateButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasPadstacksCreateButton", rulesViasPadstacksCreateButton.getText()));
     padstackButtonPanel.add(rulesViasPadstacksCreateButton);
 
@@ -107,7 +107,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasPadstacksRemoveButton.addActionListener(new RemovePadstackListener());
     rulesViasPadstacksRemoveButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasPadstacksRemoveButton", rulesViasPadstacksRemoveButton.getText()));
     padstackButtonPanel.add(rulesViasPadstacksRemoveButton);
 
@@ -131,7 +131,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasViasInfoButton.addActionListener(new ShowViasListener());
     rulesViasViasInfoButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasViasInfoButton", rulesViasViasInfoButton.getText()));
     viaButtonPanel.add(rulesViasViasInfoButton);
 
@@ -140,7 +140,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasViasEditButton.addActionListener(new EditViasListener());
     rulesViasViasEditButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasViasEditButton", rulesViasViasEditButton.getText()));
     viaButtonPanel.add(rulesViasViasEditButton);
 
@@ -181,7 +181,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasRulesInfoButton.addActionListener(new ShowViaRuleListener());
     rulesViasRulesInfoButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesInfoButton", rulesViasRulesInfoButton.getText()));
     viaRuleButtonPanel.add(rulesViasRulesInfoButton);
 
@@ -190,7 +190,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasRulesCreateButton.addActionListener(new AddViaRuleListener());
     rulesViasRulesCreateButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesCreateButton", rulesViasRulesCreateButton.getText()));
     viaRuleButtonPanel.add(rulesViasRulesCreateButton);
 
@@ -199,7 +199,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasRulesEditButton.addActionListener(new EditViaRuleListener());
     rulesViasRulesEditButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesEditButton", rulesViasRulesEditButton.getText()));
     viaRuleButtonPanel.add(rulesViasRulesEditButton);
 
@@ -208,7 +208,7 @@ public class WindowVia extends BoardSavableSubWindow {
     rulesViasRulesRemoveButton.addActionListener(new RemoveViaRuleListener());
     rulesViasRulesRemoveButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesViasRulesRemoveButton", rulesViasRulesRemoveButton.getText()));
     viaRuleButtonPanel.add(rulesViasRulesRemoveButton);
 

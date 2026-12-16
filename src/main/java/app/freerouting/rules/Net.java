@@ -40,6 +40,9 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
   /** Indicates whether this net contains a power plane. */
   private boolean containsPlane;
 
+  /** Whether this individual net is excluded from autorouting (e.g., via a routing scope). */
+  private boolean ignoredByAutorouter;
+
   /** The routing rule of this net. */
   private NetClass netClass;
 
@@ -95,6 +98,16 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
   /** True if the class of this net is routed first (router.autorouter.priority_net_classes). */
   public boolean isRoutedFirst() {
     return this.netClass != null && this.netClass.isRoutedFirst;
+  }
+
+  /** Returns {@code true} if this individual net is excluded from autorouting. */
+  public boolean isIgnoredByAutorouter() {
+    return this.ignoredByAutorouter;
+  }
+
+  /** Sets whether this individual net is excluded from autorouting. */
+  public void setIgnoredByAutorouter(boolean ignoredByAutorouter) {
+    this.ignoredByAutorouter = ignoredByAutorouter;
   }
 
   /** Sets the class of this net. */

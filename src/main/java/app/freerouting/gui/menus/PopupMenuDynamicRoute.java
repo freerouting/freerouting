@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
 import app.freerouting.gui.board.BoardFrame;
@@ -24,7 +24,7 @@ public class PopupMenuDynamicRoute extends PopupMenuDisplay {
     popupEndRouteMenuitem.setText(tm.getText("end_route"));
     popupEndRouteMenuitem.addActionListener(_ -> boardPanel.boardHandling.returnFromState());
     popupEndRouteMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupEndRouteMenuitem", popupEndRouteMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupEndRouteMenuitem", popupEndRouteMenuitem.getText()));
 
     this.add(popupEndRouteMenuitem, 0);
 
@@ -32,7 +32,7 @@ public class PopupMenuDynamicRoute extends PopupMenuDisplay {
     popupCancelMenuitem.setText(tm.getText("cancel_route"));
     popupCancelMenuitem.addActionListener(_ -> boardPanel.boardHandling.cancelState());
     popupCancelMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("popupCancelMenuitem", popupCancelMenuitem.getText()));
 
     this.add(popupCancelMenuitem, 1);
 

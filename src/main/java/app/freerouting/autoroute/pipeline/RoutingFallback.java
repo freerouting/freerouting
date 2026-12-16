@@ -50,6 +50,15 @@ public final class RoutingFallback {
     public void apply(RouterSettings settings) {
       this.apply.accept(settings);
     }
+
+    /**
+     * Whether the necked retry runs from the first pass of this strategy. The neck strategies run
+     * after the default configuration stopped improving the board at the net class width, which is
+     * what unlocks the necked retry in a normal run ({@link BatchAutorouter#neckingUnlocked}).
+     */
+    public boolean necksFromStart() {
+      return "continue-auto-neck".equals(this.name) || "continue-fine-neck".equals(this.name);
+    }
   }
 
   /** The strategies a settings value may name, in catalog order. */
@@ -101,7 +110,8 @@ public final class RoutingFallback {
   /**
    * Strategies that can change this job. Fanout strategies need fanout and at least one SMD pin.
    * Neck strategies apply only while neck-down is on, and the fine neck only while the neck is
-   * wider than 100 um.
+   * wider than 100 um. The automatic neck applies only while no neck width is set and automatic
+   * neckdown is enabled.
    */
   public static List<Strategy> applicable(
       List<Strategy> strategies, RouterSettings settings, boolean fanoutRuns) {
@@ -120,7 +130,10 @@ public final class RoutingFallback {
       if ("continue-no-neck".equals(strategy.name) && !necking) {
         continue;
       }
-      if ("continue-auto-neck".equals(strategy.name) && necking) {
+      // The automatic neck narrows traces nobody asked to narrow: it stays off when the user
+      // disabled automatic neckdown.
+      if ("continue-auto-neck".equals(strategy.name)
+          && (necking || !settings.getAutomaticNeckdown())) {
         continue;
       }
       result.add(strategy);

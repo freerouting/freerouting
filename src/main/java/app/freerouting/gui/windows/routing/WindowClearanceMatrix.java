@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.datastructures.UndoableObjects;
@@ -70,7 +70,7 @@ public class WindowClearanceMatrix extends BoardSavableSubWindow {
     rulesClearanceLayerComboBox.addActionListener(new ComboBoxListener());
     rulesClearanceLayerComboBox.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesClearanceLayerComboBox",
                 rulesClearanceLayerComboBox.getSelectedItem().toString()));
 
@@ -94,7 +94,7 @@ public class WindowClearanceMatrix extends BoardSavableSubWindow {
     rulesClearanceAddClassButton.addActionListener(new AddClassListener());
     rulesClearanceAddClassButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesClearanceAddClassButton", rulesClearanceAddClassButton.getText()));
     southPanel.add(rulesClearanceAddClassButton, BorderLayout.WEST);
 
@@ -103,7 +103,7 @@ public class WindowClearanceMatrix extends BoardSavableSubWindow {
     rulesClearancePruneButton.addActionListener(new PruneListener());
     rulesClearancePruneButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesClearancePruneButton", rulesClearancePruneButton.getText()));
     southPanel.add(rulesClearancePruneButton, BorderLayout.EAST);
 

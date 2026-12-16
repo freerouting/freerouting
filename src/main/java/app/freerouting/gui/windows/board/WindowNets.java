@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.actions.ItemInfoPrinter;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
@@ -93,7 +93,7 @@ public class WindowNets extends WindowObjectListWithFilter {
     rulesNetsAssignClassButton.addActionListener(new AssignClassListener());
     rulesNetsAssignClassButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "rulesNetsAssignClassButton", rulesNetsAssignClassButton.getText()));
   }
 
@@ -401,7 +401,7 @@ public class WindowNets extends WindowObjectListWithFilter {
             subwindows.add(newWindow);
           });
       objectInfoButton.addActionListener(
-          _ -> FRAnalytics.buttonClicked("objectInfoButton", objectInfoButton.getText()));
+          _ -> FRTelemetry.buttonClicked("objectInfoButton", objectInfoButton.getText()));
 
       StyledDocument document = this.getStyledDocument();
       Style defaultStyle =

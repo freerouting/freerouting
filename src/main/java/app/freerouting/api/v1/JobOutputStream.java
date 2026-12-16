@@ -5,6 +5,7 @@ import static app.freerouting.util.gson.GsonProvider.GSON;
 import app.freerouting.api.dto.BoardFilePayload;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
+import app.freerouting.core.scoring.UnroutedNetFailure;
 import app.freerouting.io.kicad.KiCadJsonWriter;
 import app.freerouting.logger.FRLogger;
 import jakarta.ws.rs.core.MediaType;
@@ -13,12 +14,15 @@ import jakarta.ws.rs.sse.Sse;
 import jakarta.ws.rs.sse.SseEventSink;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.zip.CRC32;
 
@@ -48,9 +52,13 @@ final class JobOutputStream {
             });
   }
 
+  private record SesSnapshotKey(long crc32, List<UnroutedNetFailure> failures) {}
+
   static void startSes(RoutingJob job, SseEventSink sink, Sse sse) {
-    // A checksum belongs to this subscription, not to the shared job or other clients.
-    AtomicLong previousChecksum = new AtomicLong(-1);
+    // A deduplication key belongs to this subscription, not to the shared job or other clients.
+    // Include both SES checksum and unrouted-net failure summaries so diagnostic updates still
+    // emit even when the serialized SES bytes are unchanged.
+    AtomicReference<SesSnapshotKey> previousSnapshot = new AtomicReference<>();
     JobOutputStream stream =
         new JobOutputStream(
             job,
@@ -67,11 +75,19 @@ final class JobOutputStream {
               BoardFilePayload payload = new BoardFilePayload();
               payload.jobId = job.id;
               payload.setFilename(output.getFilename());
-              payload.setData(bytes);
-              if (payload.crc32 == previousChecksum.get()) {
+              var unroutedNetFailures =
+                  output.statistics != null ? output.statistics.unroutedNetFailures : null;
+              payload.setData(bytes, unroutedNetFailures);
+              List<UnroutedNetFailure> normalizedFailures =
+                  payload.statistics != null && payload.statistics.unroutedNetFailures != null
+                      ? List.copyOf(payload.statistics.unroutedNetFailures)
+                      : List.of();
+              SesSnapshotKey currentSnapshot =
+                  new SesSnapshotKey(payload.crc32, normalizedFailures);
+              if (Objects.equals(previousSnapshot.get(), currentSnapshot)) {
                 return null;
               }
-              previousChecksum.set(payload.crc32);
+              previousSnapshot.set(currentSnapshot);
               payload.dataBase64 = Base64.getEncoder().encodeToString(bytes);
               return sse.newEventBuilder()
                   .id(String.valueOf(System.currentTimeMillis()))

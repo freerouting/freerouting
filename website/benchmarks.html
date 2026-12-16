@@ -34,6 +34,8 @@
     <link href="style.css" rel="stylesheet">
     <!-- Cookie Consent & Google Consent Mode v2 -->
     <script src="cookie-consent.js"></script>
+    <!-- Cookieless First-Party Website Telemetry -->
+    <script defer src="website-telemetry.js"></script>
 
     <!-- Global site tag (gtag.js) - Google Analytics -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-4JCLE6RZE0"></script>
@@ -100,7 +102,7 @@
     <section class="section">
         <!-- BENCHMARK_TABLE_START -->
         <div class='benchmark-container'>
-          <div class='benchmark-report-info'>Generated on: 2026-11-19 07:33:45 &middot; System: AMD Ryzen 5 3600 6-Core Processor (6 Cores, 31.9 GB RAM)</div>
+          <div class='benchmark-report-info'>Generated on: 2026-12-09 12:42:47 &middot; System: AMD Ryzen 5 3600 6-Core Processor (6 Cores, 31.9 GB RAM)</div>
                   <div class='summary-section' style='margin-bottom: 24px;'>
                     <h3 class='fixture-title' style='margin-bottom: 4px;'>Summary Table (All Tiers Combined)</h3>
                     <p class='fixture-meta' style='margin-bottom: 12px;'>Comprehensive performance across all benchmark fixtures.</p>
@@ -129,21 +131,41 @@
                           <td>955.3</td>
                         </tr>
                         <tr>
-                          <td><strong>2.6.0-RC16</strong></td>
+                          <td><strong>2.6.0</strong></td>
                           <td>1142</td>
-                          <td>671/1142 (58.8%)</td>
-                          <td>673/1142 (58.9%)</td>
-                          <td>16/1142 (1.4%)</td>
-                          <td>1/1142 (0.1%)</td>
-                          <td style='text-align: right;'>16723.2</td>
-                          <td><strong>962.1</strong></td>
+                          <td>1028/1142 (90.0%)</td>
+                          <td>1030/1142 (90.2%)</td>
+                          <td>14/1142 (1.2%)</td>
+                          <td>0/1142 (0%)</td>
+                          <td style='text-align: right;'>13463.4</td>
+                          <td>991.7</td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC3</strong></td>
+                          <td>1067</td>
+                          <td>998/1067 (93.5%)</td>
+                          <td>1001/1067 (93.8%)</td>
+                          <td>5/1067 (0.5%)</td>
+                          <td>0/1067 (0%)</td>
+                          <td style='text-align: right;'>3755.9</td>
+                          <td><strong>995.0</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC4</strong></td>
+                          <td>1067</td>
+                          <td>998/1067 (93.5%)</td>
+                          <td>1001/1067 (93.8%)</td>
+                          <td>5/1067 (0.5%)</td>
+                          <td>0/1067 (0%)</td>
+                          <td style='text-align: right;'>3700.1</td>
+                          <td><strong>995.0</strong></td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
                   <div class='summary-section' style='margin-bottom: 24px;'>
-                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier A: Canary Gate</h3>
-                    <p class='fixture-meta' style='margin-bottom: 12px;'>Fast-solving 2-layer boards (0 unrouted, 0 clearance violations expected).</p>
+                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier T: Quick Canary & Improvement Suite (~30m)</h3>
+                    <p class='fixture-meta' style='margin-bottom: 12px;'>Cross-cutting ~30-minute suite combining regression sentinels, fast imperfect boards, and DRC guards.</p>
                     <table class='benchmark-table'>
                       <thead>
                         <tr class='header-row'>
@@ -160,30 +182,50 @@
                       <tbody>
                         <tr>
                           <td><strong>2.5.0</strong></td>
-                          <td>452</td>
-                          <td>420/452 (92.9%)</td>
-                          <td>420/452 (92.9%)</td>
-                          <td>0/452 (0%)</td>
-                          <td>0/452 (0%)</td>
-                          <td style='text-align: right;'>461.8</td>
-                          <td><strong>992.5</strong></td>
+                          <td>112</td>
+                          <td>23/112 (20.5%)</td>
+                          <td>23/112 (20.5%)</td>
+                          <td>0/112 (0%)</td>
+                          <td>0/112 (0%)</td>
+                          <td style='text-align: right;'>163.1</td>
+                          <td>879.6</td>
                         </tr>
                         <tr>
-                          <td><strong>2.6.0-RC16</strong></td>
-                          <td>452</td>
-                          <td>376/452 (83.2%)</td>
-                          <td>376/452 (83.2%)</td>
-                          <td>0/452 (0%)</td>
-                          <td>0/452 (0%)</td>
-                          <td style='text-align: right;'>556.4</td>
-                          <td>987.7</td>
+                          <td><strong>2.6.0</strong></td>
+                          <td>112</td>
+                          <td>86/112 (76.8%)</td>
+                          <td>88/112 (78.6%)</td>
+                          <td>0/112 (0%)</td>
+                          <td>0/112 (0%)</td>
+                          <td style='text-align: right;'>175.2</td>
+                          <td>967.0</td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC3</strong></td>
+                          <td>112</td>
+                          <td>81/112 (72.3%)</td>
+                          <td>83/112 (74.1%)</td>
+                          <td>1/112 (0.9%)</td>
+                          <td>0/112 (0%)</td>
+                          <td style='text-align: right;'>278.7</td>
+                          <td><strong>967.2</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC4</strong></td>
+                          <td>112</td>
+                          <td>81/112 (72.3%)</td>
+                          <td>83/112 (74.1%)</td>
+                          <td>1/112 (0.9%)</td>
+                          <td>0/112 (0%)</td>
+                          <td style='text-align: right;'>246.0</td>
+                          <td><strong>967.2</strong></td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
                   <div class='summary-section' style='margin-bottom: 24px;'>
-                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier B: Routine Benchmarks</h3>
-                    <p class='fixture-meta' style='margin-bottom: 12px;'>Standard 2-4 layer boards evaluated for routine optimization progress.</p>
+                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier A: Fast Regression Gate (<= 1m)</h3>
+                    <p class='fixture-meta' style='margin-bottom: 12px;'>Fast-solving clean boards (0 unrouted, 0 clearance violations expected).</p>
                     <table class='benchmark-table'>
                       <thead>
                         <tr class='header-row'>
@@ -200,30 +242,50 @@
                       <tbody>
                         <tr>
                           <td><strong>2.5.0</strong></td>
-                          <td>527</td>
-                          <td>268/527 (50.9%)</td>
-                          <td>271/527 (51.4%)</td>
-                          <td>0/527 (0%)</td>
-                          <td>1/527 (0.2%)</td>
-                          <td style='text-align: right;'>1590.8</td>
-                          <td>938.4</td>
+                          <td>598</td>
+                          <td>515/598 (86.1%)</td>
+                          <td>516/598 (86.3%)</td>
+                          <td>0/598 (0%)</td>
+                          <td>0/598 (0%)</td>
+                          <td style='text-align: right;'>316.8</td>
+                          <td>983.9</td>
                         </tr>
                         <tr>
-                          <td><strong>2.6.0-RC16</strong></td>
-                          <td>527</td>
-                          <td>257/527 (48.8%)</td>
-                          <td>258/527 (49.0%)</td>
-                          <td>0/527 (0%)</td>
-                          <td>1/527 (0.2%)</td>
-                          <td style='text-align: right;'>3736.2</td>
-                          <td><strong>949.9</strong></td>
+                          <td><strong>2.6.0</strong></td>
+                          <td>598</td>
+                          <td>598/598 (100%)</td>
+                          <td>598/598 (100%)</td>
+                          <td>0/598 (0%)</td>
+                          <td>0/598 (0%)</td>
+                          <td style='text-align: right;'>193.1</td>
+                          <td><strong>1000.0</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC3</strong></td>
+                          <td>598</td>
+                          <td>598/598 (100%)</td>
+                          <td>598/598 (100%)</td>
+                          <td>1/598 (0.2%)</td>
+                          <td>0/598 (0%)</td>
+                          <td style='text-align: right;'>328.6</td>
+                          <td><strong>1000.0</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC4</strong></td>
+                          <td>598</td>
+                          <td>598/598 (100%)</td>
+                          <td>598/598 (100%)</td>
+                          <td>1/598 (0.2%)</td>
+                          <td>0/598 (0%)</td>
+                          <td style='text-align: right;'>347.4</td>
+                          <td><strong>1000.0</strong></td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
                   <div class='summary-section' style='margin-bottom: 24px;'>
-                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier C: Complex / Multi-Layer</h3>
-                    <p class='fixture-meta' style='margin-bottom: 12px;'>Dense and 6+ layer boards requiring deeper pathfinding.</p>
+                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier B: Routine Mixed Suite (1-5m)</h3>
+                    <p class='fixture-meta' style='margin-bottom: 12px;'>Standard 2-4 layer boards combining routine regression checks with fast improvement headroom.</p>
                     <table class='benchmark-table'>
                       <thead>
                         <tr class='header-row'>
@@ -240,30 +302,50 @@
                       <tbody>
                         <tr>
                           <td><strong>2.5.0</strong></td>
-                          <td>141</td>
-                          <td>37/141 (26.2%)</td>
-                          <td>38/141 (27.0%)</td>
-                          <td>0/141 (0%)</td>
-                          <td>0/141 (0%)</td>
-                          <td style='text-align: right;'>1831.5</td>
-                          <td>920.3</td>
+                          <td>300</td>
+                          <td>171/300 (57.0%)</td>
+                          <td>172/300 (57.3%)</td>
+                          <td>0/300 (0%)</td>
+                          <td>0/300 (0%)</td>
+                          <td style='text-align: right;'>1046.0</td>
+                          <td>945.6</td>
                         </tr>
                         <tr>
-                          <td><strong>2.6.0-RC16</strong></td>
-                          <td>141</td>
-                          <td>37/141 (26.2%)</td>
-                          <td>38/141 (27.0%)</td>
-                          <td>3/141 (2.1%)</td>
-                          <td>0/141 (0%)</td>
-                          <td style='text-align: right;'>5787.3</td>
-                          <td><strong>945.4</strong></td>
+                          <td><strong>2.6.0</strong></td>
+                          <td>300</td>
+                          <td>281/300 (93.7%)</td>
+                          <td>282/300 (94.0%)</td>
+                          <td>0/300 (0%)</td>
+                          <td>0/300 (0%)</td>
+                          <td style='text-align: right;'>462.6</td>
+                          <td>991.7</td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC3</strong></td>
+                          <td>300</td>
+                          <td>281/300 (93.7%)</td>
+                          <td>282/300 (94.0%)</td>
+                          <td>1/300 (0.3%)</td>
+                          <td>0/300 (0%)</td>
+                          <td style='text-align: right;'>707.6</td>
+                          <td><strong>991.9</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC4</strong></td>
+                          <td>300</td>
+                          <td>281/300 (93.7%)</td>
+                          <td>282/300 (94.0%)</td>
+                          <td>1/300 (0.3%)</td>
+                          <td>0/300 (0%)</td>
+                          <td style='text-align: right;'>687.0</td>
+                          <td><strong>991.9</strong></td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
                   <div class='summary-section' style='margin-bottom: 24px;'>
-                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier D: Extreme Stress / Diagnostic</h3>
-                    <p class='fixture-meta' style='margin-bottom: 12px;'>High net-count and large surface-area stress boards.</p>
+                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier C: Challenging / High-Signal (5-18m)</h3>
+                    <p class='fixture-meta' style='margin-bottom: 12px;'>Dense, multi-layer, and plane-heavy boards with high routing sensitivity and improvement headroom.</p>
                     <table class='benchmark-table'>
                       <thead>
                         <tr class='header-row'>
@@ -280,23 +362,143 @@
                       <tbody>
                         <tr>
                           <td><strong>2.5.0</strong></td>
-                          <td>22</td>
-                          <td>0/22 (0%)</td>
-                          <td>0/22 (0%)</td>
-                          <td>3/22 (13.6%)</td>
-                          <td>0/22 (0%)</td>
-                          <td style='text-align: right;'>2573.2</td>
-                          <td>818.5</td>
+                          <td>120</td>
+                          <td>26/120 (21.7%)</td>
+                          <td>28/120 (23.3%)</td>
+                          <td>0/120 (0%)</td>
+                          <td>1/120 (0.8%)</td>
+                          <td style='text-align: right;'>985.7</td>
+                          <td>911.7</td>
                         </tr>
                         <tr>
-                          <td><strong>2.6.0-RC16</strong></td>
-                          <td>22</td>
-                          <td>1/22 (4.5%)</td>
-                          <td>1/22 (4.5%)</td>
-                          <td>13/22 (59.1%)</td>
-                          <td>0/22 (0%)</td>
-                          <td style='text-align: right;'>6643.4</td>
-                          <td><strong>834.0</strong></td>
+                          <td><strong>2.6.0</strong></td>
+                          <td>120</td>
+                          <td>87/120 (72.5%)</td>
+                          <td>88/120 (73.3%)</td>
+                          <td>0/120 (0%)</td>
+                          <td>0/120 (0%)</td>
+                          <td style='text-align: right;'>864.1</td>
+                          <td>981.8</td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC3</strong></td>
+                          <td>120</td>
+                          <td>85/120 (70.8%)</td>
+                          <td>87/120 (72.5%)</td>
+                          <td>2/120 (1.7%)</td>
+                          <td>0/120 (0%)</td>
+                          <td style='text-align: right;'>1230.6</td>
+                          <td><strong>983.0</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC4</strong></td>
+                          <td>120</td>
+                          <td>85/120 (70.8%)</td>
+                          <td>87/120 (72.5%)</td>
+                          <td>2/120 (1.7%)</td>
+                          <td>0/120 (0%)</td>
+                          <td style='text-align: right;'>1213.9</td>
+                          <td><strong>983.0</strong></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class='summary-section' style='margin-bottom: 24px;'>
+                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier D: Nightly Heavy & Headroom (18-35m)</h3>
+                    <p class='fixture-meta' style='margin-bottom: 12px;'>Hardest boards that still complete cleanly inside the <8h nightly benchmark window.</p>
+                    <table class='benchmark-table'>
+                      <thead>
+                        <tr class='header-row'>
+                          <th>Version</th>
+                          <th>Fixtures</th>
+                          <th>Clean (0 DRC)</th>
+                          <th>Fully-Routed</th>
+                          <th>Timeouts</th>
+                          <th>Failures</th>
+                          <th style='text-align: right;'>Total Time</th>
+                          <th>Avg. Score</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><strong>2.5.0</strong></td>
+                          <td>49</td>
+                          <td>10/49 (20.4%)</td>
+                          <td>10/49 (20.4%)</td>
+                          <td>0/49 (0%)</td>
+                          <td>0/49 (0%)</td>
+                          <td style='text-align: right;'>614.8</td>
+                          <td>923.1</td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.6.0</strong></td>
+                          <td>49</td>
+                          <td>31/49 (63.3%)</td>
+                          <td>31/49 (63.3%)</td>
+                          <td>0/49 (0%)</td>
+                          <td>0/49 (0%)</td>
+                          <td style='text-align: right;'>985.7</td>
+                          <td>977.1</td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC3</strong></td>
+                          <td>49</td>
+                          <td>34/49 (69.4%)</td>
+                          <td>34/49 (69.4%)</td>
+                          <td>1/49 (2.0%)</td>
+                          <td>0/49 (0%)</td>
+                          <td style='text-align: right;'>1489.1</td>
+                          <td><strong>981.2</strong></td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.7.0-RC4</strong></td>
+                          <td>49</td>
+                          <td>34/49 (69.4%)</td>
+                          <td>34/49 (69.4%)</td>
+                          <td>1/49 (2.0%)</td>
+                          <td>0/49 (0%)</td>
+                          <td style='text-align: right;'>1451.8</td>
+                          <td><strong>981.2</strong></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class='summary-section' style='margin-bottom: 24px;'>
+                    <h3 class='fixture-title' style='margin-bottom: 4px;'>Tier S: Extreme Stress / Release-Only (> 35m)</h3>
+                    <p class='fixture-meta' style='margin-bottom: 12px;'>Multi-hour stress boards excluded from the nightly loop (run opt-in via --tier S).</p>
+                    <table class='benchmark-table'>
+                      <thead>
+                        <tr class='header-row'>
+                          <th>Version</th>
+                          <th>Fixtures</th>
+                          <th>Clean (0 DRC)</th>
+                          <th>Fully-Routed</th>
+                          <th>Timeouts</th>
+                          <th>Failures</th>
+                          <th style='text-align: right;'>Total Time</th>
+                          <th>Avg. Score</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><strong>2.5.0</strong></td>
+                          <td>75</td>
+                          <td>3/75 (4.0%)</td>
+                          <td>3/75 (4.0%)</td>
+                          <td>3/75 (4.0%)</td>
+                          <td>0/75 (0%)</td>
+                          <td style='text-align: right;'>3494.1</td>
+                          <td>856.0</td>
+                        </tr>
+                        <tr>
+                          <td><strong>2.6.0</strong></td>
+                          <td>75</td>
+                          <td>31/75 (41.3%)</td>
+                          <td>31/75 (41.3%)</td>
+                          <td>14/75 (18.7%)</td>
+                          <td>0/75 (0%)</td>
+                          <td style='text-align: right;'>10957.9</td>
+                          <td><strong>951.8</strong></td>
                         </tr>
                       </tbody>
                     </table>

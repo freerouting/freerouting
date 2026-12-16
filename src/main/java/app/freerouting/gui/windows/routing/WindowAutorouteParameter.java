@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
 import app.freerouting.gui.board.BoardFrame;
@@ -143,7 +143,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
       settingsAutorouterLayerActiveArr[i] = new JCheckBox();
       settingsAutorouterLayerActiveArr[i].addActionListener(new LayerActiveListener(i));
       settingsAutorouterLayerActiveArr[i].addActionListener(
-          _ -> FRAnalytics.buttonClicked("settingsAutorouterLayerActiveArr", null));
+          _ -> FRTelemetry.buttonClicked("settingsAutorouterLayerActiveArr", null));
       settingsAutorouterLayerActiveArr[i].setEnabled(currentLayer.isSignal);
       if (!currentLayer.isSignal) {
         settingsAutorouterLayerActiveArr[i].setToolTipText(tm.getText("power_layer_tooltip"));
@@ -182,7 +182,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     settingsAutorouterViasAllowed.addActionListener(new ViasAllowedListener());
     settingsAutorouterViasAllowed.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsAutorouterViasAllowed", settingsAutorouterViasAllowed.getText()));
 
     gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
@@ -217,18 +217,18 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     settingsAutorouterFanoutButton.addActionListener(new FanoutListener());
     settingsAutorouterFanoutButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsAutorouterFanoutButton", settingsAutorouterFanoutButton.getText()));
     settingsAutorouterAutoroutePassButton.addActionListener(new AutorouteListener());
     settingsAutorouterAutoroutePassButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsAutorouterAutoroutePassButton",
                 settingsAutorouterAutoroutePassButton.getText()));
     settingsAutorouterOptimizationButton.addActionListener(new OptimizationListener());
     settingsAutorouterOptimizationButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsAutorouterOptimizationButton",
                 settingsAutorouterOptimizationButton.getText()));
     settingsAutorouterPhysicsButton.addActionListener(new PhysicsListener());

@@ -20,12 +20,62 @@ public class RouterSettings implements Serializable, Cloneable {
   public static final double MIN_BEND_COST = 0.0;
   public static final double MAX_BEND_COST = 9.9;
 
-  @SerializedName("autorouter")
-  public AutorouterSettings autorouter;
+  @SerializedName("job_timeout")
+  public String jobTimeoutString;
+
+  @SerializedName("max_threads")
+  public Integer maxThreads;
 
   /** Configuration for the SMD-pin fanout pre-pass. */
   @SerializedName("fanout")
   public FanoutSettings fanout;
+
+  @SerializedName("autorouter")
+  public AutorouterSettings autorouter;
+
+  @SerializedName("optimizer")
+  public OptimizerSettings optimizer;
+
+  @SerializedName("scoring")
+  public RoutingCostSettings scoring;
+
+  @SerializedName("router_scoring")
+  public RouterScoreSettings routerScoring;
+
+  @SerializedName("optimizer_scoring")
+  public OptimizerScoreSettings optimizerScoring;
+
+  @SerializedName("allowed_via_types")
+  public Boolean viasAllowed;
+
+  /**
+   * When true, conduction areas (copper pours) act as obstacles blocking foreign traces from
+   * passing through. When false, foreign traces may route through conduction areas.
+   */
+  @SerializedName(
+      value = "plane_as_obstacle",
+      alternate = {"conduction_is_obstacle", "planeAsObstacle", "conductionIsObstacle"})
+  public Boolean planeAsObstacle;
+
+  /**
+   * Explicit list of net names to treat as power-plane nets, enabling plane-routing mode and
+   * discounted plane via costs for these nets.
+   */
+  @SerializedName("plane_nets")
+  public String[] planeNets;
+
+  /**
+   * Erik Gavriluk (freerouting.net): fixes KiCad footprints by giving overlapping netless pads
+   * their footprint's net.
+   */
+  @SerializedName("fix_kicad_footprints")
+  public Boolean fixKicadFootprints;
+
+  @SerializedName("layers")
+  @Schema(
+      description =
+          "Per-layer configuration (routability, direction, bend cost, preferred/undesired costs)")
+  public transient LayerSettings[] layers;
 
   @SerializedName("copper_to_edge_clearance_um")
   public Double copperToEdgeClearanceUm;
@@ -55,20 +105,47 @@ public class RouterSettings implements Serializable, Cloneable {
   public Double drcEpsilonUm;
 
   /**
-   * Explicit list of net names to treat as power-plane nets, enabling plane-routing mode and
-   * discounted plane via costs for these nets.
+   * Measure a pin's or via's copper (a circle, a pad polygon) where the search tree's octagons
+   * overlap, in the clearance query, the via checks, via shoves and moves, and the clearance
+   * checker, instead of refusing the pair on the octagons.
    */
-  @SerializedName("plane_nets")
-  public String[] planeNets;
+  @SerializedName("exact_copper")
+  public Boolean exactCopper;
 
   /**
-   * When true, conduction areas (copper pours) act as obstacles blocking foreign traces from
-   * passing through. When false, foreign traces may route through conduction areas.
+   * When true, a routed connection whose newly inserted traces/vias carry clearance violations is
+   * ripped up again and counted as not routed for that pass, instead of being kept with the
+   * violations (v1 limitation: violations between two pre-existing foreign items pushed by a shove
+   * are not attributed to the new connection).
+   */
+  @SerializedName("strict_drc")
+  public Boolean strictDrc;
+
+  /** The accuracy of the pull tight algorithm. */
+  @SerializedName(
+      value = "trace_pull_tight_accuracy",
+      alternate = {"tracePullTightAccuracy"})
+  public Integer tracePullTightAccuracy;
+
+  /**
+   * If true, the trace width at static pins smaller the trace width will be lowered automatically
+   * to the pin with, if necessary.
    */
   @SerializedName(
-      value = "plane_as_obstacle",
-      alternate = {"conduction_is_obstacle", "planeAsObstacle", "conductionIsObstacle"})
-  public Boolean planeAsObstacle;
+      value = "automatic_neckdown",
+      alternate = {"automaticNeckdown"})
+  public Boolean automaticNeckdown;
+
+  /**
+   * Opt-in width necking: when a connection fails at its net-class trace width, retry it once with
+   * all trace half-widths clamped to this width (in micrometers). Intended for fine-pitch regions
+   * where the class width physically cannot exit the pads; supply a legal manufacturable width
+   * (e.g. the project's densest net class). The retry starts once the routing passes stop improving
+   * the board with connections still open: before that, a failure is usually congestion that the
+   * next pass resolves. 0/absent = off.
+   */
+  @SerializedName("neck_width_um")
+  public Double neckWidthUm;
 
   /** Minimum amplitude for trace length tuning meanders in millimeters. */
   @SerializedName(
@@ -107,91 +184,16 @@ public class RouterSettings implements Serializable, Cloneable {
   public Boolean meanderSingleSided;
 
   /**
-   * Opt-in width necking: when a connection fails at its net-class trace width, retry it once with
-   * all trace half-widths clamped to this width (in micrometers). Intended for fine-pitch regions
-   * where the class width physically cannot exit the pads; supply a legal manufacturable width
-   * (e.g. the project's densest net class). 0/absent = off.
-   */
-  @SerializedName("neck_width_um")
-  public Double neckWidthUm;
-
-  /**
-   * Measure a pin's or via's copper (a circle, a pad polygon) where the search tree's octagons
-   * overlap, in the clearance query, the via checks, via shoves and moves, and the clearance
-   * checker, instead of refusing the pair on the octagons.
-   */
-  @SerializedName("exact_copper")
-  public Boolean exactCopper;
-
-  /**
-   * When true, a routed connection whose newly inserted traces/vias carry clearance violations is
-   * ripped up again and counted as not routed for that pass, instead of being kept with the
-   * violations (v1 limitation: violations between two pre-existing foreign items pushed by a shove
-   * are not attributed to the new connection).
-   */
-  @SerializedName("strict_drc")
-  public Boolean strictDrc;
-
-  /**
-   * Erik Gavriluk (freerouting.net): fixes KiCad footprints by giving overlapping netless pads
-   * their footprint's net.
-   */
-  @SerializedName("fix_kicad_footprints")
-  public Boolean fixKicadFootprints;
-
-  @SerializedName("job_timeout")
-  public String jobTimeoutString;
-
-  @SerializedName("layers")
-  @Schema(
-      description =
-          "Per-layer configuration (routability, direction, bend cost, preferred/undesired costs)")
-  public transient LayerSettings[] layers;
-
-  /** Diagnostic validation warnings populated during settings preflight/validation. */
-  @SerializedName("validation_warnings")
-  @Schema(description = "Validation warnings, unknown classes, or clamped values from preflight")
-  public List<String> validationWarnings;
-
-  /** The accuracy of the pull tight algorithm. */
-  @SerializedName(
-      value = "trace_pull_tight_accuracy",
-      alternate = {"tracePullTightAccuracy"})
-  public Integer tracePullTightAccuracy;
-
-  @SerializedName("allowed_via_types")
-  public Boolean viasAllowed;
-
-  /**
-   * If true, the trace width at static pins smaller the trace width will be lowered automatically
-   * to the pin with, if necessary.
-   */
-  @SerializedName(
-      value = "automatic_neckdown",
-      alternate = {"automaticNeckdown"})
-  public Boolean automaticNeckdown;
-
-  @SerializedName("optimizer")
-  public OptimizerSettings optimizer;
-
-  @SerializedName("scoring")
-  public RoutingCostSettings scoring;
-
-  @SerializedName("router_scoring")
-  public RouterScoreSettings routerScoring;
-
-  @SerializedName("optimizer_scoring")
-  public OptimizerScoreSettings optimizerScoring;
-
-  @SerializedName("max_threads")
-  public Integer maxThreads;
-
-  /**
    * Optional path for a machine-readable routing result manifest (JSON). Used by benchmark and
    * autopilot harnesses; ignored when null or blank.
    */
   @SerializedName("result_json")
   public String resultJsonPath;
+
+  /** Diagnostic validation warnings populated during settings preflight/validation. */
+  @SerializedName("validation_warnings")
+  @Schema(description = "Validation warnings, unknown classes, or clamped values from preflight")
+  public List<String> validationWarnings;
 
   /**
    * When {@code true}, per-layer trace costs were initialized from board geometry (or set
@@ -1375,13 +1377,17 @@ public class RouterSettings implements Serializable, Cloneable {
     if (this.autorouter != null && this.autorouter.maxPasses != null) {
       if (this.autorouter.maxPasses < 0
           || (this.autorouter.maxPasses > 9999 && this.autorouter.maxPasses != Integer.MAX_VALUE)) {
+        int invalid = this.autorouter.maxPasses;
+        int clamped = invalid < 0 ? 0 : 9999;
         String warning =
             "Invalid maxPasses value: "
-                + this.autorouter.maxPasses
-                + ", using default 0 (no limit)";
+                + invalid
+                + ", clamping to "
+                + clamped
+                + (clamped == 0 ? " (no limit)" : "");
         FRLogger.warn(warning);
         this.validationWarnings.add(warning);
-        this.autorouter.maxPasses = 0;
+        this.autorouter.maxPasses = clamped;
       }
     }
 

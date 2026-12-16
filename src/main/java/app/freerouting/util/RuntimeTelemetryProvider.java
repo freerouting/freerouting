@@ -42,10 +42,26 @@ public interface RuntimeTelemetryProvider {
   long currentThreadCpuNanos();
 
   /**
+   * Returns the specified thread's CPU time in nanoseconds, or {@code -1L} if unsupported or the
+   * thread is not alive.
+   */
+  default long threadCpuNanos(long threadId) {
+    return threadId == Thread.currentThread().threadId() ? currentThreadCpuNanos() : -1L;
+  }
+
+  /**
    * Returns an approximation of the total amount of memory allocated on the heap by the current
    * thread in bytes, or {@code -1L} if unsupported.
    */
   long currentThreadAllocatedBytes();
+
+  /**
+   * Returns an approximation of the total amount of memory allocated on the heap by the specified
+   * thread in bytes, or {@code -1L} if unsupported or the thread is not alive.
+   */
+  default long threadAllocatedBytes(long threadId) {
+    return threadId == Thread.currentThread().threadId() ? currentThreadAllocatedBytes() : -1L;
+  }
 
   /** Returns the current heap memory usage in megabytes. */
   float currentHeapUsageMb();
