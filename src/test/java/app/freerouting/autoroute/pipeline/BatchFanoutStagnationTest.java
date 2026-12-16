@@ -31,6 +31,7 @@ import app.freerouting.rules.ClearanceMatrix;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
 import app.freerouting.settings.RouterSettings;
+import app.freerouting.settings.sources.DefaultSettings;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,7 @@ import org.junit.jupiter.api.Test;
 class BatchFanoutStagnationTest {
 
   @Test
-  void stopsAfterThreeConsecutivePassesWithoutBestEscapedImprovement() {
+  void stopsAfterStagnationLimitConsecutivePassesWithoutBestEscapedImprovement() {
     BatchFanout.StagnationTracker tracker =
         new BatchFanout.StagnationTracker(0, BatchFanout.DEFAULT_STAGNATION_PASS_LIMIT);
 
@@ -48,17 +49,15 @@ class BatchFanoutStagnationTest {
     assertEquals(0, tracker.passesWithoutImprovement());
     assertFalse(tracker.isStagnated());
 
-    // Passes 2-4 oscillate (40 -> 39 -> 40) without strictly improving the best count.
-    assertFalse(tracker.recordPass(40));
-    assertEquals(1, tracker.passesWithoutImprovement());
-    assertFalse(tracker.isStagnated());
-
-    assertFalse(tracker.recordPass(39));
-    assertEquals(2, tracker.passesWithoutImprovement());
-    assertFalse(tracker.isStagnated());
-
-    assertFalse(tracker.recordPass(40));
-    assertEquals(3, tracker.passesWithoutImprovement());
+    // Subsequent passes oscillate (40 -> 39 -> 40 -> 39) without strictly improving the best count.
+    int[] oscillatingCounts = {40, 39, 40, 39};
+    for (int i = 0; i < BatchFanout.DEFAULT_STAGNATION_PASS_LIMIT; i++) {
+      assertFalse(tracker.recordPass(oscillatingCounts[i]));
+      assertEquals(i + 1, tracker.passesWithoutImprovement());
+      if (i + 1 < BatchFanout.DEFAULT_STAGNATION_PASS_LIMIT) {
+        assertFalse(tracker.isStagnated());
+      }
+    }
     assertEquals(40, tracker.bestEscapedCount());
     assertTrue(tracker.isStagnated());
   }
@@ -68,11 +67,12 @@ class BatchFanoutStagnationTest {
     BatchFanout.StagnationTracker tracker =
         new BatchFanout.StagnationTracker(10, BatchFanout.DEFAULT_STAGNATION_PASS_LIMIT);
 
-    // Two non-improving passes do not trigger stagnation.
-    assertFalse(tracker.recordPass(10));
-    assertFalse(tracker.recordPass(9));
-    assertEquals(2, tracker.passesWithoutImprovement());
-    assertFalse(tracker.isStagnated());
+    // Non-improving passes below the stagnation limit do not trigger stagnation.
+    for (int i = 0; i < BatchFanout.DEFAULT_STAGNATION_PASS_LIMIT - 1; i++) {
+      assertFalse(tracker.recordPass(10 - (i % 2)));
+      assertFalse(tracker.isStagnated());
+    }
+    assertEquals(BatchFanout.DEFAULT_STAGNATION_PASS_LIMIT - 1, tracker.passesWithoutImprovement());
 
     // Strict improvement resets counter and updates bestEscapedCount.
     assertTrue(tracker.recordPass(11));
@@ -102,9 +102,9 @@ class BatchFanoutStagnationTest {
 
     RoutingBoard board =
         new RoutingBoard(
-            new IntBox(0, 0, 50_000, 50_000),
+            new IntBox(0, 0, 60_000, 60_000),
             layerStructure,
-            new PolylineShape[] {TileShape.getInstance(0, 0, 50_000, 50_000)},
+            new PolylineShape[] {TileShape.getInstance(0, 0, 60_000, 60_000)},
             0,
             boardRules,
             communication);
@@ -133,24 +133,43 @@ class BatchFanoutStagnationTest {
       }
     }
     Package pkg = board.library.packages.add(pkgPins.toArray(new Package.Pin[0]));
-    Component comp =
+    Component comp1 =
         board.components.addPrecise(
-            "U1", new FloatPoint(25_000, 25_000), 0.0, true, pkg, pkg, false, null);
+            "U1", new FloatPoint(15_000, 25_000), 0.0, true, pkg, pkg, false, null);
+    Component comp2 =
+        board.components.addPrecise(
+            "U2", new FloatPoint(45_000, 25_000), 0.0, true, pkg, pkg, false, null);
     for (int i = 0; i < 16; i++) {
       board.rules.nets.add("N" + i, 1, false);
-      board.insertPin(comp.id, i, new int[] {i + 1}, 1, FixedState.UNFIXED);
+      board.insertPin(comp1.id, i, new int[] {i + 1}, 1, FixedState.UNFIXED);
+      board.insertPin(comp2.id, i, new int[] {i + 1}, 1, FixedState.UNFIXED);
     }
 
-    RouterSettings settings = new RouterSettings();
+    RouterSettings settings = new DefaultSettings().getSettings();
+    settings.applyNewValuesFrom(new RouterSettings(board));
     settings.setFanoutEnabled(true);
     settings.fanout.bgaEscapeEnabled = false;
     settings.fanout.maxPasses = 20;
 
-    BatchFanout.FanoutRunSummary summary = BatchFanout.fanoutBoard(board, settings, null);
+    List<BatchFanout.FanoutPassStatus> completedStatuses = new ArrayList<>();
+    BatchFanout.FanoutRunSummary summary =
+        BatchFanout.fanoutBoard(
+            board,
+            settings,
+            null,
+            status -> {
+              if (status.passCompleted()) {
+                completedStatuses.add(status);
+              }
+            });
     assertNotNull(summary);
+    assertFalse(completedStatuses.isEmpty());
     assertTrue(
-        summary.completedPassCount() < 20,
-        "Fanout should stop early on stagnation instead of running all 20 passes; ran "
+        completedStatuses.get(0).routedCount() > 0,
+        "Pass 1 must route pins so multi-pass fanout is exercised");
+    assertTrue(
+        summary.completedPassCount() >= 2 && summary.completedPassCount() < 20,
+        "Fanout should exercise multiple passes and stop early instead of running all 20; ran "
             + summary.completedPassCount());
   }
 }

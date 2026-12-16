@@ -872,7 +872,7 @@ public final class BatchFanout {
       boolean passCompleted,
       EscapeStatistics escapeStatistics) {}
 
-  static final int DEFAULT_STAGNATION_PASS_LIMIT = 3;
+  static final int DEFAULT_STAGNATION_PASS_LIMIT = 4;
 
   private record PassResult(int routedCount, EscapeStatistics escapeStatistics) {}
 
