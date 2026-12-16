@@ -106,7 +106,7 @@ final class AutorouteBatchLoop {
     if (router.settings.isFanoutEnabled()) {
       fanoutStageStart = Instant.now();
       fanoutStageCpuStart = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
-      fanoutBeforeStats = new BoardStatistics(router.board);
+      fanoutBeforeStats = router.board.getStatistics(job.routerSettings);
     }
     // Run SMD fanout pre-pass when the board has SMD pins and fanout is enabled
     if (router.settings.isFanoutEnabled()) {
@@ -264,7 +264,7 @@ final class AutorouteBatchLoop {
     }
 
     if (fanoutBeforeStats != null) {
-      BoardStatistics fanoutAfterStats = new BoardStatistics(router.board);
+      BoardStatistics fanoutAfterStats = router.board.getStatistics(job.routerSettings);
       RoutingResultManifest.PhaseDetail phase = job.resultPhaseMetrics.fanout;
       phase.before = new RoutingResultManifest.PhaseSnapshot();
       phase.before.boardStatistics = fanoutBeforeStats;
@@ -293,9 +293,8 @@ final class AutorouteBatchLoop {
       autorouterStageStart = Instant.now();
       autorouterCpuStart = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
       autorouterAllocatedStart = AutorouteRuntimeMetrics.currentThreadAllocatedMb();
-      autorouterBeforeStats = new BoardStatistics(router.board);
-      float routerScoreBefore =
-          new BoardStatistics(router.board).getRouterScore(job.routerSettings);
+      autorouterBeforeStats = router.board.getStatistics(job.routerSettings);
+      float routerScoreBefore = autorouterBeforeStats.getRouterScore(job.routerSettings);
       job.logInfo(
           String.format(
               java.util.Locale.US,
@@ -379,7 +378,7 @@ final class AutorouteBatchLoop {
 
       continueAutorouting = autoroutePass(currentPass);
 
-      BoardStatistics boardStatisticsAfter = new BoardStatistics(router.board);
+      BoardStatistics boardStatisticsAfter = router.board.getStatistics(job.routerSettings);
       float boardScoreAfter = boardStatisticsAfter.getRouterScore(job.routerSettings);
 
       if ((bh.size() >= STOP_AT_PASS_MINIMUM) || (router.thread.isStopAutoRouterRequested())) {
@@ -409,7 +408,7 @@ final class AutorouteBatchLoop {
             router.board = boardToRestore;
             board = router.board;
             router.resetAntiOscillationState();
-            var boardStatistics = router.board.getStatistics();
+            var boardStatistics = router.board.getStatistics(job.routerSettings);
             // Reset pass-local stagnation counter when restoring a previous board state
             consecutiveNoImprovementPasses = 0;
             boardStatisticsAfter = boardStatistics;

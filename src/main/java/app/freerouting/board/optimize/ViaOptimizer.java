@@ -901,7 +901,7 @@ public final class ViaOptimizer {
             0,
             board,
             zeroHalfWidths,
-            via.clearanceClassIndex(),
+            net.getNetClass().getTraceClearanceClass(),
             candidate.attachSmdAllowed())) {
           continue;
         }

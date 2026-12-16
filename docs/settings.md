@@ -214,7 +214,7 @@ The router and optimizer versions are independent. CLI aliases are
 
 - **`blind_vias_allowed`**: Enables placing rule-defined blind vias (connecting one outer layer to inner layers) on 3+ layer boards. Equivalent CLI flag: `--router.autorouter.blind_vias_allowed=true|false`. Default is `true` (disabled automatically on 1-layer and 2-layer boards, and overridden by `.kicad_pro` `allow_blind_buried_vias` at Priority 25 or higher-priority CLI/GUI/API sources).
 - **`auto_generate_blind_vias`**: Synthesizes default outer-to-inner blind via padstacks on 3+ layer boards that define no blind vias. Equivalent CLI flag: `--router.autorouter.auto_generate_blind_vias=true|false`. Default is `false`.
-- **`buried_vias_allowed`**: Enables placing rule-defined buried vias (spanning only inner layers) on 4+ layer boards. Equivalent CLI flag: `--router.autorouter.buried_vias_allowed=true|false`. Default is `true` (disabled automatically on 2-layer and 3-layer boards, and overridden by `.kicad_pro` `allow_blind_buried_vias` at Priority 25 or higher-priority CLI/GUI/API sources).
+- **`buried_vias_allowed`**: Enables placing rule-defined buried vias (spanning only inner layers) on 4+ layer boards. Equivalent CLI flag: `--router.autorouter.buried_vias_allowed=true|false`. Default is `true` (disabled automatically on 1-layer, 2-layer, and 3-layer boards, and overridden by `.kicad_pro` `allow_blind_buried_vias` at Priority 25 or higher-priority CLI/GUI/API sources).
 - **`auto_generate_buried_vias`**: Synthesizes default inner-signal-layer buried via padstacks on 4+ layer boards that define no buried vias. Equivalent CLI flag: `--router.autorouter.auto_generate_buried_vias=true|false`. Default is `false`.
 
 ##### Reproducible placement import

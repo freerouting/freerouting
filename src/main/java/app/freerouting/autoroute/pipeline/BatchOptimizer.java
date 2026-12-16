@@ -603,21 +603,6 @@ public final class BatchOptimizer extends NamedAlgorithm {
     }
     this.bestBoard = null;
 
-    if (!this.isTimedOut && !this.thread.isStopRequested() && job.routerSettings != null) {
-      int demoted =
-          app.freerouting.board.optimize.ViaOptimizer.demoteExpensiveVias(
-              this.board,
-              job.routerSettings.getBlindViasAllowed(),
-              job.routerSettings.getBuriedViasAllowed(),
-              job.routerSettings.getViaCosts(),
-              job.routerSettings.getBlindViaCosts(),
-              job.routerSettings.getBuriedViaCosts());
-      if (demoted > 0) {
-        job.logDebug("Demoted " + demoted + " partial-span via(s) to strictly cheaper via(s).");
-        this.fireBoardUpdatedEvent(this.board.getStatistics(job.routerSettings), null, this.board);
-      }
-    }
-
     nudgeVias();
     slideSteps();
 
