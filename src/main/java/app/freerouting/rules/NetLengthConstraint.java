@@ -1,8 +1,8 @@
 package app.freerouting.rules;
 
 import app.freerouting.board.state.Communication;
-import app.freerouting.io.CoordinateTransform;
 import java.io.Serializable;
+import java.util.function.DoubleUnaryOperator;
 
 /**
  * Immutable representation of trace length constraints for a net or net class.
@@ -43,14 +43,14 @@ public record NetLengthConstraint(double minLength, double maxLength) implements
    * that a positive {@code maxLength < minLength} ignores {@code maxLength}.
    */
   public static NetLengthConstraint fromDsn(
-      double maxLengthDsn, double minLengthDsn, CoordinateTransform transform) {
+      double maxLengthDsn, double minLengthDsn, DoubleUnaryOperator dsnToBoard) {
     double maxBoard =
         (maxLengthDsn > 0.0)
-            ? (transform != null ? transform.dsnToBoard(maxLengthDsn) : maxLengthDsn)
+            ? (dsnToBoard != null ? dsnToBoard.applyAsDouble(maxLengthDsn) : maxLengthDsn)
             : 0.0;
     double minBoard =
         (minLengthDsn > 0.0)
-            ? (transform != null ? transform.dsnToBoard(minLengthDsn) : minLengthDsn)
+            ? (dsnToBoard != null ? dsnToBoard.applyAsDouble(minLengthDsn) : minLengthDsn)
             : 0.0;
     if (maxBoard > 0.0 && maxBoard < minBoard) {
       maxBoard = 0.0;

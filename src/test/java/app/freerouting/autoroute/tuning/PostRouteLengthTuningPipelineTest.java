@@ -62,7 +62,7 @@ class PostRouteLengthTuningPipelineTest extends RoutingFixtureTest {
         break;
       }
     }
-    assertNotNull(targetNet, "Expected a routed net > 3000 bu");
+    assertNotNull(targetNet, "Expected a routed net > 3000 board units");
 
     double lenBeforeTuning = targetNet.getEffectiveLengthBoardUnits();
     double desiredLen = lenBeforeTuning + 1500.0;
@@ -85,15 +85,15 @@ class PostRouteLengthTuningPipelineTest extends RoutingFixtureTest {
     pipeline.addStageListener(
         new RoutingPipeline.StageListener() {
           @Override
-          public void beforeLengthTuning() {
+          public void beforeLengthTuning(app.freerouting.core.RoutingJob stageJob) {
             stageCallbacks[0]++;
-            assertEquals(RoutingStage.LENGTH_TUNING, job.stage);
+            assertEquals(RoutingStage.LENGTH_TUNING, stageJob.stage);
           }
 
           @Override
-          public void afterLengthTuning() {
+          public void afterLengthTuning(app.freerouting.core.RoutingJob stageJob) {
             stageCallbacks[1]++;
-            assertEquals(RoutingStage.LENGTH_TUNING, job.stage);
+            assertEquals(RoutingStage.LENGTH_TUNING, stageJob.stage);
           }
         });
     pipeline.run();

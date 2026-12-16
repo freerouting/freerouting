@@ -26,7 +26,7 @@ public class BoardRules implements Serializable {
   public final Vector<ViaRule> viaRules = new Vector<>();
   public final NetClasses netClasses = new NetClasses();
   public final DifferentialPairs differentialPairs = new DifferentialPairs();
-  public final MatchedLengthGroups matchedLengthGroups = new MatchedLengthGroups();
+  public MatchedLengthGroups matchedLengthGroups = new MatchedLengthGroups();
   public TuningProfiles tuningProfiles = new TuningProfiles();
   private final LayerStructure layerStructure;
 
@@ -685,6 +685,9 @@ public class BoardRules implements Serializable {
     }
     if (this.tuningProfiles == null) {
       this.tuningProfiles = new TuningProfiles();
+    }
+    if (this.matchedLengthGroups == null) {
+      this.matchedLengthGroups = new MatchedLengthGroups();
     }
   }
 }

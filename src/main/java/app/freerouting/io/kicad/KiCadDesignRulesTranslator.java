@@ -357,12 +357,7 @@ public final class KiCadDesignRulesTranslator {
               + " KiCad checks it)");
     }
     return new Result(
-        translatedRules,
-        added,
-        split,
-        withoutVias,
-        List.copyOf(warnings),
-        translatedHighSpeed);
+        translatedRules, added, split, withoutVias, List.copyOf(warnings), translatedHighSpeed);
   }
 
   // ------------------------------------------------------------------------------------------

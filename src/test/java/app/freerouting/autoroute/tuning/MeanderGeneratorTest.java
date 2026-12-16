@@ -1,10 +1,11 @@
-package app.freerouting.geometry.planar;
+package app.freerouting.autoroute.tuning;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.geometry.planar.*;
 import app.freerouting.rules.CornerStyle;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.NetMeanderConstraint;

@@ -96,9 +96,6 @@ public final class ImpedanceSolver {
             && minWidthUm > 0.0
             && Math.abs(computeMicrostripZ0(solvedW, stackup) - targetZ0Ohms) > 1.0;
     return new SolvedGeometry(solvedW, 0.0, computeMicrostripZ0(solvedW, stackup), clamped);
-    double achieved = computeMicrostripZ0(solvedW, stackup);
-    boolean clamped = Math.abs(achieved - targetZ0Ohms) > 1.0;
-    return new SolvedGeometry(solvedW, 0.0, achieved, clamped);
   }
 
   /**

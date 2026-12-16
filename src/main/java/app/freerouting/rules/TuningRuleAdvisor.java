@@ -228,7 +228,7 @@ public final class TuningRuleAdvisor {
     double widthUm = traceWidthUm(rules, communication, net);
     double recGapUm = Math.max(clearanceFloorUm(rules, communication, net, net), 3.0 * widthUm);
     double currentUm = boardToUm(net.getEffectiveLengthBoardUnits(), communication);
-    double minUm = minLengthBoard > 0.0 ? boardToUm(minLengthBoard, communication) : 0.0;
+    double minMicrometers = minLengthBoard > 0.0 ? boardToUm(minLengthBoard, communication) : 0.0;
     double maxUm = maxLengthBoard > 0.0 ? boardToUm(maxLengthBoard, communication) : 0.0;
     double flightUm = estimateManhattanFlightUm(net, communication);
 
@@ -238,7 +238,7 @@ public final class TuningRuleAdvisor {
           net.name,
           groupName,
           currentUm,
-          minUm,
+          minMicrometers,
           maxUm,
           flightUm,
           recGapUm,
@@ -250,13 +250,13 @@ public final class TuningRuleAdvisor {
               flightUm / 1000.0));
     }
 
-    if (minUm > 0.0 && maxUm > 0.0 && minUm > maxUm) {
+    if (minMicrometers > 0.0 && maxUm > 0.0 && minMicrometers > maxUm) {
       return new LengthAdvice(
           net.netNumber,
           net.name,
           groupName,
           currentUm,
-          minUm,
+          minMicrometers,
           maxUm,
           flightUm,
           recGapUm,
@@ -264,13 +264,13 @@ public final class TuningRuleAdvisor {
           "Min length exceeds max length");
     }
 
-    if (minUm <= 0.0 && maxUm <= 0.0 && (groupName == null || groupName.isBlank())) {
+    if (minMicrometers <= 0.0 && maxUm <= 0.0 && (groupName == null || groupName.isBlank())) {
       return new LengthAdvice(
           net.netNumber,
           net.name,
           groupName,
           currentUm,
-          minUm,
+          minMicrometers,
           maxUm,
           flightUm,
           recGapUm,
@@ -283,7 +283,7 @@ public final class TuningRuleAdvisor {
         net.name,
         groupName,
         currentUm,
-        minUm,
+        minMicrometers,
         maxUm,
         flightUm,
         recGapUm,

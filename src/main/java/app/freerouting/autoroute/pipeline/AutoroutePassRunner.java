@@ -123,7 +123,7 @@ final class AutoroutePassRunner {
 
       int rippedItemCount = 0;
       int notRouted = 0;
-      int routed = CoupledDiffPairRouter.routeEligiblePairs(router, passNo);
+      int routed = CoupledDiffPairRouter.routeEligiblePairs(router, passNo, autorouteItemList);
       int skipped = 0;
       Map<Integer, IntBox> netCandidateBounds = buildPaddedNetBounds(autorouteItemList);
       Map<FailedConnectionPair, IntBox> zeroRipupFailedPairs = new LinkedHashMap<>();

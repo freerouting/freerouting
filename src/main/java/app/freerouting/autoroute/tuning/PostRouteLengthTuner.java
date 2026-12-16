@@ -9,7 +9,6 @@ import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.board.trace.TraceCorridorScanner;
 import app.freerouting.board.trace.TraceCorridorScanner.CandidateCorridor;
 import app.freerouting.geometry.planar.Direction;
-import app.freerouting.geometry.planar.MeanderGenerator;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.logger.FRLogger;

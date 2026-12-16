@@ -108,6 +108,36 @@ public final class BatchFanout {
   }
 
   /**
+   * Fans out SMD pins of a differential pair that fell back from coupled routing to single-ended
+   * routing, when fanout is enabled.
+   */
+  static void fanoutFallbackPairPins(
+      RoutingBoard board,
+      RouterSettings settings,
+      StoppableThread thread,
+      int posNetNo,
+      int negNetNo) {
+    if (board == null
+        || settings == null
+        || !settings.isFanoutEnabled()
+        || (thread != null && thread.isStopRequested())) {
+      return;
+    }
+    for (app.freerouting.board.model.items.Pin pin : board.getSmdPins()) {
+      if (thread != null && thread.isStopRequested()) {
+        break;
+      }
+      if (pin.netCount() != 1 || pin.hasIgnoredNets()) {
+        continue;
+      }
+      int netNo = pin.getNetNumber(0);
+      if ((netNo == posNetNo || netNo == negNetNo) && !pin.getUnconnectedSet(netNo).isEmpty()) {
+        board.fanout(pin, settings, -1, thread, null);
+      }
+    }
+  }
+
+  /**
    * coupled_diff_pair_routing: leaves SMD pads belonging to a coupled differential pair for
    * symmetric coupled breakout by {@link CoupledDiffPairRouter} instead of single-ended fanout.
    */

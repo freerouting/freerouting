@@ -99,6 +99,7 @@ public final class KiCadDesignRules {
           condition,
           clearanceUm,
           creepageUm,
+          null,
           ignored,
           otherConstraints,
           warnings,
@@ -286,7 +287,6 @@ public final class KiCadDesignRules {
       }
     }
     return max;
->>>>>>> upstream/master
   }
 
   /** A length in micrometres, written in millimetres for messages. */

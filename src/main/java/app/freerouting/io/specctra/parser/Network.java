@@ -617,7 +617,9 @@ public class Network extends ScopeKeyword {
         if (!rule.isRatio) {
           app.freerouting.rules.NetLengthConstraint lc =
               app.freerouting.rules.NetLengthConstraint.fromDsn(
-                  rule.maxLength, rule.minLength, coordinateTransform);
+                  rule.maxLength,
+                  rule.minLength,
+                  coordinateTransform != null ? coordinateTransform::dsnToBoard : null);
           if (lc.hasMax()) {
             boardNetClass.setMaximumTraceLength(lc.maxLength());
           }
@@ -2136,7 +2138,9 @@ public class Network extends ScopeKeyword {
         } else {
           app.freerouting.rules.NetLengthConstraint lc =
               app.freerouting.rules.NetLengthConstraint.fromDsn(
-                  netCircuit.maxLength, netCircuit.minLength, coordinateTransform);
+                  netCircuit.maxLength,
+                  netCircuit.minLength,
+                  coordinateTransform != null ? coordinateTransform::dsnToBoard : null);
           if (lc.isConstrained()) {
             boardNet.setLengthConstraint(lc);
           }
@@ -2180,7 +2184,9 @@ public class Network extends ScopeKeyword {
             } else {
               app.freerouting.rules.NetLengthConstraint lc =
                   app.freerouting.rules.NetLengthConstraint.fromDsn(
-                      rule.maxLength, rule.minLength, coordinateTransform);
+                      rule.maxLength,
+                      rule.minLength,
+                      coordinateTransform != null ? coordinateTransform::dsnToBoard : null);
               if (lc.isConstrained()) {
                 boardNet.setLengthConstraint(lc);
               }

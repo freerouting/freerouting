@@ -27,8 +27,10 @@ import app.freerouting.rules.Net;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +56,11 @@ final class CoupledDiffPairRouter {
    * single-ended pass routing runs. Returns the count of pair connections routed (2 per pair).
    */
   static int routeEligiblePairs(BatchAutorouter router, int passNo) {
+    return routeEligiblePairs(router, passNo, null);
+  }
+
+  static int routeEligiblePairs(
+      BatchAutorouter router, int passNo, Collection<Item> autorouteItemList) {
     if (router == null
         || router.board == null
         || router.board.rules == null
@@ -61,6 +68,16 @@ final class CoupledDiffPairRouter {
         || router.board.rules.differentialPairs.isEmpty()
         || !router.settings.isCoupledDiffPairRoutingEnabled()) {
       return 0;
+    }
+
+    Set<Integer> eligibleNets = null;
+    if (autorouteItemList != null) {
+      eligibleNets = new HashSet<>();
+      for (Item item : autorouteItemList) {
+        for (int i = 0; i < item.netCount(); i++) {
+          eligibleNets.add(item.getNetNumber(i));
+        }
+      }
     }
 
     List<DifferentialPair> pairs = new ArrayList<>(router.board.rules.differentialPairs.all());
@@ -71,7 +88,7 @@ final class CoupledDiffPairRouter {
       if (router.thread != null && router.thread.isStopAutoRouterRequested()) {
         break;
       }
-      if (!isEligibleForCoupledAttempt(router, pair)) {
+      if (!isEligibleForCoupledAttempt(router, pair, eligibleNets)) {
         continue;
       }
       if (hasReachedMaxItems(router)) {
@@ -80,6 +97,13 @@ final class CoupledDiffPairRouter {
       if (tryRoutePair(router, pair, passNo)) {
         routedConnections += 2;
         router.totalItemsRouted += 2;
+      } else if (passNo == 1) {
+        BatchFanout.fanoutFallbackPairPins(
+            router.board,
+            router.settings,
+            router.thread,
+            pair.positiveNet().netNumber,
+            pair.negativeNet().netNumber);
       }
     }
     return routedConnections;
@@ -94,13 +118,17 @@ final class CoupledDiffPairRouter {
   }
 
   private static boolean isEligibleForCoupledAttempt(
-      BatchAutorouter router, DifferentialPair pair) {
+      BatchAutorouter router, DifferentialPair pair, Set<Integer> eligibleNets) {
     if (pair == null || !pair.hasCoupledSpacing()) {
       return false;
     }
     Net posNet = pair.positiveNet();
     Net negNet = pair.negativeNet();
     if (posNet == null || negNet == null || posNet.containsPlane() || negNet.containsPlane()) {
+      return false;
+    }
+    if (eligibleNets != null
+        && (!eligibleNets.contains(posNet.netNumber) || !eligibleNets.contains(negNet.netNumber))) {
       return false;
     }
     RoutingBoard board = router.board;

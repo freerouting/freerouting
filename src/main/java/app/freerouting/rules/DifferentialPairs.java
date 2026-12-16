@@ -21,19 +21,36 @@ public class DifferentialPairs implements Serializable {
   private static final long serialVersionUID = 1L;
 
   /** Primary storage keyed by base name to preserve insertion order. */
-  private final Map<String, DifferentialPair> pairsByName = new LinkedHashMap<>();
+  private Map<String, DifferentialPair> pairsByName = new LinkedHashMap<>();
 
   /** Fast index mapping net numbers to their differential pair. */
-  private final Map<Integer, DifferentialPair> pairsByNetNumber = new HashMap<>();
+  private Map<Integer, DifferentialPair> pairsByNetNumber = new HashMap<>();
 
   /** Base names explicitly excluded by the user to prevent auto-detection resurrection. */
-  private final Set<String> excludedBaseNames = new HashSet<>();
+  private Set<String> excludedBaseNames = new HashSet<>();
 
   /** Net pairs explicitly excluded by the user. */
-  private final Set<String> excludedNetPairs = new HashSet<>();
+  private Set<String> excludedNetPairs = new HashSet<>();
 
   /** Creates an empty DifferentialPairs collection. */
   public DifferentialPairs() {}
+
+  private void readObject(java.io.ObjectInputStream stream)
+      throws java.io.IOException, ClassNotFoundException {
+    stream.defaultReadObject();
+    if (this.pairsByName == null) {
+      this.pairsByName = new LinkedHashMap<>();
+    }
+    if (this.pairsByNetNumber == null) {
+      this.pairsByNetNumber = new HashMap<>();
+    }
+    if (this.excludedBaseNames == null) {
+      this.excludedBaseNames = new HashSet<>();
+    }
+    if (this.excludedNetPairs == null) {
+      this.excludedNetPairs = new HashSet<>();
+    }
+  }
 
   /**
    * Adds a differential pair to this registry, or updates constraints if a pair with the same base

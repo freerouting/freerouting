@@ -195,14 +195,17 @@ public class UndoableObjects implements Serializable {
       }
     }
     // restore the deleted objects
-    if (stackLevel - 1 >= 0 && stackLevel - 1 < deletedObjectsStack.size()) {
-      Collection<UndoableObjectNode> currentDeleteList =
-          deletedObjectsStack.elementAt(stackLevel - 1);
-      for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
-        this.objects.put(currentDeletedNode.object, currentDeletedNode);
-        if (restoredObjects != null) {
-          restoredObjects.add(currentDeletedNode.object);
-        }
+    if (stackLevel - 1 < 0 || stackLevel - 1 >= deletedObjectsStack.size()) {
+      FRLogger.warn(
+          "UndoableObjects.undo: deletedObjectsStack out of sync with stackLevel=" + stackLevel);
+      return false;
+    }
+    Collection<UndoableObjectNode> currentDeleteList =
+        deletedObjectsStack.elementAt(stackLevel - 1);
+    for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
+      this.objects.put(currentDeletedNode.object, currentDeletedNode);
+      if (restoredObjects != null) {
+        restoredObjects.add(currentDeletedNode.object);
       }
     }
     --this.stackLevel;
@@ -246,22 +249,26 @@ public class UndoableObjects implements Serializable {
       }
     }
     // Delete the objects, which were deleted on the current level, again.
-    if (stackLevel - 1 >= 0 && stackLevel - 1 < deletedObjectsStack.size()) {
-      Collection<UndoableObjectNode> currentDeleteList =
-          deletedObjectsStack.elementAt(stackLevel - 1);
-      for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
-        while (currentDeletedNode.redoObject != null
-            && currentDeletedNode.redoObject.level <= this.stackLevel) {
-          currentDeletedNode = currentDeletedNode.redoObject;
-        }
-        if (this.objects.remove(currentDeletedNode.object) == null) {
-          FRLogger.warn("previous deleted object not found");
-        }
-        if (restoredObjects == null || !restoredObjects.remove(currentDeletedNode.object)) {
-          // the object needs only be cancelled if it is already in the board
-          if (cancelledObjects != null) {
-            cancelledObjects.add(currentDeletedNode.object);
-          }
+    if (stackLevel - 1 < 0 || stackLevel - 1 >= deletedObjectsStack.size()) {
+      FRLogger.warn(
+          "UndoableObjects.redo: deletedObjectsStack out of sync with stackLevel=" + stackLevel);
+      --this.stackLevel;
+      return false;
+    }
+    Collection<UndoableObjectNode> currentDeleteList =
+        deletedObjectsStack.elementAt(stackLevel - 1);
+    for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
+      while (currentDeletedNode.redoObject != null
+          && currentDeletedNode.redoObject.level <= this.stackLevel) {
+        currentDeletedNode = currentDeletedNode.redoObject;
+      }
+      if (this.objects.remove(currentDeletedNode.object) == null) {
+        FRLogger.warn("previous deleted object not found");
+      }
+      if (restoredObjects == null || !restoredObjects.remove(currentDeletedNode.object)) {
+        // the object needs only be cancelled if it is already in the board
+        if (cancelledObjects != null) {
+          cancelledObjects.add(currentDeletedNode.object);
         }
       }
     }
