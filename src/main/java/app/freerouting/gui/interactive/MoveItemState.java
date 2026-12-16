@@ -275,6 +275,9 @@ public final class MoveItemState extends InteractiveState {
       if (this.gridSnapComponent != null) {
         translateVector = adjustToPlacementGrid(translateVector);
       }
+      if (translateVector.isZero()) {
+        return;
+      }
       Components components = hdlg.getRoutingBoard().components;
       for (Component currentComponent : this.componentList) {
         components.move(currentComponent.id, translateVector);
@@ -303,7 +306,7 @@ public final class MoveItemState extends InteractiveState {
     Vector adjustment = roundedComponentLocation.differenceBy(newComponentLocation);
     Vector result = vector.add(adjustment);
     this.currentPosition = this.previousPosition.translateBy(result).toFloat().round();
-    return vector.add(adjustment);
+    return result;
   }
 
   /** Turns the items in the list by the given number of 90-degree increments. */
