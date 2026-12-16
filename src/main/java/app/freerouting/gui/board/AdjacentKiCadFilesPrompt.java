@@ -53,10 +53,7 @@ final class AdjacentKiCadFilesPrompt {
         adjacent.stream()
             .map(file -> "    " + file.getFileName())
             .collect(Collectors.joining("\n"));
-    int timeoutSeconds =
-        (globalSettings.guiSettings != null)
-            ? globalSettings.guiSettings.dialogConfirmationTimeout
-            : -1;
+    int timeoutSeconds = globalSettings.guiSettings.dialogConfirmationTimeout;
     boolean confirmed =
         WindowMessage.confirm(
             tm.getText("adjacent_kicad_files_confirm", files),
