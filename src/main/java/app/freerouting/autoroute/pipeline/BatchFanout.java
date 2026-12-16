@@ -352,6 +352,25 @@ public final class BatchFanout {
                 + " escaped pins (reverted from "
                 + lastEscapedCount
                 + ").");
+        if (progressListener != null && completedPasses > 0) {
+          BoardStatistics restoredStats = new BoardStatistics(board, null, false);
+          EscapeStatistics restoredEscape = EscapeStatistics.fromBoardStatistics(restoredStats);
+          progressListener.onProgress(
+              new FanoutPassStatus(
+                  completedPasses,
+                  settings.getStartRipupCosts() * completedPasses,
+                  fanoutInstance.totalSmdPinCount,
+                  0,
+                  0,
+                  fanoutInstance.lastNotRoutedCount,
+                  0,
+                  0,
+                  fanoutInstance.extraViasTotal,
+                  Math.max(0, System.currentTimeMillis() - fanoutStart),
+                  restoredStats,
+                  false,
+                  restoredEscape));
+        }
       }
     } finally {
       if (snapshotActive) {
