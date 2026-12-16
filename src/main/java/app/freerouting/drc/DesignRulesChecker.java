@@ -18,6 +18,7 @@ import app.freerouting.io.kicad.KiCadDrcViolation;
 import app.freerouting.io.kicad.KiCadDrcViolationItem;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.DifferentialPair;
+import app.freerouting.rules.MatchedLengthGroup;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetLengthConstraint;
 import app.freerouting.rules.PhysicalLengthUnits;
@@ -430,6 +431,9 @@ public class DesignRulesChecker {
     }
     for (DiffPairCouplingViolation cv : getAllDiffPairCouplingViolations()) {
       report.addViolation(convertToDrcViolation(cv));
+    }
+    for (MatchedGroupViolation gv : getAllMatchedGroupViolations()) {
+      report.addViolation(convertToDrcViolation(gv));
     }
 
     FRLogger.trace(
@@ -1011,6 +1015,14 @@ public class DesignRulesChecker {
     }
   }
 
+  /** Structured matched-length group skew/phase violation. */
+  public record MatchedGroupViolation(
+      MatchedLengthGroup group,
+      double maxDeltaMm,
+      double allowedToleranceMm,
+      Double maxDeltaPs,
+      Double allowedTolerancePs) {}
+
   /** Returns all net effective-length violations using trace + via Z-length. */
   public List<NetLengthViolation> getAllLengthViolations() {
     if (board == null || board.rules == null || board.rules.nets == null) {
@@ -1258,6 +1270,137 @@ public class DesignRulesChecker {
       }
     }
     return false;
+  }
+
+  /** Returns all matched-length group skew/phase violations across routed group members. */
+  public List<MatchedGroupViolation> getAllMatchedGroupViolations() {
+    if (board == null
+        || board.rules == null
+        || board.rules.matchedLengthGroups == null
+        || board.rules.matchedLengthGroups.isEmpty()) {
+      return Collections.emptyList();
+    }
+    List<MatchedGroupViolation> violations = new ArrayList<>();
+    for (MatchedLengthGroup group : board.rules.matchedLengthGroups.all()) {
+      if (group == null || group.netNames().isEmpty()) {
+        continue;
+      }
+      List<Net> routedMembers = new ArrayList<>();
+      for (String rawName : group.netNames()) {
+        Collection<Net> subnets = board.rules.nets.get(rawName);
+        if (subnets == null || subnets.isEmpty()) {
+          List<Net> ciMatches = new ArrayList<>();
+          int maxNet = board.rules.nets.maxNetNumber();
+          for (int i = 1; i <= maxNet; i++) {
+            Net candidate = board.rules.nets.get(i);
+            if (candidate != null && candidate.name.equalsIgnoreCase(rawName)) {
+              ciMatches.add(candidate);
+            }
+          }
+          subnets = ciMatches;
+        }
+        if (subnets.isEmpty()) {
+          continue;
+        }
+        boolean allRouted = true;
+        for (Net sub : subnets) {
+          NetIncompletes inc = getNetIncompletes(sub.netNumber);
+          if (inc == null || !inc.incompletes.isEmpty()) {
+            allRouted = false;
+            break;
+          }
+        }
+        if (allRouted) {
+          Net primary = subnets.iterator().next();
+          if (primary.getLogicalEffectiveLengthBoardUnits() > 0.0) {
+            routedMembers.add(primary);
+          }
+        }
+      }
+      if (routedMembers.size() < 2) {
+        continue;
+      }
+
+      boolean checkPs = group.targetDelayPs() > 0.0 || group.tolerancePs() > 0.0;
+      if (checkPs) {
+        for (Net m : routedMembers) {
+          if (m.getLogicalEffectiveDelayPs() == null) {
+            checkPs = false;
+            break;
+          }
+        }
+      }
+
+      if (checkPs) {
+        double minPs = Double.MAX_VALUE;
+        double maxPs = 0.0;
+        for (Net m : routedMembers) {
+          double ps = m.getLogicalEffectiveDelayPs();
+          minPs = Math.min(minPs, ps);
+          maxPs = Math.max(maxPs, ps);
+        }
+        double refPs = group.targetDelayPs() > 0.0 ? Math.max(group.targetDelayPs(), maxPs) : maxPs;
+        double deltaPs = Math.max(0.0, refPs - minPs);
+        double tolPs = group.effectiveTolerancePs(refPs);
+        if (deltaPs > tolPs + 1e-6) {
+          long minNm = Long.MAX_VALUE;
+          long maxNm = 0L;
+          for (Net m : routedMembers) {
+            long nm = m.getLogicalEffectiveLengthNm();
+            minNm = Math.min(minNm, nm);
+            maxNm = Math.max(maxNm, nm);
+          }
+          violations.add(
+              new MatchedGroupViolation(
+                  group,
+                  PhysicalLengthUnits.nmToMm(Math.max(0L, maxNm - minNm)),
+                  PhysicalLengthUnits.nmToMm(group.effectiveToleranceNm(maxNm)),
+                  deltaPs,
+                  tolPs));
+        }
+      } else {
+        long minNm = Long.MAX_VALUE;
+        long maxNm = 0L;
+        for (Net m : routedMembers) {
+          long nm = m.getLogicalEffectiveLengthNm();
+          minNm = Math.min(minNm, nm);
+          maxNm = Math.max(maxNm, nm);
+        }
+        long refNm = group.targetLengthNm() > 0L ? Math.max(group.targetLengthNm(), maxNm) : maxNm;
+        long deltaNm = Math.max(0L, refNm - minNm);
+        long tolNm = group.effectiveToleranceNm(refNm);
+        if (deltaNm > tolNm) {
+          violations.add(
+              new MatchedGroupViolation(
+                  group,
+                  PhysicalLengthUnits.nmToMm(deltaNm),
+                  PhysicalLengthUnits.nmToMm(tolNm),
+                  null,
+                  null));
+        }
+      }
+    }
+    return violations;
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(MatchedGroupViolation v) {
+    String psPart =
+        (v.maxDeltaPs() != null && v.allowedTolerancePs() != null)
+            ? String.format(
+                Locale.US,
+                " (delay delta %.2f ps > %.2f ps)",
+                v.maxDeltaPs(),
+                v.allowedTolerancePs())
+            : "";
+    String desc =
+        String.format(
+            Locale.US,
+            "Matched group '%s' skew %.3f mm exceeds tolerance %.3f mm%s",
+            v.group().name(),
+            v.maxDeltaMm(),
+            v.allowedToleranceMm(),
+            psPart);
+    return new KiCadDrcViolation("matched_group_skew", desc, "error", Collections.emptyList());
   }
 
   private static KiCadDrcViolation convertToDrcViolation(DiffPairCouplingViolation v) {
@@ -1628,6 +1771,28 @@ public class DesignRulesChecker {
               null,
               List.of(
                   "Net " + cv.pair().positiveNet().name, "Net " + cv.pair().negativeNet().name)));
+    }
+
+    List<MatchedGroupViolation> groupViolations = getAllMatchedGroupViolations();
+    summary.matchedGroupViolationsCount = groupViolations.size();
+    for (MatchedGroupViolation gv : groupViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Matched group '%s' skew %.3f mm exceeds tolerance %.3f mm.",
+              gv.group().name(),
+              gv.maxDeltaMm(),
+              gv.allowedToleranceMm());
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "matched_group_skew",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              gv.group().netNames()));
     }
 
     // 4. Detect spatial congestion zones

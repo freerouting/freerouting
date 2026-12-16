@@ -41,6 +41,10 @@ public class DrcSummaryResponse {
               + " limits")
   public int diffPairCouplingViolationsCount;
 
+  @SerializedName("matched_group_violations_count")
+  @Schema(description = "Total number of matched-length groups exceeding skew/phase tolerance")
+  public int matchedGroupViolationsCount;
+
   @SerializedName("violations")
   @Schema(description = "Detailed list of diagnostic violation summaries")
   public List<DiagnosticViolation> violations = new ArrayList<>();
