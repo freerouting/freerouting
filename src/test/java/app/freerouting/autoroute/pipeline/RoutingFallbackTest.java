@@ -34,6 +34,17 @@ class RoutingFallbackTest {
   }
 
   @Test
+  void neckStrategiesNeckFromTheFirstPass() {
+    // They run after the default configuration stopped improving the board at the net class
+    // width: the necked retry does not wait for a new stagnation there (discussion #508).
+    for (RoutingFallback.Strategy strategy : RoutingFallback.KNOWN) {
+      boolean neck =
+          strategy.name.equals("continue-auto-neck") || strategy.name.equals("continue-fine-neck");
+      assertEquals(neck, strategy.necksFromStart(), strategy.name);
+    }
+  }
+
+  @Test
   void noneDisablesFallbackAndUnknownNamesAreSkipped() {
     RouterSettings settings = new DefaultSettings().getSettings();
     settings.autorouter.fallbackStrategies = "none";
@@ -92,6 +103,33 @@ class RoutingFallbackTest {
     assertTrue(
         RoutingFallback.applicable(parsed, settings, false).stream()
             .noneMatch(s -> "continue-auto-neck".equals(s.name)));
+  }
+
+  @Test
+  void autoNeckDoesNotApplyWhenAutomaticNeckdownIsDisabled() {
+    RouterSettings settings = new DefaultSettings().getSettings();
+    List<RoutingFallback.Strategy> parsed = RoutingFallback.parse(settings, null);
+
+    settings.setAutomaticNeckdown(false);
+    assertTrue(
+        RoutingFallback.applicable(parsed, settings, true).stream()
+            .noneMatch(s -> "continue-auto-neck".equals(s.name)));
+    assertEquals(5, RoutingFallback.applicable(parsed, settings, true).size());
+    assertTrue(RoutingFallback.applicable(parsed, settings, false).isEmpty());
+  }
+
+  @Test
+  void explicitNeckStrategiesStillApplyWhenAutomaticNeckdownIsDisabled() {
+    RouterSettings settings = new DefaultSettings().getSettings();
+    settings.setAutomaticNeckdown(false);
+    settings.setNeckWidthUm(200);
+    settings.autorouter.fallbackStrategies =
+        "no-neck,continue-no-neck,continue-fine-neck,continue-auto-neck";
+    List<RoutingFallback.Strategy> parsed = RoutingFallback.parse(settings, null);
+
+    List<String> names =
+        RoutingFallback.applicable(parsed, settings, false).stream().map(s -> s.name).toList();
+    assertEquals(List.of("no-neck", "continue-no-neck", "continue-fine-neck"), names);
   }
 
   @Test

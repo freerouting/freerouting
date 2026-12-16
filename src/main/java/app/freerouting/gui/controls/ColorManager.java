@@ -1,6 +1,6 @@
 package app.freerouting.gui.controls;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardSavableSubWindow;
 import app.freerouting.gui.rendering.GraphicsContext;
@@ -113,7 +113,7 @@ public class ColorManager extends BoardSavableSubWindow {
           dialog.setVisible(true);
         });
     colorEditorButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("colorEditorButton", colorEditorButton.getText()));
+        _ -> FRTelemetry.buttonClicked("colorEditorButton", colorEditorButton.getText()));
   }
 
   /** Reassigns the table model variables because they may have changed in graphicsContext. */

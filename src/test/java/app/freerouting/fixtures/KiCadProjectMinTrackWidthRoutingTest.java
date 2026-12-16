@@ -76,6 +76,25 @@ class KiCadProjectMinTrackWidthRoutingTest extends RoutingFixtureTest {
     assertNoTraceNarrowerThanTheMinimum(job, 250.0);
   }
 
+  /**
+   * The KiCad DRC checks the minimum connection width on traces too ({@code connection_width}): a
+   * larger one is the narrowest trace of the board, which a narrower neck width does not go below.
+   */
+  @Test
+  void aLargerMinimumConnectionWidthIsTheNarrowestTraceOfTheBoard() throws IOException {
+    KiCadProject project =
+        KiCadProject.parse(
+            "{\"board\":{\"design_settings\":{\"rules\":"
+                + "{\"min_track_width\":0.15,\"min_connection\":0.25}}}}",
+            "test.kicad_pro");
+    RoutingJob job = jobWithProject(project);
+    job.routerSettings.setNeckWidthUm(150);
+
+    runRoutingJob(job);
+
+    assertNoTraceNarrowerThanTheMinimum(job, 250.0);
+  }
+
   private RoutingJob jobWithTheProject() throws IOException {
     return jobWithProject(
         KiCadProject.read(TestFixtures.resolvePath("Issue508-DAC2020_bm07-kicad10.kicad_pro")));

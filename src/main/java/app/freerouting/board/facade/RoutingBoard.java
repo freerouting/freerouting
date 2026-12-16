@@ -2,6 +2,7 @@ package app.freerouting.board.facade;
 
 import app.freerouting.autoroute.AutorouteAttemptResult;
 import app.freerouting.autoroute.AutorouteAttemptState;
+import app.freerouting.autoroute.FailureReason;
 import app.freerouting.autoroute.expansion.CompleteFreeSpaceExpansionRoom;
 import app.freerouting.autoroute.maze.AutorouteControl;
 import app.freerouting.autoroute.maze.AutorouteControl.ExpansionCostFactor;
@@ -50,6 +51,8 @@ import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.settings.RouterSettings;
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -68,7 +71,9 @@ import java.util.TreeSet;
  */
 public class RoutingBoard extends BasicBoard implements Serializable {
 
-  public final app.freerouting.autoroute.RoutingFailureLog failureLog;
+  private static final long serialVersionUID = 2787095021839108160L;
+
+  public transient app.freerouting.autoroute.RoutingFailureLog failureLog;
 
   /** The area marked for optimizing the route. */
   public transient ChangedArea changedArea;
@@ -1106,7 +1111,10 @@ public class RoutingBoard extends BasicBoard implements Serializable {
     ctrlSettings.isFanout = true;
     if (routerSettings.fanout != null
         && Boolean.TRUE.equals(routerSettings.fanout.fallbackToBoardVias)
-        && ctrlSettings.viaRule != null) {
+        && ctrlSettings.viaRule != null
+        && (pinNet == null
+            || pinNet.getNetClass() == null
+            || !pinNet.getNetClass().areViasForbidden())) {
       app.freerouting.rules.NetClass pinNetClass =
           this.rules.nets.get(pinNetNo) != null
               ? this.rules.nets.get(pinNetNo).getNetClass()
@@ -1235,7 +1243,11 @@ public class RoutingBoard extends BasicBoard implements Serializable {
     if (result == null) {
       result =
           new AutorouteAttemptResult(
-              AutorouteAttemptState.FAILED, "No target items to route connection.");
+              AutorouteAttemptState.FAILED,
+              "No target items to route connection.",
+              new FailureReason(
+                  FailureReason.FailureType.NO_VALID_DESTINATION_ITEMS,
+                  "No target items to route connection (net #" + pinNetNo + ")."));
     }
 
     if (result.state == AutorouteAttemptState.ROUTED) {
@@ -1944,5 +1956,10 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       undoFacade = new RoutingBoardUndoFacade(this);
     }
     return undoFacade;
+  }
+
+  private void readObject(ObjectInputStream stream) throws IOException, ClassNotFoundException {
+    stream.defaultReadObject();
+    this.failureLog = new app.freerouting.autoroute.RoutingFailureLog();
   }
 }

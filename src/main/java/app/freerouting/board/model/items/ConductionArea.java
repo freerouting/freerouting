@@ -22,10 +22,8 @@ import app.freerouting.logger.FRLogger;
 import app.freerouting.util.TextManager;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -194,6 +192,11 @@ public class ConductionArea extends ObstacleArea implements Connectable {
 
   private transient int cachedBoardRevision = -1;
   private transient app.freerouting.geometry.planar.PlanarArea cachedBoardFillArea;
+  private transient long cachedFillNetAssignmentStamp = -1;
+
+  /** This pour without clearances; changes only with the pour itself. */
+  private transient app.freerouting.geometry.planar.PlanarArea cachedBaseFillArea;
+
   private transient int cachedFractureRevision = -1;
   private transient long cachedNetAssignmentStamp = -1;
   private transient FastPlaneConnectivityGrid.PlaneFractureResult cachedFractureResult;
@@ -235,6 +238,8 @@ public class ConductionArea extends ObstacleArea implements Connectable {
     super.clearDerivedData();
     this.cachedBoardRevision = -1;
     this.cachedBoardFillArea = null;
+    this.cachedFillNetAssignmentStamp = -1;
+    this.cachedBaseFillArea = null;
     this.cachedFractureRevision = -1;
     this.cachedNetAssignmentStamp = -1;
     this.cachedFractureResult = null;
@@ -281,16 +286,31 @@ public class ConductionArea extends ObstacleArea implements Connectable {
   }
 
   private void ensureDetailedFillCache(double maxClearanceLookupBoard, int layerIndex) {
-    boolean boardChanged = this.board.getRevision() != cachedBoardRevision;
-    if (cachedBoardFillArea != null && !boardChanged) {
-      return;
+    int currentRevision = this.board.getRevision();
+    long currentNetAssignmentStamp = this.board.getNetAssignmentChangeCount();
+    if (cachedBoardFillArea != null && cachedFillNetAssignmentStamp == currentNetAssignmentStamp) {
+      if (currentRevision == cachedBoardRevision) {
+        return;
+      }
+      // Most autorouter edits happen away from this pour or on other layers. The doubled margin
+      // covers tree shapes enlarged beyond the bounding box of the changed item.
+      int margin = 2 * (int) Math.round(maxClearanceLookupBoard);
+      if (!this.board.changedSince(
+          cachedBoardRevision, layerIndex, this.boundingBox().offset(margin))) {
+        cachedBoardRevision = currentRevision;
+        return;
+      }
     }
 
-    app.freerouting.geometry.planar.PlanarArea fillArea =
-        app.freerouting.geometry.planar.PlanarArea.fromArea(this.getArea());
-    if (fillArea == null) {
-      fillArea = app.freerouting.geometry.planar.PlanarArea.empty();
+    app.freerouting.geometry.planar.PlanarArea baseFillArea = cachedBaseFillArea;
+    if (baseFillArea == null) {
+      baseFillArea = app.freerouting.geometry.planar.PlanarArea.fromArea(this.getArea());
+      if (baseFillArea == null) {
+        baseFillArea = app.freerouting.geometry.planar.PlanarArea.empty();
+      }
+      cachedBaseFillArea = baseFillArea;
     }
+    app.freerouting.geometry.planar.PlanarArea fillArea = baseFillArea;
     if (!fillArea.isEmpty()) {
       IntBox bbox = this.boundingBox();
       double spokeWidth = 400.0 * this.board.communication.getResolution(Unit.UM);
@@ -376,7 +396,9 @@ public class ConductionArea extends ObstacleArea implements Connectable {
             for (int i = 0; i < shapeCount; i++) {
               if (currentItem.shapeLayer(i) == layerIndex) {
                 TileShape tileShape = currentItem.getTileShape(i);
-                if (tileShape != null) {
+                // Large pours and keepouts overlap the box as a whole but most of their tiles lie
+                // farther away than any clearance, so they cannot reach this fill.
+                if (tileShape != null && tileShape.boundingBox().intersects(inflatedBbox)) {
                   Shape enlargedShape = tileShape.enlarge(clearanceDist);
                   app.freerouting.geometry.planar.PlanarArea clearanceArea =
                       app.freerouting.geometry.planar.PlanarArea.fromShape(enlargedShape);
@@ -394,7 +416,8 @@ public class ConductionArea extends ObstacleArea implements Connectable {
       fillArea = fillArea.subtractAll(sameNetClearances);
     }
     cachedBoardFillArea = fillArea;
-    cachedBoardRevision = this.board.getRevision();
+    cachedBoardRevision = currentRevision;
+    cachedFillNetAssignmentStamp = currentNetAssignmentStamp;
   }
 
   @Override
@@ -751,52 +774,6 @@ public class ConductionArea extends ObstacleArea implements Connectable {
     return this.cachedFractureResult;
   }
 
-  @Override
-  void getConnectedSetRecu(Set<Item> result, int netNumber, boolean stopAtPlane) {
-    if (this.board == null) {
-      super.getConnectedSetRecu(result, netNumber, stopAtPlane);
-      return;
-    }
-
-    FastPlaneConnectivityGrid.PlaneFractureResult fractureResult = getFractureResult();
-    if (fractureResult == null || !fractureResult.isFractured) {
-      super.getConnectedSetRecu(result, netNumber, stopAtPlane);
-      return;
-    }
-
-    // Determine which islands have already been contacted by items in result. A trace whose ends
-    // touch two islands is in both.
-    Set<Integer> reachedIslands = new HashSet<>();
-    for (Item resItem : result) {
-      if (resItem != this && resItem.sharesNet(this) && resItem.sharesLayer(this)) {
-        for (Map.Entry<Integer, List<Item>> entry : fractureResult.islandItems.entrySet()) {
-          if (entry.getValue().contains(resItem)) {
-            reachedIslands.add(entry.getKey());
-          }
-        }
-      }
-    }
-
-    if (reachedIslands.isEmpty()) {
-      // If this conduction area itself is the start item, only visit island 0 so severed islands
-      // are not falsely bridged
-      reachedIslands.add(0);
-    }
-
-    for (int islandId : reachedIslands) {
-      List<Item> reachableItems = fractureResult.islandItems.get(islandId);
-      if (reachableItems != null) {
-        for (Item item : reachableItems) {
-          if (item != this && (netNumber <= 0 || item.containsNet(netNumber))) {
-            if (result.add(item)) {
-              item.getConnectedSetRecu(result, netNumber, stopAtPlane);
-            }
-          }
-        }
-      }
-    }
-  }
-
   /**
    * Returns true if the first or last corner of a trace of the net touches the fill of this area:
    * false for an end in the clearance band of foreign copper, or in the relief of a pad.
@@ -828,126 +805,6 @@ public class ConductionArea extends ObstacleArea implements Connectable {
     for (int a : first) {
       for (int b : last) {
         if (a == b) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Completes a connected set that passes through fractured conduction areas. Such an area opens
-   * only the islands reached when the walk first meets it; an island reached later, through a via
-   * and another layer, stays closed, so the result depends on the walk order. This adds, until
-   * nothing changes, the items of every island of a fractured area in {@code result} that holds an
-   * item of {@code result}.
-   */
-  static void addLaterReachedIslands(Set<Item> result, int netNumber, boolean stopAtPlane) {
-    boolean changed = true;
-    while (changed) {
-      changed = false;
-      List<ConductionArea> fractured = new ArrayList<>();
-      for (Item item : result) {
-        if (item instanceof ConductionArea ca && ca.board != null && ca.isFractured()) {
-          fractured.add(ca);
-        }
-      }
-      for (ConductionArea ca : fractured) {
-        for (List<Item> island : ca.getFractureResult().islandItems.values()) {
-          boolean reached = false;
-          for (Item item : island) {
-            if (item != ca && result.contains(item)) {
-              reached = true;
-              break;
-            }
-          }
-          if (!reached) {
-            continue;
-          }
-          for (Item item : island) {
-            if (item != ca && (netNumber <= 0 || item.containsNet(netNumber)) && result.add(item)) {
-              item.getConnectedSetRecu(result, netNumber, stopAtPlane);
-              changed = true;
-            }
-          }
-        }
-      }
-    }
-  }
-
-  @Override
-  boolean isCycleRecu(
-      Set<Item> visitedItems, Item searchItem, Item comeFromItem, boolean ignoreAreas) {
-    if (ignoreAreas) {
-      return false;
-    }
-    if (this.board == null) {
-      return super.isCycleRecu(visitedItems, searchItem, comeFromItem, ignoreAreas);
-    }
-    FastPlaneConnectivityGrid.PlaneFractureResult fractureResult = getFractureResult();
-    if (fractureResult == null || !fractureResult.isFractured) {
-      return super.isCycleRecu(visitedItems, searchItem, comeFromItem, ignoreAreas);
-    }
-
-    // The islands the walk enters from comeFromItem. The walk for a cycle through a trace starts
-    // at its first corner: from the trace itself, only the islands of that end are entered, and the
-    // trace closes a cycle if its last corner touches one of them.
-    Set<Integer> fromIslands = null;
-    if (comeFromItem != null) {
-      int[] startIslands =
-          comeFromItem == searchItem ? fractureResult.endIslands(comeFromItem, true) : null;
-      if (startIslands != null) {
-        fromIslands = new HashSet<>();
-        for (int island : startIslands) {
-          fromIslands.add(island);
-        }
-        for (int island : fractureResult.endIslands(comeFromItem, false)) {
-          if (fromIslands.contains(island)) {
-            return true;
-          }
-        }
-      } else {
-        for (Map.Entry<Integer, List<Item>> entry : fractureResult.islandItems.entrySet()) {
-          if (entry.getValue().contains(comeFromItem)) {
-            if (fromIslands == null) {
-              fromIslands = new HashSet<>();
-            }
-            fromIslands.add(entry.getKey());
-          }
-        }
-        if (fromIslands == null && fractureResult.traceEndIslands.containsKey(comeFromItem)) {
-          // a trace whose ends touch no fill of this area
-          return false;
-        }
-      }
-    }
-
-    Collection<Item> contactList = getNormalContacts();
-    if (contactList == null) {
-      return false;
-    }
-    for (Item currentContact : contactList) {
-      if (currentContact == comeFromItem) {
-        continue;
-      }
-      if (fromIslands != null) {
-        boolean onSameIsland = false;
-        for (int island : fromIslands) {
-          List<Item> islandMembers = fractureResult.islandItems.get(island);
-          if (islandMembers != null && islandMembers.contains(currentContact)) {
-            onSameIsland = true;
-            break;
-          }
-        }
-        if (!onSameIsland) {
-          continue;
-        }
-      }
-      if (currentContact == searchItem) {
-        return true;
-      }
-      if (visitedItems.add(currentContact)) {
-        if (currentContact.isCycleRecu(visitedItems, searchItem, this, ignoreAreas)) {
           return true;
         }
       }

@@ -1,11 +1,15 @@
 package app.freerouting.gui.windows.board;
 
+import app.freerouting.autoroute.FailureReason;
+import app.freerouting.autoroute.RoutingFailureLog;
+import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.drc.AirLine;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.workspace.progress.RatsNest;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -26,10 +30,20 @@ public class WindowIncompletes extends WindowObjectListWithFilter {
   protected void fillList() {
     RatsNest ratsnest = boardFrame.boardPanel.boardHandling.getRatsnest();
     AirLine[] sortedArr = ratsnest.getAirlines();
+    RoutingBoard board = boardFrame.boardPanel.boardHandling.getRoutingBoard();
+    RoutingFailureLog failureLog = board != null ? board.failureLog : null;
+    Locale locale = boardFrame.getLocale();
 
     Arrays.sort(sortedArr);
     for (int i = 0; i < sortedArr.length; i++) {
-      this.addToList(new AirLineInfo(sortedArr[i]));
+      AirLine airline = sortedArr[i];
+      FailureReason reason = null;
+      if (failureLog != null && airline != null) {
+        String netName = airline.net != null ? airline.net.name : null;
+        reason =
+            failureLog.resolveConnectionFailureReason(airline.fromItem, airline.toItem, netName);
+      }
+      this.addToList(new AirLineInfo(airline, reason, locale));
     }
     this.list.setVisibleRowCount(Math.min(sortedArr.length, DEFAULT_TABLE_SIZE));
   }

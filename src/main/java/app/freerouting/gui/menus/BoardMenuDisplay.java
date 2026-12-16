@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.util.TextManager;
 import javax.swing.JMenu;
@@ -30,7 +30,7 @@ public final class BoardMenuDisplay extends JMenu {
         _ -> displayMenu.boardFrame.visibilityWindow.setVisible(true));
     displayVisibilityMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "displayVisibilityMenuitem", displayVisibilityMenuitem.getText()));
 
     displayMenu.add(displayVisibilityMenuitem);
@@ -41,7 +41,7 @@ public final class BoardMenuDisplay extends JMenu {
     displayColorsMenuitem.addActionListener(
         _ -> displayMenu.boardFrame.colorManager.setVisible(true));
     displayColorsMenuitem.addActionListener(
-        _ -> FRAnalytics.buttonClicked("displayColorsMenuitem", displayColorsMenuitem.getText()));
+        _ -> FRTelemetry.buttonClicked("displayColorsMenuitem", displayColorsMenuitem.getText()));
 
     displayMenu.add(displayColorsMenuitem);
 
@@ -51,7 +51,7 @@ public final class BoardMenuDisplay extends JMenu {
         _ -> displayMenu.boardFrame.displayMiscWindow.setVisible(true));
     displayMiscellaneousMenuitem.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "displayMiscellaneousMenuitem", displayMiscellaneousMenuitem.getText()));
 
     displayMenu.add(displayMiscellaneousMenuitem);

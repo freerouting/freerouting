@@ -2,7 +2,7 @@ package app.freerouting.api.v1;
 
 import static app.freerouting.util.gson.GsonProvider.GSON;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.ApiUsageFilter;
 import app.freerouting.api.BaseController;
 import app.freerouting.core.RoutingJob;
@@ -94,7 +94,7 @@ public class SessionControllerV1 extends BaseController {
     // filter the list of sessions to only include the ones that the user has access
     // to
     var response = GSON.toJson(SessionManager.getInstance().listSessionIds(userId));
-    FRAnalytics.apiEndpointCalled("GET v1/sessions/list", "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/sessions/list", "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -166,7 +166,7 @@ public class SessionControllerV1 extends BaseController {
       return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("{}").build();
     } else {
       var response = GSON.toJson(newSession);
-      FRAnalytics.apiEndpointCalled("POST v1/sessions/create", "", response, userId);
+      FRTelemetry.apiEndpointCalled("POST v1/sessions/create", "", response, userId);
       return Response.ok(response).build();
     }
   }
@@ -195,7 +195,7 @@ public class SessionControllerV1 extends BaseController {
             content =
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON,
-                    examples = @ExampleObject(value = "{}")))
+                    examples = @ExampleObject(value = "{\"error\":\"Session not found.\"}")))
       })
   @GET
   @Path("/{sessionId}")
@@ -212,10 +212,12 @@ public class SessionControllerV1 extends BaseController {
     // Return one session with the id of sessionId
     Session session = SessionManager.getInstance().getSession(sessionId, userId);
     if (session == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Session not found.\"}")
+          .build();
     } else {
       var response = GSON.toJson(session);
-      FRAnalytics.apiEndpointCalled("GET v1/sessions/" + sessionId, "", response, userId);
+      FRTelemetry.apiEndpointCalled("GET v1/sessions/" + sessionId, "", response, userId);
       return Response.ok(response).build();
     }
   }
@@ -241,7 +243,7 @@ public class SessionControllerV1 extends BaseController {
             content =
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON,
-                    examples = @ExampleObject(value = "{}")))
+                    examples = @ExampleObject(value = "{\"error\":\"Session not found.\"}")))
       })
   @GET
   @Path("/{sessionId}/logs")
@@ -258,14 +260,16 @@ public class SessionControllerV1 extends BaseController {
     // Return one session with the id of sessionId
     Session session = SessionManager.getInstance().getSession(sessionId, userId);
     if (session == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Session not found.\"}")
+          .build();
     }
 
     var logEntries = FRLogger.getLogEntries();
     var logs = logEntries.getEntries(null, session.id);
 
     var response = GSON.toJson(logs);
-    FRAnalytics.apiEndpointCalled("GET v1/sessions/" + sessionId + "/logs", "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/sessions/" + sessionId + "/logs", "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -331,7 +335,7 @@ public class SessionControllerV1 extends BaseController {
     }
 
     SessionManager.getInstance().setMonitoredSessionId(session.getId());
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "PUT v1/sessions/" + sessionId + "/monitor", "", "{\"monitored\":true}", userId);
     return Response.ok(
             "{\"success\":true,\"message\":\"Session is now actively monitored in GUI\"}")

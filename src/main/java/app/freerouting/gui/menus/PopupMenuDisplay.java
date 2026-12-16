@@ -1,6 +1,6 @@
 package app.freerouting.gui.menus;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardPanel;
 import app.freerouting.util.TextManager;
@@ -44,7 +44,7 @@ public class PopupMenuDisplay extends JPopupMenu {
     JMenuItem menuItem = new JMenuItem();
     menuItem.setText(tm.getText(textKey));
     menuItem.addActionListener(_ -> action.run());
-    menuItem.addActionListener(_ -> FRAnalytics.buttonClicked(analyticsId, menuItem.getText()));
+    menuItem.addActionListener(_ -> FRTelemetry.buttonClicked(analyticsId, menuItem.getText()));
     this.add(menuItem);
   }
 }

@@ -15,6 +15,7 @@ import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.Vector;
 import app.freerouting.gui.rendering.BoardRenderer;
 import app.freerouting.gui.workspace.GuiBoardManager;
+import app.freerouting.gui.workspace.session.EditorStateKind;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.util.TextManager;
 import java.awt.Color;
@@ -274,6 +275,9 @@ public final class MoveItemState extends InteractiveState {
       if (this.gridSnapComponent != null) {
         translateVector = adjustToPlacementGrid(translateVector);
       }
+      if (translateVector.isZero()) {
+        return;
+      }
       Components components = hdlg.getRoutingBoard().components;
       for (Component currentComponent : this.componentList) {
         components.move(currentComponent.id, translateVector);
@@ -302,7 +306,7 @@ public final class MoveItemState extends InteractiveState {
     Vector adjustment = roundedComponentLocation.differenceBy(newComponentLocation);
     Vector result = vector.add(adjustment);
     this.currentPosition = this.previousPosition.translateBy(result).toFloat().round();
-    return vector.add(adjustment);
+    return result;
   }
 
   /** Turns the items in the list by the given number of 90-degree increments. */
@@ -455,5 +459,10 @@ public final class MoveItemState extends InteractiveState {
       this.netNumber = netNumber;
       this.items = items;
     }
+  }
+
+  @Override
+  public EditorStateKind kind() {
+    return EditorStateKind.DRAG;
   }
 }

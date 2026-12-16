@@ -6,25 +6,34 @@ import app.freerouting.autoroute.BoardUpdateStrategy;
 import app.freerouting.autoroute.ItemSelectionStrategy;
 import app.freerouting.core.BoardFileDetails;
 import app.freerouting.io.FileFormat;
+import app.freerouting.io.kicad.KiCadAdjacentFiles;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.util.ReflectionUtil;
 import app.freerouting.util.gson.GsonProvider;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
 import java.io.IOException;
-import java.io.Reader;
 import java.io.Serializable;
 import java.io.Writer;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Aggregates persisted, runtime, and source-specific Freerouting settings. */
 public class GlobalSettings implements Serializable {
@@ -88,11 +97,11 @@ public class GlobalSettings implements Serializable {
 
   public final transient RuntimeEnvironment runtimeEnvironment = new RuntimeEnvironment();
 
+  @SerializedName("version")
+  public String version;
+
   @SerializedName("profile")
   public final UserProfileSettings userProfileSettings = new UserProfileSettings();
-
-  @SerializedName("gui")
-  public final GuiApplicationSettings guiSettings = new GuiApplicationSettings();
 
   /**
    * Legacy router settings bridge retained for JSON serialization and compatibility.
@@ -112,12 +121,11 @@ public class GlobalSettings implements Serializable {
   @SerializedName("drc")
   public final DesignRulesCheckerSettings drcSettings = new DesignRulesCheckerSettings();
 
-  @SerializedName("usage_and_diagnostic_data")
-  public final UsageAndDiagnosticDataSettings usageAndDiagnosticData =
-      new UsageAndDiagnosticDataSettings();
+  @SerializedName("gui")
+  public final GuiApplicationSettings guiSettings = new GuiApplicationSettings();
 
-  @SerializedName("feature_flags")
-  public final FeatureFlagsSettings featureFlags = new FeatureFlagsSettings();
+  @SerializedName("plugin")
+  public final PluginSettings pluginSettings = new PluginSettings();
 
   @SerializedName("api_server")
   public final ApiServerSettings apiServerSettings = new ApiServerSettings();
@@ -125,26 +133,33 @@ public class GlobalSettings implements Serializable {
   @SerializedName("mcp_server")
   public final McpServerSettings mcpServerSettings = new McpServerSettings();
 
-  @SerializedName("statistics")
-  public final StatisticsSettings statistics = new StatisticsSettings();
+  @SerializedName("network")
+  public final NetworkSettings networkSettings = new NetworkSettings();
 
   @SerializedName("logging")
   public final LoggingSettings logging = new LoggingSettings();
 
-  @SerializedName("network")
-  public final NetworkSettings networkSettings = new NetworkSettings();
+  @SerializedName("feature_flags")
+  public final FeatureFlagsSettings featureFlags = new FeatureFlagsSettings();
+
+  @SerializedName("usage_and_diagnostic_data")
+  public final UsageAndDiagnosticDataSettings usageAndDiagnosticData =
+      new UsageAndDiagnosticDataSettings();
+
+  @SerializedName("statistics")
+  public final StatisticsSettings statistics = new StatisticsSettings();
 
   @SerializedName("debug")
   public final transient DebugSettings debugSettings = new DebugSettings();
+
+  @SerializedName("cli")
+  public final transient CliApplicationSettings cliSettings = new CliApplicationSettings();
 
   private final transient String[] supportedLanguages = {
     "en", "de", "zh", "zh_TW", "hi", "es", "it", "fr", "ar", "bn", "ru", "pt", "pt_BR", "ja", "ko",
     "pl", "nl", "tr", "vi", "id", "uk", "cs", "hu", "th", "sv", "ro", "ca", "da", "el", "fi", "he",
     "hr", "lt", "nb", "sk", "sl"
   };
-
-  @SerializedName("version")
-  public String version;
 
   public transient boolean showHelpOption;
   public transient String compareFile1;
@@ -195,6 +210,119 @@ public class GlobalSettings implements Serializable {
    * are applied to the planes of the design.
    */
   public transient String initialKiCadBoardFile;
+
+  /**
+   * Handles the KiCad files named like the DSN design that lie next to it without having been given
+   * with the -de command line argument: with {@code feature_flags.load_adjacent_files} they are
+   * loaded as if they had been given ({@link #loadAdjacentKiCadFiles()}), otherwise a warning names
+   * them ({@link #warnAboutAdjacentKiCadFiles()}).
+   */
+  public void loadOrWarnAboutAdjacentKiCadFiles() {
+    if (featureFlags.loadAdjacentFiles) {
+      loadAdjacentKiCadFiles();
+    } else {
+      warnAboutAdjacentKiCadFiles();
+    }
+  }
+
+  /**
+   * Takes the KiCad files named like the DSN design and lying next to it ({@code
+   * <boardname>.kicad_pro}, {@code .kicad_dru}, {@code .kicad_pcb}) as if they had been given with
+   * the -de command line argument, for each kind that was not given. A file given with -de is never
+   * replaced. The log names every file taken this way.
+   *
+   * @return the files taken, empty if there are none
+   */
+  public List<Path> loadAdjacentKiCadFiles() {
+    List<Path> adjacent =
+        KiCadAdjacentFiles.notGiven(
+            initialInputFile,
+            initialKiCadDesignRulesFile,
+            initialKiCadProjectFile,
+            initialKiCadBoardFile);
+    for (Path file : adjacent) {
+      String name = file.toString();
+      if (name.endsWith(".kicad_pro")) {
+        initialKiCadProjectFile = name;
+      } else if (name.endsWith(".kicad_dru")) {
+        initialKiCadDesignRulesFile = name;
+      } else {
+        initialKiCadBoardFile = name;
+      }
+      FRLogger.info("Loading '" + file + "', found next to the design and not given with -de.");
+    }
+    return adjacent;
+  }
+
+  /**
+   * Warns when KiCad files named like the DSN design ({@code <boardname>.kicad_pro}, {@code
+   * .kicad_dru}, {@code .kicad_pcb}) lie next to it without having been given with the -de command
+   * line argument. They are not loaded: the inputs stay those given with -de. The warning prints
+   * the -de argument that would load them, and the feature flag that loads them automatically.
+   *
+   * @return the -de argument that also loads the adjacent files, or null if there are none
+   */
+  public String warnAboutAdjacentKiCadFiles() {
+    List<Path> adjacent =
+        KiCadAdjacentFiles.notGiven(
+            initialInputFile,
+            initialKiCadDesignRulesFile,
+            initialKiCadProjectFile,
+            initialKiCadBoardFile);
+    if (adjacent.isEmpty()) {
+      return null;
+    }
+    String project = initialKiCadProjectFile;
+    String designRules = initialKiCadDesignRulesFile;
+    String board = initialKiCadBoardFile;
+    List<String> names = new ArrayList<>();
+    for (Path file : adjacent) {
+      String name = file.toString();
+      names.add("'" + file.getFileName() + "'");
+      if (name.endsWith(".kicad_pro")) {
+        project = name;
+      } else if (name.endsWith(".kicad_dru")) {
+        designRules = name;
+      } else {
+        board = name;
+      }
+    }
+    List<String> files =
+        Stream.of(
+                initialInputFile,
+                designSessionFilename,
+                initialRulesFile,
+                project,
+                designRules,
+                board)
+            .filter(Objects::nonNull)
+            .toList();
+    boolean hasPlus = files.stream().anyMatch(f -> f.indexOf('+') >= 0);
+    String argument;
+    if (hasPlus) {
+      argument =
+          files.stream()
+              .map(f -> f.chars().anyMatch(Character::isWhitespace) ? "\"" + f + "\"" : f)
+              .collect(Collectors.joining(" "));
+    } else {
+      argument = String.join("+", files);
+      if (argument.chars().anyMatch(Character::isWhitespace)) {
+        argument = "\"" + argument + "\"";
+      }
+    }
+    FRLogger.warn(
+        String.join(", ", names)
+            + (names.size() == 1 ? " lies" : " lie")
+            + " next to the design but "
+            + (names.size() == 1 ? "is" : "are")
+            + " not loaded, because these KiCad files are only read when given with -de. The KiCad"
+            + " DRC checks the rules that the DSN file does not carry (minimum track width, custom"
+            + " rules, zone fills), so the routed board may fail it. To use them, run with: -de "
+            + argument
+            + " (or add --feature_flags.load_adjacent_files=true to load the files next to the"
+            + " design automatically)");
+    return argument;
+  }
 
   /**
    * The designSessionFilename field stores the optional Specctra session file (.ses) path provided
@@ -366,13 +494,32 @@ public class GlobalSettings implements Serializable {
    * regardless of how the caller handles the return value.
    */
   public static GlobalSettings load() throws IOException {
+    return loadWithMigration(true, null);
+  }
+
+  /**
+   * Loads settings from {@code freerouting.json}, optionally deferring version-migration writes.
+   *
+   * @param saveOnVersionChange whether to immediately re-save when {@code version} differs
+   * @param outSaveNeeded optional flag set to {@code true} when {@code version} differed
+   * @return loaded and migrated {@link GlobalSettings}, or {@code null} if corrupt
+   * @throws IOException if reading fails
+   */
+  public static GlobalSettings loadWithMigration(
+      boolean saveOnVersionChange, AtomicBoolean outSaveNeeded) throws IOException {
     if (!Files.exists(configurationFilePath)
         && userDataPath.equals(AppPaths.getDefaultUserDataPath())) {
       AppPaths.migrateLegacyDirectory(AppPaths.getLegacyTempDirectory(), userDataPath);
     }
     GlobalSettings loadedSettings = null;
-    try (Reader reader = Files.newBufferedReader(configurationFilePath)) {
-      loadedSettings = GsonProvider.GSON.fromJson(reader, GlobalSettings.class);
+    JsonObject rawJson = null;
+    try {
+      String jsonContent = Files.readString(configurationFilePath, StandardCharsets.UTF_8);
+      JsonElement parsed = JsonParser.parseString(jsonContent);
+      if (parsed != null && parsed.isJsonObject()) {
+        rawJson = parsed.getAsJsonObject();
+      }
+      loadedSettings = GsonProvider.GSON.fromJson(jsonContent, GlobalSettings.class);
     } catch (com.google.gson.JsonSyntaxException | com.google.gson.JsonIOException e) {
       // The file exists but is corrupt or cannot be parsed — log an actionable WARN
       // and fall through with loadedSettings == null so the caller starts fresh.
@@ -441,20 +588,45 @@ public class GlobalSettings implements Serializable {
       // on disk.  Using the release-safe version (no -SNAPSHOT) means SNAPSHOT
       // rebuilds of the same release never trigger a spurious re-save / migration.
       boolean isSaveNeeded = !currentVersion.equals(fileVersion);
+      if (outSaveNeeded != null) {
+        outSaveNeeded.set(isSaveNeeded);
+      }
 
       // Apply all the loaded settings to the result if they are not null
       ReflectionUtil.copyFields(loadedSettings, defaultSettings);
+      migrateLegacyTelemetryOptOut(rawJson, defaultSettings);
       defaultSettings.version = currentVersion;
 
-      if (isSaveNeeded) {
-        // TODO: insert per-version migration steps here when needed, e.g.:
-        //   migrateSettings(fileVersion, currentVersion, defaultSettings);
+      if (isSaveNeeded && saveOnVersionChange) {
         saveAsJson(defaultSettings);
       }
       loadedSettings = defaultSettings;
     }
 
     return loadedSettings;
+  }
+
+  private static void migrateLegacyTelemetryOptOut(JsonObject rawJson, GlobalSettings target) {
+    if (rawJson == null || target == null) {
+      return;
+    }
+    if (rawJson.has("usage_and_diagnostic_data")
+        && rawJson.get("usage_and_diagnostic_data").isJsonObject()) {
+      JsonObject usageObj = rawJson.getAsJsonObject("usage_and_diagnostic_data");
+      if (usageObj.has("disable_analytics")
+          && usageObj.get("disable_analytics").isJsonPrimitive()
+          && usageObj.get("disable_analytics").getAsBoolean()) {
+        target.usageAndDiagnosticData.basicTelemetry = false;
+      }
+    }
+    if (rawJson.has("user_profile") && rawJson.get("user_profile").isJsonObject()) {
+      JsonObject profileObj = rawJson.getAsJsonObject("user_profile");
+      if (profileObj.has("allow_telemetry")
+          && profileObj.get("allow_telemetry").isJsonPrimitive()
+          && !profileObj.get("allow_telemetry").getAsBoolean()) {
+        target.usageAndDiagnosticData.basicTelemetry = false;
+      }
+    }
   }
 
   /**
@@ -598,6 +770,128 @@ public class GlobalSettings implements Serializable {
    */
   public Boolean setValue(String propertyName, String newValue) {
     try {
+      if ("cli.progress_format".equalsIgnoreCase(propertyName)) {
+        CliApplicationSettings.ProgressFormat parsed =
+            CliApplicationSettings.ProgressFormat.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'cli.progress_format'. Supported values: none, ndjson. Keeping '"
+                  + cliSettings.progressFormat.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        cliSettings.progressFormat = parsed;
+        return true;
+      }
+      if ("cli.daemon".equalsIgnoreCase(propertyName)) {
+        CliApplicationSettings.DaemonMode parsed =
+            CliApplicationSettings.DaemonMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'cli.daemon'. Supported values: none, stdio, pipe. Keeping '"
+                  + cliSettings.daemon.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        cliSettings.daemon = parsed;
+        return true;
+      }
+      if ("cli.daemon_pipe".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_pipe'.");
+          return false;
+        }
+        cliSettings.daemonPipe = newValue.trim();
+        return true;
+      }
+      if ("cli.daemon_max_frame_bytes".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+        try {
+          int parsedBytes = Integer.parseInt(newValue.trim());
+          if (parsedBytes <= 0) {
+            FRLogger.warn(
+                "Invalid value '"
+                    + newValue
+                    + "' for 'cli.daemon_max_frame_bytes': must be positive.");
+            return false;
+          }
+          cliSettings.daemonMaxFrameBytes = parsedBytes;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn(
+              "Invalid integer value '" + newValue + "' for 'cli.daemon_max_frame_bytes'.");
+          return false;
+        }
+      }
+      if ("plugin.ui_mode".equalsIgnoreCase(propertyName)) {
+        PluginSettings.UiMode parsed = PluginSettings.UiMode.parseOrNull(newValue);
+        if (parsed == null) {
+          FRLogger.warn(
+              "Invalid value '"
+                  + newValue
+                  + "' for 'plugin.ui_mode'. Supported values: auto, docked, app_window, browser."
+                  + " Keeping '"
+                  + pluginSettings.uiMode.name().toLowerCase(Locale.ROOT)
+                  + "'.");
+          return false;
+        }
+        pluginSettings.uiMode = parsed;
+        return true;
+      }
+      if ("plugin.preview_max_hz".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'plugin.preview_max_hz'.");
+          return false;
+        }
+        try {
+          int parsedHz = Integer.parseInt(newValue.trim());
+          if (parsedHz <= 0) {
+            FRLogger.warn(
+                "Invalid value '" + newValue + "' for 'plugin.preview_max_hz': must be positive.");
+            return false;
+          }
+          pluginSettings.previewMaxHz = parsedHz;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn("Invalid integer value '" + newValue + "' for 'plugin.preview_max_hz'.");
+          return false;
+        }
+      }
+      if ("plugin.cli_path".equalsIgnoreCase(propertyName)) {
+        pluginSettings.cliPath = (newValue == null || newValue.isBlank()) ? null : newValue.trim();
+        return true;
+      }
+      if ("plugin.dev_mode".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.devMode = parsed;
+        return true;
+      }
+      if ("plugin.check_for_updates".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.checkForUpdates = parsed;
+        return true;
+      }
+      if ("plugin.live_preview".equalsIgnoreCase(propertyName)) {
+        Boolean parsed = parseBooleanFlag(newValue, propertyName);
+        if (parsed == null) {
+          return false;
+        }
+        pluginSettings.livePreview = parsed;
+        return true;
+      }
       if (propertyName.startsWith("router.")) {
         String relative = propertyName.substring("router.".length());
         String canonical = LegacyRouterSettingsBridge.canonicalCliPath(relative);
@@ -623,6 +917,53 @@ public class GlobalSettings implements Serializable {
     return currentLocale;
   }
 
+  private static Boolean parseBooleanFlag(String newValue, String propertyName) {
+    if (newValue == null) {
+      FRLogger.warn("Invalid boolean value 'null' for '" + propertyName + "'.");
+      return null;
+    }
+    String normalized = newValue.trim().toLowerCase(Locale.ROOT);
+    if ("true".equals(normalized) || "1".equals(normalized)) {
+      return Boolean.TRUE;
+    }
+    if ("false".equals(normalized) || "0".equals(normalized)) {
+      return Boolean.FALSE;
+    }
+    FRLogger.warn("Invalid boolean value '" + newValue + "' for '" + propertyName + "'.");
+    return null;
+  }
+
+  /**
+   * Returns {@code true} when the command-line arguments ask for the version ({@code --version}).
+   *
+   * <p>The entry points check this before anything else is set up (user-data lock, logging,
+   * settings file, analytics, GUI or servers), so that a caller can read the version and check that
+   * the JAR runs without side effects.
+   *
+   * @param args command-line arguments to inspect
+   * @return whether {@code --version} is one of the arguments
+   */
+  public static boolean isVersionRequested(String[] args) {
+    if (args == null) {
+      return false;
+    }
+    for (String arg : args) {
+      if ("--version".equalsIgnoreCase(arg)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the line printed by {@code --version}, e.g. {@code Freerouting 2.6.0}.
+   *
+   * @return the product name followed by the version
+   */
+  public static String getVersionLine() {
+    return "Freerouting " + FREEROUTING_VERSION;
+  }
+
   /**
    * Applies supported command-line arguments to these settings.
    *
@@ -635,6 +976,10 @@ public class GlobalSettings implements Serializable {
             || "--help".equalsIgnoreCase(args[i])
             || "-h".equalsIgnoreCase(args[i])) {
           showHelpOption = true;
+          continue;
+        }
+        if ("--version".equalsIgnoreCase(args[i])) {
+          // handled by the entry points before the settings are parsed
           continue;
         }
         if ("--calculate-benchmark-scores".equalsIgnoreCase(args[i])) {
@@ -1008,10 +1353,6 @@ public class GlobalSettings implements Serializable {
         } else if (args[i].startsWith("-dl")) {
           CliDeprecationWarnings.warnDeprecatedFlag("-dl", "--logging.file.enabled=false");
           logging.file.enabled = false;
-        } else if (args[i].startsWith("-da")) {
-          CliDeprecationWarnings.warnDeprecatedFlag(
-              "-da", "--usage_and_diagnostic_data.disable_analytics=true");
-          usageAndDiagnosticData.disableAnalytics = true;
         } else if (args[i].startsWith("-host")) {
           if (args.length > i + 1 && !args[i + 1].startsWith("-")) {
             runtimeEnvironment.host = args[i + 1].trim();

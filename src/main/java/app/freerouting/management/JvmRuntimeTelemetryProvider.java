@@ -15,9 +15,14 @@ public final class JvmRuntimeTelemetryProvider implements RuntimeTelemetryProvid
 
   @Override
   public long currentThreadCpuNanos() {
+    return threadCpuNanos(Thread.currentThread().threadId());
+  }
+
+  @Override
+  public long threadCpuNanos(long threadId) {
     try {
       ThreadMXBean threadMxBean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
-      return threadMxBean.getThreadCpuTime(Thread.currentThread().threadId());
+      return threadMxBean.getThreadCpuTime(threadId);
     } catch (Throwable t) {
       return -1L;
     }
@@ -25,12 +30,17 @@ public final class JvmRuntimeTelemetryProvider implements RuntimeTelemetryProvid
 
   @Override
   public long currentThreadAllocatedBytes() {
+    return threadAllocatedBytes(Thread.currentThread().threadId());
+  }
+
+  @Override
+  public long threadAllocatedBytes(long threadId) {
     try {
       ThreadMXBean threadMxBean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
       if (!threadMxBean.isThreadAllocatedMemoryEnabled()) {
         threadMxBean.setThreadAllocatedMemoryEnabled(true);
       }
-      return threadMxBean.getThreadAllocatedBytes(Thread.currentThread().threadId());
+      return threadMxBean.getThreadAllocatedBytes(threadId);
     } catch (Throwable t) {
       return -1L;
     }

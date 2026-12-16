@@ -320,6 +320,26 @@ If `Freerouting-Environment-Host` is absent or does not match the `<ToolName>/<V
   }
   ```
 
+- **Submit a KiCad File of the Design for a Job**
+
+  ```http
+  POST /jobs/{jobId}/kicad
+  ```
+
+  **Parameters:**
+    - `jobId` *(required)*: The unique identifier of the job.
+
+  **Description:** Submits one of the KiCad files that go with a Specctra DSN design, as the `-de` command line argument takes them (see [command line arguments](../command_line_arguments.md)): the custom design rules (`.kicad_dru`), the project (`.kicad_pro`) or the board (`.kicad_pcb`). The extension of `filename` says which file it is, so `filename` is required. The file is read when it is submitted: a file that cannot be read is refused with HTTP **400** and the reason, and the job keeps the file of the same kind it had. Submitting a file of the same kind again replaces it. The job must still be in `QUEUED` state. Nothing is read from the disk of the server: a file that is not submitted is not used.
+
+  **Request body:** Contains the filename and the [Base64-encoded](https://en.wikipedia.org/wiki/Base64) file.
+
+  ```json
+  {
+    "filename": "board.kicad_dru",
+    "data": "KHZlcnNpb24gMSkK..."
+  }
+  ```
+
 - **Get Output for a Job**
 
   ```http
@@ -336,7 +356,7 @@ If `Freerouting-Environment-Host` is absent or does not match the `<ToolName>/<V
   - If the job is in progress but **no output data is available yet**, returns HTTP **204 No Content**.
   - If the job **failed, was cancelled, timed out, or is invalid**, returns HTTP **400 Bad Request** with an error message.
 
-  **Response body (200 or 202):** Contains some details and the [Base64-encoded](https://en.wikipedia.org/wiki/Base64) Specctra SES data.
+  **Response body (200 or 202):** Contains some details and the [Base64-encoded](https://en.wikipedia.org/wiki/Base64) Specctra SES data. When one or more nets remain unrouted and structured failure diagnostics were recorded during routing, `statistics.unrouted_net_failures` is included as an optional array sorted deterministically by `net_name` (and omitted when all nets are routed or no failures were recorded).
 
   ```json
   {
@@ -355,12 +375,33 @@ If `Freerouting-Environment-Host` is absent or does not match the `<ToolName>/<V
         "routed_net_count": 267,
         "routed_net_length": null,
         "clearance_violation_count": null,
-        "via_count": 133
+        "via_count": 133,
+        "unrouted_net_failures": [
+          {
+            "net_name": "SIG1",
+            "failure_type": "CLEARANCE_WALKED_EXHAUSTED",
+            "category": "CONGESTION",
+            "retryable": true,
+            "permanent_blocker": false,
+            "description": "Exhausted expansion list without reaching destination."
+          }
+        ]
     },
     "filename": "BBD-Mars-64-revE.ses",
     "path": ""
   }
   ```
+
+  Each entry in `unrouted_net_failures` (also surfaced on `output.statistics.unrouted_net_failures` in `GET /jobs/{jobId}`, `statistics.unrouted_net_failures` in `GET /jobs/{jobId}?compact=true`, `unrouted_net_failures` in `POST /v1/autoroute`, and `board_statistics.unrouted_net_failures` in headless CLI JSON manifests) has the following fields:
+
+  | Field | Type | Description |
+  |-------|------|-------------|
+  | `net_name` | `string` | Name of the currently unrouted net. |
+  | `failure_type` | `string` | Structured failure type identifier (e.g. `CLEARANCE_WALKED_EXHAUSTED`, `LAYER_RESTRICTION_CONFLICT`, `VIA_PLACEMENT_BLOCKED`, `DESIGN_BLOCKED`). |
+  | `category` | `string` | High-level actionability category (`DESIGN`, `RULES`, `CONGESTION`, `INTERRUPTED`, `INTERNAL`). |
+  | `retryable` | `boolean` | `true` if retrying in a subsequent pass with rip-up enabled or a different order may resolve the failure. |
+  | `permanent_blocker` | `boolean` | `true` if the failure reflects a permanent board geometry or design-rule blocker that cannot be resolved by retries alone. |
+  | `description` | `string` | Human-readable diagnostic description of the latest failure for this net. |
 
 - **Get updated output for a Job in real-time**
 
@@ -420,21 +461,25 @@ If `Freerouting-Environment-Host` is absent or does not match the `<ToolName>/<V
     "priority": "NORMAL",
     "stage": "ROUTING",
     "router_settings": {
-        "default_preferred_direction_trace_cost": 1.0,
-        "default_undesired_direction_trace_cost": 1.0,
         "autorouter": {
             "max_passes": 100
         },
         "fanout": {
             "max_passes": 20
         },
+        "optimizer": {
+            "improvement_threshold": 2.5
+        },
+        "scoring": {
+            "default_preferred_direction_trace_cost": 1.0,
+            "default_undesired_direction_trace_cost": 1.0,
+            "via_costs": 42,
+            "plane_via_costs": 5,
+            "start_ripup_costs": 100
+        },
         "max_threads": 1,
-        "improvement_threshold": 0.01,
         "trace_pull_tight_accuracy": 500,
         "allowed_via_types": true,
-        "via_costs": 42,
-        "plane_via_costs": 5,
-        "start_ripup_costs": 100,
         "automatic_neckdown": true
     }
   }
@@ -532,6 +577,8 @@ POST /v1/autoroute
   "message": "Routing completed successfully in 12.34s."
 }
 ```
+
+*Note: When `unrouted_connections > 0` and structured routing failures were recorded, `POST /v1/autoroute` also includes the optional `unrouted_net_failures` array (same item schema as `statistics.unrouted_net_failures` above), ordered deterministically by `net_name`.*
 
 ---
 

@@ -1,8 +1,11 @@
 package app.freerouting.cli;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
+import app.freerouting.cli.daemon.DaemonCliBootstrap;
+import app.freerouting.cli.daemon.DaemonRunner;
 import app.freerouting.constants.Constants;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.settings.CliApplicationSettings;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.CliSettings;
@@ -33,6 +36,13 @@ public final class FreeroutingCli {
    * @param args command-line arguments
    */
   public static void main(String[] args) {
+    if (GlobalSettings.isVersionRequested(args)) {
+      System.out.println(GlobalSettings.getVersionLine());
+      System.exit(0);
+    }
+
+    DaemonCliBootstrap.CapturedStdio capturedStdio = DaemonCliBootstrap.captureIfStdioDaemon(args);
+
     UserDataPathResolver.ResolvedUserDataPath userdataPath =
         UserDataPathResolver.resolveAndLock(args);
 
@@ -55,20 +65,22 @@ public final class FreeroutingCli {
     globalSettings.apiServerSettings.isEnabled = false;
     globalSettings.mcpServerSettings.isEnabled = false;
 
-    // Initialize telemetry asynchronously with zero startup delay
-    AnalyticsBootstrap.initialize(globalSettings, args, false, 0, 0, 0);
-
-    // Asynchronous version check daemon thread
-    VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
-    Thread versionThread = new Thread(checker, "version-checker");
-    versionThread.setDaemon(true);
-    versionThread.start();
-
     if (globalSettings.showHelpOption) {
       TextManager ctm =
           new TextManager("app.freerouting.Freerouting", globalSettings.currentLocale);
       System.out.print(ctm.getText("command_line_help"));
       System.exit(0);
+    }
+
+    // Initialize telemetry asynchronously with zero startup delay
+    AnalyticsBootstrap.initialize(globalSettings, args, false, 0, 0, 0);
+
+    // Asynchronous version check daemon thread (skipped in offline mode)
+    if (!globalSettings.featureFlags.offlineMode) {
+      VersionChecker checker = new VersionChecker(Constants.FREEROUTING_VERSION);
+      Thread versionThread = new Thread(checker, "version-checker");
+      versionThread.setDaemon(true);
+      versionThread.start();
     }
 
     if (globalSettings.compareFile1 != null && globalSettings.compareFile2 != null) {
@@ -93,7 +105,9 @@ public final class FreeroutingCli {
             new EnvironmentVariablesSource());
 
     int exitCode;
-    if (globalSettings.drcReportFile != null) {
+    if (globalSettings.cliSettings.daemon != CliApplicationSettings.DaemonMode.NONE) {
+      exitCode = DaemonRunner.run(globalSettings, capturedStdio.in(), capturedStdio.out());
+    } else if (globalSettings.drcReportFile != null) {
       boolean drcOk = DrcRunner.initializeDrc(globalSettings);
       exitCode = drcOk ? 0 : 1;
     } else if (globalSettings.initialInputFile != null) {
@@ -104,7 +118,7 @@ public final class FreeroutingCli {
       exitCode = 1;
     }
 
-    FRAnalytics.appClosed();
+    FRTelemetry.appClosed();
     FRLogger.traceExit("FreeroutingCli.main()");
     System.exit(exitCode);
   }

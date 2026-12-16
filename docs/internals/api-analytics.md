@@ -4,14 +4,14 @@ Key facts about how API usage analytics are tracked — established during the a
 
 ## Pipeline Overview (Three Hops)
 
-1. **API controller** (`JobControllerV1`, `SessionControllerV1`, `SystemControllerV1`) calls `FRAnalytics.apiEndpointCalled(method, request, response, userId)` on every **successful (2xx) response**.
-2. `FRAnalytics.trackAnonymousAction` builds a `Properties` map and calls `FreeroutingAnalyticsClient.track(...)`, which **POSTs** a JSON `Payload` asynchronously (background thread) to `https://api.freerouting.app/v1/analytics/track`.
+1. **API controller** (`JobControllerV1`, `SessionControllerV1`, `SystemControllerV1`) calls `FRTelemetry.apiEndpointCalled(method, request, response, userId)` on every **successful (2xx) response**.
+2. `FRTelemetry.trackAnonymousAction` builds a `Properties` map and calls `FreeroutingAnalyticsClient.track(...)`, which **POSTs** a JSON `Payload` asynchronously (background thread) to `https://api.freerouting.app/v1/telemetry/track` (with `/v1/analytics/track` retained as a backwards-compatible alias).
 3. `AnalyticsControllerV1.trackAction` on the server receives that POST and writes the row to **BigQuery** via the singleton `BigQueryClient`, into the table `freerouting-analytics.freerouting_application.api_endpoint_called`. The table name is derived from the event name by lowercasing and replacing spaces/hyphens with underscores.
 
 ## Key Invariants
 
-- **`FRAnalytics.permanentUserId` is always `null` in headless/API mode.** `FRAnalytics.setUserId()` is only called from the GUI startup path. Always pass the per-request `userId` UUID from `AuthenticateUser()` to the 4-arg overload `FRAnalytics.apiEndpointCalled(method, request, response, userId)` so that callers can be identified in BigQuery. Never call `FRAnalytics.setUserId()` from a request-handling thread — it writes static state shared across all concurrent requests (race condition).
-- **`FRAnalytics.apiEndpointCalled` has two overloads.** The 3-arg overload (no userId) is kept for unauthenticated endpoints (e.g. `GET /v1/system/status`) where no caller UUID is available. All authenticated controller methods must use the 4-arg overload, passing the return value of `AuthenticateUser()`.
+- **`FRTelemetry.permanentUserId` is always `null` in headless/API mode.** `FRTelemetry.setUserId()` is only called from the GUI startup path. Always pass the per-request `userId` UUID from `AuthenticateUser()` to the 4-arg overload `FRTelemetry.apiEndpointCalled(method, request, response, userId)` so that callers can be identified in BigQuery. Never call `FRTelemetry.setUserId()` from a request-handling thread — it writes static state shared across all concurrent requests (race condition).
+- **`FRTelemetry.apiEndpointCalled` has two overloads.** The 3-arg overload (no userId) is kept for unauthenticated endpoints (e.g. `GET /v1/system/status`) where no caller UUID is available. All authenticated controller methods must use the 4-arg overload, passing the return value of `AuthenticateUser()`.
 - **Error responses (4xx/5xx) are tracked by `ApiAnalyticsFilter`**, not by the controller methods. This JAX-RS `ContainerResponseFilter` (registered in `FreeroutingApplication`) fires for every response with status >= 400 — including 401 Unauthorized responses aborted by `ApiKeyValidationFilter` before the controller runs. Successful (2xx) responses are intentionally skipped by the filter to avoid double-tracking with the richer controller-level calls.
 - **`BigQueryClient` is a singleton.** Use `BigQueryClient.getInstance(libraryVersion, serviceAccountKey)` — never `new BigQueryClient(...)` — in `AnalyticsControllerV1`. Constructing a new instance on every request re-authenticates against GCP's token endpoint (network I/O). The singleton is recreated automatically if the service-account key value changes (key rotation).
 - **`FreeroutingAnalyticsClient` delivery failures are aggregated, not logged per-failure.** Calling `FRLogger.debug/warn` inside the async send thread floods logs when the analytics endpoint is unreachable. Instead, failures are routed to `AnalyticsErrorAggregator.recordFailure(endpoint, e)`. The first failure in each window is logged immediately at WARN; subsequent failures are counted silently. A daemon thread (`"analytics-error-reporter"`) flushes a per-error-type summary every 60 minutes: at WARN if total <= 50, at ERROR if > 50 (sustained outage).
@@ -57,7 +57,7 @@ GROUP BY api_method ORDER BY error_count DESC;
 
 | File | Role |
 |---|---|
-| `analytics/FRAnalytics.java` | Static facade; `apiEndpointCalled(..., UUID userId)` is the primary call site |
+| `analytics/FRTelemetry.java` | Static facade; `apiEndpointCalled(..., UUID userId)` is the primary call site |
 | `analytics/FreeroutingAnalyticsClient.java` | HTTP client posting to `api.freerouting.app/v1/analytics/track` |
 | `analytics/AnalyticsErrorAggregator.java` | Aggregates delivery failures; emits first-failure WARN + hourly summary |
 | `analytics/BigQueryClient.java` | Singleton GCP BigQuery writer; `getInstance()` avoids per-request re-auth |

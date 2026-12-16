@@ -287,58 +287,83 @@ public final class BatchFanout {
         settings.fanout != null && settings.fanout.maxPasses != null
             ? settings.fanout.maxPasses
             : 20;
-    final int stagnationPassLimit = 3;
     int completedPasses = 0;
-    long previousBoardState = Long.MIN_VALUE;
-    int identicalPasses = 0;
+    BoardStatistics initialStats = new BoardStatistics(board, null, false);
+    int initialEscapedCount = EscapeStatistics.fromBoardStatistics(initialStats).escapedCount();
+    StagnationTracker stagnationTracker =
+        new StagnationTracker(initialEscapedCount, DEFAULT_STAGNATION_PASS_LIMIT);
+    int lastEscapedCount = initialEscapedCount;
+    int bestNotRoutedCount = 0;
+    int bestExtraViasTotal = 0;
     String lastBoardHash = board.getHash();
-    for (int i = 0; i < maxPasses; ++i) {
-      if (fanoutInstance.deadlineMs != null
-          && System.currentTimeMillis() >= fanoutInstance.deadlineMs) {
-        fanoutInstance.isTimedOut = true;
-        FRLogger.info("Fanout stage timed out before starting pass #" + (i + 1));
-        break;
-      }
-      if (settings.fanout != null
-          && settings.fanout.maxItems != null
-          && settings.fanout.maxItems > 0
-          && fanoutInstance.totalItemsFanouted >= settings.fanout.maxItems) {
-        break;
-      }
-      int routedCount = fanoutInstance.fanoutPass(i, progressListener);
-      completedPasses++;
-      if (routedCount == 0) {
-        break;
-      }
-      // Oscillation detector, complementing the single-pass board-hash check below: a
-      // fanout cycle where pins keep ripping each other's escapes alternates between two
-      // board states, so consecutive hashes always differ — but the per-pass outcome
-      // (routed count + via count) repeats exactly while ripup costs escalate uselessly
-      // (observed: 14 identical passes on a dense SMD carrier).
-      long boardState = ((long) routedCount << 32) ^ board.getViaCount();
-      if (boardState == previousBoardState) {
-        identicalPasses++;
-        if (identicalPasses >= stagnationPassLimit) {
+    board.generateSnapshot();
+    java.util.concurrent.atomic.AtomicBoolean snapshotActive =
+        new java.util.concurrent.atomic.AtomicBoolean(true);
+    try {
+      for (int i = 0; i < maxPasses; ++i) {
+        if (fanoutInstance.deadlineMs != null
+            && System.currentTimeMillis() >= fanoutInstance.deadlineMs) {
+          fanoutInstance.isTimedOut = true;
+          FRLogger.info("Fanout stage timed out before starting pass #" + (i + 1));
+          break;
+        }
+        if (settings.fanout != null
+            && settings.fanout.maxItems != null
+            && settings.fanout.maxItems > 0
+            && fanoutInstance.totalItemsFanouted >= settings.fanout.maxItems) {
+          break;
+        }
+        PassResult passResult = fanoutInstance.fanoutPass(i, progressListener);
+        completedPasses++;
+        lastEscapedCount = passResult.escapeStatistics().escapedCount();
+        if (stagnationTracker.recordPass(lastEscapedCount)) {
+          if (snapshotActive.getAndSet(false)) {
+            board.popSnapshot();
+          }
+          board.generateSnapshot();
+          snapshotActive.set(true);
+          bestNotRoutedCount = fanoutInstance.lastNotRoutedCount;
+          bestExtraViasTotal = fanoutInstance.extraViasTotal;
+        }
+        if (passResult.routedCount() == 0) {
+          break;
+        }
+        if (stagnationTracker.isStagnated()) {
           FRLogger.info(
               "Fanout stopped after "
                   + completedPasses
-                  + " passes: no progress for "
-                  + stagnationPassLimit
+                  + " passes: best escaped pin count ("
+                  + stagnationTracker.bestEscapedCount()
+                  + ") did not improve for "
+                  + DEFAULT_STAGNATION_PASS_LIMIT
                   + " consecutive passes.");
           break;
         }
-      } else {
-        identicalPasses = 0;
-        previousBoardState = boardState;
+        if (fanoutInstance.isTimedOut) {
+          break;
+        }
+        String currentBoardHash = board.getHash();
+        if (currentBoardHash != null && currentBoardHash.equals(lastBoardHash)) {
+          break;
+        }
+        lastBoardHash = currentBoardHash;
       }
-      if (fanoutInstance.isTimedOut) {
-        break;
+      restoreBestSnapshotIfRegressed(
+          board,
+          lastEscapedCount,
+          stagnationTracker.bestEscapedCount(),
+          snapshotActive,
+          progressListener,
+          completedPasses,
+          settings.getStartRipupCosts() * completedPasses,
+          fanoutInstance.totalSmdPinCount,
+          bestNotRoutedCount,
+          bestExtraViasTotal,
+          Math.max(0, System.currentTimeMillis() - fanoutStart));
+    } finally {
+      if (snapshotActive.getAndSet(false)) {
+        board.popSnapshot();
       }
-      String currentBoardHash = board.getHash();
-      if (currentBoardHash.equals(lastBoardHash)) {
-        break;
-      }
-      lastBoardHash = currentBoardHash;
     }
     BoardStatistics stats = new BoardStatistics(board, null, false);
     EscapeStatistics finalEscape = EscapeStatistics.fromBoardStatistics(stats);
@@ -347,8 +372,8 @@ public final class BatchFanout {
         completedPasses, totalDurationMillis, finalEscape, fanoutInstance.isTimedOut);
   }
 
-  /** Routes a fanout pass and returns the number of new fanouted SMD-pins in this pass. */
-  private int fanoutPass(int passNo, FanoutProgressListener progressListener) {
+  /** Routes a fanout pass and returns the routed pin count and resulting escape statistics. */
+  private PassResult fanoutPass(int passNo, FanoutProgressListener progressListener) {
     long passStart = System.currentTimeMillis();
     int pinsToGo = this.totalSmdPinCount;
     int routedCount = 0;
@@ -432,7 +457,8 @@ public final class BatchFanout {
               !this.routingBoard.rules.viaRules.isEmpty()
                   && this.routingBoard.rules.viaRules.firstElement().viaCount() > 0;
           boolean fallbackAllowed =
-              this.settings.fanout != null
+              (netClass == null || !netClass.areViasForbidden())
+                  && this.settings.fanout != null
                   && Boolean.TRUE.equals(this.settings.fanout.fallbackToBoardVias)
                   && hasBoardVias;
           boolean canUseVias = (viaRule != null && viaRule.viaCount() > 0) || fallbackAllowed;
@@ -634,7 +660,9 @@ public final class BatchFanout {
               true,
               passStart,
               passStats);
-          return routedCount;
+          this.extraViasTotal += extraViasThisPass;
+          this.lastNotRoutedCount = notRoutedCount;
+          return new PassResult(routedCount, escapeStats);
         }
         if (this.thread != null && this.thread.isStopAutoRouterRequested()) {
           BoardStatistics passStats = new BoardStatistics(this.routingBoard, null, false);
@@ -652,7 +680,9 @@ public final class BatchFanout {
               true,
               passStart,
               passStats);
-          return routedCount;
+          this.extraViasTotal += extraViasThisPass;
+          this.lastNotRoutedCount = notRoutedCount;
+          return new PassResult(routedCount, escapeStats);
         }
       }
       if (maxLimitReached) {
@@ -725,7 +755,7 @@ public final class BatchFanout {
         passStart,
         passStats);
 
-    return routedCount;
+    return new PassResult(routedCount, escapeStats);
   }
 
   /**
@@ -852,6 +882,97 @@ public final class BatchFanout {
       BoardStatistics boardStatistics,
       boolean passCompleted,
       EscapeStatistics escapeStatistics) {}
+
+  static final int DEFAULT_STAGNATION_PASS_LIMIT = 4;
+
+  static boolean restoreBestSnapshotIfRegressed(
+      RoutingBoard board,
+      int lastEscapedCount,
+      int bestEscapedCount,
+      java.util.concurrent.atomic.AtomicBoolean snapshotActive,
+      FanoutProgressListener progressListener,
+      int completedPasses,
+      int ripupCosts,
+      int totalSmdPinCount,
+      int bestNotRoutedCount,
+      int bestExtraViasTotal,
+      long totalDurationMillis) {
+    if (lastEscapedCount >= bestEscapedCount || !snapshotActive.getAndSet(false)) {
+      return false;
+    }
+    board.undo(null);
+    FRLogger.info(
+        "Fanout restored best board state with "
+            + bestEscapedCount
+            + " escaped pins (reverted from "
+            + lastEscapedCount
+            + ").");
+    if (progressListener != null && completedPasses > 0) {
+      BoardStatistics restoredStats = new BoardStatistics(board, null, false);
+      EscapeStatistics restoredEscape = EscapeStatistics.fromBoardStatistics(restoredStats);
+      progressListener.onProgress(
+          new FanoutPassStatus(
+              completedPasses,
+              ripupCosts,
+              totalSmdPinCount,
+              0,
+              0,
+              bestNotRoutedCount,
+              0,
+              0,
+              bestExtraViasTotal,
+              totalDurationMillis,
+              restoredStats,
+              false,
+              restoredEscape));
+    }
+    return true;
+  }
+
+  private record PassResult(int routedCount, EscapeStatistics escapeStatistics) {}
+
+  /**
+   * Tracks fanout progress across passes by monitoring the best escaped SMD pin count.
+   *
+   * <p>Deterministic and time-budget agnostic: stops when {@code stagnationPassLimit} consecutive
+   * passes fail to strictly improve the best escaped pin count.
+   */
+  static final class StagnationTracker {
+    private final int stagnationPassLimit;
+    private int bestEscapedCount;
+    private int passesWithoutImprovement;
+
+    StagnationTracker(int initialEscapedCount, int stagnationPassLimit) {
+      this.bestEscapedCount = initialEscapedCount;
+      this.stagnationPassLimit = stagnationPassLimit;
+    }
+
+    /**
+     * Records a completed pass and returns {@code true} if {@code bestEscapedCount} strictly
+     * improved (meaning a new best board snapshot should be captured).
+     */
+    boolean recordPass(int escapedCount) {
+      if (escapedCount > bestEscapedCount) {
+        bestEscapedCount = escapedCount;
+        passesWithoutImprovement = 0;
+        return true;
+      }
+      passesWithoutImprovement++;
+      return false;
+    }
+
+    boolean isStagnated() {
+      return passesWithoutImprovement >= stagnationPassLimit;
+    }
+
+    int bestEscapedCount() {
+      return bestEscapedCount;
+    }
+
+    int passesWithoutImprovement() {
+      return passesWithoutImprovement;
+    }
+  }
 
   /** Summary of a complete fanout run. */
   public record FanoutRunSummary(

@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.routing;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardSavableSubWindow;
 import app.freerouting.gui.workspace.GuiBoardManager;
@@ -103,12 +103,12 @@ public class WindowMoveParameter extends BoardSavableSubWindow {
     settingsControlsZoomRadiobutton.addActionListener(new ZoomButtonListener());
     settingsControlsZoomRadiobutton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsControlsZoomRadiobutton", settingsControlsZoomRadiobutton.getText()));
     settingsControlsRotateRadiobutton.addActionListener(new RotateButtonListener());
     settingsControlsRotateRadiobutton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsControlsRotateRadiobutton", settingsControlsRotateRadiobutton.getText()));
 
     ButtonGroup buttonGroup = new ButtonGroup();

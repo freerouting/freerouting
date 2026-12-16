@@ -33,11 +33,25 @@ class PopupMenuInspectedItemsTest {
 
     PopupMenuInspectedItems popup = new PopupMenuInspectedItems(mockFrame);
 
-    // Verify section header exists
-    Component firstComponent = popup.getComponent(0);
+    // Verify Fix and Unfix items and actions
+    JMenuItem fixItem = findItemByLocator(popup, GuiLocators.INSPECT_FIX);
+    assertNotNull(fixItem, "Fix item should be present");
+    fixItem.doClick();
+    verify(mockHandling).fixSelectedItems();
+
+    JMenuItem unfixItem = findItemByLocator(popup, GuiLocators.INSPECT_UNFIX);
+    assertNotNull(unfixItem, "Unfix item should be present");
+    unfixItem.doClick();
+    verify(mockHandling).unfixSelectedItems();
+
     assertTrue(
-        firstComponent instanceof JLabel, "First component should be the section header label");
-    assertEquals("Extend selection to:", ((JLabel) firstComponent).getText());
+        popup.getComponent(2) instanceof JSeparator,
+        "Separator should be inserted after fix/unfix items");
+
+    // Verify section header exists
+    Component headerComponent = popup.getComponent(3);
+    assertTrue(headerComponent instanceof JLabel, "Component 3 should be the section header label");
+    assertEquals("Extend selection to:", ((JLabel) headerComponent).getText());
 
     // Verify extend items and actions
     JMenuItem netsItem = findItemByLocator(popup, GuiLocators.INSPECT_EXTEND_NETS);
@@ -61,7 +75,7 @@ class PopupMenuInspectedItemsTest {
     verify(mockHandling).extendSelectionToWholeComponents();
 
     // Verify separator exists at the boundary
-    Component separatorComp = popup.getComponent(5);
+    Component separatorComp = popup.getComponent(8);
     assertTrue(
         separatorComp instanceof JSeparator, "Separator should be inserted after extend items");
   }
@@ -75,10 +89,9 @@ class PopupMenuInspectedItemsTest {
 
     PopupMenuInspectedItems popup = new PopupMenuInspectedItems(mockFrame);
 
-    Component firstComponent = popup.getComponent(0);
-    assertTrue(
-        firstComponent instanceof JLabel, "First component should be the section header label");
-    assertEquals("Auswahl erweitern auf:", ((JLabel) firstComponent).getText());
+    Component headerComponent = popup.getComponent(3);
+    assertTrue(headerComponent instanceof JLabel, "Component 3 should be the section header label");
+    assertEquals("Auswahl erweitern auf:", ((JLabel) headerComponent).getText());
   }
 
   private static JMenuItem findItemByLocator(PopupMenuInspectedItems popup, String locator) {

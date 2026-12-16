@@ -61,6 +61,22 @@
       "type": "app.freerouting.analytics.dto.Traits"
     },
     {
+      "type": "app.freerouting.autoroute.FailureReason",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.autoroute.FailureReason$FailureCategory",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.autoroute.FailureReason$FailureContext",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.autoroute.FailureReason$FailureType",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.autoroute.RoutingFailureLog",
       "serializable": true
     },
@@ -215,6 +231,52 @@
     {
       "type": "app.freerouting.board.trace.PolylineTrace",
       "serializable": true
+    },
+    {
+      "type": "app.freerouting.cli.NdjsonProgressListener$FailureSummary",
+      "fields": [
+        {
+          "name": "byCategory"
+        },
+        {
+          "name": "byType"
+        },
+        {
+          "name": "totalNets"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.cli.NdjsonProgressListener$ProgressEvent",
+      "fields": [
+        {
+          "name": "boardScore"
+        },
+        {
+          "name": "clearanceViolations"
+        },
+        {
+          "name": "elapsedSeconds"
+        },
+        {
+          "name": "event"
+        },
+        {
+          "name": "failures"
+        },
+        {
+          "name": "message"
+        },
+        {
+          "name": "pass"
+        },
+        {
+          "name": "stage"
+        },
+        {
+          "name": "unrouted"
+        }
+      ]
     },
     {
       "type": "app.freerouting.core.RouterJobResourceUsage",
@@ -550,6 +612,9 @@
           "name": "unit"
         },
         {
+          "name": "unroutedNetFailures"
+        },
+        {
           "name": "vias"
         }
       ],
@@ -817,6 +882,30 @@
         },
         {
           "name": "totalCount"
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.core.scoring.UnroutedNetFailure",
+      "fields": [
+        {
+          "name": "category"
+        },
+        {
+          "name": "description"
+        },
+        {
+          "name": "failureType"
+        },
+        {
+          "name": "netName"
+        },
+        {
+          "name": "permanentBlocker"
+        },
+        {
+          "name": "retryable"
         }
       ],
       "serializable": true
@@ -1190,6 +1279,38 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.settings.CliApplicationSettings",
+      "fields": [
+        {
+          "name": "progressFormat"
+        },
+        {
+          "name": "daemon"
+        },
+        {
+          "name": "daemonPipe"
+        },
+        {
+          "name": "daemonMaxFrameBytes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.CliApplicationSettings$ProgressFormat",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.CliApplicationSettings$DaemonMode",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.settings.DebugSettings",
       "fields": [
         {
@@ -1337,7 +1458,13 @@
           "name": "inspectionMode"
         },
         {
+          "name": "loadAdjacentFiles"
+        },
+        {
           "name": "multiThreading"
+        },
+        {
+          "name": "offlineMode"
         },
         {
           "name": "otherMenu"
@@ -1374,6 +1501,9 @@
         },
         {
           "name": "cliExitCode"
+        },
+        {
+          "name": "cliSettings"
         },
         {
           "name": "compareFile1"
@@ -1419,6 +1549,9 @@
         },
         {
           "name": "networkSettings"
+        },
+        {
+          "name": "pluginSettings"
         },
         {
           "name": "routerSettings"
@@ -1777,6 +1910,40 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.settings.PluginSettings",
+      "fields": [
+        {
+          "name": "cliPath"
+        },
+        {
+          "name": "devMode"
+        },
+        {
+          "name": "uiMode"
+        },
+        {
+          "name": "checkForUpdates"
+        },
+        {
+          "name": "livePreview"
+        },
+        {
+          "name": "previewMaxHz"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.PluginSettings$UiMode",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.settings.RateLimitSettings",
       "fields": [
         {
@@ -2046,10 +2213,13 @@
       "type": "app.freerouting.settings.UsageAndDiagnosticDataSettings",
       "fields": [
         {
+          "name": "basicTelemetry"
+        },
+        {
           "name": "bigqueryServiceAccountKey"
         },
         {
-          "name": "disableAnalytics"
+          "name": "extendedTelemetry"
         },
         {
           "name": "loggerKey"
@@ -2074,9 +2244,6 @@
       "fields": [
         {
           "name": "isContactAllowed"
-        },
-        {
-          "name": "isTelemetryAllowed"
         },
         {
           "name": "userEmail"
@@ -4195,6 +4362,9 @@
       "glob": "sun/net/idn/uidna.spp"
     },
     {
+      "glob": "META-INF/freerouting/router-settings-schema.json"
+    },
+    {
       "glob": "app/freerouting/*.properties"
     },
     {
@@ -4208,5 +4378,59 @@
     {
       "name": "app.freerouting.Freerouting"
     }
-  ]
+  ],
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "void*",
+        "parameterTypes": ["void*", "jint", "jint", "jint", "jint", "jint", "jint", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*"]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*", "jint", "void*", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "void*",
+        "parameterTypes": ["void*", "jint", "jint", "void*"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*", "void*", "jint"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["jint", "void*", "jint", "jint"],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": ["void*", "void*"]
+      }
+    ]
+  }
 }

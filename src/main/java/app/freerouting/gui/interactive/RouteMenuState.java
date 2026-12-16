@@ -25,11 +25,6 @@ public final class RouteMenuState extends MenuState {
   }
 
   @Override
-  public void displayDefaultMessage() {
-    hdlg.screenMessages.setStatusMessage(" in route menu");
-  }
-
-  @Override
   public String getHelpId() {
     return "MenuState_RouteMenuState";
   }

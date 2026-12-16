@@ -37,13 +37,19 @@ final class HeadlessStoppableThread extends StoppableThread {
 
   @Override
   public synchronized boolean isStopRequested() {
-    return super.isStopRequested() || this.cancellationToken.isCancelled() || checkTimeout();
+    this.cancellationToken.awaitIfPaused();
+    return super.isStopRequested()
+        || this.cancellationToken.isCancelled()
+        || this.cancellationToken.isSoftCancelled()
+        || checkTimeout();
   }
 
   @Override
   public synchronized boolean isStopAutoRouterRequested() {
+    this.cancellationToken.awaitIfPaused();
     return super.isStopAutoRouterRequested()
         || this.cancellationToken.isCancelled()
+        || this.cancellationToken.isSoftCancelled()
         || checkTimeout();
   }
 

@@ -990,7 +990,8 @@ public final class ExitStubs {
       return null;
     }
     NetClass netClass = board.rules.nets.get(net).getNetClass();
-    if (netClass.isIgnoredByAutorouter
+    if (board.rules.nets.get(net).isIgnoredByAutorouter()
+        || netClass.isIgnoredByAutorouter
         || !netClass.isActiveRoutingLayer(layer)
         || pin.getTileShape(0) == null) {
       return null;

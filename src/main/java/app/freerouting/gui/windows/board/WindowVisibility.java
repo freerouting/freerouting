@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.model.structure.LayerStructure;
 import app.freerouting.gui.a11y.A11y;
 import app.freerouting.gui.a11y.GuiLocators;
@@ -138,7 +138,7 @@ public class WindowVisibility extends BoardSavableSubWindow {
           boardPanel.repaint();
         });
     resetButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("visibility_reset_button", resetButton.getText()));
+        _ -> FRTelemetry.buttonClicked("visibility_reset_button", resetButton.getText()));
     buttonRowPanel.add(resetButton);
 
     JPanel footerPanel = new JPanel(new BorderLayout());

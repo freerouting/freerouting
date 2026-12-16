@@ -1,6 +1,6 @@
 package app.freerouting.gui.windows.board;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.util.TextManager;
 import java.awt.Component;
@@ -83,7 +83,7 @@ public class WindowBase extends JFrame {
                 "Window '" + className + "' with title of '" + title + "' gained focus.");
 
             if (!Objects.equals(title, "")) {
-              FRAnalytics.setAppLocation(className, title);
+              FRTelemetry.setAppLocation(className, title);
             }
           }
 

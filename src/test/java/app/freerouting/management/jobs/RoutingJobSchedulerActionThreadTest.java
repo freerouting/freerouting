@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.Freerouting;
 import app.freerouting.analytics.AnalyticsClient;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.analytics.dto.Properties;
 import app.freerouting.analytics.dto.Traits;
 import app.freerouting.core.RoutingJob;
@@ -45,10 +45,10 @@ class RoutingJobSchedulerActionThreadTest {
         };
 
     // Initialize test client via reflection
-    java.lang.reflect.Field clientField = FRAnalytics.class.getDeclaredField("analytics");
+    java.lang.reflect.Field clientField = FRTelemetry.class.getDeclaredField("analytics");
     clientField.setAccessible(true);
     clientField.set(null, testClient);
-    FRAnalytics.setEnabled(true);
+    FRTelemetry.setEnabled(true);
 
     String json =
         """

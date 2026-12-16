@@ -6,6 +6,7 @@ import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_INCOM
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_MAX_ATTEMPTS;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_STAGNATION_PASSES;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.MAXIMUM_TRIES_ON_THE_SAME_BOARD;
+import static app.freerouting.autoroute.pipeline.BatchAutorouter.NECK_STAGNATION_PASSES;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STAGNATION_SCORE_THRESHOLD;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STOP_AT_PASS_MINIMUM;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STOP_AT_PASS_MODULO;
@@ -79,6 +80,7 @@ final class AutorouteBatchLoop {
     router.initialUnroutedCount = calculateIncompleteCount(router.board);
     router.resetAntiOscillationState();
     router.lastStopReason = null;
+    router.board.failureLog.clear();
 
     final BoardHistory bh = new BoardHistory(job.routerSettings);
 
@@ -480,7 +482,7 @@ final class AutorouteBatchLoop {
 
             int boardToRestoreRank = bh.getRank(boardToRestore);
 
-            if (stagnationPassLimit > 0 && boardToRestoreRank > BOARD_RANK_LIMIT) {
+            if (stagnationPassLimit > 0 && deepRestoreExhausted(boardToRestoreRank)) {
               stopFor(BatchAutorouter.StopReason.STAGNATION);
               break;
             }
@@ -625,6 +627,21 @@ final class AutorouteBatchLoop {
           }
 
           int incompleteNow = boardStatisticsAfter.connections.incompleteCount;
+          if (!router.neckingUnlocked
+              && incompleteNow > 0
+              && consecutiveNoImprovementPasses >= NECK_STAGNATION_PASSES
+              && router.settings.getNeckWidthUm() > 0) {
+            router.neckingUnlocked = true;
+            job.logInfo(
+                "The passes have not improved the board for "
+                    + consecutiveNoImprovementPasses
+                    + " passes with "
+                    + incompleteNow
+                    + " connection(s) open: connections that fail at their net class width are"
+                    + " retried at the neck width of "
+                    + router.settings.getNeckWidthUm()
+                    + " um from now on.");
+          }
           if (incompleteNow > 0
               && incompleteNow <= LAST_MILE_INCOMPLETE_LIMIT
               && lastMileAttempts < LAST_MILE_MAX_ATTEMPTS
@@ -824,6 +841,14 @@ final class AutorouteBatchLoop {
     }
 
     return !router.thread.isStopAutoRouterRequested();
+  }
+
+  /**
+   * {@link BoardHistory#getRank} is 1-indexed and capped at {@link
+   * BatchAutorouter#BOARD_RANK_LIMIT}, so a strict greater-than comparison never fires.
+   */
+  static boolean deepRestoreExhausted(int boardToRestoreRank) {
+    return boardToRestoreRank >= BOARD_RANK_LIMIT;
   }
 
   private int calculateIncompleteCount(RoutingBoard board) {

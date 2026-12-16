@@ -85,6 +85,11 @@ public final class GuiLocators {
   /** Inspect toolbar info action. */
   public static final String INSPECT_INFO = "inspect.info";
 
+  /** Inspect toolbar and popup fix/unfix actions. */
+  public static final String INSPECT_FIX = "inspect.fix";
+
+  public static final String INSPECT_UNFIX = "inspect.unfix";
+
   /** Inspect toolbar extend-selection actions. */
   public static final String INSPECT_EXTEND_NETS = "inspect.extend.nets";
 

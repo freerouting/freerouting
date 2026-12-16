@@ -3,7 +3,7 @@ package app.freerouting.gui.board;
 import static app.freerouting.Freerouting.globalSettings;
 
 import app.freerouting.Freerouting;
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.core.scoring.BoardStatistics;
@@ -142,7 +142,7 @@ public class BoardToolbar extends JPanel {
           }
         });
     modeSelectionPanel.addValueChangedEventListener(
-        (String value) -> FRAnalytics.buttonClicked("modeSelectionPanel", value));
+        (String value) -> FRTelemetry.buttonClicked("modeSelectionPanel", value));
     leftToolbar.add(modeSelectionPanel, BorderLayout.CENTER);
 
     this.add(leftToolbar, BorderLayout.WEST);
@@ -157,7 +157,7 @@ public class BoardToolbar extends JPanel {
     tagToolbarButton(settingsButton, GuiLocators.TOOLBAR_SETTINGS);
     settingsButton.addActionListener(_ -> boardFrame.autorouteParameterWindow.setVisible(true));
     settingsButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("settingsButton", settingsButton.getText()));
+        _ -> FRTelemetry.buttonClicked("settingsButton", settingsButton.getText()));
     middleToolbar.add(settingsButton);
 
     // Add "Autoroute" button to the toolbar
@@ -244,7 +244,7 @@ public class BoardToolbar extends JPanel {
         });
     toolbarAutorouteButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "toolbarAutorouteButton", GsonProvider.GSON.toJson(globalSettings)));
     middleToolbar.add(toolbarAutorouteButton);
 
@@ -255,7 +255,7 @@ public class BoardToolbar extends JPanel {
     cancelButton.addActionListener(
         _ -> boardFrame.boardPanel.boardHandling.stopAutorouterAndRouteOptimizer());
     cancelButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("cancelButton", cancelButton.getText()));
+        _ -> FRTelemetry.buttonClicked("cancelButton", cancelButton.getText()));
     cancelButton.setEnabled(false);
     middleToolbar.add(cancelButton);
 
@@ -288,7 +288,7 @@ public class BoardToolbar extends JPanel {
               boardStatistics.clearanceViolations.totalCount);
         });
     deleteAllTracksButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("deleteAllTracksButton", deleteAllTracksButton.getText()));
+        _ -> FRTelemetry.buttonClicked("deleteAllTracksButton", deleteAllTracksButton.getText()));
     middleToolbar.add(deleteAllTracksButton);
 
     final JLabel separator2 = new JLabel();
@@ -307,7 +307,7 @@ public class BoardToolbar extends JPanel {
           boardFrame.refreshWindows();
         });
     toolbarUndoButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("toolbarUndoButton", toolbarUndoButton.getText()));
+        _ -> FRTelemetry.buttonClicked("toolbarUndoButton", toolbarUndoButton.getText()));
 
     middleToolbar.add(toolbarUndoButton);
 
@@ -316,7 +316,7 @@ public class BoardToolbar extends JPanel {
     tagToolbarButton(toolbarRedoButton, GuiLocators.TOOLBAR_REDO);
     toolbarRedoButton.addActionListener(_ -> boardFrame.boardPanel.boardHandling.redo());
     toolbarRedoButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("toolbarRedoButton", toolbarRedoButton.getText()));
+        _ -> FRTelemetry.buttonClicked("toolbarRedoButton", toolbarRedoButton.getText()));
 
     middleToolbar.add(toolbarRedoButton);
 
@@ -332,7 +332,7 @@ public class BoardToolbar extends JPanel {
         _ -> boardFrame.boardPanel.boardHandling.toggleRatsnest());
     toolbarIncompletesButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "toolbarIncompletesButton", toolbarIncompletesButton.getText()));
 
     middleToolbar.add(toolbarIncompletesButton);
@@ -343,7 +343,7 @@ public class BoardToolbar extends JPanel {
     toolbarViolationButton.addActionListener(
         _ -> boardFrame.boardPanel.boardHandling.toggleClearanceViolations());
     toolbarViolationButton.addActionListener(
-        _ -> FRAnalytics.buttonClicked("toolbarViolationButton", toolbarViolationButton.getText()));
+        _ -> FRTelemetry.buttonClicked("toolbarViolationButton", toolbarViolationButton.getText()));
 
     middleToolbar.add(toolbarViolationButton);
 
@@ -360,7 +360,7 @@ public class BoardToolbar extends JPanel {
         _ -> boardFrame.boardPanel.boardHandling.zoomRegion());
     toolbarDisplayRegionButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "toolbarDisplayRegionButton", toolbarDisplayRegionButton.getText()));
     middleToolbar.add(toolbarDisplayRegionButton);
 
@@ -370,7 +370,7 @@ public class BoardToolbar extends JPanel {
     toolbarDisplayAllButton.addActionListener(_ -> boardFrame.zoomAll());
     toolbarDisplayAllButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "toolbarDisplayAllButton", toolbarDisplayAllButton.getText()));
     middleToolbar.add(toolbarDisplayAllButton);
 
@@ -474,7 +474,7 @@ public class BoardToolbar extends JPanel {
           boardFrame.refreshWindows();
         });
     unitSelectionPanel.addValueChangedEventListener(
-        (String value) -> FRAnalytics.buttonClicked("unitSelectionPanel", value));
+        (String value) -> FRTelemetry.buttonClicked("unitSelectionPanel", value));
     rightToolbar.add(unitSelectionPanel);
 
     this.add(rightToolbar, BorderLayout.EAST);

@@ -3,7 +3,7 @@ package app.freerouting.management.jobs;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.management.HeadlessBoardManager;
@@ -24,7 +24,7 @@ class RoutingJobMonitorTest {
   @BeforeEach
   void setUp() {
     GlobalSettings.setCurrent(new GlobalSettings());
-    FRAnalytics.setEnabled(false);
+    FRTelemetry.setEnabled(false);
   }
 
   @Test

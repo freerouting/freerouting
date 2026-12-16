@@ -2,6 +2,7 @@ package app.freerouting.io.specctra.parser;
 
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.LinkedList;
 
 /** Describes a layer structure read from a dsn file. */
 @SuppressWarnings({"checkstyle:MissingJavadocMethod", "checkstyle:MissingJavadocType"})
@@ -23,7 +24,8 @@ public class LayerStructure {
     layers = new Layer[boardLayerStructure.layers.length];
     for (int i = 0; i < layers.length; i++) {
       app.freerouting.board.model.structure.Layer boardLayer = boardLayerStructure.layers[i];
-      layers[i] = new Layer(boardLayer.name, i, boardLayer.isSignal);
+      layers[i] =
+          new Layer(boardLayer.name, i, boardLayer.isSignal, new LinkedList<>(), boardLayer.zMm);
     }
   }
 

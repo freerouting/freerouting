@@ -1,10 +1,14 @@
 package app.freerouting.gui.interactive;
 
+import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.DrillItem;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.structure.BoardOutline;
+import app.freerouting.board.model.structure.Component;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.gui.workspace.GuiBoardManager;
+import app.freerouting.gui.workspace.session.EditorStateKind;
 import java.util.Collection;
 import java.util.Set;
 import java.util.TreeSet;
@@ -79,25 +83,58 @@ public abstract class DragState extends InteractiveState {
     return new DragCandidate(null, itemFound);
   }
 
-  private static DragCandidate selectItemToMove(
+  static DragCandidate selectItemToMove(
       Collection<Item> foundItems, GuiBoardManager boardHandling) {
-    Item itemToMove = null;
+    Item bestUnfixed = null;
+    Item fallbackFixed = null;
     boolean itemFound = false;
+    boolean dragComponentsEnabled = boardHandling.getWorkspaceSettings().getDragComponentsEnabled();
     for (Item currentItem : foundItems) {
       itemFound = true;
-      if (currentItem instanceof Trace) {
-        continue; // traces are not moved
+      if (currentItem instanceof Trace
+          || currentItem instanceof ConductionArea
+          || currentItem instanceof BoardOutline) {
+        continue; // traces, conduction areas, and board outlines are not moved
       }
-      if (!boardHandling.getWorkspaceSettings().getDragComponentsEnabled()
-          && currentItem.getComponentId() != 0) {
+      if (!dragComponentsEnabled && currentItem.getComponentId() != 0) {
         continue;
       }
-      itemToMove = currentItem;
-      if (currentItem instanceof DrillItem) {
-        break; // drill items are preferred
+      if (isItemOrComponentFixed(currentItem, boardHandling)) {
+        if (isHigherPriorityCandidate(currentItem, fallbackFixed)) {
+          fallbackFixed = currentItem;
+        }
+        continue;
+      }
+      if (isHigherPriorityCandidate(currentItem, bestUnfixed)) {
+        bestUnfixed = currentItem;
+      }
+      if (bestUnfixed instanceof DrillItem && bestUnfixed.getComponentId() > 0) {
+        break; // component drill items (pins) have highest priority
       }
     }
-    return new DragCandidate(itemToMove, itemFound);
+    return new DragCandidate(bestUnfixed != null ? bestUnfixed : fallbackFixed, itemFound);
+  }
+
+  private static boolean isHigherPriorityCandidate(Item candidate, Item currentBest) {
+    if (currentBest == null) {
+      return true;
+    }
+    if (candidate instanceof DrillItem) {
+      return !(currentBest instanceof DrillItem)
+          || (candidate.getComponentId() > 0 && currentBest.getComponentId() == 0);
+    }
+    return false;
+  }
+
+  static boolean isItemOrComponentFixed(Item item, GuiBoardManager boardHandling) {
+    if (item.isUserFixed()) {
+      return true;
+    }
+    if (item.getComponentId() > 0 && boardHandling.getRoutingBoard() != null) {
+      Component comp = boardHandling.getRoutingBoard().components.get(item.getComponentId());
+      return comp != null && comp.positionFixed;
+    }
+    return false;
   }
 
   /**
@@ -129,5 +166,10 @@ public abstract class DragState extends InteractiveState {
     return this.buttonReleased();
   }
 
-  private record DragCandidate(Item item, boolean itemFound) {}
+  record DragCandidate(Item item, boolean itemFound) {}
+
+  @Override
+  public EditorStateKind kind() {
+    return EditorStateKind.DRAG;
+  }
 }

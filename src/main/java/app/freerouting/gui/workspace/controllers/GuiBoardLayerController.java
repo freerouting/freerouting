@@ -4,6 +4,7 @@ import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.state.CoordinateTransform;
+import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.gui.rendering.GraphicsContext;
 import app.freerouting.gui.workspace.GuiBoardManager;
 import app.freerouting.gui.workspace.WorkspaceSettings;
@@ -81,7 +82,6 @@ public final class GuiBoardLayerController {
   }
 
   public void changeUserUnit(Unit unit) {
-    manager.screenMessages.setUnitLabel(unit.toString());
     CoordinateTransform oldTransform = manager.getCoordinateTransform();
     manager.coordinateTransform =
         new CoordinateTransform(
@@ -89,5 +89,14 @@ public final class GuiBoardLayerController {
             unit,
             oldTransform.boardUnitFactor,
             oldTransform.boardUnit);
+    if (manager.getScreenMessages() != null) {
+      manager.getScreenMessages().setUnitLabel(unit.toString());
+      FloatPoint currentMousePosition = manager.getCurrentMousePosition();
+      if (currentMousePosition != null) {
+        manager
+            .getScreenMessages()
+            .setMousePosition(manager.coordinateTransform.boardToUser(currentMousePosition));
+      }
+    }
   }
 }

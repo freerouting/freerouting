@@ -60,7 +60,7 @@ public class Padstack implements Comparable<Padstack>, ItemInfoPrinter.Printable
   public Double explicitDrillRadius;
 
   /** Cached drill radius to avoid repeated regex parsing on every render call. */
-  private Double cachedDrillRadius;
+  private transient Double cachedDrillRadius;
 
   /** Creates a new Padstack with one shape per board layer. */
   Padstack(
@@ -165,6 +165,12 @@ public class Padstack implements Comparable<Padstack>, ItemInfoPrinter.Printable
           // Ignore
         }
       }
+    }
+    // Copper on a single layer of a multi-layer board is a surface-mount pad: nothing is drilled
+    // through it, so no hole is inferred from its size when the name carries no drill.
+    if (shapes.length > 1 && fromLayer() >= toLayer()) {
+      cachedDrillRadius = 0.0;
+      return cachedDrillRadius;
     }
     result = getSmallestRadius() * 0.45;
     cachedDrillRadius = result;

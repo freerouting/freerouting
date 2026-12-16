@@ -2,12 +2,13 @@ package app.freerouting.api.v1;
 
 import static app.freerouting.util.gson.GsonProvider.GSON;
 
-import app.freerouting.analytics.FRAnalytics;
+import app.freerouting.analytics.FRTelemetry;
 import app.freerouting.api.BaseController;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.Session;
 import app.freerouting.core.events.RoutingJobLogEntryAddedEventListener;
+import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.management.jobs.RoutingJobScheduler;
 import app.freerouting.management.sessions.SessionManager;
@@ -99,7 +100,7 @@ public class JobProgressResource extends BaseController {
 
     // Return a list of jobs in the session
     var response = GSON.toJson(result);
-    FRAnalytics.apiEndpointCalled("GET v1/jobs/list/" + sessionId, "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/jobs/list/" + sessionId, "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -128,7 +129,7 @@ public class JobProgressResource extends BaseController {
             content =
                 @Content(
                     mediaType = MediaType.APPLICATION_JSON,
-                    examples = @ExampleObject(value = "{}"))),
+                    examples = @ExampleObject(value = "{\"error\":\"Job not found.\"}"))),
         @ApiResponse(responseCode = "400", description = "Invalid session ID")
       })
   @GET
@@ -153,7 +154,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -166,7 +169,7 @@ public class JobProgressResource extends BaseController {
 
     String response =
         Boolean.TRUE.equals(compact) ? job.toCompactJsonObject().toString() : GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("GET v1/jobs/" + jobId, "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/jobs/" + jobId, "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -174,8 +177,8 @@ public class JobProgressResource extends BaseController {
    * Transitions a job from {@code QUEUED} to {@code READY_TO_START}, signalling the routing
    * scheduler to pick it up for processing.
    *
-   * <p>The job must be in {@code QUEUED} state; attempting to start an already-running or completed
-   * job returns HTTP 400.
+   * <p>The job must be in {@code QUEUED} state and have a valid input board; starting a job without
+   * one, or an already-running or completed job, returns HTTP 400.
    */
   @Operation(
       summary = "Start routing job",
@@ -192,7 +195,9 @@ public class JobProgressResource extends BaseController {
                     mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = RoutingJob.class))),
         @ApiResponse(responseCode = "404", description = "Job not found"),
-        @ApiResponse(responseCode = "400", description = "Job already started or invalid session")
+        @ApiResponse(
+            responseCode = "400",
+            description = "Job is not QUEUED, no valid input uploaded, or invalid session")
       })
   @PUT
   @Path("/{jobId}/start")
@@ -211,7 +216,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -222,10 +229,23 @@ public class JobProgressResource extends BaseController {
           .build();
     }
 
-    // Check if the job is queued and have not started yet
+    // Only a queued job can be changed or started
     if (job.state != RoutingJobState.QUEUED) {
       return Response.status(Response.Status.BAD_REQUEST)
-          .entity("{\"error\":\"The job is already started and cannot be changed.\"}")
+          .entity(BaseController.notQueuedError(job.state))
+          .build();
+    }
+
+    // Without a supported input board (DSN or KiCad JSON) the scheduler would only mark the job
+    // INVALID
+    if (job.input == null
+        || job.input.getData() == null
+        || (job.input.format != FileFormat.DSN
+            && job.input.format != FileFormat.KICAD_DESIGN_JSON)) {
+      return Response.status(Response.Status.BAD_REQUEST)
+          .entity(
+              "{\"error\":\"The job has no valid input. Upload the board (POST"
+                  + " /v1/jobs/{jobId}/input or /input/json) before starting the job.\"}")
           .build();
     }
 
@@ -233,7 +253,7 @@ public class JobProgressResource extends BaseController {
     RoutingJobScheduler.getInstance().saveJob(job);
 
     var response = GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("PUT v1/jobs/" + jobId + "/start", "", response, userId);
+    FRTelemetry.apiEndpointCalled("PUT v1/jobs/" + jobId + "/start", "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -279,7 +299,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -293,7 +315,7 @@ public class JobProgressResource extends BaseController {
     RoutingJobScheduler.getInstance().cancelJob(job);
 
     var response = GsonProvider.GSON.toJson(job);
-    FRAnalytics.apiEndpointCalled("PUT v1/jobs/" + jobId + "/cancel", "", response, userId);
+    FRTelemetry.apiEndpointCalled("PUT v1/jobs/" + jobId + "/cancel", "", response, userId);
 
     return Response.ok(response).build();
   }
@@ -333,7 +355,9 @@ public class JobProgressResource extends BaseController {
 
     // If the job does not exist, return a 404 response
     if (job == null) {
-      return Response.status(Response.Status.NOT_FOUND).entity("{}").build();
+      return Response.status(Response.Status.NOT_FOUND)
+          .entity("{\"error\":\"Job not found.\"}")
+          .build();
     }
 
     // Check if the sessionId references a valid session
@@ -348,7 +372,7 @@ public class JobProgressResource extends BaseController {
     var logs = logEntries.getEntries(null, job.id);
 
     var response = GSON.toJson(logs);
-    FRAnalytics.apiEndpointCalled("GET v1/jobs/" + jobId + "/logs", "", response, userId);
+    FRTelemetry.apiEndpointCalled("GET v1/jobs/" + jobId + "/logs", "", response, userId);
     return Response.ok(response).build();
   }
 
@@ -475,7 +499,7 @@ public class JobProgressResource extends BaseController {
         TimeUnit.MILLISECONDS);
 
     // Log the API call
-    FRAnalytics.apiEndpointCalled(
+    FRTelemetry.apiEndpointCalled(
         "GET v1/jobs/" + jobId + "/logs/stream", "", "stream-started", userId);
   }
 }

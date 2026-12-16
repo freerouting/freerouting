@@ -11,10 +11,6 @@ import java.awt.geom.Point2D;
  */
 public final class GuiBoardLegacyEditActions {
 
-  public void fixSelectedItems() {}
-
-  public void unfixSelectedItems() {}
-
   public void assignSelectedToNewNet() {}
 
   public void assignSelectedToNewGroup() {}

@@ -77,6 +77,12 @@ public interface EditorStateController {
   /** Displays information for selected items. */
   public void displaySelectedItemInfo();
 
+  /** Fixes all currently selected items. */
+  public void fixSelectedItems();
+
+  /** Unfixes all currently selected items. */
+  public void unfixSelectedItems();
+
   /** Filters the current selection. */
   public void filterSelection();
 
