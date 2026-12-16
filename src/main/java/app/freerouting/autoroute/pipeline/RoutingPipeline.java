@@ -230,8 +230,12 @@ public final class RoutingPipeline {
     if (this.job == null || this.job.thread.isStopRequested()) {
       return;
     }
-    // Hook for post-route via demotion (e.g., ViaOptimizer.demoteExpensiveVias).
-    // When enabled, set this.job.stage = RoutingStage.VIA_DEMOTION and notify StageListeners.
+    if (ViaDemotionStage.run(this.job)) {
+      this.job.stage = RoutingStage.VIA_DEMOTION;
+      for (StageListener listener : this.stageListeners) {
+        listener.afterViaDemotion(this.job);
+      }
+    }
   }
 
   /**
@@ -242,8 +246,12 @@ public final class RoutingPipeline {
     if (this.job == null || this.job.thread.isStopRequested()) {
       return;
     }
-    // Hook for post-route length and skew tuning.
-    // When enabled, set this.job.stage = RoutingStage.LENGTH_TUNING and notify StageListeners.
+    if (LengthTuningStage.run(this.job)) {
+      this.job.stage = RoutingStage.LENGTH_TUNING;
+      for (StageListener listener : this.stageListeners) {
+        listener.afterLengthTuning(this.job);
+      }
+    }
   }
 
   /**
@@ -256,8 +264,12 @@ public final class RoutingPipeline {
     if (this.job == null || this.job.thread.isStopRequested()) {
       return;
     }
-    // Hook for post-route signal-integrity polish.
-    // When enabled, set this.job.stage = RoutingStage.SIGNAL_INTEGRITY and notify StageListeners.
+    if (SignalIntegrityStage.run(this.job)) {
+      this.job.stage = RoutingStage.SIGNAL_INTEGRITY;
+      for (StageListener listener : this.stageListeners) {
+        listener.afterSignalIntegrity(this.job);
+      }
+    }
   }
 
   private static String knownStrategyNames() {
