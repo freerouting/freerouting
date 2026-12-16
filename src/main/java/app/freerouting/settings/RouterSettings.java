@@ -36,6 +36,10 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName("optimizer")
   public OptimizerSettings optimizer;
 
+  /** Configuration for the post-route signal-integrity stage (parallel trace spreading). */
+  @SerializedName("signal_integrity")
+  public SignalIntegritySettings signalIntegrity;
+
   @SerializedName("scoring")
   public RoutingCostSettings scoring;
 
@@ -370,6 +374,18 @@ public class RouterSettings implements Serializable, Cloneable {
     }
     if (pcs != null) {
       pcs.firePropertyChange("optimizer.enabled", oldValue, value);
+    }
+  }
+
+  /** Enables or disables the post-route signal-integrity stage and fires a property change. */
+  public void setSignalIntegrityEnabled(Boolean value) {
+    Boolean oldValue = this.signalIntegrity != null ? this.signalIntegrity.enabled : null;
+    if (this.signalIntegrity == null) {
+      this.signalIntegrity = new SignalIntegritySettings();
+    }
+    this.signalIntegrity.enabled = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("signal_integrity.enabled", oldValue, value);
     }
   }
 
@@ -792,6 +808,8 @@ public class RouterSettings implements Serializable, Cloneable {
 
     // Use proper clone() methods for nested objects
     result.optimizer = this.optimizer != null ? this.optimizer.clone() : new OptimizerSettings();
+    result.signalIntegrity =
+        this.signalIntegrity != null ? this.signalIntegrity.clone() : new SignalIntegritySettings();
     result.scoring = this.scoring != null ? this.scoring.clone() : new RoutingCostSettings();
     result.routerScoring =
         this.routerScoring != null ? this.routerScoring.clone() : new RouterScoreSettings();
@@ -869,6 +887,19 @@ public class RouterSettings implements Serializable, Cloneable {
       optimizer = new OptimizerSettings();
     }
     optimizer.enabled = value;
+  }
+
+  /** Returns whether the post-route signal-integrity stage should run. */
+  public boolean getRunSignalIntegrity() {
+    return signalIntegrity != null && Boolean.TRUE.equals(signalIntegrity.enabled);
+  }
+
+  /** Sets whether the post-route signal-integrity stage should run. */
+  public void setRunSignalIntegrity(boolean value) {
+    if (signalIntegrity == null) {
+      signalIntegrity = new SignalIntegritySettings();
+    }
+    signalIntegrity.enabled = value;
   }
 
   /** Returns the maximum number of optimizer passes, or null if not configured. */
@@ -1310,6 +1341,10 @@ public class RouterSettings implements Serializable, Cloneable {
           "enabled", null, this.autorouter != null ? this.autorouter.enabled : null);
       pcs.firePropertyChange(
           "optimizer.enabled", null, this.optimizer != null ? this.optimizer.enabled : null);
+      pcs.firePropertyChange(
+          "signal_integrity.enabled",
+          null,
+          this.signalIntegrity != null ? this.signalIntegrity.enabled : null);
       pcs.firePropertyChange(
           "optimizer.maxPasses", null, this.optimizer != null ? this.optimizer.maxPasses : null);
       pcs.firePropertyChange(

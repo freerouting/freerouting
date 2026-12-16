@@ -325,6 +325,15 @@ Configures the optional route-optimization stage that runs after autorouting.
   current pass. Default is `50`.
 - **`max_consecutive_failures_pass1`**: Maximum consecutive candidate failures allowed in pass 1 before
   early-terminating the pass (canary probe). Default is `12`.
+##### **`signal_integrity` Sub-section**
+
+Configures Stage 6 (`SignalIntegrityStage`) post-route parallel trace spreading:
+
+- **`enabled`**: Master enable flag for running `SignalIntegrityStage` after `LengthTuningStage`. Default is `false`. CLI: `--router.signal_integrity.enabled=true`.
+- **`grid_resolution_mm`**: Target coarse 2D field grid cell size in millimeters (adaptively coarsened on very large boards). Default is `0.5`. CLI: `--router.signal_integrity.grid_resolution_mm=0.5`.
+- **`max_iterations`**: Maximum trace-spreading iterations per pass. Default is `8`. CLI: `--router.signal_integrity.max_iterations=8`.
+- **`repulsion_weight`**: Weight applied to the electrostatic trace repulsion rule. Default is `1.0`. CLI: `--router.signal_integrity.repulsion_weight=1.0`.
+- **`max_length_overhead_ratio`**: Maximum relative total wire-length increase allowed for trace spreading before rollback. Default is `0.05` (5%). CLI: `--router.signal_integrity.max_length_overhead_ratio=0.05`.
 
 ##### **`fanout` Sub-section**
 

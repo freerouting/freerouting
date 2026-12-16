@@ -7,6 +7,7 @@ import app.freerouting.settings.OptimizerScoringVersion;
 import app.freerouting.settings.RouterScoringVersion;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsSource;
+import app.freerouting.settings.SignalIntegritySettings;
 
 /**
  * Provides hardcoded default values for all router settings. This has the lowest priority and
@@ -272,6 +273,14 @@ public class DefaultSettings implements SettingsSource {
     settings.optimizer.patience = DEFAULT_OPTIMIZER_PATIENCE;
     settings.optimizer.maxConsecutiveFailures = null;
     settings.optimizer.maxConsecutiveFailuresPass1 = null;
+
+    // Stage 6: post-route signal integrity (parallel trace spreading) defaults
+    settings.signalIntegrity = new SignalIntegritySettings();
+    settings.signalIntegrity.enabled = false;
+    settings.signalIntegrity.gridResolutionMm = 0.5;
+    settings.signalIntegrity.maxIterations = 8;
+    settings.signalIntegrity.repulsionWeight = 1.0;
+    settings.signalIntegrity.maxLengthOverheadRatio = 0.05;
 
     // Scalar trace-cost defaults (layer-specific arrays are omitted for the same reason as
     // the layer arrays above – their sizes depend on the board).
