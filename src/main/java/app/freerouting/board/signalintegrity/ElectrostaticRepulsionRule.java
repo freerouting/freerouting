@@ -1,4 +1,4 @@
-package app.freerouting.board.physics;
+package app.freerouting.board.signalintegrity;
 
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.model.items.Trace;
@@ -14,14 +14,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Tier 2 Electrostatic Trace Repulsion ("Anti-PullTight") implementing both {@link
- * NearFieldEnergyRule} and {@link PhysicsRule}.
+ * Electrostatic trace repulsion ("Anti-PullTight") crosstalk energy evaluator.
  *
  * <p>Uses {@link ShapeSearchTree#overlappingTreeEntries} with reusable scratch buffers to compute
- * exact continuous segment-to-segment separation {@code s} and parallel overlap {@code l_parallel}
- * with symmetric {@code 2x} pairwise energy accounting.
+ * exact continuous 2D segment-to-segment separation {@code s} and parallel overlap {@code
+ * l_parallel} with symmetric {@code 2x} pairwise energy accounting.
  */
-public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldEnergyRule {
+public final class ElectrostaticRepulsionRule {
 
   /** Singleton instance of the stateless electrostatic repulsion rule. */
   public static final ElectrostaticRepulsionRule INSTANCE = new ElectrostaticRepulsionRule();
@@ -30,38 +29,7 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
 
   private ElectrostaticRepulsionRule() {}
 
-  @Override
-  public String id() {
-    return "electrostatic_repulsion";
-  }
-
-  @Override
-  public double evaluateSegment(
-      BoardFieldContext context,
-      int layer,
-      int netNo,
-      int halfWidth,
-      double x1,
-      double y1,
-      double x2,
-      double y2) {
-    // Tier 1 static background potential fallback when no board/tree is passed
-    int cx1 = context.toCellX(x1);
-    int cy1 = context.toCellY(y1);
-    int cx2 = context.toCellX(x2);
-    int cy2 = context.toCellY(y2);
-    int steps = Math.max(2, Math.max(Math.abs(cx2 - cx1), Math.abs(cy2 - cy1)) + 1);
-    double sum = 0.0;
-    for (int s = 0; s <= steps; s++) {
-      double t = (double) s / steps;
-      int cx = context.toCellX(x1 + t * (x2 - x1));
-      int cy = context.toCellY(y1 + t * (y2 - y1));
-      sum += context.getEnergy(context.cellIndex(layer, cx, cy));
-    }
-    return sum / (steps + 1);
-  }
-
-  @Override
+  /** Evaluates crosstalk repulsion energy for a single trace segment against neighboring nets. */
   public double evaluateSegment(
       BasicBoard board,
       ShapeSearchTree tree,
@@ -84,6 +52,17 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
     }
     double ux = (x2 - x1) / segLen;
     double uy = (y2 - y1) / segLen;
+
+    Net partner = null;
+    if (netNo > 0 && board.rules != null && board.rules.nets != null) {
+      Net net = board.rules.nets.get(netNo);
+      if (net != null && board.rules.differentialPairs != null) {
+        DifferentialPair pair = board.rules.differentialPairs.findForNet(net);
+        if (pair != null) {
+          partner = pair.getPartner(net);
+        }
+      }
+    }
 
     int minX = (int) Math.floor(Math.min(x1, x2) - halfWidth - cutoffUnits);
     int minY = (int) Math.floor(Math.min(y1, y2) - halfWidth - cutoffUnits);
@@ -117,22 +96,10 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
           || itemBox.ll.y > maxY) {
         continue;
       }
-      // 3. Pre-filter: skip differential-pairs
-      Net partner = null;
-      if (netNo > 0) {
-        Net net = board.rules.nets.get(netNo);
-        if (net != null) {
-          DifferentialPair pair = board.rules.differentialPairs.findForNet(net);
-          if (pair != null) {
-            partner = pair.getPartner(net);
-          }
-        }
-      }
+      // 3. Pre-filter: skip coupled differential-pair partner
       if (partner != null && other.containsNet(partner.netNumber)) {
         continue;
       }
-
-      //Todo Add remaining trace tuning types (once added)
 
       int segIdx = entry.shapeIndexInObject;
       Polyline otherPoly = other.polyline();
@@ -147,7 +114,7 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
       }
       double vx = (o2.x - o1.x) / oLen;
       double vy = (o2.y - o1.y) / oLen;
-      // 3. Pre-filter: skip nearly perpendicular segments
+      // 4. Pre-filter: skip nearly perpendicular segments
       double alignment = Math.abs(ux * vx + uy * vy);
       if (alignment < MIN_PARALLEL_ALIGNMENT) {
         continue;
@@ -163,10 +130,8 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
         continue;
       }
 
-      // Exact perpendicular edge-to-edge gap s
-      double midOx = 0.5 * (o1.x + o2.x);
-      double midOy = 0.5 * (o1.y + o2.y);
-      double centerDist = Math.abs((midOx - x1) * (-uy) + (midOy - y1) * ux);
+      // Exact 2D segment-to-segment centerline distance and edge-to-edge gap
+      double centerDist = segmentToSegmentDistance(x1, y1, x2, y2, o1.x, o1.y, o2.x, o2.y);
       double edgeGap = Math.max(0.0, centerDist - halfWidth - other.getHalfWidth());
       if (edgeGap >= cutoffUnits) {
         continue;
@@ -174,10 +139,90 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
 
       double dNorm = Math.max(0.25, edgeGap / normScale);
       double lNorm = overlap / normScale;
-      // Symmetric 2x pairwise interaction: penalizes moving closer to C immediately
+      // Symmetric 2x pairwise interaction: penalizes moving closer to neighbor immediately
       energy += 2.0 * alignment * (lNorm / dNorm);
     }
     return energy;
+  }
+
+  /**
+   * Computes the exact minimum Euclidean distance between two 2D line segments {@code (ax1,
+   * ay1)-(ax2, ay2)} and {@code (bx1, by1)-(bx2, by2)}.
+   */
+  public static double segmentToSegmentDistance(
+      double ax1,
+      double ay1,
+      double ax2,
+      double ay2,
+      double bx1,
+      double by1,
+      double bx2,
+      double by2) {
+    double ux = ax2 - ax1;
+    double uy = ay2 - ay1;
+    double vx = bx2 - bx1;
+    double vy = by2 - by1;
+    double wx = ax1 - bx1;
+    double wy = ay1 - by1;
+
+    double a = ux * ux + uy * uy;
+    double b = ux * vx + uy * vy;
+    double c = vx * vx + vy * vy;
+    double d = ux * wx + uy * wy;
+    double e = vx * wx + vy * wy;
+    double denom = a * c - b * b;
+
+    double sN;
+    double sD = denom;
+    double tN;
+    double tD = denom;
+
+    if (denom < 1e-12) {
+      sN = 0.0;
+      sD = 1.0;
+      tN = e;
+      tD = c;
+    } else {
+      sN = (b * e - c * d);
+      tN = (a * e - b * d);
+      if (sN < 0.0) {
+        sN = 0.0;
+        tN = e;
+        tD = c;
+      } else if (sN > sD) {
+        sN = sD;
+        tN = e + b;
+        tD = c;
+      }
+    }
+
+    if (tN < 0.0) {
+      tN = 0.0;
+      if (-d < 0.0) {
+        sN = 0.0;
+      } else if (-d > a) {
+        sN = sD;
+      } else {
+        sN = -d;
+        sD = a;
+      }
+    } else if (tN > tD) {
+      tN = tD;
+      if ((-d + b) < 0.0) {
+        sN = 0.0;
+      } else if ((-d + b) > a) {
+        sN = sD;
+      } else {
+        sN = (-d + b);
+        sD = a;
+      }
+    }
+
+    double sc = Math.abs(sN) < 1e-12 ? 0.0 : sN / sD;
+    double tc = Math.abs(tN) < 1e-12 ? 0.0 : tN / tD;
+    double dx = wx + sc * ux - tc * vx;
+    double dy = wy + sc * uy - tc * vy;
+    return Math.hypot(dx, dy);
   }
 
   /**
@@ -253,13 +298,7 @@ public final class ElectrostaticRepulsionRule implements PhysicsRule, NearFieldE
     return maxOverlap;
   }
 
-  @Override
-  public double evaluateVertex(
-      BoardFieldContext context, int layer, int netNo, double x, double y) {
-    return context.getEnergy(context.cellIndex(layer, context.toCellX(x), context.toCellY(y)));
-  }
-
-  @Override
+  /** Evaluates total pairwise crosstalk repulsion energy across all traces on {@code board}. */
   public double evaluateBoard(BasicBoard board, BoardFieldContext context) {
     if (board == null || board.searchTreeManager == null) {
       return 0.0;

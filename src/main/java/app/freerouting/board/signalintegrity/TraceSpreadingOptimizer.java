@@ -1,4 +1,4 @@
-package app.freerouting.board.physics;
+package app.freerouting.board.signalintegrity;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
@@ -16,7 +16,7 @@ import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.TileShape;
-import app.freerouting.settings.PhysicsSettings;
+import app.freerouting.settings.SignalIntegritySettings;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,15 +25,23 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * DRC-guarded, deterministic post-route physics optimization pass operating on a thread-confined
- * {@link RoutingBoard} using Tier 1 static fields and Tier 2 exact near-field kernels with an
- * active-set worklist.
+ * DRC-guarded, deterministic post-route parallel trace-spreading optimizer operating on a
+ * thread-confined {@link RoutingBoard}.
+ *
+ * <p>Relaxes parallel distinct-net trace segments into open routing space to reduce crosstalk
+ * energy while respecting all hard clearance rules and leaving {@link FixedState#SHOVE_FIXED} /
+ * {@link FixedState#USER_FIXED} traces untouched. Individual segment shifts and jogs are explicitly
+ * permitted a small, bounded wire-length increase (up to {@code 2 * step} per shifted segment, or
+ * 45-degree jog shoulders when sustained parallel overlap exceeds {@code 5 * traceWidth}),
+ * penalized by {@link #WIRE_LENGTH_PENALTY_PER_STEP} and subject to the stage-level {@code
+ * maxLengthOverheadRatio} budget.
  */
-public final class PhysicsOptimizationPass {
+public final class TraceSpreadingOptimizer {
 
   /** Default maximum relaxation iterations when none is configured. */
   public static final int DEFAULT_MAX_ITERATIONS = 8;
 
+  private static final int DEFAULT_BLUR_PASSES = 4;
   private static final double WIRE_LENGTH_PENALTY_PER_STEP = 0.015;
   private static final double BEND_PENALTY_PER_CORNER = 0.12;
   private static final double JOG_MIN_SEGMENT_ENERGY = 0.05;
@@ -51,48 +59,68 @@ public final class PhysicsOptimizationPass {
       int acceptedMoves,
       long elapsedNanos) {}
 
-  /** Outcome of a single trace geometry transformation attempt. */
-  public record MoveAttempt(int tried, boolean accepted, PolylineTrace replacement) {}
+  private record MoveAttempt(int tried, boolean accepted, PolylineTrace replacement) {}
 
-  private PhysicsOptimizationPass() {}
+  private TraceSpreadingOptimizer() {}
 
   /**
-   * Executes the physics pass on {@code board} using configured {@link PhysicsRule} weights.
+   * Executes the parallel trace-spreading pass on {@code board} when {@code settings.enabled} is
+   * {@code true}.
    *
-   * <p>Execution is deterministic and never branches algorithmic decisions on elapsed wall-clock
-   * time. Cancellation is checked via {@code stoppable} and thread interruption.
+   * <p>Returns a no-op result immediately when {@code board == null}, {@code settings == null}, or
+   * {@code !Boolean.TRUE.equals(settings.enabled)}. Execution is deterministic and never branches
+   * algorithmic decisions on elapsed wall-clock time.
    */
-  public static Result run(RoutingBoard board, PhysicsSettings settings, Stoppable stoppable) {
-    return PhysicsEngine.defaultEngine(settings).run(board, stoppable);
-  }
-
-  /** Executes the physics pass on {@code board} with a caller-supplied {@link PhysicsEvaluator}. */
   public static Result run(
-      RoutingBoard board,
-      PhysicsSettings settings,
-      PhysicsEvaluator evaluator,
-      Stoppable stoppable) {
-    return PhysicsEngine.builder()
-        .fromSettings(settings)
-        .evaluator(evaluator)
-        .relaxTraces(false)
-        .build()
-        .run(board, stoppable);
+      RoutingBoard board, SignalIntegritySettings settings, Stoppable stoppable) {
+    long startNanos = System.nanoTime();
+    if (board == null || settings == null || !Boolean.TRUE.equals(settings.enabled)) {
+      return new Result(0.0, 0.0, 0, 0, 0, System.nanoTime() - startNanos);
+    }
+
+    double gridResolutionMm =
+        (settings.gridResolutionMm != null
+                && Double.isFinite(settings.gridResolutionMm)
+                && settings.gridResolutionMm > 0.0)
+            ? settings.gridResolutionMm
+            : BoardFieldContext.DEFAULT_RESOLUTION_MM;
+    int maxIterations =
+        (settings.maxIterations != null && settings.maxIterations >= 0)
+            ? settings.maxIterations
+            : DEFAULT_MAX_ITERATIONS;
+    double repulsionWeight =
+        (settings.repulsionWeight != null && Double.isFinite(settings.repulsionWeight))
+            ? Math.max(0.0, settings.repulsionWeight)
+            : 1.0;
+
+    BoardFieldContext context = BoardFieldContext.fromBoard(board, gridResolutionMm);
+    context.clearFields();
+    context.rasterizeStaticBoard(board, DEFAULT_BLUR_PASSES);
+
+    return runWithContext(
+        board,
+        context,
+        repulsionWeight,
+        maxIterations,
+        repulsionWeight > 0.0,
+        stoppable,
+        startNanos);
   }
 
   static Result runWithContext(
       RoutingBoard board,
       BoardFieldContext context,
-      PhysicsEvaluator evaluator,
+      double repulsionWeight,
       int maxIterations,
       boolean relaxTraces,
       Stoppable stoppable,
       long startNanos) {
-    if (board == null || context == null || evaluator == null) {
+    if (board == null || context == null) {
       return new Result(0.0, 0.0, 0, 0, 0, System.nanoTime() - startNanos);
     }
 
-    double initialEnergy = evaluator.evaluateBoard(board, context);
+    double initialEnergy =
+        repulsionWeight * ElectrostaticRepulsionRule.INSTANCE.evaluateBoard(board, context);
     double currentEnergy = initialEnergy;
     int iterations = 0;
     int triedMoves = 0;
@@ -103,7 +131,7 @@ public final class PhysicsOptimizationPass {
     AngleRestriction angleRestriction =
         board.rules != null ? board.rules.getTraceAngleRestriction() : AngleRestriction.NONE;
 
-    // Sorted active-set worklist preserves 100% deterministic traversal order
+    // Sorted active-set worklist preserves deterministic traversal order
     TreeSet<Integer> activeIds = new TreeSet<>();
     TreeSet<Integer> nextActiveIds = new TreeSet<>();
     TreeSet<Integer> modifiedTraceIds = new TreeSet<>();
@@ -118,18 +146,10 @@ public final class PhysicsOptimizationPass {
     }
 
     for (int iter = 0; iter < maxIterations; iter++) {
-      if (isCancelled(stoppable) || activeIds.isEmpty()) {
+      if (isCancelled(stoppable) || activeIds.isEmpty() || !relaxTraces) {
         break;
       }
       iterations++;
-      if (!relaxTraces) {
-        double nextEnergy = evaluator.evaluateBoard(board, context);
-        if (nextEnergy >= currentEnergy) {
-          break;
-        }
-        currentEnergy = nextEnergy;
-        continue;
-      }
 
       traceMap.clear();
       for (Trace trace : board.getTraces()) {
@@ -156,7 +176,7 @@ public final class PhysicsOptimizationPass {
                 board,
                 tree,
                 context,
-                evaluator,
+                repulsionWeight,
                 trace,
                 angleRestriction,
                 cutoffUnits,
@@ -170,24 +190,32 @@ public final class PhysicsOptimizationPass {
           modifiedTraceIds.remove(traceId);
           modifiedTraceIds.add(inserted.getId());
           nextActiveIds.add(inserted.getId());
-          enqueueNeighbors(
-              board, tree, inserted, cutoffUnits, scratchNeighborEntries, nextActiveIds);
+          enqueueNeighbors(tree, inserted, cutoffUnits, scratchNeighborEntries, nextActiveIds);
         }
       }
 
       if (acceptedInPass == 0) {
         break;
       }
-      double nextEnergy = evaluator.evaluateBoard(board, context);
-      currentEnergy = nextEnergy;
+      currentEnergy =
+          repulsionWeight * ElectrostaticRepulsionRule.INSTANCE.evaluateBoard(board, context);
       TreeSet<Integer> tmp = activeIds;
       activeIds = nextActiveIds;
       nextActiveIds = tmp;
     }
 
     if (relaxTraces && !modifiedTraceIds.isEmpty()) {
-      straightenModifiedTraces(board, tree, context, evaluator, modifiedTraceIds, angleRestriction);
-      currentEnergy = evaluator.evaluateBoard(board, context);
+      straightenModifiedTraces(
+          board,
+          tree,
+          context,
+          repulsionWeight,
+          modifiedTraceIds,
+          angleRestriction,
+          scratchNeighborEntries,
+          scratchOverlapIgnoreNet);
+      currentEnergy =
+          repulsionWeight * ElectrostaticRepulsionRule.INSTANCE.evaluateBoard(board, context);
     }
 
     return new Result(
@@ -200,7 +228,6 @@ public final class PhysicsOptimizationPass {
   }
 
   private static void enqueueNeighbors(
-      RoutingBoard board,
       ShapeSearchTree tree,
       PolylineTrace movedTrace,
       double cutoffUnits,
@@ -228,7 +255,7 @@ public final class PhysicsOptimizationPass {
       RoutingBoard board,
       ShapeSearchTree tree,
       BoardFieldContext context,
-      PhysicsEvaluator evaluator,
+      double repulsionWeight,
       PolylineTrace trace,
       AngleRestriction angleRestriction,
       double cutoffUnits,
@@ -239,7 +266,7 @@ public final class PhysicsOptimizationPass {
     int layer = trace.getLayer();
     int halfWidth = trace.getHalfWidth();
     int netNo = trace.netCount() > 0 ? trace.getNetNumber(0) : 0;
-    int minStep = Math.max(1, 2 * halfWidth); // >= 1.0 * traceWidth
+    int minStep = Math.max(1, 2 * halfWidth);
     int baseStep = Math.max(minStep, (int) Math.round(context.getCellSizeBoardUnits() * 0.5));
     if (baseStep <= 0) {
       return new MoveAttempt(0, false, null);
@@ -264,8 +291,7 @@ public final class PhysicsOptimizationPass {
             tryInteriorSegmentShift(
                 board,
                 tree,
-                context,
-                evaluator,
+                repulsionWeight,
                 trace,
                 baseCorners,
                 layer,
@@ -273,7 +299,9 @@ public final class PhysicsOptimizationPass {
                 netNo,
                 step,
                 angleRestriction,
-                cutoffUnits);
+                cutoffUnits,
+                scratchEntries,
+                scratchIgnoreNet);
         tried += shiftResult.tried();
         if (shiftResult.accepted()) {
           return new MoveAttempt(tried, true, shiftResult.replacement());
@@ -281,16 +309,13 @@ public final class PhysicsOptimizationPass {
       }
     }
 
-    // Restrict straight-segment jogs strictly to unbent 2-corner traces (no cascading re-splits)
     if (cornerCount == 2 && angleRestriction != AngleRestriction.NINETY_DEGREE) {
-      int jogStep =
-          Math.max(baseStep, 6 * halfWidth); // >= 3 * traceWidth so 45-deg shoulders >= 4w
+      int jogStep = Math.max(baseStep, 6 * halfWidth);
       MoveAttempt jogResult =
           tryStraightSegmentJog(
               board,
               tree,
-              context,
-              evaluator,
+              repulsionWeight,
               trace,
               baseCorners,
               layer,
@@ -312,8 +337,7 @@ public final class PhysicsOptimizationPass {
   private static MoveAttempt tryInteriorSegmentShift(
       RoutingBoard board,
       ShapeSearchTree tree,
-      BoardFieldContext context,
-      PhysicsEvaluator evaluator,
+      double repulsionWeight,
       PolylineTrace trace,
       Point[] baseCorners,
       int layer,
@@ -321,7 +345,9 @@ public final class PhysicsOptimizationPass {
       int netNo,
       int step,
       AngleRestriction angleRestriction,
-      double cutoffUnits) {
+      double cutoffUnits,
+      List<TreeEntry> scratchEntries,
+      int[] scratchIgnoreNet) {
     int cornerCount = baseCorners.length;
     int tried = 0;
     double bestDeltaE = -1e-6;
@@ -341,11 +367,41 @@ public final class PhysicsOptimizationPass {
 
       double baseEnergy =
           segmentEnergy(
-                  evaluator, board, tree, context, layer, netNo, halfWidth, p0, p1, cutoffUnits)
+                  board,
+                  tree,
+                  repulsionWeight,
+                  layer,
+                  netNo,
+                  halfWidth,
+                  p0,
+                  p1,
+                  cutoffUnits,
+                  scratchEntries,
+                  scratchIgnoreNet)
               + segmentEnergy(
-                  evaluator, board, tree, context, layer, netNo, halfWidth, p1, p2, cutoffUnits)
+                  board,
+                  tree,
+                  repulsionWeight,
+                  layer,
+                  netNo,
+                  halfWidth,
+                  p1,
+                  p2,
+                  cutoffUnits,
+                  scratchEntries,
+                  scratchIgnoreNet)
               + segmentEnergy(
-                  evaluator, board, tree, context, layer, netNo, halfWidth, p2, p3, cutoffUnits);
+                  board,
+                  tree,
+                  repulsionWeight,
+                  layer,
+                  netNo,
+                  halfWidth,
+                  p2,
+                  p3,
+                  cutoffUnits,
+                  scratchEntries,
+                  scratchIgnoreNet);
       double baseLength = segmentLength(p0, p1) + segmentLength(p1, p2) + segmentLength(p2, p3);
 
       for (int[] dir : DIRECTIONS_8) {
@@ -363,7 +419,7 @@ public final class PhysicsOptimizationPass {
           continue;
         }
 
-        double minSegLen = 8.0 * halfWidth; // 4.0 * traceWidth
+        double minSegLen = 8.0 * halfWidth;
         if (segmentLength(p0, cand1) < minSegLen
             || segmentLength(cand1, cand2) < minSegLen
             || segmentLength(cand2, p3) < minSegLen) {
@@ -372,6 +428,7 @@ public final class PhysicsOptimizationPass {
 
         double candLength =
             segmentLength(p0, cand1) + segmentLength(cand1, cand2) + segmentLength(cand2, p3);
+        // Bounded per-move wire-length tolerance: up to 2 * step for spreading
         if (candLength > baseLength + 2.0 * step) {
           continue;
         }
@@ -379,38 +436,41 @@ public final class PhysicsOptimizationPass {
         tried++;
         double candEnergy =
             segmentEnergy(
-                    evaluator,
                     board,
                     tree,
-                    context,
+                    repulsionWeight,
                     layer,
                     netNo,
                     halfWidth,
                     p0,
                     cand1,
-                    cutoffUnits)
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet)
                 + segmentEnergy(
-                    evaluator,
                     board,
                     tree,
-                    context,
+                    repulsionWeight,
                     layer,
                     netNo,
                     halfWidth,
                     cand1,
                     cand2,
-                    cutoffUnits)
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet)
                 + segmentEnergy(
-                    evaluator,
                     board,
                     tree,
-                    context,
+                    repulsionWeight,
                     layer,
                     netNo,
                     halfWidth,
                     cand2,
                     p3,
-                    cutoffUnits);
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet);
         double lengthPenalty = WIRE_LENGTH_PENALTY_PER_STEP * ((candLength - baseLength) / step);
         double deltaE = (candEnergy - baseEnergy) + lengthPenalty;
         if (deltaE < bestDeltaE) {
@@ -443,8 +503,7 @@ public final class PhysicsOptimizationPass {
   private static MoveAttempt tryStraightSegmentJog(
       RoutingBoard board,
       ShapeSearchTree tree,
-      BoardFieldContext context,
-      PhysicsEvaluator evaluator,
+      double repulsionWeight,
       PolylineTrace trace,
       Point[] baseCorners,
       int layer,
@@ -468,19 +527,28 @@ public final class PhysicsOptimizationPass {
         continue;
       }
       long span = horizontal ? Math.abs((long) ip2.x - ip1.x) : Math.abs((long) ip2.y - ip1.y);
-      int minSeg = 8 * halfWidth; // 4.0 * traceWidth
+      int minSeg = 8 * halfWidth;
       if (span < (2L * minSeg) + (2L * step)) {
         continue;
       }
 
       double baseEnergy =
           segmentEnergy(
-              evaluator, board, tree, context, layer, netNo, halfWidth, ip1, ip2, cutoffUnits);
+              board,
+              tree,
+              repulsionWeight,
+              layer,
+              netNo,
+              halfWidth,
+              ip1,
+              ip2,
+              cutoffUnits,
+              scratchEntries,
+              scratchIgnoreNet);
       if (baseEnergy < JOG_MIN_SEGMENT_ENERGY) {
         continue;
       }
 
-      // Require sustained parallel overlap >= 5 * traceWidth (10 * halfWidth) with a foreign trace
       double overlap =
           ElectrostaticRepulsionRule.INSTANCE.maxParallelOverlap(
               board,
@@ -500,7 +568,6 @@ public final class PhysicsOptimizationPass {
       }
 
       int dirSign = horizontal ? (ip2.x > ip1.x ? 1 : -1) : (ip2.y > ip1.y ? 1 : -1);
-      // Require shifted middle segment to span >= 75% of original segment length
       int flatHalf = (int) Math.max(minSeg / 2, (span * 3) / 8);
       int shoulderOffset = flatHalf + step;
       if (2L * shoulderOffset + 2L * minSeg > span) {
@@ -534,15 +601,65 @@ public final class PhysicsOptimizationPass {
         tried++;
         double candEnergy =
             segmentEnergy(
-                    evaluator, board, tree, context, layer, netNo, halfWidth, ip1, s1, cutoffUnits)
+                    board,
+                    tree,
+                    repulsionWeight,
+                    layer,
+                    netNo,
+                    halfWidth,
+                    ip1,
+                    s1,
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet)
                 + segmentEnergy(
-                    evaluator, board, tree, context, layer, netNo, halfWidth, s1, j1, cutoffUnits)
+                    board,
+                    tree,
+                    repulsionWeight,
+                    layer,
+                    netNo,
+                    halfWidth,
+                    s1,
+                    j1,
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet)
                 + segmentEnergy(
-                    evaluator, board, tree, context, layer, netNo, halfWidth, j1, j2, cutoffUnits)
+                    board,
+                    tree,
+                    repulsionWeight,
+                    layer,
+                    netNo,
+                    halfWidth,
+                    j1,
+                    j2,
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet)
                 + segmentEnergy(
-                    evaluator, board, tree, context, layer, netNo, halfWidth, j2, s2, cutoffUnits)
+                    board,
+                    tree,
+                    repulsionWeight,
+                    layer,
+                    netNo,
+                    halfWidth,
+                    j2,
+                    s2,
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet)
                 + segmentEnergy(
-                    evaluator, board, tree, context, layer, netNo, halfWidth, s2, ip2, cutoffUnits);
+                    board,
+                    tree,
+                    repulsionWeight,
+                    layer,
+                    netNo,
+                    halfWidth,
+                    s2,
+                    ip2,
+                    cutoffUnits,
+                    scratchEntries,
+                    scratchIgnoreNet);
         double deltaE =
             (candEnergy - baseEnergy)
                 + (WIRE_LENGTH_PENALTY_PER_STEP * 0.83)
@@ -607,20 +724,36 @@ public final class PhysicsOptimizationPass {
   }
 
   private static double segmentEnergy(
-      PhysicsEvaluator evaluator,
       RoutingBoard board,
       ShapeSearchTree tree,
-      BoardFieldContext context,
+      double repulsionWeight,
       int layer,
       int netNo,
       int halfWidth,
       Point a,
       Point b,
-      double cutoffUnits) {
+      double cutoffUnits,
+      List<TreeEntry> scratchEntries,
+      int[] scratchIgnoreNet) {
+    if (repulsionWeight <= 0.0) {
+      return 0.0;
+    }
     FloatPoint fa = a.toFloat();
     FloatPoint fb = b.toFloat();
-    return evaluator.evaluateLocalSegment(
-        board, tree, context, layer, netNo, halfWidth, fa.x, fa.y, fb.x, fb.y, cutoffUnits);
+    return repulsionWeight
+        * ElectrostaticRepulsionRule.INSTANCE.evaluateSegment(
+            board,
+            tree,
+            scratchEntries,
+            scratchIgnoreNet,
+            layer,
+            netNo,
+            halfWidth,
+            fa.x,
+            fa.y,
+            fb.x,
+            fb.y,
+            cutoffUnits);
   }
 
   private static double segmentLength(Point a, Point b) {
@@ -652,9 +785,11 @@ public final class PhysicsOptimizationPass {
       RoutingBoard board,
       ShapeSearchTree tree,
       BoardFieldContext context,
-      PhysicsEvaluator evaluator,
+      double repulsionWeight,
       TreeSet<Integer> modifiedTraceIds,
-      AngleRestriction angleRestriction) {
+      AngleRestriction angleRestriction,
+      List<TreeEntry> scratchEntries,
+      int[] scratchIgnoreNet) {
     if (modifiedTraceIds.isEmpty()) {
       return;
     }
@@ -683,7 +818,7 @@ public final class PhysicsOptimizationPass {
         int netNo = trace.netCount() > 0 ? trace.getNetNumber(0) : 0;
         double cutoff = Math.max(6.0 * halfWidth, 3.0 * context.getCellSizeBoardUnits());
 
-        // 1. Single-vertex bypass: (V_{i-1}, V_i, V_{i+1}) -> (V_{i-1}, V_{i+1})
+        // 1. Single-vertex bypass
         for (int i = 1; i <= corners - 2; i++) {
           Point prev = poly.corner(i - 1);
           Point curr = poly.corner(i);
@@ -693,12 +828,42 @@ public final class PhysicsOptimizationPass {
           }
           double beforeE =
               segmentEnergy(
-                      evaluator, board, tree, context, layer, netNo, halfWidth, prev, curr, cutoff)
+                      board,
+                      tree,
+                      repulsionWeight,
+                      layer,
+                      netNo,
+                      halfWidth,
+                      prev,
+                      curr,
+                      cutoff,
+                      scratchEntries,
+                      scratchIgnoreNet)
                   + segmentEnergy(
-                      evaluator, board, tree, context, layer, netNo, halfWidth, curr, next, cutoff);
+                      board,
+                      tree,
+                      repulsionWeight,
+                      layer,
+                      netNo,
+                      halfWidth,
+                      curr,
+                      next,
+                      cutoff,
+                      scratchEntries,
+                      scratchIgnoreNet);
           double afterE =
               segmentEnergy(
-                  evaluator, board, tree, context, layer, netNo, halfWidth, prev, next, cutoff);
+                  board,
+                  tree,
+                  repulsionWeight,
+                  layer,
+                  netNo,
+                  halfWidth,
+                  prev,
+                  next,
+                  cutoff,
+                  scratchEntries,
+                  scratchIgnoreNet);
           if (afterE - beforeE - BEND_PENALTY_PER_CORNER > 0.0) {
             continue;
           }
@@ -726,7 +891,7 @@ public final class PhysicsOptimizationPass {
           continue;
         }
 
-        // 2. Two-vertex jog-pair collapse: (V_{i-1}, V_i, V_{i+1}, V_{i+2}) -> (V_{i-1}, V_{i+2})
+        // 2. Two-vertex jog-pair collapse
         for (int i = 1; i <= corners - 3; i++) {
           Point prev = poly.corner(i - 1);
           Point v1 = poly.corner(i);
@@ -737,14 +902,54 @@ public final class PhysicsOptimizationPass {
           }
           double beforeE =
               segmentEnergy(
-                      evaluator, board, tree, context, layer, netNo, halfWidth, prev, v1, cutoff)
+                      board,
+                      tree,
+                      repulsionWeight,
+                      layer,
+                      netNo,
+                      halfWidth,
+                      prev,
+                      v1,
+                      cutoff,
+                      scratchEntries,
+                      scratchIgnoreNet)
                   + segmentEnergy(
-                      evaluator, board, tree, context, layer, netNo, halfWidth, v1, v2, cutoff)
+                      board,
+                      tree,
+                      repulsionWeight,
+                      layer,
+                      netNo,
+                      halfWidth,
+                      v1,
+                      v2,
+                      cutoff,
+                      scratchEntries,
+                      scratchIgnoreNet)
                   + segmentEnergy(
-                      evaluator, board, tree, context, layer, netNo, halfWidth, v2, next, cutoff);
+                      board,
+                      tree,
+                      repulsionWeight,
+                      layer,
+                      netNo,
+                      halfWidth,
+                      v2,
+                      next,
+                      cutoff,
+                      scratchEntries,
+                      scratchIgnoreNet);
           double afterE =
               segmentEnergy(
-                  evaluator, board, tree, context, layer, netNo, halfWidth, prev, next, cutoff);
+                  board,
+                  tree,
+                  repulsionWeight,
+                  layer,
+                  netNo,
+                  halfWidth,
+                  prev,
+                  next,
+                  cutoff,
+                  scratchEntries,
+                  scratchIgnoreNet);
           if (afterE - beforeE - (2.0 * BEND_PENALTY_PER_CORNER) > 0.0) {
             continue;
           }

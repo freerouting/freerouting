@@ -46,7 +46,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JCheckBox settingsAutorouterFanoutButton;
   private final JCheckBox settingsAutorouterAutoroutePassButton;
   private final JCheckBox settingsAutorouterOptimizationButton;
-  private final JCheckBox settingsAutorouterPhysicsButton;
+  private final JCheckBox settingsAutorouterSignalIntegrityButton;
   private final String horizontal;
   private final String vertical;
   private final JFormattedTextField viaCostField;
@@ -211,8 +211,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     tm.setText(this.settingsAutorouterAutoroutePassButton, "autoroute");
     this.settingsAutorouterOptimizationButton = new JCheckBox();
     tm.setText(this.settingsAutorouterOptimizationButton, "optimization");
-    this.settingsAutorouterPhysicsButton = new JCheckBox();
-    tm.setText(this.settingsAutorouterPhysicsButton, "physics");
+    this.settingsAutorouterSignalIntegrityButton = new JCheckBox();
+    tm.setText(this.settingsAutorouterSignalIntegrityButton, "signal_integrity");
 
     settingsAutorouterFanoutButton.addActionListener(new FanoutListener());
     settingsAutorouterFanoutButton.addActionListener(
@@ -231,16 +231,17 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
             FRTelemetry.buttonClicked(
                 "settingsAutorouterOptimizationButton",
                 settingsAutorouterOptimizationButton.getText()));
-    settingsAutorouterPhysicsButton.addActionListener(new PhysicsListener());
-    settingsAutorouterPhysicsButton.addActionListener(
+    settingsAutorouterSignalIntegrityButton.addActionListener(new SignalIntegrityListener());
+    settingsAutorouterSignalIntegrityButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
-                "settingsAutorouterPhysicsButton", settingsAutorouterPhysicsButton.getText()));
+            FRTelemetry.buttonClicked(
+                "settingsAutorouterSignalIntegrityButton",
+                settingsAutorouterSignalIntegrityButton.getText()));
 
     settingsAutorouterFanoutButton.setSelected(true);
     settingsAutorouterAutoroutePassButton.setSelected(true);
     settingsAutorouterOptimizationButton.setSelected(false);
-    settingsAutorouterPhysicsButton.setSelected(false);
+    settingsAutorouterSignalIntegrityButton.setSelected(false);
 
     gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
     gridbagConstraints.gridheight = 1;
@@ -251,8 +252,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     mainPanel.add(settingsAutorouterAutoroutePassButton, gridbagConstraints);
     gridbag.setConstraints(settingsAutorouterOptimizationButton, gridbagConstraints);
     mainPanel.add(settingsAutorouterOptimizationButton, gridbagConstraints);
-    gridbag.setConstraints(settingsAutorouterPhysicsButton, gridbagConstraints);
-    mainPanel.add(settingsAutorouterPhysicsButton, gridbagConstraints);
+    gridbag.setConstraints(settingsAutorouterSignalIntegrityButton, gridbagConstraints);
+    mainPanel.add(settingsAutorouterSignalIntegrityButton, gridbagConstraints);
 
     separator = new JLabel("––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––  ");
 
@@ -611,8 +612,9 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     settings.setOptimizerEnabled(selected);
   }
 
-  public static void applyPhysicsEnabledSelection(RouterSettings settings, boolean selected) {
-    settings.setPhysicsEnabled(selected);
+  public static void applySignalIntegrityEnabledSelection(
+      RouterSettings settings, boolean selected) {
+    settings.setSignalIntegrityEnabled(selected);
   }
 
   @Override
@@ -642,8 +644,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   }
 
   private void updateOptimizerControlsState(boolean enabled) {
-    if (this.settingsAutorouterPhysicsButton != null) {
-      this.settingsAutorouterPhysicsButton.setEnabled(enabled);
+    if (this.settingsAutorouterSignalIntegrityButton != null) {
+      this.settingsAutorouterSignalIntegrityButton.setEnabled(enabled);
     }
     if (this.optimizerMaxPassesLabel != null) {
       this.optimizerMaxPassesLabel.setEnabled(enabled);
@@ -730,9 +732,9 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
             updateOptimizerControlsState(bool);
           }
         }
-        case "optimizer.physics.enabled" -> {
+        case "signal_integrity.enabled" -> {
           if (newValue instanceof Boolean bool) {
-            settingsAutorouterPhysicsButton.setSelected(bool);
+            settingsAutorouterSignalIntegrityButton.setSelected(bool);
           }
         }
         case "optimizer.maxPasses" -> {
@@ -763,7 +765,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.settingsAutorouterFanoutButton.setSelected(settings.getRunFanout());
     this.settingsAutorouterAutoroutePassButton.setSelected(settings.getRunRouter());
     this.settingsAutorouterOptimizationButton.setSelected(settings.getRunOptimizer());
-    this.settingsAutorouterPhysicsButton.setSelected(settings.getRunPhysics());
+    this.settingsAutorouterSignalIntegrityButton.setSelected(settings.getRunSignalIntegrity());
     updateOptimizerControlsState(settings.getRunOptimizer());
 
     for (int i = 0; i < settingsAutorouterLayerActiveArr.length; i++) {
@@ -1097,15 +1099,15 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     }
   }
 
-  private class PhysicsListener implements ActionListener {
+  private class SignalIntegrityListener implements ActionListener {
 
     @Override
     public void actionPerformed(ActionEvent evt) {
       RouterSettings autorouteSettings = boardHandling.getCurrentRoutingJob().routerSettings;
-      boolean selected = settingsAutorouterPhysicsButton.isSelected();
+      boolean selected = settingsAutorouterSignalIntegrityButton.isSelected();
       isUpdatingFromSettings = true;
       try {
-        applyPhysicsEnabledSelection(autorouteSettings, selected);
+        applySignalIntegrityEnabledSelection(autorouteSettings, selected);
         syncSettingsToWorkspace();
       } finally {
         isUpdatingFromSettings = false;

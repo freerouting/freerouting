@@ -301,12 +301,12 @@ items for clearance and overlap queries and remain headless.
 Board trace-pull-tight, shove, and via-optimization implementations. The package contains
 algorithmic board mutation helpers and has no GUI dependency.
 
-### `app.freerouting.board.physics`
+### `app.freerouting.board.signalintegrity`
 
-Standalone, routing-engine-agnostic board physics subsystem. Provides pluggable `PhysicsRule`
-strategies, a per-layer coarse 2D field grid (`BoardFieldContext`), a read-only scalar energy
-oracle (`PhysicsEvaluator`), and a DRC-guarded post-route pass (`PhysicsOptimizationPass`) with
-zero dependencies on `autoroute`, `gui`, or `api`.
+Standalone, routing-engine-agnostic post-route signal-integrity subsystem. Provides a per-layer
+coarse 2D field grid (`BoardFieldContext`), an electrostatic crosstalk repulsion evaluator
+(`ElectrostaticRepulsionRule`), and a DRC-guarded parallel trace-spreading optimizer
+(`TraceSpreadingOptimizer`) with zero dependencies on `autoroute`, `gui`, or `api`.
 
 ### `app.freerouting.autoroute.pipeline`
 

@@ -1,4 +1,4 @@
-package app.freerouting.board.physics;
+package app.freerouting.board.signalintegrity;
 
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.model.items.ConductionArea;

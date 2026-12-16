@@ -587,7 +587,7 @@
     "is_html": false,
     "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
     "max_length_hint": null,
-    "needs_retranslation": true,
+    "needs_retranslation": false,
     "placeholders": [],
     "related_keys": [
       "optimizer_patience_exhaustive"
@@ -657,38 +657,6 @@
       "optimizer_patience_exhaustive_tooltip",
       "optimizer_patience_patient",
       "optimizer_patience_patient_tooltip"
-    ],
-    "ui_role": "tooltip"
-  },
-  "physics": {
-    "bundle_desc": "GUI (graphical user interface)",
-    "code_references": [
-      "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
-    ],
-    "english_hash": "184c3bf4ae4ebacd87be52f2a0ebb54f87452a4c318407f3492b4d43acf7392e",
-    "grammatical_role": "noun_phrase",
-    "has_placeholders": false,
-    "is_html": false,
-    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
-    "max_length_hint": null,
-    "needs_retranslation": false,
-    "placeholders": [],
-    "related_keys": [],
-    "ui_role": "label"
-  },
-  "physics_tooltip": {
-    "bundle_desc": "GUI (graphical user interface)",
-    "code_references": [],
-    "english_hash": "1253c0f48368e2c5a028af506ad83e138a95593a28a9de1ddca6795b09310bf7",
-    "grammatical_role": "full_sentence",
-    "has_placeholders": false,
-    "is_html": false,
-    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
-    "max_length_hint": null,
-    "needs_retranslation": false,
-    "placeholders": [],
-    "related_keys": [
-      "physics"
     ],
     "ui_role": "tooltip"
   },
@@ -809,6 +777,40 @@
     "placeholders": [],
     "related_keys": [
       "routing_stages"
+    ],
+    "ui_role": "tooltip"
+  },
+  "signal_integrity": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
+    ],
+    "english_hash": "cb38bcf451a263f253fd668250d85bb6cf2153fef2f5f3e650333f18bbab1419",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "signal_integrity_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "signal_integrity_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [],
+    "english_hash": "c6d37929f44ff6e162c170a6c050b7556bc40338906b04ef72bd708173035b41",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "signal_integrity"
     ],
     "ui_role": "tooltip"
   },

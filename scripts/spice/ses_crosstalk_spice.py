@@ -212,6 +212,11 @@ def top_coupled_pair(wires: list[dict[str, Any]], scale_um: float) -> tuple[str,
                 d_edge = max(1.0, d_perp - 0.5 * (w1 + w2))
                 pair = (n1, n2) if n1 < n2 else (n2, n1)
                 scores[pair] += l_par / d_edge
+    if not scores:
+        raise ValueError(
+            "No parallel distinct-net trace pairs found in SES file; "
+            "specify --net1 and --net2 explicitly."
+        )
     return max(scores.items(), key=lambda kv: kv[1])[0]
 
 

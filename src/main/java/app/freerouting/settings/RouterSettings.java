@@ -36,6 +36,10 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName("optimizer")
   public OptimizerSettings optimizer;
 
+  /** Configuration for the post-route signal-integrity stage (parallel trace spreading). */
+  @SerializedName("signal_integrity")
+  public SignalIntegritySettings signalIntegrity;
+
   @SerializedName("scoring")
   public RoutingCostSettings scoring;
 
@@ -373,21 +377,15 @@ public class RouterSettings implements Serializable, Cloneable {
     }
   }
 
-  /** Enables or disables the post-routing physics pass and fires a property change event. */
-  public void setPhysicsEnabled(Boolean value) {
-    Boolean oldValue =
-        (this.optimizer != null && this.optimizer.physics != null)
-            ? this.optimizer.physics.enabled
-            : null;
-    if (this.optimizer == null) {
-      this.optimizer = new OptimizerSettings();
+  /** Enables or disables the post-route signal-integrity stage and fires a property change. */
+  public void setSignalIntegrityEnabled(Boolean value) {
+    Boolean oldValue = this.signalIntegrity != null ? this.signalIntegrity.enabled : null;
+    if (this.signalIntegrity == null) {
+      this.signalIntegrity = new SignalIntegritySettings();
     }
-    if (this.optimizer.physics == null) {
-      this.optimizer.physics = new PhysicsSettings();
-    }
-    this.optimizer.physics.enabled = value;
+    this.signalIntegrity.enabled = value;
     if (pcs != null) {
-      pcs.firePropertyChange("optimizer.physics.enabled", oldValue, value);
+      pcs.firePropertyChange("signal_integrity.enabled", oldValue, value);
     }
   }
 
@@ -810,6 +808,8 @@ public class RouterSettings implements Serializable, Cloneable {
 
     // Use proper clone() methods for nested objects
     result.optimizer = this.optimizer != null ? this.optimizer.clone() : new OptimizerSettings();
+    result.signalIntegrity =
+        this.signalIntegrity != null ? this.signalIntegrity.clone() : new SignalIntegritySettings();
     result.scoring = this.scoring != null ? this.scoring.clone() : new RoutingCostSettings();
     result.routerScoring =
         this.routerScoring != null ? this.routerScoring.clone() : new RouterScoreSettings();
@@ -889,22 +889,17 @@ public class RouterSettings implements Serializable, Cloneable {
     optimizer.enabled = value;
   }
 
-  /** Returns whether the post-routing physics optimization pass should run. */
-  public boolean getRunPhysics() {
-    return optimizer != null
-        && optimizer.physics != null
-        && Boolean.TRUE.equals(optimizer.physics.enabled);
+  /** Returns whether the post-route signal-integrity stage should run. */
+  public boolean getRunSignalIntegrity() {
+    return signalIntegrity != null && Boolean.TRUE.equals(signalIntegrity.enabled);
   }
 
-  /** Sets whether the post-routing physics optimization pass should run. */
-  public void setRunPhysics(boolean value) {
-    if (optimizer == null) {
-      optimizer = new OptimizerSettings();
+  /** Sets whether the post-route signal-integrity stage should run. */
+  public void setRunSignalIntegrity(boolean value) {
+    if (signalIntegrity == null) {
+      signalIntegrity = new SignalIntegritySettings();
     }
-    if (optimizer.physics == null) {
-      optimizer.physics = new PhysicsSettings();
-    }
-    optimizer.physics.enabled = value;
+    signalIntegrity.enabled = value;
   }
 
   /** Returns the maximum number of optimizer passes, or null if not configured. */
@@ -1347,11 +1342,9 @@ public class RouterSettings implements Serializable, Cloneable {
       pcs.firePropertyChange(
           "optimizer.enabled", null, this.optimizer != null ? this.optimizer.enabled : null);
       pcs.firePropertyChange(
-          "optimizer.physics.enabled",
+          "signal_integrity.enabled",
           null,
-          (this.optimizer != null && this.optimizer.physics != null)
-              ? this.optimizer.physics.enabled
-              : null);
+          this.signalIntegrity != null ? this.signalIntegrity.enabled : null);
       pcs.firePropertyChange(
           "optimizer.maxPasses", null, this.optimizer != null ? this.optimizer.maxPasses : null);
       pcs.firePropertyChange(

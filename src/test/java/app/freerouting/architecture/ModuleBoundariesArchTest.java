@@ -583,11 +583,11 @@ class ModuleBoundariesArchTest {
   }
 
   @Test
-  void physicsMustStayIndependentFromAutorouteGuiAndApi() {
+  void signalIntegrityMustStayIndependentFromAutorouteGuiAndApi() {
     JavaClasses classes = importMainClasses();
     noClasses()
         .that()
-        .resideInAPackage("app.freerouting.board.physics..")
+        .resideInAPackage("app.freerouting.board.signalintegrity..")
         .should()
         .dependOnClassesThat()
         .resideInAnyPackage(
@@ -596,7 +596,8 @@ class ModuleBoundariesArchTest {
             "app.freerouting.gui.interactive..",
             "app.freerouting.api..",
             "app.freerouting.management..")
-        .because("board.physics must remain a standalone, routing-engine-agnostic subsystem")
+        .because(
+            "board.signalintegrity must remain a standalone, routing-engine-agnostic subsystem")
         .check(classes);
   }
 }

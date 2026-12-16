@@ -1,4 +1,4 @@
-package app.freerouting.board.physics;
+package app.freerouting.board.signalintegrity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -17,7 +17,7 @@ import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.PolylineShape;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.ClearanceMatrix;
-import app.freerouting.settings.PhysicsSettings;
+import app.freerouting.settings.SignalIntegritySettings;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for {@link BoardFieldContext} quantization, bounds clamping, and buffer reuse. */
@@ -108,14 +108,13 @@ class BoardFieldContextTest {
   @Test
   void identityPassEvaluatesZeroEnergyDeterministically() {
     RoutingBoard board = createSyntheticBoard(2, new IntBox(0, 0, 10_000, 10_000));
-    PhysicsSettings settings = new PhysicsSettings();
+    SignalIntegritySettings settings = new SignalIntegritySettings();
     settings.enabled = true;
     settings.gridResolutionMm = 0.5;
     settings.maxIterations = 4;
-    settings.identityWeight = 1.0;
     settings.repulsionWeight = 0.0;
 
-    PhysicsOptimizationPass.Result result = PhysicsOptimizationPass.run(board, settings, null);
+    TraceSpreadingOptimizer.Result result = TraceSpreadingOptimizer.run(board, settings, null);
     assertEquals(0.0, result.initialEnergy());
     assertEquals(0.0, result.finalEnergy());
     assertEquals(0, result.iterations());
@@ -143,14 +142,13 @@ class BoardFieldContextTest {
             });
     board.insertTraceWithoutCleaning(p2, 0, 25, new int[] {net2}, 0, FixedState.UNFIXED);
 
-    PhysicsSettings settings = new PhysicsSettings();
+    SignalIntegritySettings settings = new SignalIntegritySettings();
     settings.enabled = true;
     settings.gridResolutionMm = 0.5;
     settings.maxIterations = 4;
-    settings.identityWeight = 1.0;
     settings.repulsionWeight = 1.0;
 
-    PhysicsOptimizationPass.Result result = PhysicsOptimizationPass.run(board, settings, null);
+    TraceSpreadingOptimizer.Result result = TraceSpreadingOptimizer.run(board, settings, null);
     assertTrue(result.acceptedMoves() > 0, "Victim trace should move away from aggressor");
     assertTrue(
         result.finalEnergy() < result.initialEnergy(),
@@ -176,14 +174,13 @@ class BoardFieldContextTest {
         new Polyline(new Point[] {new IntPoint(1_000, 2_060), new IntPoint(9_000, 2_060)});
     board.insertTraceWithoutCleaning(p2, 0, 25, new int[] {net2}, 0, FixedState.UNFIXED);
 
-    PhysicsSettings settings = new PhysicsSettings();
+    SignalIntegritySettings settings = new SignalIntegritySettings();
     settings.enabled = true;
     settings.gridResolutionMm = 0.5;
     settings.maxIterations = 2;
-    settings.identityWeight = 1.0;
     settings.repulsionWeight = 1.0;
 
-    PhysicsOptimizationPass.Result result = PhysicsOptimizationPass.run(board, settings, null);
+    TraceSpreadingOptimizer.Result result = TraceSpreadingOptimizer.run(board, settings, null);
     assertTrue(result.acceptedMoves() > 0, "Straight 2-corner trace should insert a 45-deg jog");
     assertTrue(
         result.finalEnergy() < result.initialEnergy(),
@@ -219,14 +216,13 @@ class BoardFieldContextTest {
         new Polyline(new Point[] {new IntPoint(1_000, 2_300), new IntPoint(9_000, 2_300)});
     board.insertTraceWithoutCleaning(p2, 0, 25, new int[] {net2}, 0, FixedState.UNFIXED);
 
-    PhysicsSettings settings = new PhysicsSettings();
+    SignalIntegritySettings settings = new SignalIntegritySettings();
     settings.enabled = true;
     settings.gridResolutionMm = 0.5;
     settings.maxIterations = 4;
-    settings.identityWeight = 1.0;
     settings.repulsionWeight = 1.0;
 
-    PhysicsOptimizationPass.Result result = PhysicsOptimizationPass.run(board, settings, null);
+    TraceSpreadingOptimizer.Result result = TraceSpreadingOptimizer.run(board, settings, null);
     assertEquals(
         0, result.acceptedMoves(), "Trace near SMD pin without parallel trace must stay straight");
   }
@@ -247,14 +243,13 @@ class BoardFieldContextTest {
         new Polyline(new Point[] {new IntPoint(1_000, 2_060), new IntPoint(9_000, 2_060)});
     board.insertTraceWithoutCleaning(p2, 0, 25, new int[] {net2}, 0, FixedState.UNFIXED);
 
-    PhysicsSettings settings = new PhysicsSettings();
+    SignalIntegritySettings settings = new SignalIntegritySettings();
     settings.enabled = true;
     settings.gridResolutionMm = 0.5;
     settings.maxIterations = 4;
-    settings.identityWeight = 1.0;
     settings.repulsionWeight = 1.0;
 
-    PhysicsOptimizationPass.Result result = PhysicsOptimizationPass.run(board, settings, null);
+    TraceSpreadingOptimizer.Result result = TraceSpreadingOptimizer.run(board, settings, null);
     assertTrue(result.acceptedMoves() > 0, "Parallel 2-corner trace should spread cleanly");
     assertTrue(
         result.finalEnergy() < result.initialEnergy(), "Energy must decrease after spreading");
@@ -278,55 +273,39 @@ class BoardFieldContextTest {
   }
 
   @Test
-  void physicsEngineBuilderComposesFieldContributorsAndPostOperators() {
+  void disabledSettingsMakesOptimizerANoOp() {
     RoutingBoard board = createSyntheticBoard(1, new IntBox(0, 0, 10_000, 10_000));
     int net1 = board.rules.nets.newNet(java.util.Locale.US).netNumber;
-    Polyline p = new Polyline(new Point[] {new IntPoint(1_000, 5_000), new IntPoint(9_000, 5_000)});
-    board.insertTraceWithoutCleaning(p, 0, 25, new int[] {net1}, 0, FixedState.UNFIXED);
+    int net2 = board.rules.nets.newNet(java.util.Locale.US).netNumber;
+    Polyline p1 =
+        new Polyline(new Point[] {new IntPoint(1_000, 2_000), new IntPoint(9_000, 2_000)});
+    board.insertTraceWithoutCleaning(p1, 0, 25, new int[] {net1}, 0, FixedState.USER_FIXED);
+    Polyline p2 =
+        new Polyline(new Point[] {new IntPoint(1_000, 2_060), new IntPoint(9_000, 2_060)});
+    board.insertTraceWithoutCleaning(p2, 0, 25, new int[] {net2}, 0, FixedState.UNFIXED);
 
-    boolean[] contributorRan = {false};
-    boolean[] operatorRan = {false};
+    SignalIntegritySettings settings = new SignalIntegritySettings();
+    settings.enabled = false;
+    settings.repulsionWeight = 1.0;
 
-    PhysicsEngine engine =
-        PhysicsEngine.builder()
-            .addFieldContributor(
-                new StaticFieldContributor() {
-                  @Override
-                  public String id() {
-                    return "test_contributor";
-                  }
+    TraceSpreadingOptimizer.Result result = TraceSpreadingOptimizer.run(board, settings, null);
+    assertEquals(0, result.iterations());
+    assertEquals(0, result.triedMoves());
+    assertEquals(0, result.acceptedMoves());
+  }
 
-                  @Override
-                  public void contribute(
-                      app.freerouting.board.facade.BasicBoard b, BoardFieldContext ctx) {
-                    contributorRan[0] = true;
-                  }
-                })
-            .addPostOperator(
-                new GeometryTransformOperator() {
-                  @Override
-                  public String id() {
-                    return "test_operator";
-                  }
+  @Test
+  void segmentToSegmentDistanceIsExactForAngledSegments() {
+    // Horizontal segment (0,0)-(100,0) and 45-deg segment (50,10)-(150,110): closest point is
+    // (50,10)
+    // to (50,0), exact distance = 10.0 (not midpoint-to-line which would give 60.0).
+    double dist =
+        ElectrostaticRepulsionRule.segmentToSegmentDistance(0, 0, 100, 0, 50, 10, 150, 110);
+    assertEquals(10.0, dist, 1e-6);
 
-                  @Override
-                  public PhysicsOptimizationPass.MoveAttempt proposeAndApply(
-                      RoutingBoard b,
-                      BoardFieldContext ctx,
-                      PhysicsEvaluator eval,
-                      app.freerouting.board.trace.PolylineTrace trace,
-                      app.freerouting.board.model.structure.AngleRestriction ar,
-                      double cutoffUnits) {
-                    operatorRan[0] = true;
-                    return new PhysicsOptimizationPass.MoveAttempt(1, false, null);
-                  }
-                })
-            .relaxTraces(false)
-            .build();
-
-    PhysicsOptimizationPass.Result result = engine.run(board, null);
-    assertTrue(contributorRan[0], "Custom StaticFieldContributor must be invoked");
-    assertTrue(operatorRan[0], "Custom GeometryTransformOperator must be invoked");
-    assertEquals(1, result.triedMoves());
+    // Parallel offset segments (0,0)-(100,0) and (50,25)-(150,25): exact distance = 25.0
+    double parallelDist =
+        ElectrostaticRepulsionRule.segmentToSegmentDistance(0, 0, 100, 0, 50, 25, 150, 25);
+    assertEquals(25.0, parallelDist, 1e-6);
   }
 }
