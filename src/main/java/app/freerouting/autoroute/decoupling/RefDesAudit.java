@@ -75,14 +75,14 @@ public final class RefDesAudit {
         } else if (NON_CAP_NAME_PATTERN.matcher(compName).matches()) {
           state.audit = AuditResult.CONFLICT;
           conflicts++;
-          state.verdict = Verdict.REJECTED;
+          state.verdict = config.auditDemotesToReview() ? Verdict.REVIEW : Verdict.REJECTED;
           state.reasonMask |= ReasonCode.USER_EXCLUDED.mask();
         } else if (CAP_PACKAGE_PATTERN.matcher(pkgName).matches()) {
           state.audit = AuditResult.AGREE;
         } else if (NON_CAP_PACKAGE_PATTERN.matcher(pkgName).matches()) {
           state.audit = AuditResult.CONFLICT;
           conflicts++;
-          state.verdict = Verdict.REJECTED;
+          state.verdict = config.auditDemotesToReview() ? Verdict.REVIEW : Verdict.REJECTED;
           state.reasonMask |= ReasonCode.USER_EXCLUDED.mask();
         } else {
           state.audit = AuditResult.UNKNOWN;

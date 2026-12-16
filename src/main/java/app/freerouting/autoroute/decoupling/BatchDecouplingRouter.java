@@ -1429,8 +1429,21 @@ public final class BatchDecouplingRouter {
         }
       }
       // Guide via placement towards supply pin outside the IC courtyard
-      control.directionalViaBiasTarget = supplyPin.getCenter().toFloat();
-      control.directionalViaBiasWeight = 0.2;
+      boolean biasEnabled =
+          settings == null
+              || settings.decoupling == null
+              || settings.decoupling.mutualInductanceBias == null
+              || Boolean.TRUE.equals(settings.decoupling.mutualInductanceBias);
+      if (biasEnabled) {
+        double biasWeight =
+            (settings != null
+                    && settings.decoupling != null
+                    && settings.decoupling.mutualInductanceBiasWeight != null)
+                ? settings.decoupling.mutualInductanceBiasWeight
+                : 0.2;
+        control.directionalViaBiasTarget = supplyPin.getCenter().toFloat();
+        control.directionalViaBiasWeight = biasWeight;
+      }
     }
 
     AutorouteAttemptResult attempt;
@@ -1645,9 +1658,12 @@ public final class BatchDecouplingRouter {
   }
 
   private static void tagDecouplingProtected(Item item, DecouplingLockMode lockMode) {
+    if (lockMode == DecouplingLockMode.NONE) {
+      return;
+    }
     item.setDecouplingProtected(true);
-    if ((item instanceof Trace || item instanceof Via)
-        && lockMode != DecouplingLockMode.NONE
+    if (lockMode == DecouplingLockMode.HARD
+        && (item instanceof Trace || item instanceof Via)
         && !item.getFixedState().isPreservedRoute()) {
       item.setFixedState(FixedState.SYSTEM_FIXED);
     }

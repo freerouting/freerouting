@@ -60,7 +60,7 @@ public abstract class Item
    */
   public static final byte FLAG_FILTERED_ISLAND_NON_FEEDER = 1 << 1;
 
-  private byte decouplingFlags = 0;
+  private transient byte decouplingFlags = 0;
 
   /** Not 0, if this item belongs to a component. */
   protected int componentId;

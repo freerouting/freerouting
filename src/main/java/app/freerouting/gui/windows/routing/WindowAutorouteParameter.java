@@ -242,7 +242,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     settingsAutorouterDecouplingButton.addActionListener(new DecouplingListener());
     settingsAutorouterDecouplingButton.addActionListener(
         _ ->
-            FRAnalytics.buttonClicked(
+            FRTelemetry.buttonClicked(
                 "settingsAutorouterDecouplingButton",
                 settingsAutorouterDecouplingButton.getText()));
 
