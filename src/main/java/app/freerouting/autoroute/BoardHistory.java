@@ -148,7 +148,7 @@ public class BoardHistory {
   }
 
   /**
-   * Returns the best board in the history that has a restore count less than or equal to
+   * Returns the best board in the history that has a restore count strictly less than
    * maxAllowedRestoreCount. Returns null if no such board exists.
    */
   public synchronized RoutingBoard restoreBoard(int maxAllowedRestoreCount) {

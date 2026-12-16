@@ -598,7 +598,6 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
       }
       FRLogger.traceEntry("BatchAutorouterThread.thread_action()-autorouting");
 
-      globalSettings.statistics.incrementJobsCompleted();
       FRTelemetry.autorouterStarted();
 
       String inputFormat =
@@ -685,6 +684,7 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
       }
     }
 
+    boolean aborted = this.isStopRequested() || routingJob.state != RoutingJobState.COMPLETED;
     int incompleteCount =
         routingJob.board == null
             ? 0
@@ -693,16 +693,13 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
     String terminalStatus =
         terminalText.getText(
             "autoroute_end_message",
-            this.isStopRequested()
-                ? terminalText.getText("interrupted")
-                : terminalText.getText("completed"),
+            aborted ? terminalText.getText("interrupted") : terminalText.getText("completed"),
             Integer.toString(incompleteCount));
     sessionPort.finishRoute(
-        new RouteCompletion(
-            generation, this.isStopRequested(), terminalStatus, incompleteCount, true, true));
+        new RouteCompletion(generation, aborted, terminalStatus, incompleteCount, true, true));
 
     for (ThreadActionListener hl : this.listeners) {
-      if (this.isStopRequested()) {
+      if (aborted) {
         hl.autorouterAborted();
       } else {
         hl.autorouterFinished();
