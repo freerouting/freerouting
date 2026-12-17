@@ -442,7 +442,8 @@ public class MazeSearchEngine {
     boolean nextElementFound = false;
     while (!mazeExpansionList.isEmpty()) {
       if (this.autorouteEngine.isStopRequested()) {
-        // The routing thread requested a stop (time limit, user cancel, or global timeout).
+        // The search limit of the connection is reached, or the routing thread requested a stop
+        // (user cancel or global timeout).
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
