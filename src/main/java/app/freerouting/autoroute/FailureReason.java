@@ -107,8 +107,8 @@ public record FailureReason(FailureType type, String description, FailureContext
     CLEARANCE_WALKED_EXHAUSTED(FailureCategory.CONGESTION, true, false),
 
     /**
-     * The search stopped because the routing thread requested a stop (time limit, user cancel, or
-     * global timeout) while the expansion was still in progress.
+     * The search stopped while the expansion was still in progress: its step or time limit was
+     * reached, or the routing thread requested a stop (user cancel or global timeout).
      */
     TIME_LIMIT_EXCEEDED(FailureCategory.INTERRUPTED, false, false),
 

@@ -32,6 +32,7 @@ import app.freerouting.board.state.ChangedArea;
 import app.freerouting.board.state.Communication;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.scoring.BoardStatistics;
+import app.freerouting.datastructures.SearchLimit;
 import app.freerouting.datastructures.Stoppable;
 import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.datastructures.UndoableObjects;
@@ -914,7 +915,7 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       int netNumber,
       int traceClearanceClassIndex,
       Stoppable stoppableThread,
-      TimeLimit timeLimit,
+      SearchLimit searchLimit,
       boolean retainAutorouteDatabase) {
     if (this.autorouteEngine == null
         || !retainAutorouteDatabase
@@ -923,7 +924,7 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       this.autorouteEngine =
           new AutorouteEngine(this, traceClearanceClassIndex, retainAutorouteDatabase);
     }
-    this.autorouteEngine.initConnection(netNumber, stoppableThread, timeLimit);
+    this.autorouteEngine.initConnection(netNumber, stoppableThread, searchLimit);
     return this.autorouteEngine;
   }
 
