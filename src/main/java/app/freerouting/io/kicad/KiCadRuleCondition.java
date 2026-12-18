@@ -98,7 +98,8 @@ public final class KiCadRuleCondition {
       String padNumber,
       boolean smd,
       String libraryId,
-      String renamedFrom) {
+      String renamedFrom,
+      boolean inDiffPair) {
 
     /** An item whose footprint, if any, has no known library identifier. */
     public Item(
@@ -120,12 +121,26 @@ public final class KiCadRuleCondition {
         String padNumber,
         boolean smd,
         String libraryId) {
-      this(type, netName, netClass, footprint, padNumber, smd, libraryId, null);
+      this(type, netName, netClass, footprint, padNumber, smd, libraryId, null, false);
+    }
+
+    /** An item with a possible renamed footprint reference, not marked as diff-pair. */
+    public Item(
+        ItemType type,
+        String netName,
+        String netClass,
+        String footprint,
+        String padNumber,
+        boolean smd,
+        String libraryId,
+        String renamedFrom) {
+      this(type, netName, netClass, footprint, padNumber, smd, libraryId, renamedFrom, false);
     }
 
     /** The item as it would be if its footprint had its other possible reference. */
     Item renamed() {
-      return new Item(type, netName, netClass, renamedFrom, padNumber, smd, libraryId, null);
+      return new Item(
+          type, netName, netClass, renamedFrom, padNumber, smd, libraryId, null, inDiffPair);
     }
   }
 
@@ -136,7 +151,7 @@ public final class KiCadRuleCondition {
   private static final Set<String> PROPERTIES =
       Set.of("netclass", "netname", "type", "pad_type", "reference", "parent", "pad_number");
   private static final Set<String> FUNCTIONS =
-      Set.of("memberoffootprint", "hasnetclass", "isplated");
+      Set.of("memberoffootprint", "hasnetclass", "isplated", "indiffpair", "isdiffpair");
 
   private final String expression;
   private final Node root;
@@ -203,17 +218,23 @@ public final class KiCadRuleCondition {
 
   /**
    * Evaluates the condition for a single item, as KiCad does for the constraints of one item (such
-   * as {@code via_count}): {@code B} is then no item, and what it is asked about is unknown.
+   * as {@code via_count}, {@code length}, {@code skew}, or {@code diff_pair_gap}): {@code B} is
+   * then no item, and what it is asked about is unknown.
    */
   public Tri evaluate(Item a) {
     if (expression.isEmpty()) {
       return Tri.TRUE;
     }
     Tri result = truth(root.eval(a, null));
-    if (a.renamedFrom() != null) {
+    if (a != null && a.renamedFrom() != null) {
       result = agree(result, truth(root.eval(a.renamed(), null)));
     }
     return result;
+  }
+
+  /** Alias for {@link #evaluate(Item)} used by high-speed rule translators. */
+  public Tri evaluateSingle(Item a) {
+    return evaluate(a);
   }
 
   private Tri evaluateOnce(Item a, Item b) {
@@ -572,7 +593,7 @@ public final class KiCadRuleCondition {
     @Override
     public Value eval(Item a, Item b) {
       Item item = sideA ? a : b;
-      if (!PROPERTIES.contains(name) || item == null) {
+      if (item == null || !PROPERTIES.contains(name)) {
         return new Undefined();
       }
       return new Prop(name, item);
@@ -631,6 +652,7 @@ public final class KiCadRuleCondition {
                 unknownPad(item)
                     ? Tri.UNKNOWN
                     : Tri.of(item.type() == ItemType.VIA || (pad && !item.smd()));
+            case "indiffpair", "isdiffpair" -> Tri.of(item.inDiffPair());
             default -> Tri.UNKNOWN;
           });
     }

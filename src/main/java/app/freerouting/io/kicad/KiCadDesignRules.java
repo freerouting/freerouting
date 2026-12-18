@@ -5,8 +5,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * The custom design rules of a KiCad board, read from its {@code .kicad_dru} file.
@@ -23,6 +27,36 @@ import java.util.Locale;
  */
 public final class KiCadDesignRules {
 
+  /** High-speed constraint types translated from {@code .kicad_dru} rules. */
+  public static final Set<String> HIGH_SPEED_CONSTRAINT_TYPES =
+      Set.of("diff_pair_gap", "diff_pair_uncoupled", "skew", "length");
+
+  /**
+   * Length bounds of a {@code (constraint ...)} clause in micrometres ({@code null} when omitted).
+   *
+   * @param minUm minimum bound in micrometres, or null
+   * @param optUm optimum/target bound in micrometres, or null
+   * @param maxUm maximum bound in micrometres, or null
+   */
+  public record ConstraintBounds(Double minUm, Double optUm, Double maxUm) {
+
+    /** Returns true if no bound was parsed. */
+    public boolean isEmpty() {
+      return minUm == null && optUm == null && maxUm == null;
+    }
+
+    /** Merges another bounds specification, preferring non-null values from {@code next}. */
+    public ConstraintBounds mergeWith(ConstraintBounds next) {
+      if (next == null) {
+        return this;
+      }
+      return new ConstraintBounds(
+          next.minUm != null ? next.minUm : minUm,
+          next.optUm != null ? next.optUm : optUm,
+          next.maxUm != null ? next.maxUm : maxUm);
+    }
+  }
+
   /**
    * One {@code (rule ...)} of the file.
    *
@@ -35,6 +69,7 @@ public final class KiCadDesignRules {
    * @param ignored true for {@code (severity ignore)}: KiCad then reports nothing
    * @param otherConstraints the constraints Freerouting does not translate, as written
    * @param warnings what could not be read in the rule
+   * @param highSpeedConstraints parsed high-speed constraint bounds keyed by constraint type
    */
   public record Rule(
       String name,
@@ -45,7 +80,32 @@ public final class KiCadDesignRules {
       Integer maxVias,
       boolean ignored,
       List<String> otherConstraints,
-      List<String> warnings) {}
+      List<String> warnings,
+      Map<String, ConstraintBounds> highSpeedConstraints) {
+
+    /** Backward-compatible constructor without high-speed constraints. */
+    public Rule(
+        String name,
+        String layer,
+        KiCadRuleCondition condition,
+        Double clearanceUm,
+        Double creepageUm,
+        boolean ignored,
+        List<String> otherConstraints,
+        List<String> warnings) {
+      this(
+          name,
+          layer,
+          condition,
+          clearanceUm,
+          creepageUm,
+          null,
+          ignored,
+          otherConstraints,
+          warnings,
+          Map.of());
+    }
+  }
 
   private final String sourceName;
   private final List<Rule> rules;
@@ -114,6 +174,7 @@ public final class KiCadDesignRules {
     boolean ignored = false;
     List<String> other = new ArrayList<>();
     List<String> warnings = new ArrayList<>();
+    Map<String, ConstraintBounds> highSpeed = new LinkedHashMap<>();
     for (Object element : list.subList(Math.min(2, list.size()), list.size())) {
       if (!(element instanceof List<?> clause) || clause.isEmpty()) {
         warnings.add("unexpected '" + element + "'");
@@ -138,29 +199,71 @@ public final class KiCadDesignRules {
             }
             continue;
           }
-          Double min = null;
-          for (Object argument : clause.subList(Math.min(2, clause.size()), clause.size())) {
-            if (argument instanceof List<?> arg
-                && arg.size() > 1
-                && "min".equals(String.valueOf(arg.getFirst()))) {
-              min = KiCadRuleCondition.parseLength(String.valueOf(arg.get(1)), warnings);
-              if (min == null) {
-                warnings.add("minimum '" + arg.get(1) + "' of constraint " + type + " not read");
-              }
+          int warningsBefore = warnings.size();
+          ConstraintBounds bounds = parseBounds(type, clause, warnings);
+          if ("clearance".equals(type) && bounds.minUm() != null) {
+            clearance = clearance == null ? bounds.minUm() : Math.max(clearance, bounds.minUm());
+          } else if ("creepage".equals(type) && bounds.minUm() != null) {
+            creepage = creepage == null ? bounds.minUm() : Math.max(creepage, bounds.minUm());
+          } else if (HIGH_SPEED_CONSTRAINT_TYPES.contains(type)) {
+            if (!bounds.isEmpty()) {
+              highSpeed.merge(type, bounds, ConstraintBounds::mergeWith);
+            } else if (warnings.size() == warningsBefore) {
+              warnings.add("constraint " + type + " has no min, opt, or max length");
             }
-          }
-          if ("clearance".equals(type) && min != null) {
-            clearance = clearance == null ? min : Math.max(clearance, min);
-          } else if ("creepage".equals(type) && min != null) {
-            creepage = creepage == null ? min : Math.max(creepage, min);
           } else {
-            other.add(type + (min != null ? " " + formatMm(min) : ""));
+            other.add(type + (bounds.minUm() != null ? " " + formatMm(bounds.minUm()) : ""));
           }
         }
         default -> warnings.add("clause '" + keyword + "' not read");
       }
     }
-    return new Rule(name, layer, condition, clearance, creepage, maxVias, ignored, other, warnings);
+    return new Rule(
+        name,
+        layer,
+        condition,
+        clearance,
+        creepage,
+        maxVias,
+        ignored,
+        other,
+        warnings,
+        Collections.unmodifiableMap(highSpeed));
+  }
+
+  private static ConstraintBounds parseBounds(String type, List<?> clause, List<String> warnings) {
+    Double min = null;
+    Double opt = null;
+    Double max = null;
+    for (Object argument : clause.subList(Math.min(2, clause.size()), clause.size())) {
+      if (!(argument instanceof List<?> arg) || arg.size() <= 1) {
+        continue;
+      }
+      String key = String.valueOf(arg.getFirst());
+      String rawValue = String.valueOf(arg.get(1));
+      switch (key) {
+        case "min" -> {
+          min = KiCadRuleCondition.parseLength(rawValue, warnings);
+          if (min == null) {
+            warnings.add("minimum '" + rawValue + "' of constraint " + type + " not read");
+          }
+        }
+        case "opt" -> {
+          opt = KiCadRuleCondition.parseLength(rawValue, warnings);
+          if (opt == null) {
+            warnings.add("optimum '" + rawValue + "' of constraint " + type + " not read");
+          }
+        }
+        case "max" -> {
+          max = KiCadRuleCondition.parseLength(rawValue, warnings);
+          if (max == null) {
+            warnings.add("maximum '" + rawValue + "' of constraint " + type + " not read");
+          }
+        }
+        default -> {}
+      }
+    }
+    return new ConstraintBounds(min, opt, max);
   }
 
   /**

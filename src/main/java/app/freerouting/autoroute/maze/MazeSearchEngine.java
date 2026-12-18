@@ -492,7 +492,11 @@ public class MazeSearchEngine {
     }
 
     if (listElement.door instanceof TargetItemExpansionDoor currentDoor) {
-      if (currentDoor.isDestinationDoor()) {
+      boolean reachedDest =
+          this.ctrl.coupledPartnerNetNumber > 0
+              ? currentDoor.item.getAutorouteInfo().isDestinationInfo()
+              : currentDoor.isDestinationDoor();
+      if (reachedDest) {
         // The destination is reached.
         this.destinationDoor = currentDoor;
         this.sectionNoOfDestinationDoor = listElement.sectionNoOfDoor;
@@ -1402,7 +1406,11 @@ public class MazeSearchEngine {
                   new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
           return false;
         }
-        if (currentDoor.isDestinationDoor()) {
+        boolean isDestDoor =
+            this.ctrl.coupledPartnerNetNumber > 0
+                ? currentDoor.item.getAutorouteInfo().isDestinationInfo()
+                : currentDoor.isDestinationDoor();
+        if (isDestDoor) {
           expansionDoorsDestination++;
           continue;
         }

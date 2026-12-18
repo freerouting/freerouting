@@ -157,6 +157,7 @@ public final class ViaNudger {
         if (via == null
             || via.isShoveFixed()
             || via.isUserFixed()
+            || ViaOptimizer.isCoupledDiffPairItem(board, via)
             || touchesConductionArea(via)
             || hasShoveFixedContact(via)) {
           continue;

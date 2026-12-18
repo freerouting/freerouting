@@ -27,6 +27,8 @@ public final class Circuit {
     Object nextToken = null;
     double minTraceLength = 0;
     double maxTraceLength = 0;
+    boolean lengthIsRatio = false;
+    MatchNetLengthRule matchNetLength = null;
     Collection<String> useVia = new LinkedList<>();
     Collection<String> useLayer = new LinkedList<>();
     MeanderDescriptorBuilder meanderBuilder = new MeanderDescriptorBuilder();
@@ -51,12 +53,16 @@ public final class Circuit {
       if (prevToken == Keyword.OPEN_BRACKET) {
         if (meanderBuilder.readDescriptor(nextToken, scanner)) {
           // Handled meander descriptor
-        } else if (Keyword.matches(nextToken, Keyword.LENGTH)) {
+        } else if (Keyword.matches(nextToken, Keyword.LENGTH)
+            || Keyword.matches(nextToken, Keyword.LENGTH_LIMIT)) {
           LengthMatchingRule lengthRule = readLengthScope(scanner);
           if (lengthRule != null) {
             minTraceLength = lengthRule.minLength;
             maxTraceLength = lengthRule.maxLength;
+            lengthIsRatio = lengthRule.isRatio;
           }
+        } else if (Keyword.matches(nextToken, Keyword.MATCH_NET_LENGTH)) {
+          matchNetLength = readMatchNetLengthScope(scanner);
         } else if (nextToken == Keyword.USE_VIA) {
           useVia.addAll(Structure.readViaPadstacks(scanner));
         } else if (nextToken == Keyword.USE_LAYER) {
@@ -77,12 +83,15 @@ public final class Circuit {
         meanderBuilder.cornerStyle,
         meanderBuilder.radiusPercentage,
         meanderBuilder.singleSided,
-        meanderBuilder.patternType);
+        meanderBuilder.patternType,
+        lengthIsRatio,
+        matchNetLength);
   }
 
   static LengthMatchingRule readLengthScope(IJFlexScanner scanner) {
     double maxLength = -1;
     double minLength = 0;
+    boolean isRatio = false;
     Object nextToken;
 
     try {
@@ -92,13 +101,13 @@ public final class Circuit {
       return null;
     }
 
-    if (nextToken instanceof Double doubleVal) {
-      maxLength = doubleVal;
-    } else if (nextToken instanceof Integer intVal) {
-      maxLength = intVal;
+    Double parsedMax = parseDouble(nextToken);
+    if (parsedMax != null) {
+      maxLength = parsedMax;
     } else {
       FRLogger.warn(
           "Circuit.read_length_scope: number expected at '" + scanner.getScopeIdentifier() + "'");
+      skipToClosedBracket(scanner);
       return null;
     }
 
@@ -123,21 +132,63 @@ public final class Circuit {
         break;
       }
       if (!minLengthRead && prevToken != Keyword.OPEN_BRACKET) {
-        if (nextToken instanceof Double doubleVal) {
-          minLength = doubleVal;
-          minLengthRead = true;
-          continue;
-        } else if (nextToken instanceof Integer intVal) {
-          minLength = intVal;
+        Double parsedMin = parseDouble(nextToken);
+        if (parsedMin != null) {
+          minLength = parsedMin;
           minLengthRead = true;
           continue;
         }
       }
       if (prevToken == Keyword.OPEN_BRACKET) {
-        ScopeKeyword.skipScope(scanner);
+        if (Keyword.matches(nextToken, Keyword.TYPE)) {
+          String typeStr = readStringScope(scanner);
+          if ("ratio".equalsIgnoreCase(typeStr)) {
+            isRatio = true;
+          }
+        } else {
+          ScopeKeyword.skipScope(scanner);
+        }
       }
     }
-    return new LengthMatchingRule(maxLength, minLength);
+    if (maxLength > 0 && minLength > 0 && maxLength < minLength) {
+      maxLength = -1;
+    }
+    return new LengthMatchingRule(maxLength, minLength, isRatio);
+  }
+
+  static MatchNetLengthRule readMatchNetLengthScope(IJFlexScanner scanner) {
+    boolean enabled = true;
+    Double tolerance = null;
+    Double ratioTolerance = null;
+    Object nextToken = null;
+    for (; ; ) {
+      Object prevToken = nextToken;
+      try {
+        nextToken = scanner.nextToken();
+      } catch (IOException e) {
+        FRLogger.error("Circuit.readMatchNetLengthScope: IO error scanning file", e);
+        return null;
+      }
+      if (nextToken == null || nextToken == Keyword.CLOSED_BRACKET) {
+        break;
+      }
+      if (prevToken == Keyword.OPEN_BRACKET) {
+        if (Keyword.matches(nextToken, Keyword.TOLERANCE)) {
+          tolerance = readNumberScope(scanner);
+        } else if (Keyword.matches(nextToken, Keyword.RATIO_TOLERANCE)) {
+          ratioTolerance = readNumberScope(scanner);
+        } else {
+          ScopeKeyword.skipScope(scanner);
+        }
+      } else if (Keyword.matches(nextToken, Keyword.OFF)
+          || (nextToken instanceof String s && "off".equalsIgnoreCase(s))) {
+        enabled = false;
+      } else if (Keyword.matches(nextToken, Keyword.ON)
+          || (nextToken instanceof String s && "on".equalsIgnoreCase(s))) {
+        enabled = true;
+      }
+    }
+    return new MatchNetLengthRule(enabled, tolerance, ratioTolerance);
   }
 
   static Double parseDouble(Object token) {
@@ -400,13 +451,17 @@ public final class Circuit {
     public final Double radiusPercentage;
     public final Boolean singleSided;
     public final MeanderPatternType patternType;
+    public final boolean lengthIsRatio;
+    public final MatchNetLengthRule matchNetLength;
 
     public ReadScopeResult(
         double maxLength,
         double minLength,
         Collection<String> useVia,
         Collection<String> useLayer) {
-      this(maxLength, minLength, useVia, useLayer, null, null, null, null, null, null, null);
+      this(
+          maxLength, minLength, useVia, useLayer, null, null, null, null, null, null, null, false,
+          null);
     }
 
     public ReadScopeResult(
@@ -421,6 +476,36 @@ public final class Circuit {
         Double radiusPercentage,
         Boolean singleSided,
         MeanderPatternType patternType) {
+      this(
+          maxLength,
+          minLength,
+          useVia,
+          useLayer,
+          minAmplitude,
+          maxAmplitude,
+          spacing,
+          cornerStyle,
+          radiusPercentage,
+          singleSided,
+          patternType,
+          false,
+          null);
+    }
+
+    public ReadScopeResult(
+        double maxLength,
+        double minLength,
+        Collection<String> useVia,
+        Collection<String> useLayer,
+        Double minAmplitude,
+        Double maxAmplitude,
+        Double spacing,
+        CornerStyle cornerStyle,
+        Double radiusPercentage,
+        Boolean singleSided,
+        MeanderPatternType patternType,
+        boolean lengthIsRatio,
+        MatchNetLengthRule matchNetLength) {
       this.maxLength = maxLength;
       this.minLength = minLength;
       this.useVia = useVia;
@@ -432,6 +517,8 @@ public final class Circuit {
       this.radiusPercentage = radiusPercentage;
       this.singleSided = singleSided;
       this.patternType = patternType;
+      this.lengthIsRatio = lengthIsRatio;
+      this.matchNetLength = matchNetLength;
     }
 
     /** Returns true if any meander parameter is defined in this circuit scope. */
@@ -484,10 +571,30 @@ public final class Circuit {
 
     public final double maxLength;
     public final double minLength;
+    public final boolean isRatio;
 
     public LengthMatchingRule(double maxLength, double minLength) {
+      this(maxLength, minLength, false);
+    }
+
+    public LengthMatchingRule(double maxLength, double minLength, boolean isRatio) {
       this.maxLength = maxLength;
       this.minLength = minLength;
+      this.isRatio = isRatio;
+    }
+  }
+
+  /** Parsed Specctra {@code (match_net_length ...)} constraint. */
+  public static class MatchNetLengthRule {
+
+    public final boolean enabled;
+    public final Double tolerance;
+    public final Double ratioTolerance;
+
+    public MatchNetLengthRule(boolean enabled, Double tolerance, Double ratioTolerance) {
+      this.enabled = enabled;
+      this.tolerance = tolerance;
+      this.ratioTolerance = ratioTolerance;
     }
   }
 

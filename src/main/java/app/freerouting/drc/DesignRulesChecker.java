@@ -17,14 +17,20 @@ import app.freerouting.io.kicad.KiCadDrcReport;
 import app.freerouting.io.kicad.KiCadDrcViolation;
 import app.freerouting.io.kicad.KiCadDrcViolationItem;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.DifferentialPair;
+import app.freerouting.rules.MatchedLengthGroup;
 import app.freerouting.rules.Net;
+import app.freerouting.rules.NetLengthConstraint;
+import app.freerouting.rules.PhysicalLengthUnits;
 import app.freerouting.settings.DesignRulesCheckerSettings;
 import app.freerouting.util.gson.GsonProvider;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -416,6 +422,20 @@ public class DesignRulesChecker {
       } else {
         report.addViolation(kiCadDrcViolation);
       }
+    }
+
+    // Get length and differential-pair skew violations (using via-Z effective length)
+    for (NetLengthViolation lv : getAllLengthViolations()) {
+      report.addViolation(convertToDrcViolation(lv));
+    }
+    for (DiffPairSkewViolation sv : getAllDiffPairSkewViolations()) {
+      report.addViolation(convertToDrcViolation(sv));
+    }
+    for (DiffPairCouplingViolation cv : getAllDiffPairCouplingViolations()) {
+      report.addViolation(convertToDrcViolation(cv));
+    }
+    for (MatchedGroupViolation gv : getAllMatchedGroupViolations()) {
+      report.addViolation(convertToDrcViolation(gv));
     }
 
     FRLogger.trace(
@@ -961,6 +981,552 @@ public class DesignRulesChecker {
     return result;
   }
 
+  /**
+   * Structured net effective-length violation (positive delta = over max, negative = under min).
+   */
+  public record NetLengthViolation(
+      Net net, double effectiveLengthMm, double minLengthMm, double maxLengthMm, double deltaMm) {}
+
+  /**
+   * Structured differential-pair coupling violation (cross-layer split, spacing deviation, or
+   * exceeded max uncoupled length).
+   */
+  public record DiffPairCouplingViolation(
+      DifferentialPair pair,
+      double maxUncoupledAllowedMm,
+      double measuredUncoupledMm,
+      double targetGapMm,
+      double maxGapDeviationMm,
+      boolean layerMismatch) {}
+
+  public record DiffPairSkewViolation(
+      DifferentialPair pair,
+      double positiveLengthMm,
+      double negativeLengthMm,
+      double skewMm,
+      double maxSkewMm,
+      Double skewPs) {
+    /** Backward-compatible constructor without time-domain skew. */
+    public DiffPairSkewViolation(
+        DifferentialPair pair,
+        double positiveLengthMm,
+        double negativeLengthMm,
+        double skewMm,
+        double maxSkewMm) {
+      this(pair, positiveLengthMm, negativeLengthMm, skewMm, maxSkewMm, null);
+    }
+  }
+
+  /** Structured matched-length group skew/phase violation. */
+  public record MatchedGroupViolation(
+      MatchedLengthGroup group,
+      double maxDeltaMm,
+      double allowedToleranceMm,
+      Double maxDeltaPs,
+      Double allowedTolerancePs) {}
+
+  /** Returns all net effective-length violations using trace + via Z-length. */
+  public List<NetLengthViolation> getAllLengthViolations() {
+    if (board == null || board.rules == null || board.rules.nets == null) {
+      return Collections.emptyList();
+    }
+    List<NetLengthViolation> violations = new ArrayList<>();
+    int maxNetNo = board.rules.nets.maxNetNumber();
+    for (int netNo = 1; netNo <= maxNetNo; netNo++) {
+      Net net = board.rules.nets.get(netNo);
+      if (net == null) {
+        continue;
+      }
+      NetLengthConstraint constraint = net.getLengthConstraint();
+      if (constraint == null || !constraint.isConstrained()) {
+        continue;
+      }
+      double effectiveBoard = net.getEffectiveLengthBoardUnits();
+      double minBoard = constraint.minLength();
+      double maxBoard = constraint.maxLength();
+      double deltaBoard = 0.0;
+      if (maxBoard > 0.0 && effectiveBoard > maxBoard) {
+        deltaBoard = effectiveBoard - maxBoard;
+      } else if (minBoard > 0.0 && effectiveBoard < minBoard) {
+        NetIncompletes inc = getNetIncompletes(netNo);
+        boolean fullyRouted = inc != null && inc.incompletes.isEmpty();
+        if (fullyRouted && (effectiveBoard > 0.0 || net.getTerminalItems().size() >= 2)) {
+          deltaBoard = effectiveBoard - minBoard;
+        }
+      }
+      if (Math.abs(deltaBoard) > 1e-3) {
+        violations.add(
+            new NetLengthViolation(
+                net,
+                PhysicalLengthUnits.boardToMm(effectiveBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(minBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(maxBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(deltaBoard, board.communication)));
+      }
+    }
+    return violations;
+  }
+
+  /** Returns all differential-pair intra-pair skew violations using effective lengths. */
+  public List<DiffPairSkewViolation> getAllDiffPairSkewViolations() {
+    if (board == null
+        || board.rules == null
+        || board.rules.differentialPairs == null
+        || board.rules.differentialPairs.isEmpty()) {
+      return Collections.emptyList();
+    }
+    List<DiffPairSkewViolation> violations = new ArrayList<>();
+    for (DifferentialPair pair : board.rules.differentialPairs.all()) {
+      if (pair == null
+          || !pair.hasMaxSkew()
+          || pair.positiveNet() == null
+          || pair.negativeNet() == null) {
+        continue;
+      }
+      double positiveBoard = pair.positiveNet().getEffectiveLengthBoardUnits();
+      double negativeBoard = pair.negativeNet().getEffectiveLengthBoardUnits();
+      if (positiveBoard <= 0.0 || negativeBoard <= 0.0) {
+        continue;
+      }
+      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
+      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
+      if (positiveInc == null
+          || negativeInc == null
+          || !positiveInc.incompletes.isEmpty()
+          || !negativeInc.incompletes.isEmpty()) {
+        continue;
+      }
+      double skewBoard = Math.abs(positiveBoard - negativeBoard);
+      if (skewBoard > pair.maxSkew()) {
+        Double posPs = pair.positiveNet().getEffectiveDelayPs();
+        Double negPs = pair.negativeNet().getEffectiveDelayPs();
+        Double skewPs = (posPs != null && negPs != null) ? Math.abs(posPs - negPs) : null;
+        violations.add(
+            new DiffPairSkewViolation(
+                pair,
+                PhysicalLengthUnits.boardToMm(positiveBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(negativeBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(skewBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(pair.maxSkew(), board.communication),
+                skewPs));
+      }
+    }
+    return violations;
+  }
+
+  /**
+   * Returns all differential-pair coupling violations (cross-layer splits, spacing deviations, or
+   * exceeded {@code maxUncoupledLength}), exempting pad/via breakouts and {@code SHOVE_FIXED}
+   * skew-tuning meanders.
+   */
+  public List<DiffPairCouplingViolation> getAllDiffPairCouplingViolations() {
+    if (board == null
+        || board.rules == null
+        || board.rules.differentialPairs == null
+        || board.rules.differentialPairs.isEmpty()) {
+      return Collections.emptyList();
+    }
+    List<DiffPairCouplingViolation> violations = new ArrayList<>();
+    List<app.freerouting.board.trace.PolylineTrace> posTraces = new ArrayList<>();
+    List<app.freerouting.board.trace.PolylineTrace> negTraces = new ArrayList<>();
+
+    for (DifferentialPair pair : board.rules.differentialPairs.all()) {
+      if (pair == null
+          || !pair.hasCoupledSpacing()
+          || pair.positiveNet() == null
+          || pair.negativeNet() == null) {
+        continue;
+      }
+      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
+      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
+      if (positiveInc == null
+          || negativeInc == null
+          || !positiveInc.incompletes.isEmpty()
+          || !negativeInc.incompletes.isEmpty()) {
+        continue;
+      }
+
+      posTraces.clear();
+      negTraces.clear();
+      for (Item item : board.getConnectableItems(pair.positiveNet().netNumber)) {
+        if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
+          posTraces.add(pt);
+        }
+      }
+      for (Item item : board.getConnectableItems(pair.negativeNet().netNumber)) {
+        if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
+          negTraces.add(pt);
+        }
+      }
+      if (posTraces.isEmpty() || negTraces.isEmpty()) {
+        continue;
+      }
+
+      double targetGap = pair.coupledSpacing();
+      double minGapTol = PhysicalLengthUnits.mmToBoard(0.0025, board.communication);
+      double gapTol = Math.max(minGapTol, targetGap * 0.5);
+      int searchMargin =
+          (int) Math.ceil(targetGap * 4.0)
+              + (int) Math.ceil(PhysicalLengthUnits.mmToBoard(0.04, board.communication));
+      double uncoupledBoard = 0.0;
+      double maxGapDeviationBoard = 0.0;
+      boolean layerMismatch = false;
+
+      boolean posClassShoveFixed =
+          pair.positiveNet().getNetClass() != null
+              && pair.positiveNet().getNetClass().isShoveFixed();
+      boolean negClassShoveFixed =
+          pair.negativeNet().getNetClass() != null
+              && pair.negativeNet().getNetClass().isShoveFixed();
+
+      for (app.freerouting.board.trace.PolylineTrace pt : posTraces) {
+        if (pt.isShoveFixed() && !posClassShoveFixed) {
+          // Exempt post-route DifferentialPairSkewTuner meander bumps.
+          continue;
+        }
+        app.freerouting.geometry.planar.IntBox pBox = pt.boundingBox().offset(searchMargin);
+        double bestEdgeGap = Double.MAX_VALUE;
+        boolean foundSameLayer = false;
+        boolean foundOtherLayer = false;
+        var pMid = pt.boundingBox().centreOfGravity();
+
+        for (app.freerouting.board.trace.PolylineTrace nt : negTraces) {
+          if (!pBox.intersects(nt.boundingBox())) {
+            continue;
+          }
+          if (nt.getLayer() != pt.getLayer()) {
+            foundOtherLayer = true;
+            continue;
+          }
+          foundSameLayer = true;
+          double centerDist = minPolylineCenterDistance(pt.polyline(), nt.polyline());
+          double edgeGap = Math.max(0.0, centerDist - pt.getHalfWidth() - nt.getHalfWidth());
+          if (edgeGap < bestEdgeGap) {
+            bestEdgeGap = edgeGap;
+          }
+        }
+
+        if (!foundSameLayer) {
+          if (foundOtherLayer) {
+            layerMismatch = true;
+          }
+          uncoupledBoard += pt.getLength();
+        } else {
+          double dev = Math.abs(bestEdgeGap - targetGap);
+          if (dev > gapTol && !touchesPinOrVia(pt)) {
+            uncoupledBoard += pt.getLength();
+            if (dev > maxGapDeviationBoard) {
+              maxGapDeviationBoard = dev;
+            }
+          }
+        }
+      }
+
+      // Symmetric check: also verify N-side traces have a same-layer P partner.
+      for (app.freerouting.board.trace.PolylineTrace nt : negTraces) {
+        if (nt.isShoveFixed() && !negClassShoveFixed) {
+          continue;
+        }
+        app.freerouting.geometry.planar.IntBox nBox = nt.boundingBox().offset(searchMargin);
+        boolean foundSameLayer = false;
+        boolean foundOtherLayer = false;
+        for (app.freerouting.board.trace.PolylineTrace pt : posTraces) {
+          if (!nBox.intersects(pt.boundingBox())) {
+            continue;
+          }
+          if (pt.getLayer() != nt.getLayer()) {
+            foundOtherLayer = true;
+            continue;
+          }
+          foundSameLayer = true;
+          break;
+        }
+        if (!foundSameLayer) {
+          if (foundOtherLayer) {
+            layerMismatch = true;
+          }
+          if (!touchesPinOrVia(nt)) {
+            uncoupledBoard += nt.getLength();
+          }
+        }
+      }
+
+      boolean exceededUncoupled =
+          pair.hasMaxUncoupledLength()
+              ? uncoupledBoard > pair.maxUncoupledLength()
+              : uncoupledBoard > targetGap * 8.0 && maxGapDeviationBoard > gapTol;
+      if (layerMismatch || exceededUncoupled) {
+        violations.add(
+            new DiffPairCouplingViolation(
+                pair,
+                PhysicalLengthUnits.boardToMm(pair.maxUncoupledLength(), board.communication),
+                PhysicalLengthUnits.boardToMm(uncoupledBoard, board.communication),
+                PhysicalLengthUnits.boardToMm(targetGap, board.communication),
+                PhysicalLengthUnits.boardToMm(maxGapDeviationBoard, board.communication),
+                layerMismatch));
+      }
+    }
+    return violations;
+  }
+
+  private static boolean touchesPinOrVia(app.freerouting.board.trace.PolylineTrace trace) {
+    for (Item contact : trace.getNormalContacts()) {
+      if (contact instanceof app.freerouting.board.model.items.Pin
+          || contact instanceof app.freerouting.board.model.items.Via) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static double minPolylineCenterDistance(
+      app.freerouting.geometry.planar.Polyline a, app.freerouting.geometry.planar.Polyline b) {
+    if (a == null || b == null || a.cornerCount() < 2 || b.cornerCount() < 2) {
+      return Double.MAX_VALUE;
+    }
+    double best = Double.MAX_VALUE;
+    for (int i = 0; i < a.cornerCount() - 1; i++) {
+      var a0 = a.cornerApprox(i);
+      var a1 = a.cornerApprox(i + 1);
+      for (int j = 0; j < b.cornerCount() - 1; j++) {
+        var b0 = b.cornerApprox(j);
+        var b1 = b.cornerApprox(j + 1);
+        double d = segmentToSegmentDistance(a0.x, a0.y, a1.x, a1.y, b0.x, b0.y, b1.x, b1.y);
+        if (d < best) {
+          best = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  private static double segmentToSegmentDistance(
+      double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+    return Math.min(
+        Math.min(
+            pointToSegmentDistance(ax, ay, cx, cy, dx, dy),
+            pointToSegmentDistance(bx, by, cx, cy, dx, dy)),
+        Math.min(
+            pointToSegmentDistance(cx, cy, ax, ay, bx, by),
+            pointToSegmentDistance(dx, dy, ax, ay, bx, by)));
+  }
+
+  private static double pointToSegmentDistance(
+      double px, double py, double ax, double ay, double bx, double by) {
+    double vx = bx - ax;
+    double vy = by - ay;
+    double lenSq = vx * vx + vy * vy;
+    if (lenSq <= 1e-12) {
+      return Math.hypot(px - ax, py - ay);
+    }
+    double t = Math.max(0.0, Math.min(1.0, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+    return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+  }
+
+  /** Returns all matched-length group skew/phase violations across routed group members. */
+  public List<MatchedGroupViolation> getAllMatchedGroupViolations() {
+    if (board == null
+        || board.rules == null
+        || board.rules.matchedLengthGroups == null
+        || board.rules.matchedLengthGroups.isEmpty()) {
+      return Collections.emptyList();
+    }
+    List<MatchedGroupViolation> violations = new ArrayList<>();
+    Map<String, List<Net>> ciNetMap = null;
+    for (MatchedLengthGroup group : board.rules.matchedLengthGroups.all()) {
+      if (group == null || group.netNames().isEmpty()) {
+        continue;
+      }
+      List<Net> routedMembers = new ArrayList<>();
+      for (String rawName : group.netNames()) {
+        Collection<Net> subnets = board.rules.nets.get(rawName);
+        if (subnets == null || subnets.isEmpty()) {
+          if (ciNetMap == null) {
+            ciNetMap = new HashMap<>();
+            int maxNet = board.rules.nets.maxNetNumber();
+            for (int i = 1; i <= maxNet; i++) {
+              Net candidate = board.rules.nets.get(i);
+              if (candidate != null && candidate.name != null) {
+                ciNetMap
+                    .computeIfAbsent(
+                        candidate.name.toLowerCase(java.util.Locale.ROOT), k -> new ArrayList<>())
+                    .add(candidate);
+              }
+            }
+          }
+          subnets =
+              ciNetMap.getOrDefault(
+                  rawName.toLowerCase(java.util.Locale.ROOT), Collections.emptyList());
+        }
+        if (subnets.isEmpty()) {
+          continue;
+        }
+        boolean allRouted = true;
+        for (Net sub : subnets) {
+          NetIncompletes inc = getNetIncompletes(sub.netNumber);
+          if (inc == null || !inc.incompletes.isEmpty()) {
+            allRouted = false;
+            break;
+          }
+        }
+        if (allRouted) {
+          Net primary = subnets.iterator().next();
+          if (primary.getLogicalEffectiveLengthBoardUnits() > 0.0) {
+            routedMembers.add(primary);
+          }
+        }
+      }
+      if (routedMembers.size() < 2) {
+        continue;
+      }
+
+      boolean checkPs =
+          group.targetDelayPs() > 0.0
+              || group.tolerancePs() > 0.0
+              || group.phaseFrequencyHz() > 0.0;
+      if (!checkPs) {
+        for (Net m : routedMembers) {
+          var netClass = m.getNetClass();
+          var profile = netClass != null ? netClass.getTuningProfile(board.rules) : null;
+          if (profile != null && profile.enableTimeDomainTuning()) {
+            checkPs = true;
+            break;
+          }
+        }
+      }
+
+      double[] cachedPs = new double[routedMembers.size()];
+      if (checkPs) {
+        for (int i = 0; i < routedMembers.size(); i++) {
+          Double ps = routedMembers.get(i).getLogicalEffectiveDelayPs();
+          if (ps == null) {
+            checkPs = false;
+            break;
+          }
+          cachedPs[i] = ps;
+        }
+      }
+
+      long[] cachedNm = new long[routedMembers.size()];
+      for (int i = 0; i < routedMembers.size(); i++) {
+        cachedNm[i] = routedMembers.get(i).getLogicalEffectiveLengthNm();
+      }
+
+      if (checkPs) {
+        double minPs = Double.MAX_VALUE;
+        double maxPs = 0.0;
+        for (double ps : cachedPs) {
+          minPs = Math.min(minPs, ps);
+          maxPs = Math.max(maxPs, ps);
+        }
+        double refPs = group.targetDelayPs() > 0.0 ? Math.max(group.targetDelayPs(), maxPs) : maxPs;
+        double deltaPs = Math.max(0.0, refPs - minPs);
+        double tolPs = group.effectiveTolerancePs(refPs);
+        if (deltaPs > tolPs + 1e-6) {
+          long minNm = Long.MAX_VALUE;
+          long maxNm = 0L;
+          for (long nm : cachedNm) {
+            minNm = Math.min(minNm, nm);
+            maxNm = Math.max(maxNm, nm);
+          }
+          violations.add(
+              new MatchedGroupViolation(
+                  group,
+                  PhysicalLengthUnits.nmToMm(Math.max(0L, maxNm - minNm)),
+                  PhysicalLengthUnits.nmToMm(group.effectiveToleranceNm(maxNm)),
+                  deltaPs,
+                  tolPs));
+        }
+      } else {
+        long minNm = Long.MAX_VALUE;
+        long maxNm = 0L;
+        for (long nm : cachedNm) {
+          minNm = Math.min(minNm, nm);
+          maxNm = Math.max(maxNm, nm);
+        }
+        long refNm = group.targetLengthNm() > 0L ? Math.max(group.targetLengthNm(), maxNm) : maxNm;
+        long deltaNm = Math.max(0L, refNm - minNm);
+        long tolNm = group.effectiveToleranceNm(refNm);
+        if (deltaNm > tolNm) {
+          violations.add(
+              new MatchedGroupViolation(
+                  group,
+                  PhysicalLengthUnits.nmToMm(deltaNm),
+                  PhysicalLengthUnits.nmToMm(tolNm),
+                  null,
+                  null));
+        }
+      }
+    }
+    return violations;
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(MatchedGroupViolation v) {
+    String psPart =
+        (v.maxDeltaPs() != null && v.allowedTolerancePs() != null)
+            ? String.format(
+                Locale.US,
+                " (delay delta %.2f ps > %.2f ps)",
+                v.maxDeltaPs(),
+                v.allowedTolerancePs())
+            : "";
+    String desc =
+        String.format(
+            Locale.US,
+            "Matched group '%s' skew %.3f mm exceeds tolerance %.3f mm%s",
+            v.group().name(),
+            v.maxDeltaMm(),
+            v.allowedToleranceMm(),
+            psPart);
+    return new KiCadDrcViolation("matched_group_skew", desc, "error", Collections.emptyList());
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(DiffPairCouplingViolation v) {
+    String desc =
+        String.format(
+            Locale.US,
+            "Differential pair '%s' coupling violation (layerMismatch=%s, uncoupled=%.3f mm,"
+                + " maxUncoupled=%.3f mm, targetGap=%.3f mm, maxDev=%.3f mm)",
+            v.pair().baseName(),
+            v.layerMismatch(),
+            v.measuredUncoupledMm(),
+            v.maxUncoupledAllowedMm(),
+            v.targetGapMm(),
+            v.maxGapDeviationMm());
+    return new KiCadDrcViolation("diff_pair_coupling", desc, "error", Collections.emptyList());
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(NetLengthViolation v) {
+    String desc =
+        String.format(
+            Locale.US,
+            "Net '%s' effective length %.3f mm violates constraint (min=%.3f mm, max=%.3f mm, delta=%.3f mm)",
+            v.net().name,
+            v.effectiveLengthMm(),
+            v.minLengthMm(),
+            v.maxLengthMm(),
+            v.deltaMm());
+    return new KiCadDrcViolation("length_out_of_range", desc, "error", Collections.emptyList());
+  }
+
+  private static KiCadDrcViolation convertToDrcViolation(DiffPairSkewViolation v) {
+    String psSuffix =
+        (v.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", v.skewPs()) : "";
+    String desc =
+        String.format(
+            Locale.US,
+            "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm (%s=%.3f mm, %s=%.3f mm)",
+            v.pair().baseName(),
+            v.skewMm(),
+            psSuffix,
+            v.maxSkewMm(),
+            v.pair().positiveNet().name,
+            v.positiveLengthMm(),
+            v.pair().negativeNet().name,
+            v.negativeLengthMm());
+    return new KiCadDrcViolation("diff_pair_skew", desc, "error", Collections.emptyList());
+  }
+
   /** Returns the total number of nets that violate length restrictions. */
   public int getLengthViolationCount() {
     if (netIncompletes == null) {
@@ -1208,6 +1774,104 @@ public class DesignRulesChecker {
     }
 
     summary.unconnectedNetsCount = unconnectedNetNumbers.size() + danglingStubsCount;
+
+    // 3b. Process effective-length and differential-pair skew violations
+    List<NetLengthViolation> lengthViolations = getAllLengthViolations();
+    summary.lengthViolationsCount = lengthViolations.size();
+    for (NetLengthViolation lv : lengthViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Net '%s' effective length %.3f mm is outside [%.3f, %.3f] mm (delta %.3f mm).",
+              lv.net().name,
+              lv.effectiveLengthMm(),
+              lv.minLengthMm(),
+              lv.maxLengthMm(),
+              lv.deltaMm());
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "length_out_of_range",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              List.of("Net " + lv.net().name)));
+    }
+
+    List<DiffPairSkewViolation> skewViolations = getAllDiffPairSkewViolations();
+    summary.diffPairSkewViolationsCount = skewViolations.size();
+    for (DiffPairSkewViolation sv : skewViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm.",
+              sv.pair().baseName(),
+              sv.skewMm(),
+              (sv.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", sv.skewPs()) : "",
+              sv.maxSkewMm());
+      DrcSummaryResponse.DiagnosticViolation diag =
+          new DrcSummaryResponse.DiagnosticViolation(
+              "diff_pair_skew",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              List.of(
+                  "Net " + sv.pair().positiveNet().name, "Net " + sv.pair().negativeNet().name));
+      diag.skewPs = sv.skewPs();
+      summary.violations.add(diag);
+    }
+
+    List<DiffPairCouplingViolation> couplingViolations = getAllDiffPairCouplingViolations();
+    summary.diffPairCouplingViolationsCount = couplingViolations.size();
+    for (DiffPairCouplingViolation cv : couplingViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' coupling violation (layerMismatch=%s, uncoupled=%.3f mm,"
+                  + " targetGap=%.3f mm).",
+              cv.pair().baseName(),
+              cv.layerMismatch(),
+              cv.measuredUncoupledMm(),
+              cv.targetGapMm());
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "diff_pair_coupling",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              List.of(
+                  "Net " + cv.pair().positiveNet().name, "Net " + cv.pair().negativeNet().name)));
+    }
+
+    List<MatchedGroupViolation> groupViolations = getAllMatchedGroupViolations();
+    summary.matchedGroupViolationsCount = groupViolations.size();
+    for (MatchedGroupViolation gv : groupViolations) {
+      String explanation =
+          String.format(
+              Locale.US,
+              "Matched group '%s' skew %.3f mm exceeds tolerance %.3f mm.",
+              gv.group().name(),
+              gv.maxDeltaMm(),
+              gv.allowedToleranceMm());
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "matched_group_skew",
+              "error",
+              "all",
+              explanation,
+              null,
+              null,
+              null,
+              gv.group().netNames()));
+    }
 
     // 4. Detect spatial congestion zones
     summary.congestionZones = detectCongestionZones(violations);

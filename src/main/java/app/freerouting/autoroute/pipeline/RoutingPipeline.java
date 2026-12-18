@@ -250,11 +250,17 @@ public final class RoutingPipeline {
    * / matched-group skew before signal-integrity polish, locking tuned traces against later moves.
    */
   private void runLengthTuningStage() {
-    if (this.job == null || this.job.thread.isStopRequested()) {
+    if (this.job == null
+        || this.job.routerSettings == null
+        || !this.job.routerSettings.isLengthTuningEnabled()
+        || this.job.thread.isStopRequested()) {
       return;
     }
+    this.job.stage = RoutingStage.LENGTH_TUNING;
+    for (StageListener listener : this.stageListeners) {
+      listener.beforeLengthTuning(this.job);
+    }
     if (LengthTuningStage.run(this.job)) {
-      this.job.stage = RoutingStage.LENGTH_TUNING;
       for (StageListener listener : this.stageListeners) {
         listener.afterLengthTuning(this.job);
       }

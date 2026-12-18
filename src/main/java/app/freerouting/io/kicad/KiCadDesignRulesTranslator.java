@@ -80,7 +80,34 @@ public final class KiCadDesignRulesTranslator {
       int addedClearanceClasses,
       Map<String, List<String>> splitNetClasses,
       List<String> netClassesWithoutVias,
-      List<String> warnings) {}
+      List<String> warnings,
+      int translatedHighSpeedRules) {
+
+    /** Backward-compatible constructor without high-speed rule count. */
+    public Result(
+        int translatedRules,
+        int addedClearanceClasses,
+        Map<String, List<String>> splitNetClasses,
+        List<String> netClassesWithoutVias,
+        List<String> warnings) {
+      this(
+          translatedRules,
+          addedClearanceClasses,
+          splitNetClasses,
+          netClassesWithoutVias,
+          warnings,
+          0);
+    }
+
+    /** Backward-compatible constructor without netClassesWithoutVias or high-speed rule count. */
+    public Result(
+        int translatedRules,
+        int addedClearanceClasses,
+        Map<String, List<String>> splitNetClasses,
+        List<String> warnings) {
+      this(translatedRules, addedClearanceClasses, splitNetClasses, List.of(), warnings, 0);
+    }
+  }
 
   private enum Kind {
     TRACE,
@@ -178,12 +205,13 @@ public final class KiCadDesignRulesTranslator {
     List<ClearanceRule> rules = clearanceRules(designRules);
     // before the clearances may split the net classes, which the conditions name
     List<Net> netsWithoutVias = netsWithoutVias();
+    int translatedHighSpeed = KiCadHighSpeedRulesTranslator.apply(board, designRules, warnings);
     resetSmdToSmdClearance();
     warnImageKeepouts();
     warnDuplicateReferences();
     if (rules.isEmpty()) {
       List<String> withoutVias = takeVias(netsWithoutVias);
-      return new Result(0, 0, Map.of(), withoutVias, List.copyOf(warnings));
+      return new Result(0, 0, Map.of(), withoutVias, List.copyOf(warnings), translatedHighSpeed);
     }
     if (!renamed.isEmpty()
         && rules.stream()
@@ -200,7 +228,7 @@ public final class KiCadDesignRulesTranslator {
     Map<EntityKey, Entity> entities = new LinkedHashMap<>();
     Map<Item, EntityKey> itemEntities = new LinkedHashMap<>();
     collectEntities(entities, itemEntities);
-    warnNamesMatchingNothing(rules, entities.values());
+    warnNamesMatchingNothing(rules, designRules.rules(), entities.values());
 
     // 2. Cells: entities that every condition treats alike, with the same clearance class; with
     // creepage rules, the pads apart from the other copper (see customClearance)
@@ -328,7 +356,8 @@ public final class KiCadDesignRulesTranslator {
               + " (the pads are not moved, and the slots between them are not modelled:"
               + " KiCad checks it)");
     }
-    return new Result(translatedRules, added, split, withoutVias, List.copyOf(warnings));
+    return new Result(
+        translatedRules, added, split, withoutVias, List.copyOf(warnings), translatedHighSpeed);
   }
 
   // ------------------------------------------------------------------------------------------
@@ -345,8 +374,8 @@ public final class KiCadDesignRulesTranslator {
             prefix
                 + "constraint "
                 + constraint
-                + " not translated (only minimum clearances, creepage and via counts are"
-                + " translated)");
+                + " not translated (only clearances, creepage, via counts, diff_pair_gap,"
+                + " diff_pair_uncoupled, skew, and length are translated)");
       }
       if (rule.maxVias() != null) {
         addViaCountRule(rule, prefix);
@@ -643,7 +672,10 @@ public final class KiCadDesignRulesTranslator {
    * Reports the net classes, nets and footprints named by a condition that exist nowhere in the
    * design: a misspelt or renamed name leaves the rule without effect, and nothing else says so.
    */
-  private void warnNamesMatchingNothing(List<ClearanceRule> rules, Collection<Entity> entities) {
+  private void warnNamesMatchingNothing(
+      List<ClearanceRule> rules,
+      List<KiCadDesignRules.Rule> allRules,
+      Collection<Entity> entities) {
     List<KiCadRuleCondition.Item> items = new ArrayList<>();
     for (Entity entity : entities) {
       items.add(entity.item());
@@ -651,6 +683,19 @@ public final class KiCadDesignRulesTranslator {
     for (int i = 0; i < rules.size(); i++) {
       ClearanceRule rule = rules.get(i);
       if (rule.condition() == null || (i > 0 && rules.get(i - 1).condition() == rule.condition())) {
+        continue;
+      }
+      for (String part : rule.condition().namesMatchingNothing(items)) {
+        warnings.add(
+            "rule '"
+                + rule.name()
+                + "': "
+                + part
+                + " matches no net class, net or footprint of the design (misspelt or renamed?)");
+      }
+    }
+    for (KiCadDesignRules.Rule rule : allRules) {
+      if (rule.highSpeedConstraints().isEmpty() || rule.condition() == null) {
         continue;
       }
       for (String part : rule.condition().namesMatchingNothing(items)) {
@@ -1021,6 +1066,11 @@ public final class KiCadDesignRulesTranslator {
                 sourceName,
                 result.translatedRules(),
                 result.addedClearanceClasses()));
+    if (result.translatedHighSpeedRules() > 0) {
+      text.append(", ")
+          .append(result.translatedHighSpeedRules())
+          .append(" high-speed rule(s) applied");
+    }
     for (Map.Entry<String, List<String>> entry : result.splitNetClasses().entrySet()) {
       text.append(", net class '")
           .append(entry.getKey())
