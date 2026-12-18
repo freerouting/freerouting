@@ -158,6 +158,26 @@ final class AutorouteConnectionRouter {
           routedFirst
               ? router.ripupMemory.netsNotToRip(routeNetNo)
               : router.netsNotToRipFor(routeNetNo);
+      if (router.isOptimizerAutorouter
+          && router.settings != null
+          && router.settings.isCoupledDiffPairRoutingEnabled()
+          && router.board.rules != null
+          && router.board.rules.differentialPairs != null
+          && !router.board.rules.differentialPairs.isEmpty()) {
+        Set<Integer> protectedNets = new TreeSet<>(autorouteControl.netsNotToRip);
+        for (DifferentialPair pair : router.board.rules.differentialPairs.all()) {
+          if (pair == null || !pair.hasCoupledSpacing()) {
+            continue;
+          }
+          if (pair.positiveNet() != null && pair.positiveNet().netNumber != routeNetNo) {
+            protectedNets.add(pair.positiveNet().netNumber);
+          }
+          if (pair.negativeNet() != null && pair.negativeNet().netNumber != routeNetNo) {
+            protectedNets.add(pair.negativeNet().netNumber);
+          }
+        }
+        autorouteControl.netsNotToRip = protectedNets;
+      }
       autorouteControl.removeUnconnectedVias = router.isRemoveUnconnectedVias();
 
       Set<Item> unconnectedSet = item.getUnconnectedSet(routeNetNo);

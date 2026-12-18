@@ -172,12 +172,19 @@ public final class DifferentialPairSkewTuner {
         FRLogger.info(
             String.format(
                 "DifferentialPairSkewTuner: tuned pair '%s' with %d bump(s) — skew reduced "
-                    + "from %.3f mm to %.3f mm (allowed: %.3f mm)",
+                    + "from %.3f mm to %.3f mm (allowed: %.3f mm)%s",
                 pair.baseName(),
                 bumpsForPair,
                 toMm(board, skew),
                 toMm(board, newSkew),
-                toMm(board, allowedSkew)));
+                toMm(board, allowedSkew),
+                newSkew > effectiveAllowed ? " [partial]" : ""));
+      } else {
+        FRLogger.info(
+            String.format(
+                "DifferentialPairSkewTuner: could not reduce skew on pair '%s' "
+                    + "(current: %.3f mm, allowed: %.3f mm, 0 bumps fit)",
+                pair.baseName(), toMm(board, skew), toMm(board, allowedSkew)));
       }
     }
 
@@ -338,8 +345,8 @@ public final class DifferentialPairSkewTuner {
 
           int[] netNumbers = targetTrace.netNumbers;
           boolean fits =
-              board.checkPolylineTraceIgnoring(
-                  newPolyline, traceLayer, traceHalfWidth, netNumbers, traceClClass, ignoreIds);
+              PostRouteLengthTuner.checkSplicedTraceFits(
+                  board, targetTrace, corridor.segmentIndex(), newPolyline, ignoreIds);
 
           if (fits) {
             FixedState originalState = targetTrace.getFixedState();

@@ -1460,6 +1460,38 @@ public class BasicBoard implements Serializable {
     if (polyline == null || polyline.cornerCount() < 2) {
       return false;
     }
+    return checkPolylineTraceSegmentRangeIgnoring(
+        polyline,
+        layer,
+        penHalfWidth,
+        netNumbers,
+        clearanceClassIndex,
+        ignoreTraceIds,
+        0,
+        polyline.cornerCount() - 2);
+  }
+
+  /**
+   * Read-only clearance check for a candidate polyline trace, checking external obstacles only on
+   * shapes in {@code [fromShapeIndex, toShapeIndex]} while checking self-clearance across the full
+   * trace. Useful when splicing a meander/bump into an existing trace whose unmodified coupled
+   * segments may already touch a partner's clearance boundary.
+   *
+   * @return true if the checked segment range is clear of obstacles and the full trace has no
+   *     self-clearance collisions
+   */
+  public boolean checkPolylineTraceSegmentRangeIgnoring(
+      Polyline polyline,
+      int layer,
+      int penHalfWidth,
+      int[] netNumbers,
+      int clearanceClassIndex,
+      int[] ignoreTraceIds,
+      int fromShapeIndex,
+      int toShapeIndex) {
+    if (polyline == null || polyline.cornerCount() < 2) {
+      return false;
+    }
     PolylineTrace tmpTrace =
         new PolylineTrace(
             polyline,
@@ -1473,6 +1505,9 @@ public class BasicBoard implements Serializable {
             this);
     Set<Pin> contactPins = tmpTrace.touchingPinsAtEndCorners();
     int shapeCount = tmpTrace.tileShapeCount();
+    if (shapeCount == 0) {
+      return false;
+    }
     TileShape[] candidateShapes = new TileShape[shapeCount];
     IntBox[] candidateBoxes = new IntBox[shapeCount];
     for (int i = 0; i < shapeCount; i++) {
@@ -1480,10 +1515,13 @@ public class BasicBoard implements Serializable {
       candidateBoxes[i] = candidateShapes[i].boundingBox();
     }
 
+    int clampedFrom = Math.max(0, Math.min(fromShapeIndex, shapeCount - 1));
+    int clampedTo = Math.max(clampedFrom, Math.min(toShapeIndex, shapeCount - 1));
+
     Point candidateStart = polyline.firstCorner();
     Point candidateEnd = polyline.lastCorner();
     Collection<TreeEntry> treeEntries = new LinkedList<>();
-    for (int i = 0; i < shapeCount; i++) {
+    for (int i = clampedFrom; i <= clampedTo; i++) {
       treeEntries.clear();
       if (!this.checkTraceShapeIgnoring(
           candidateShapes[i],

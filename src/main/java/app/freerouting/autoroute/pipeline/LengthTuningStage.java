@@ -4,6 +4,8 @@ import app.freerouting.autoroute.tuning.DifferentialPairSkewTuner;
 import app.freerouting.autoroute.tuning.MatchedGroupTuner;
 import app.freerouting.autoroute.tuning.PostRouteLengthTuner;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.drc.DesignRulesChecker;
+import app.freerouting.settings.DesignRulesCheckerSettings;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -56,6 +58,20 @@ public final class LengthTuningStage {
               groupReport.totalLengthAddedMm(),
               skewReport.bumpsInserted(),
               skewReport.totalSkewCompensatedMm()));
+    }
+
+    DesignRulesCheckerSettings drcSettings =
+        job.drcSettings != null ? job.drcSettings : new DesignRulesCheckerSettings();
+    DesignRulesChecker drc = new DesignRulesChecker(job.board, drcSettings);
+    int remainingLength = drc.getAllLengthViolations().size();
+    int remainingSkew = drc.getAllDiffPairSkewViolations().size();
+    int remainingMatched = drc.getAllMatchedGroupViolations().size();
+    if (remainingLength > 0 || remainingSkew > 0 || remainingMatched > 0) {
+      job.logWarning(
+          String.format(
+              "Length tuning finished with remaining high-speed rule violations: %d length, "
+                  + "%d diff-pair skew, %d matched-group.",
+              remainingLength, remainingSkew, remainingMatched));
     }
     return true;
   }

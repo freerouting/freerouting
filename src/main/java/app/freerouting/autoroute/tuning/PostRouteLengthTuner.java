@@ -450,8 +450,8 @@ public final class PostRouteLengthTuner {
             // Read-only verification BEFORE board mutation avoids search-tree churn on rejected
             // tries
             boolean fits =
-                board.checkPolylineTraceIgnoring(
-                    newPolyline, traceLayer, traceHalfWidth, netNumbers, traceClClass, ignoreIds);
+                checkSplicedTraceFits(
+                    board, targetTrace, corridor.segmentIndex(), newPolyline, ignoreIds);
 
             if (fits) {
               FixedState originalState = targetTrace.getFixedState();
@@ -650,8 +650,8 @@ public final class PostRouteLengthTuner {
           }
 
           int[] netArr = targetTrace.netNumbers;
-          if (board.checkPolylineTraceIgnoring(
-              newPolyline, traceLayer, traceHalfWidth, netArr, traceClClass, ignoreIds)) {
+          if (checkSplicedTraceFits(
+              board, targetTrace, corridor.segmentIndex(), newPolyline, ignoreIds)) {
             FixedState origFixed = targetTrace.getFixedState();
             targetTrace.setFixedState(FixedState.UNFIXED);
             board.removeItem(targetTrace);
@@ -742,6 +742,54 @@ public final class PostRouteLengthTuner {
     }
 
     return new Polyline(newCorners.toArray(new Point[0]));
+  }
+
+  /**
+   * Validates a candidate trace after splicing a meander or skew bump into {@code segmentIndex}.
+   * External-obstacle clearance is checked only on the modified segment range so that unmodified
+   * coupled segments touching a partner's clearance boundary do not block tuning, while
+   * self-clearance is still checked across the full trace.
+   */
+  public static boolean checkSplicedTraceFits(
+      RoutingBoard board,
+      PolylineTrace targetTrace,
+      int segmentIndex,
+      Polyline newPolyline,
+      int[] ignoreIds) {
+    if (board == null || targetTrace == null || newPolyline == null) {
+      return false;
+    }
+    Polyline origPoly = targetTrace.polyline();
+    int origCount = origPoly.cornerCount();
+    int newCount = newPolyline.cornerCount();
+    if (newCount < 2) {
+      return false;
+    }
+    int maxPrefix = Math.min(segmentIndex + 1, Math.min(origCount, newCount));
+    int prefixLen = 0;
+    while (prefixLen < maxPrefix
+        && origPoly.corner(prefixLen).equals(newPolyline.corner(prefixLen))) {
+      prefixLen++;
+    }
+    int maxSuffix = Math.min(origCount - 1 - segmentIndex, Math.min(origCount, newCount));
+    int suffixLen = 0;
+    while (suffixLen < maxSuffix
+        && origPoly
+            .corner(origCount - 1 - suffixLen)
+            .equals(newPolyline.corner(newCount - 1 - suffixLen))) {
+      suffixLen++;
+    }
+    int fromShape = Math.max(0, prefixLen - 1);
+    int toShape = Math.max(fromShape, (newCount - 2) - Math.max(0, suffixLen - 1));
+    return board.checkPolylineTraceSegmentRangeIgnoring(
+        newPolyline,
+        targetTrace.getLayer(),
+        targetTrace.getHalfWidth(),
+        targetTrace.netNumbers,
+        targetTrace.clearanceClassIndex(),
+        ignoreIds,
+        fromShape,
+        toShape);
   }
 
   private static double getOneMm(RoutingBoard board) {
