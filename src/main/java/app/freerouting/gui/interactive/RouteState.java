@@ -157,7 +157,19 @@ public class RouteState extends InteractiveState {
             isStitchRoute,
             boardHandling.getWorkspaceSettings().getAutomaticNeckdown(),
             boardHandling.getWorkspaceSettings().getViaSnapToSmdCenter(),
-            boardHandling.getWorkspaceSettings().getHighlightRoutingObstacle());
+            boardHandling.getWorkspaceSettings().getHighlightRoutingObstacle(),
+            boardHandling.getCurrentRoutingJob() != null
+                    && boardHandling.getCurrentRoutingJob().routerSettings != null
+                ? boardHandling.getCurrentRoutingJob().routerSettings.getBlindViasAllowed()
+                : true,
+            boardHandling.getCurrentRoutingJob() != null
+                    && boardHandling.getCurrentRoutingJob().routerSettings != null
+                ? boardHandling.getCurrentRoutingJob().routerSettings.getBuriedViasAllowed()
+                : true,
+            boardHandling.getCurrentRoutingJob() != null
+                    && boardHandling.getCurrentRoutingJob().routerSettings != null
+                ? boardHandling.getCurrentRoutingJob().routerSettings.getMicroviasAllowed()
+                : true);
     newInstance.observersActivated = !routingBoard.observersActive();
     if (newInstance.observersActivated) {
       routingBoard.startNotifyObservers();

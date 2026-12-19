@@ -106,7 +106,7 @@ final class AutorouteBatchLoop {
     if (router.settings.isFanoutEnabled()) {
       fanoutStageStart = Instant.now();
       fanoutStageCpuStart = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
-      fanoutBeforeStats = new BoardStatistics(router.board);
+      fanoutBeforeStats = router.board.getStatistics(job.routerSettings);
     }
     // Run SMD fanout pre-pass when the board has SMD pins and fanout is enabled
     if (router.settings.isFanoutEnabled()) {
@@ -264,7 +264,7 @@ final class AutorouteBatchLoop {
     }
 
     if (fanoutBeforeStats != null) {
-      BoardStatistics fanoutAfterStats = new BoardStatistics(router.board);
+      BoardStatistics fanoutAfterStats = router.board.getStatistics(job.routerSettings);
       RoutingResultManifest.PhaseDetail phase = job.resultPhaseMetrics.fanout;
       phase.before = new RoutingResultManifest.PhaseSnapshot();
       phase.before.boardStatistics = fanoutBeforeStats;
@@ -293,9 +293,8 @@ final class AutorouteBatchLoop {
       autorouterStageStart = Instant.now();
       autorouterCpuStart = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
       autorouterAllocatedStart = AutorouteRuntimeMetrics.currentThreadAllocatedMb();
-      autorouterBeforeStats = new BoardStatistics(router.board);
-      float routerScoreBefore =
-          new BoardStatistics(router.board).getRouterScore(job.routerSettings);
+      autorouterBeforeStats = router.board.getStatistics(job.routerSettings);
+      float routerScoreBefore = autorouterBeforeStats.getRouterScore(job.routerSettings);
       job.logInfo(
           String.format(
               java.util.Locale.US,
@@ -379,7 +378,7 @@ final class AutorouteBatchLoop {
 
       continueAutorouting = autoroutePass(currentPass);
 
-      BoardStatistics boardStatisticsAfter = new BoardStatistics(router.board);
+      BoardStatistics boardStatisticsAfter = router.board.getStatistics(job.routerSettings);
       float boardScoreAfter = boardStatisticsAfter.getRouterScore(job.routerSettings);
 
       if ((bh.size() >= STOP_AT_PASS_MINIMUM) || (router.thread.isStopAutoRouterRequested())) {
@@ -409,7 +408,7 @@ final class AutorouteBatchLoop {
             router.board = boardToRestore;
             board = router.board;
             router.resetAntiOscillationState();
-            var boardStatistics = router.board.getStatistics();
+            var boardStatistics = router.board.getStatistics(job.routerSettings);
             // Reset pass-local stagnation counter when restoring a previous board state
             consecutiveNoImprovementPasses = 0;
             boardStatisticsAfter = boardStatistics;
@@ -529,7 +528,7 @@ final class AutorouteBatchLoop {
               && consecutiveNoImprovementPasses >= FANOUT_RECOVERY_STAGNATION_PASSES) {
             final int incompletesBeforeRecovery = boardStatisticsAfter.connections.incompleteCount;
             removeTails(Item.StopConnectionOption.NONE);
-            boardStatisticsAfter = new BoardStatistics(router.board);
+            boardStatisticsAfter = router.board.getStatistics(job.routerSettings);
             boardScoreAfter = boardStatisticsAfter.getRouterScore(job.routerSettings);
             lastBestScore = boardScoreAfter;
             consecutiveNoImprovementPasses = 0;
@@ -568,7 +567,7 @@ final class AutorouteBatchLoop {
             int removed = LastMileBlockerRipup.ripBlockers(router.board, router.ripupMemory);
             lastMileAttempts++;
             if (removed > 0) {
-              boardStatisticsAfter = new BoardStatistics(router.board);
+              boardStatisticsAfter = router.board.getStatistics(job.routerSettings);
               boardScoreAfter = boardStatisticsAfter.getRouterScore(job.routerSettings);
               lastBestScore = boardScoreAfter;
               consecutiveNoImprovementPasses = 0;
@@ -655,14 +654,15 @@ final class AutorouteBatchLoop {
     // Ensure we finish with the best board ever seen during this routing session.
     // When stagnation or the max-pass limit fires, the loop exits with the board from the last
     // completed pass, which may be worse than an earlier pass that was recorded in the history.
-    float currentFinalScore = new BoardStatistics(router.board).getRouterScore(job.routerSettings);
+    float currentFinalScore =
+        router.board.getStatistics(job.routerSettings).getRouterScore(job.routerSettings);
     float bestHistoryScore = bh.getMaxScore();
     if (bestHistoryScore > currentFinalScore) {
       RoutingBoard bestBoard = bh.restoreBestBoard();
       if (bestBoard != null) {
-        BoardStatistics currentStats = new BoardStatistics(router.board);
+        BoardStatistics currentStats = router.board.getStatistics(job.routerSettings);
         router.board = bestBoard;
-        BoardStatistics bestStats = new BoardStatistics(router.board);
+        BoardStatistics bestStats = router.board.getStatistics(job.routerSettings);
         job.logDebug(
             "The final board state (score "
                 + FRLogger.formatScore(
@@ -704,7 +704,7 @@ final class AutorouteBatchLoop {
     }
 
     if (isRouterEnabled && autorouterBeforeStats != null) {
-      BoardStatistics autorouterAfterStats = new BoardStatistics(router.board);
+      BoardStatistics autorouterAfterStats = router.board.getStatistics(job.routerSettings);
       RoutingResultManifest.PhaseDetail phase = job.resultPhaseMetrics.autorouter;
       phase.before =
           RoutingResultManifest.PhaseSnapshot.fromBoardStatistics(

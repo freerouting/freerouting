@@ -91,6 +91,14 @@ public class ViaInfo implements Comparable<ViaInfo>, ItemInfoPrinter.Printable, 
     printer.appendBold(": ");
     printer.append(tm.getText("padstack") + " ");
     printer.append(this.padstack.name, tm.getText("padstack_info"), this.padstack);
+    printer.append(
+        " [L"
+            + this.padstack.fromLayer()
+            + "-L"
+            + this.padstack.toLayer()
+            + ", "
+            + ViaKind.classify(this.padstack)
+            + "]");
     printer.append(", " + tm.getText("clearanceClass") + " ");
     String currentName = boardRules.clearanceMatrix.getName(this.clearanceClassIndex);
     printer.append(

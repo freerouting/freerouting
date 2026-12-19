@@ -600,7 +600,7 @@ public class MazeSearchEngine {
     int high = Math.max(fromLayer, planeLayer);
     boolean spanningViaFound = false;
     for (AutorouteControl.ViaMask via : ctrl.viaInfos) {
-      if (via.fromLayer > low || via.toLayer < high) {
+      if (!ctrl.isViaMaskEnabled(via) || via.fromLayer > low || via.toLayer < high) {
         continue;
       }
       spanningViaFound = true;

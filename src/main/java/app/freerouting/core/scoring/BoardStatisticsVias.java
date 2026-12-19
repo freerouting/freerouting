@@ -21,4 +21,8 @@ public class BoardStatisticsVias implements Serializable {
   // Buried vias are connecting inner layers only
   @SerializedName("buried_count")
   public Integer buriedCount;
+
+  // Laser-drilled HDI microvias spanning adjacent layers
+  @SerializedName("microvia_count")
+  public Integer microviaCount;
 }
