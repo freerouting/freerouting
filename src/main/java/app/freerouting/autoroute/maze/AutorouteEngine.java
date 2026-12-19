@@ -30,8 +30,10 @@ import app.freerouting.logger.FRLogger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedSet;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -68,8 +70,8 @@ public class AutorouteEngine {
   /** To stop the expansion algorithm after a time limit is exceeded. */
   private TimeLimit timeLimit;
 
-  /** The list of incomplete expansion rooms on the routing board. */
-  private List<IncompleteFreeSpaceExpansionRoom> incompleteExpansionRooms;
+  /** The incomplete expansion rooms on the routing board, in insertion order. */
+  private SequencedSet<IncompleteFreeSpaceExpansionRoom> incompleteExpansionRooms;
 
   /** The list of complete expansion rooms on the routing board. */
   private List<CompleteFreeSpaceExpansionRoom> completeExpansionRooms;
@@ -406,7 +408,7 @@ public class AutorouteEngine {
     IncompleteFreeSpaceExpansionRoom newRoom =
         new IncompleteFreeSpaceExpansionRoom(shape, layer, containedShape);
     if (this.incompleteExpansionRooms == null) {
-      this.incompleteExpansionRooms = new ArrayList<>();
+      this.incompleteExpansionRooms = new LinkedHashSet<>();
     }
     this.incompleteExpansionRooms.add(newRoom);
     return newRoom;
@@ -423,8 +425,7 @@ public class AutorouteEngine {
     if (incompleteExpansionRooms.isEmpty()) {
       return null;
     }
-    Iterator<IncompleteFreeSpaceExpansionRoom> it = incompleteExpansionRooms.iterator();
-    return it.next();
+    return incompleteExpansionRooms.getFirst();
   }
 
   /** Removes an incomplete room from the database. */
