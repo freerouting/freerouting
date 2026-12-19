@@ -13,6 +13,7 @@ import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.ClearanceMatrix;
 import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaPolicy;
 import app.freerouting.rules.ViaRule;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -117,5 +118,61 @@ class ViaSelectionPolicyTest {
         ViaSelectionPolicy.orderedCandidates(
             rule, 0, 1, true, true, 4, null, null, via -> via == blind ? 30 : 50);
     assertEquals(List.of(blind, through), blindCheaper);
+  }
+
+  @Test
+  void filtersMicroviaByPolicyAndPreservesDrilledBlind() {
+    Layer[] layers = {
+      new Layer("F.Cu", true),
+      new Layer("In1.Cu", true),
+      new Layer("In2.Cu", true),
+      new Layer("B.Cu", true)
+    };
+    LayerStructure layerStructure = new LayerStructure(layers);
+    BoardRules rules = fourLayerRules(layerStructure);
+    Padstacks padstacks = new Padstacks(layerStructure);
+    ConvexShape pad = new Circle(new IntPoint(0, 0), 250);
+    ConvexShape uviaPad = new Circle(new IntPoint(0, 0), 100);
+
+    Padstack throughPad =
+        padstacks.add("through", new ConvexShape[] {pad, pad, pad, pad}, true, false);
+    Padstack drilledBlindPad =
+        padstacks.add("blind_0_1", new ConvexShape[] {pad, pad, null, null}, true, false);
+    Padstack microviaPad =
+        padstacks.add("uvia_0_1", new ConvexShape[] {uviaPad, uviaPad, null, null}, true, false);
+    microviaPad.setMicrovia(true);
+
+    ViaInfo through = new ViaInfo("through", throughPad, 1, true, rules);
+    ViaInfo drilledBlind = new ViaInfo("blind_0_1", drilledBlindPad, 1, true, rules);
+    ViaInfo microvia = new ViaInfo("uvia_0_1", microviaPad, 1, true, rules);
+
+    ViaRule rule = new ViaRule("default");
+    rule.appendVia(through);
+    rule.appendVia(drilledBlind);
+    rule.appendVia(microvia);
+
+    // microviasAllowed == false -> microvia excluded, drilled [0, 1] blind preserved
+    List<ViaInfo> noMicrovia =
+        ViaSelectionPolicy.orderedCandidates(
+            rule, 0, 1, new ViaPolicy(true, true, false, false, 4), 0, 1, null);
+    assertEquals(List.of(drilledBlind, through), noMicrovia);
+
+    // blindViasAllowed == false, microviasAllowed == true -> drilled blind excluded, microvia kept
+    List<ViaInfo> microviaOnly =
+        ViaSelectionPolicy.orderedCandidates(
+            rule, 0, 1, new ViaPolicy(false, true, true, false, 4), 0, 1, null);
+    assertEquals(List.of(microvia, through), microviaOnly);
+
+    // Both allowed, microvia cheaper -> microvia ranks first
+    List<ViaInfo> microviaCheaper =
+        ViaSelectionPolicy.orderedCandidates(
+            rule,
+            0,
+            1,
+            new ViaPolicy(true, true, true, false, 4),
+            null,
+            null,
+            via -> via == microvia ? 40 : (via == drilledBlind ? 65 : 50));
+    assertEquals(List.of(microvia, through, drilledBlind), microviaCheaper);
   }
 }

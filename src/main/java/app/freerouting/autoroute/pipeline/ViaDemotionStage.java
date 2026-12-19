@@ -2,6 +2,7 @@ package app.freerouting.autoroute.pipeline;
 
 import app.freerouting.board.optimize.ViaOptimizer;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.rules.ViaPolicy;
 
 /**
  * Stage 4 ({@link app.freerouting.core.RoutingStage#VIA_DEMOTION}): reduces PCB fabrication cost by
@@ -34,11 +35,16 @@ public final class ViaDemotionStage {
     int demoted =
         ViaOptimizer.demoteExpensiveVias(
             job.board,
-            job.routerSettings.getBlindViasAllowed(),
-            job.routerSettings.getBuriedViasAllowed(),
+            new ViaPolicy(
+                job.routerSettings.getBlindViasAllowed(),
+                job.routerSettings.getBuriedViasAllowed(),
+                job.routerSettings.getMicroviasAllowed(),
+                job.routerSettings.getStackedMicroviasAllowed(),
+                job.board.getLayerCount()),
             job.routerSettings.getViaCosts(),
             job.routerSettings.getBlindViaCosts(),
-            job.routerSettings.getBuriedViaCosts());
+            job.routerSettings.getBuriedViaCosts(),
+            job.routerSettings.getMicroviaCosts());
     if (demoted > 0) {
       job.logDebug("Demoted " + demoted + " partial-span via(s) to strictly cheaper via(s).");
       return true;

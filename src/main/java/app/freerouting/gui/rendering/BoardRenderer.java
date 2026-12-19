@@ -390,7 +390,10 @@ public final class BoardRenderer {
 
     boolean isPartialSpanVia =
         drillItem instanceof Via via
-            && app.freerouting.rules.ViaKind.classify(fromLayer, toLayer, via.board.getLayerCount())
+            && (via.getPadstack() != null
+                    ? app.freerouting.rules.ViaKind.classify(via.getPadstack())
+                    : app.freerouting.rules.ViaKind.classify(
+                        fromLayer, toLayer, via.board.getLayerCount()))
                 != app.freerouting.rules.ViaKind.THROUGH_HOLE;
     double visibilityFactor = 0;
     for (int layer = fromLayer; layer <= toLayer; layer++) {

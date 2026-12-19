@@ -1106,8 +1106,7 @@ public class RoutingBoard extends BasicBoard implements Serializable {
               boardDefaultViaRule,
               netViaClearance,
               this.rules,
-              ctrlSettings.blindViasAllowed,
-              ctrlSettings.buriedViasAllowed);
+              ctrlSettings.viaPolicy());
       ctrlSettings.rebuildViaInfo(this, fanoutViaCosts, pinNetNo);
     }
     Component pinComponent = this.components.get(pin.getComponentId());
@@ -1279,13 +1278,40 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       app.freerouting.rules.BoardRules rules,
       boolean blindViasAllowed,
       boolean buriedViasAllowed) {
+    return fanoutFallbackViaRule(
+        netRule,
+        boardRule,
+        netViaClearance,
+        rules,
+        new app.freerouting.rules.ViaPolicy(
+            blindViasAllowed, buriedViasAllowed, true, false, Integer.MAX_VALUE));
+  }
+
+  public static app.freerouting.rules.ViaRule fanoutFallbackViaRule(
+      app.freerouting.rules.ViaRule netRule,
+      app.freerouting.rules.ViaRule boardRule,
+      Integer netViaClearance,
+      app.freerouting.rules.BoardRules rules,
+      app.freerouting.rules.ViaPolicy viaPolicy) {
     app.freerouting.rules.ViaRule combined =
         new app.freerouting.rules.ViaRule(netRule.name + "_fallback");
     for (int i = 0; i < netRule.viaCount(); i++) {
       app.freerouting.rules.ViaInfo via = netRule.getVia(i);
       app.freerouting.core.library.Padstack padstack = via.getPadstack();
-      if (app.freerouting.rules.ViaKind.classify(padstack)
-          .isAllowed(blindViasAllowed, buriedViasAllowed, padstack.boardLayerCount())) {
+      int effectiveLayers =
+          viaPolicy.layerCount() == Integer.MAX_VALUE
+              ? padstack.boardLayerCount()
+              : viaPolicy.layerCount();
+      app.freerouting.rules.ViaPolicy rowPolicy =
+          effectiveLayers == viaPolicy.layerCount()
+              ? viaPolicy
+              : new app.freerouting.rules.ViaPolicy(
+                  viaPolicy.blindViasAllowed(),
+                  viaPolicy.buriedViasAllowed(),
+                  viaPolicy.microviasAllowed(),
+                  viaPolicy.stackedMicroviasAllowed(),
+                  effectiveLayers);
+      if (app.freerouting.rules.ViaKind.classify(padstack).isAllowed(rowPolicy)) {
         combined.appendVia(via);
       }
     }
@@ -1295,8 +1321,20 @@ public class RoutingBoard extends BasicBoard implements Serializable {
     for (int i = 0; i < boardRule.viaCount(); i++) {
       app.freerouting.rules.ViaInfo boardVia = boardRule.getVia(i);
       app.freerouting.core.library.Padstack boardPadstack = boardVia.getPadstack();
-      if (!app.freerouting.rules.ViaKind.classify(boardPadstack)
-          .isAllowed(blindViasAllowed, buriedViasAllowed, boardPadstack.boardLayerCount())) {
+      int effectiveLayers =
+          viaPolicy.layerCount() == Integer.MAX_VALUE
+              ? boardPadstack.boardLayerCount()
+              : viaPolicy.layerCount();
+      app.freerouting.rules.ViaPolicy rowPolicy =
+          effectiveLayers == viaPolicy.layerCount()
+              ? viaPolicy
+              : new app.freerouting.rules.ViaPolicy(
+                  viaPolicy.blindViasAllowed(),
+                  viaPolicy.buriedViasAllowed(),
+                  viaPolicy.microviasAllowed(),
+                  viaPolicy.stackedMicroviasAllowed(),
+                  effectiveLayers);
+      if (!app.freerouting.rules.ViaKind.classify(boardPadstack).isAllowed(rowPolicy)) {
         continue;
       }
       if (netViaClearance != null && netViaClearance != boardVia.getClearanceClassIndex()) {
@@ -1920,7 +1958,8 @@ public class RoutingBoard extends BasicBoard implements Serializable {
   public BoardStatistics getStatistics(app.freerouting.settings.RouterSettings settings) {
     boolean blindAllowed = settings == null || settings.getBlindViasAllowed();
     boolean buriedAllowed = settings == null || settings.getBuriedViasAllowed();
-    return new BoardStatistics(this, blindAllowed, buriedAllowed);
+    boolean microviaAllowed = settings == null || settings.getMicroviasAllowed();
+    return new BoardStatistics(this, blindAllowed, buriedAllowed, microviaAllowed);
   }
 
   /**

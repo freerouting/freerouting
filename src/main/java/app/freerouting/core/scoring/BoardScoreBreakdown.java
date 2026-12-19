@@ -82,6 +82,7 @@ public final class BoardScoreBreakdown {
   public final int viaCount;
   public final int blindViaCount;
   public final int buriedViaCount;
+  public final int microviaCount;
 
   private BoardScoreBreakdown(
       RoutingCostSettings weights,
@@ -92,7 +93,8 @@ public final class BoardScoreBreakdown {
       float totalTraceLengthMm,
       int viaCount,
       int blindViaCount,
-      int buriedViaCount) {
+      int buriedViaCount,
+      int microviaCount) {
 
     this.weights = weights;
     this.maxConnections = maxConnections;
@@ -103,6 +105,7 @@ public final class BoardScoreBreakdown {
     this.viaCount = viaCount;
     this.blindViaCount = blindViaCount;
     this.buriedViaCount = buriedViaCount;
+    this.microviaCount = microviaCount;
 
     this.maximumScore = maxConnections * weights.unroutedNetPenalty;
     this.unroutedConnectionsPenalty = incompleteConnections * weights.unroutedNetPenalty;
@@ -118,7 +121,12 @@ public final class BoardScoreBreakdown {
         (weights.buriedViaCosts != null && buriedViaCount > 0)
             ? buriedViaCount * (weights.buriedViaCosts - weights.viaCosts)
             : 0f;
-    this.viasCost = viaCount * weights.viaCosts + blindDifferential + buriedDifferential;
+    float microviaDifferential =
+        (weights.microviaCosts != null && microviaCount > 0)
+            ? microviaCount * (weights.microviaCosts - weights.viaCosts)
+            : 0f;
+    this.viasCost =
+        viaCount * weights.viaCosts + blindDifferential + buriedDifferential + microviaDifferential;
 
     this.totalPenalties = unroutedConnectionsPenalty + clearanceViolationsPenalty + bendsPenalty;
     this.totalCosts = traceLengthCost + viasCost;
@@ -154,7 +162,8 @@ public final class BoardScoreBreakdown {
         stats.traces.totalLength != null ? stats.traces.totalLength : 0f,
         stats.vias.totalCount != null ? stats.vias.totalCount : 0,
         stats.vias.blindCount != null ? stats.vias.blindCount : 0,
-        stats.vias.buriedCount != null ? stats.vias.buriedCount : 0);
+        stats.vias.buriedCount != null ? stats.vias.buriedCount : 0,
+        stats.vias.microviaCount != null ? stats.vias.microviaCount : 0);
   }
 
   private static void validateWeights(RoutingCostSettings w) {

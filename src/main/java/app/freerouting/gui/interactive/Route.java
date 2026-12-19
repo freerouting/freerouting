@@ -70,6 +70,7 @@ public class Route {
   private final boolean highlightShoveFailingObstacle;
   private final boolean blindViasAllowed;
   private final boolean buriedViasAllowed;
+  private final boolean microviasAllowed;
   private final int pullTightTimeLimit;
   private Point prevCorner;
   private int layer;
@@ -103,6 +104,50 @@ public class Route {
       boolean highlightShoveFailingObstacleValue,
       boolean blindViasAllowed,
       boolean buriedViasAllowed) {
+    this(
+        startCorner,
+        layerIndex,
+        penHalfWidthArr,
+        layerActiveArr,
+        netNumbers,
+        clearanceClassIndex,
+        viaRuleValue,
+        pushEnabled,
+        traceTidyWidthValue,
+        pullTightAccuracyValue,
+        startItem,
+        targetSetValue,
+        routingBoard,
+        stitchMode,
+        neckdown,
+        snapToSmdCenter,
+        highlightShoveFailingObstacleValue,
+        blindViasAllowed,
+        buriedViasAllowed,
+        true);
+  }
+
+  public Route(
+      Point startCorner,
+      int layerIndex,
+      int[] penHalfWidthArr,
+      boolean[] layerActiveArr,
+      int[] netNumbers,
+      int clearanceClassIndex,
+      ViaRule viaRuleValue,
+      boolean pushEnabled,
+      int traceTidyWidthValue,
+      int pullTightAccuracyValue,
+      Item startItem,
+      Set<Item> targetSetValue,
+      RoutingBoard routingBoard,
+      boolean stitchMode,
+      boolean neckdown,
+      boolean snapToSmdCenter,
+      boolean highlightShoveFailingObstacleValue,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed,
+      boolean microviasAllowed) {
     board = routingBoard;
     layer = layerIndex;
     if (pushEnabled) {
@@ -132,6 +177,8 @@ public class Route {
         blindViasAllowed && routingBoard != null && routingBoard.getLayerCount() >= 3;
     this.buriedViasAllowed =
         buriedViasAllowed && routingBoard != null && routingBoard.getLayerCount() >= 4;
+    this.microviasAllowed =
+        microviasAllowed && routingBoard != null && routingBoard.getLayerCount() >= 3;
     pullTightTimeLimit = PULL_TIGHT_TIME_LIMIT;
 
     calculateTargetPointsAndAreas();
@@ -289,14 +336,18 @@ public class Route {
     int minLayer = Math.min(this.layer, toLayer);
     int maxLayer = Math.max(this.layer, toLayer);
     boolean viaFound = false;
+    int layerCount = this.board != null ? this.board.getLayerCount() : Integer.MAX_VALUE;
     java.util.List<ViaInfo> candidates =
         app.freerouting.autoroute.path.ViaSelectionPolicy.orderedCandidates(
             this.viaRule,
             minLayer,
             maxLayer,
-            this.blindViasAllowed,
-            this.buriedViasAllowed,
-            this.board != null ? this.board.getLayerCount() : Integer.MAX_VALUE,
+            new app.freerouting.rules.ViaPolicy(
+                this.blindViasAllowed,
+                this.buriedViasAllowed,
+                this.microviasAllowed,
+                false,
+                layerCount),
             null,
             null,
             null);

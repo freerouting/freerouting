@@ -107,6 +107,10 @@ public class Library extends ScopeKeyword {
       scopeParameter.file.newLine();
       scopeParameter.file.write("(absolute on)");
     }
+    if (padstack.isMicrovia()) {
+      scopeParameter.file.newLine();
+      scopeParameter.file.write("(type microvia)");
+    }
     if (!scopeParameter.compatMode && padstack.explicitDrillRadius != null) {
       scopeParameter.file.newLine();
       double dsnDia =
@@ -141,6 +145,7 @@ public class Library extends ScopeKeyword {
     String padstackName;
     boolean isDrilllable = true;
     boolean placedAbsolute = false;
+    boolean isMicrovia = false;
     Double drillDiameter = null;
     Collection<Shape> shapeList = new LinkedList<>();
     try {
@@ -194,6 +199,14 @@ public class Library extends ScopeKeyword {
             isDrilllable = DsnFile.readOnOffScope(scanner);
           } else if (nextToken == Keyword.ABSOLUTE) {
             placedAbsolute = DsnFile.readOnOffScope(scanner);
+          } else if (nextToken == Keyword.TYPE) {
+            Object typeToken = scanner.nextToken();
+            if (typeToken instanceof String typeStr && "microvia".equalsIgnoreCase(typeStr)) {
+              isMicrovia = true;
+            }
+            while (typeToken != null && typeToken != Keyword.CLOSED_BRACKET) {
+              typeToken = scanner.nextToken();
+            }
           } else if ("freerouting_drill_diameter".equals(nextToken)) {
             Object diaToken = scanner.nextToken();
             double diameter = Double.NaN;
@@ -408,6 +421,11 @@ public class Library extends ScopeKeyword {
     }
     if (hasOvals) {
       padstack.setOvals(ovals);
+    }
+    String lowerName = padstackName.toLowerCase(java.util.Locale.ROOT);
+    if ((isMicrovia || lowerName.startsWith("uvia") || lowerName.startsWith("microvia"))
+        && padstack.toLayer() - padstack.fromLayer() == 1) {
+      padstack.setMicrovia(true);
     }
     return true;
   }

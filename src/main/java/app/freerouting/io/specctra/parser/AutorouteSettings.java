@@ -53,12 +53,18 @@ public final class AutorouteSettings {
           result.setBlindViasAllowed(DsnFile.readOnOffScope(scanner));
         } else if (Keyword.matches(nextToken, Keyword.BURIED_VIAS)) {
           result.setBuriedViasAllowed(DsnFile.readOnOffScope(scanner));
+        } else if (Keyword.matches(nextToken, Keyword.MICROVIAS)) {
+          result.setMicroviasAllowed(DsnFile.readOnOffScope(scanner));
+        } else if (Keyword.matches(nextToken, Keyword.STACKED_MICROVIAS)) {
+          result.setStackedMicroviasAllowed(DsnFile.readOnOffScope(scanner));
         } else if (nextToken == Keyword.VIA_COSTS) {
           result.setViaCosts(DsnFile.readIntegerScope(scanner));
         } else if (Keyword.matches(nextToken, Keyword.BLIND_VIA_COSTS)) {
           result.setBlindViaCosts(DsnFile.readIntegerScope(scanner));
         } else if (Keyword.matches(nextToken, Keyword.BURIED_VIA_COSTS)) {
           result.setBuriedViaCosts(DsnFile.readIntegerScope(scanner));
+        } else if (Keyword.matches(nextToken, Keyword.MICROVIA_COSTS)) {
+          result.setMicroviaCosts(DsnFile.readIntegerScope(scanner));
         } else if (nextToken == Keyword.PLANE_VIA_COSTS) {
           result.setPlaneViaCosts(DsnFile.readIntegerScope(scanner));
         } else if (nextToken == Keyword.START_RIPUP_COSTS) {
@@ -203,6 +209,16 @@ public final class AutorouteSettings {
       file.write("(buried_vias ");
       file.write(settings.autorouter.buriedViasAllowed ? "on)" : "off)");
     }
+    if (settings.autorouter != null && settings.autorouter.microviasAllowed != null) {
+      file.newLine();
+      file.write("(microvias ");
+      file.write(settings.autorouter.microviasAllowed ? "on)" : "off)");
+    }
+    if (settings.autorouter != null && settings.autorouter.stackedMicroviasAllowed != null) {
+      file.newLine();
+      file.write("(stacked_microvias ");
+      file.write(settings.autorouter.stackedMicroviasAllowed ? "on)" : "off)");
+    }
     file.newLine();
     file.write("(via_costs ");
     {
@@ -220,6 +236,12 @@ public final class AutorouteSettings {
       file.newLine();
       file.write("(buried_via_costs ");
       file.write(String.valueOf(settings.scoring.buriedViaCosts));
+      file.write(")");
+    }
+    if (settings.scoring != null && settings.scoring.microviaCosts != null) {
+      file.newLine();
+      file.write("(microvia_costs ");
+      file.write(String.valueOf(settings.scoring.microviaCosts));
       file.write(")");
     }
     file.newLine();

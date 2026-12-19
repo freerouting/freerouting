@@ -295,6 +295,10 @@ public final class SesWriter {
       file.newLine();
       file.write("(attach off)");
     }
+    if (padstack.isMicrovia()) {
+      file.newLine();
+      file.write("(type microvia)");
+    }
     file.endScope();
   }
 

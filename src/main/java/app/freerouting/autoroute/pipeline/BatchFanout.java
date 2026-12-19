@@ -148,14 +148,18 @@ public final class BatchFanout {
     }
     boolean blindViasAllowed = settings == null || settings.getBlindViasAllowed();
     boolean buriedViasAllowed = settings == null || settings.getBuriedViasAllowed();
+    boolean microviasAllowed = settings == null || settings.getMicroviasAllowed();
     var candidates =
         app.freerouting.autoroute.path.ViaSelectionPolicy.orderedCandidates(
             viaRule,
             pin.firstLayer(),
             pin.firstLayer(),
-            blindViasAllowed,
-            buriedViasAllowed,
-            board.getLayerCount(),
+            new app.freerouting.rules.ViaPolicy(
+                blindViasAllowed,
+                buriedViasAllowed,
+                microviasAllowed,
+                false,
+                board.getLayerCount()),
             null,
             null,
             null);
@@ -237,11 +241,16 @@ public final class BatchFanout {
                     board,
                     bga,
                     proposals,
-                    settings.getBlindViasAllowed(),
-                    settings.getBuriedViasAllowed(),
+                    new app.freerouting.rules.ViaPolicy(
+                        settings.getBlindViasAllowed(),
+                        settings.getBuriedViasAllowed(),
+                        settings.getMicroviasAllowed(),
+                        settings.getStackedMicroviasAllowed(),
+                        board.getLayerCount()),
                     settings.getViaCosts(),
                     settings.getBlindViaCosts(),
-                    settings.getBuriedViaCosts());
+                    settings.getBuriedViaCosts(),
+                    settings.getMicroviaCosts());
             if (commitResult.committedPins() != null) {
               bgaCommittedPins.addAll(commitResult.committedPins());
             }

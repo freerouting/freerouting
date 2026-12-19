@@ -13,6 +13,7 @@ import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaPolicy;
 import app.freerouting.rules.ViaRule;
 import app.freerouting.settings.RouterSettings;
 import java.util.Arrays;
@@ -71,6 +72,12 @@ public class AutorouteControl {
 
   /** True, if buried vias (spanning only inner layers) may be placed during routing. */
   public final boolean buriedViasAllowed;
+
+  /** True, if adjacent-layer laser microvias may be placed during routing. */
+  public final boolean microviasAllowed;
+
+  /** True, if coaxial stacked microvias across adjacent spans are allowed during routing. */
+  public final boolean stackedMicroviasAllowed;
 
   /** Deduplicated active drill spans for the current net's enabled via masks. */
   public ViaSpan[] activeDrillSpans = new ViaSpan[0];
@@ -221,6 +228,9 @@ public class AutorouteControl {
     viasAllowed = settings == null || settings.getViasAllowed();
     blindViasAllowed = (settings == null || settings.getBlindViasAllowed()) && layerCount >= 3;
     buriedViasAllowed = (settings == null || settings.getBuriedViasAllowed()) && layerCount >= 4;
+    microviasAllowed = (settings == null || settings.getMicroviasAllowed()) && layerCount >= 3;
+    stackedMicroviasAllowed =
+        settings != null && settings.getStackedMicroviasAllowed() && microviasAllowed;
     viaRadii = new double[layerCount];
     addViaCosts = new ViaCost[layerCount];
     this.bendCosts = new double[layerCount];
@@ -273,7 +283,17 @@ public class AutorouteControl {
    * flag, or with {@code viaInPad} / {@code viaTouchingPad} the forced {@code attachSmdAllowed} as
    * well.
    */
-  /** Returns true if {@code mask} is enabled under current via/blind/buried-via policies. */
+  /** Returns the current via-type policy snapshot for this control instance. */
+  public ViaPolicy viaPolicy() {
+    return new ViaPolicy(
+        this.blindViasAllowed,
+        this.buriedViasAllowed,
+        this.microviasAllowed,
+        this.stackedMicroviasAllowed,
+        this.layerCount);
+  }
+
+  /** Returns true if {@code mask} is enabled under current via/blind/buried/microvia policies. */
   public boolean isViaMaskEnabled(ViaMask mask) {
     if (mask == null || !this.viasAllowed) {
       return false;
@@ -281,16 +301,15 @@ public class AutorouteControl {
     if (mask.fromLayer < 0 || mask.toLayer >= this.layerCount) {
       return false;
     }
-    return mask.kind.isAllowed(this.blindViasAllowed, this.buriedViasAllowed, this.layerCount);
+    return mask.kind.isAllowed(viaPolicy());
   }
 
-  /** Returns true if {@code padstack} is allowed under current blind/buried-via policies. */
+  /** Returns true if {@code padstack} is allowed under current via-type policies. */
   public boolean isViaPadstackAllowed(Padstack padstack) {
     if (padstack == null) {
       return false;
     }
-    return ViaKind.classify(padstack)
-        .isAllowed(this.blindViasAllowed, this.buriedViasAllowed, this.layerCount);
+    return ViaKind.classify(padstack).isAllowed(viaPolicy());
   }
 
   /**
@@ -346,6 +365,7 @@ public class AutorouteControl {
       return switch (ViaKind.classify(viaInfo.getPadstack())) {
         case BLIND -> settings != null ? settings.getBlindViaCosts() : 65;
         case BURIED -> settings != null ? settings.getBuriedViaCosts() : 75;
+        case MICROVIA -> settings != null ? settings.getMicroviaCosts() : 55;
         case THROUGH_HOLE -> settings != null ? settings.getViaCosts() : 50;
       };
     }
@@ -470,37 +490,41 @@ public class AutorouteControl {
     int settingsPlaneCosts = settings != null ? settings.getPlaneViaCosts() : viaCosts;
     int settingsBlindCosts = settings != null ? settings.getBlindViaCosts() : viaCosts;
     int settingsBuriedCosts = settings != null ? settings.getBuriedViaCosts() : viaCosts;
+    int settingsMicroviaCosts = settings != null ? settings.getMicroviaCosts() : viaCosts;
     int signalCost = viaCosts;
     int planeCost = settingsPlaneCosts;
     int blindSignalCost = settingsBlindCosts;
     int buriedSignalCost = settingsBuriedCosts;
+    int microviaSignalCost = settingsMicroviaCosts;
     if (settings != null && viaCosts != settingsViaCosts && settingsViaCosts > 0) {
       if (viaCosts <= 0) {
         blindSignalCost = Math.max(0, viaCosts);
         buriedSignalCost = Math.max(0, viaCosts);
+        microviaSignalCost = Math.max(0, viaCosts);
       } else {
         double scale = (double) viaCosts / settingsViaCosts;
         blindSignalCost = Math.max(1, (int) Math.round(settingsBlindCosts * scale));
         buriedSignalCost = Math.max(1, (int) Math.round(settingsBuriedCosts * scale));
+        microviaSignalCost = Math.max(1, (int) Math.round(settingsMicroviaCosts * scale));
       }
     }
     int blindPlaneCost = Math.max(planeCost, blindSignalCost - Math.max(0, signalCost - planeCost));
     int buriedPlaneCost =
         Math.max(planeCost, buriedSignalCost - Math.max(0, signalCost - planeCost));
+    int microviaPlaneCost =
+        Math.max(planeCost, microviaSignalCost - Math.max(0, signalCost - planeCost));
 
     this.viaInfos = new ViaMask[viaRule.viaCount()];
     this.attachSmdAllowed = false;
+    ViaPolicy policy = viaPolicy();
     for (int i = 0; i < viaRule.viaCount(); i++) {
       ViaInfo currentVia = viaRule.getVia(i);
       Padstack currentViaPadstack = currentVia.getPadstack();
       int fromLayer = currentViaPadstack.fromLayer();
       int toLayer = currentViaPadstack.toLayer();
-      ViaKind kind = ViaKind.classify(fromLayer, toLayer, this.layerCount);
+      ViaKind kind = ViaKind.classify(currentViaPadstack);
       boolean enabled =
-          this.viasAllowed
-              && fromLayer >= 0
-              && toLayer < this.layerCount
-              && kind.isAllowed(this.blindViasAllowed, this.buriedViasAllowed, this.layerCount);
+          this.viasAllowed && fromLayer >= 0 && toLayer < this.layerCount && kind.isAllowed(policy);
       if (enabled && currentVia.attachSmdAllowed()) {
         this.attachSmdAllowed = true;
       }
@@ -522,12 +546,14 @@ public class AutorouteControl {
           switch (kind) {
             case BLIND -> blindSignalCost;
             case BURIED -> buriedSignalCost;
+            case MICROVIA -> microviaSignalCost;
             case THROUGH_HOLE -> signalCost;
           };
       int maskPlaneCost =
           switch (kind) {
             case BLIND -> blindPlaneCost;
             case BURIED -> buriedPlaneCost;
+            case MICROVIA -> microviaPlaneCost;
             case THROUGH_HOLE -> planeCost;
           };
       viaInfos[i] =

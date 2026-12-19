@@ -24,6 +24,7 @@ import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaPolicy;
 import app.freerouting.rules.ViaRule;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -115,6 +116,35 @@ public final class BgaEscapeCommitter {
       int viaCosts,
       int blindViaCosts,
       int buriedViaCosts) {
+    return commit(
+        board,
+        bga,
+        proposals,
+        new ViaPolicy(
+            blindViasAllowed,
+            buriedViasAllowed,
+            true,
+            false,
+            board != null ? board.getLayerCount() : 0),
+        viaCosts,
+        blindViaCosts,
+        buriedViaCosts,
+        55);
+  }
+
+  public static CommitResult commit(
+      RoutingBoard board,
+      BgaEscapeDescriptor bga,
+      List<PinEscapeProposal> proposals,
+      ViaPolicy viaPolicy,
+      int viaCosts,
+      int blindViaCosts,
+      int buriedViaCosts,
+      int microviaCosts) {
+    ViaPolicy policy =
+        viaPolicy != null
+            ? viaPolicy
+            : ViaPolicy.allowAll(board != null ? board.getLayerCount() : 0);
 
     if (board == null
         || board.rules == null
@@ -369,11 +399,11 @@ public final class BgaEscapeCommitter {
               pinLayer,
               targetLayer,
               nc,
-              blindViasAllowed,
-              buriedViasAllowed,
+              policy,
               viaCosts,
               blindViaCosts,
-              buriedViaCosts);
+              buriedViaCosts,
+              microviaCosts);
       if (resolvedViaCandidates.isEmpty()) {
         FRLogger.warn(
             "BGA escape committer: no suitable via padstack configured on board for net "
@@ -431,7 +461,8 @@ public final class BgaEscapeCommitter {
                 globalViaCenter,
                 netNo,
                 netNumbers,
-                candidateVia.clearanceClassIdx())) {
+                candidateVia.clearanceClassIdx(),
+                policy.stackedMicroviasAllowed())) {
               chosenVia = candidateVia;
               break;
             }
@@ -691,7 +722,20 @@ public final class BgaEscapeCommitter {
       int netNo,
       int[] netNumbers,
       int viaClClass) {
-    if (!HoleSpacing.clear(board, viaPadstack, globalViaCenter)) {
+    return checkViaClearance(
+        board, viaPadstack, globalViaCenter, netNo, netNumbers, viaClClass, false);
+  }
+
+  static boolean checkViaClearance(
+      RoutingBoard board,
+      Padstack viaPadstack,
+      IntPoint globalViaCenter,
+      int netNo,
+      int[] netNumbers,
+      int viaClClass,
+      boolean stackedMicroviasAllowed) {
+    if (!HoleSpacing.clear(
+        board, viaPadstack, globalViaCenter, null, null, stackedMicroviasAllowed, netNumbers)) {
       return false;
     }
     for (int l = viaPadstack.fromLayer(); l <= viaPadstack.toLayer(); l++) {
@@ -734,11 +778,11 @@ public final class BgaEscapeCommitter {
       int fromLayer,
       int toLayer,
       NetClass nc,
-      boolean blindViasAllowed,
-      boolean buriedViasAllowed,
+      ViaPolicy policy,
       int viaCosts,
       int blindViaCosts,
-      int buriedViaCosts) {
+      int buriedViaCosts,
+      int microviaCosts) {
     int lowL = Math.min(fromLayer, toLayer);
     int highL = Math.max(fromLayer, toLayer);
 
@@ -756,15 +800,14 @@ public final class BgaEscapeCommitter {
             viaRule,
             lowL,
             highL,
-            blindViasAllowed,
-            buriedViasAllowed,
-            board.getLayerCount(),
+            policy,
             lowL,
             highL,
             vi ->
                 switch (ViaKind.classify(vi.getPadstack())) {
                   case BLIND -> blindViaCosts;
                   case BURIED -> buriedViaCosts;
+                  case MICROVIA -> microviaCosts;
                   case THROUGH_HOLE -> viaCosts;
                 });
 

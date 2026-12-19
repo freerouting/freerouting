@@ -40,6 +40,8 @@ public final class KiCadProject {
   private final Double copperEdgeClearanceUm;
   private final Double holeClearanceUm;
   private final Boolean allowBlindBuriedVias;
+  private final Double microviaSizeUm;
+  private final Double microviaDrillUm;
 
   private KiCadProject(
       String sourceName,
@@ -47,13 +49,17 @@ public final class KiCadProject {
       Double minConnectionWidthUm,
       Double copperEdgeClearanceUm,
       Double holeClearanceUm,
-      Boolean allowBlindBuriedVias) {
+      Boolean allowBlindBuriedVias,
+      Double microviaSizeUm,
+      Double microviaDrillUm) {
     this.sourceName = sourceName;
     this.minTrackWidthUm = minTrackWidthUm;
     this.minConnectionWidthUm = minConnectionWidthUm;
     this.copperEdgeClearanceUm = copperEdgeClearanceUm;
     this.holeClearanceUm = holeClearanceUm;
     this.allowBlindBuriedVias = allowBlindBuriedVias;
+    this.microviaSizeUm = microviaSizeUm;
+    this.microviaDrillUm = microviaDrillUm;
   }
 
   /** The file name, for messages. */
@@ -103,7 +109,7 @@ public final class KiCadProject {
    * @param minTrackWidthUm the minimum track width of the board in micrometres, or null
    */
   public static KiCadProject fromBoardSetup(String sourceName, Double minTrackWidthUm) {
-    return new KiCadProject(sourceName, minTrackWidthUm, null, null, null, null);
+    return new KiCadProject(sourceName, minTrackWidthUm, null, null, null, null, null, null);
   }
 
   /**
@@ -112,6 +118,16 @@ public final class KiCadProject {
    */
   public Boolean allowBlindBuriedVias() {
     return allowBlindBuriedVias;
+  }
+
+  /** Minimum microvia pad size in micrometres ({@code microvia_size}), or null if unset. */
+  public Double microviaSizeUm() {
+    return microviaSizeUm;
+  }
+
+  /** Minimum microvia drill diameter in micrometres ({@code microvia_drill}), or null if unset. */
+  public Double microviaDrillUm() {
+    return microviaDrillUm;
   }
 
   /**
@@ -160,7 +176,9 @@ public final class KiCadProject {
         positiveUm(member(rules, "min_connection")),
         nonNegativeUm(member(rules, "min_copper_edge_clearance")),
         nonNegativeUm(member(rules, "min_hole_clearance")),
-        optionalBoolean(member(rules, "allow_blind_buried_vias")));
+        optionalBoolean(member(rules, "allow_blind_buried_vias")),
+        positiveUm(member(rules, "microvia_size")),
+        positiveUm(member(rules, "microvia_drill")));
   }
 
   private static Boolean optionalBoolean(JsonElement value) {

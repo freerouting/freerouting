@@ -82,6 +82,26 @@ public class TestingSettings implements SettingsSource {
     this.settings.setBuriedViaCosts(buriedViaCosts);
   }
 
+  /** Sets whether laser-drilled HDI microvias may be placed. */
+  public void setMicroviasAllowed(boolean allowed) {
+    this.settings.setMicroviasAllowed(allowed);
+  }
+
+  /** Sets whether default HDI microvias should be synthesized automatically. */
+  public void setAutoGenerateMicrovias(boolean enabled) {
+    this.settings.setAutoGenerateMicrovias(enabled);
+  }
+
+  /** Sets whether same-net adjacent microvias may stack coaxially. */
+  public void setStackedMicroviasAllowed(boolean allowed) {
+    this.settings.setStackedMicroviasAllowed(allowed);
+  }
+
+  /** Sets the cost of a microvia. */
+  public void setMicroviaCosts(int microviaCosts) {
+    this.settings.setMicroviaCosts(microviaCosts);
+  }
+
   /**
    * Drops each plane pad into its plane through its own via (router.autorouter.plane_as_priority).
    */

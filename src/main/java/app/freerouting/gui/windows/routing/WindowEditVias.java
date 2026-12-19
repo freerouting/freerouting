@@ -249,6 +249,7 @@ public class WindowEditVias extends BoardSavableSubWindow {
             case THROUGH_HOLE -> "Through";
             case BLIND -> "Blind";
             case BURIED -> "Buried";
+            case MICROVIA -> "Microvia";
           };
       return "L" + padstack.fromLayer() + "-L" + padstack.toLayer() + " (" + kindLabel + ")";
     }

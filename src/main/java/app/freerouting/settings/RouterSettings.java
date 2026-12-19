@@ -996,6 +996,68 @@ public class RouterSettings implements Serializable, Cloneable {
     }
   }
 
+  /** Returns whether laser-drilled HDI microvias may be placed. */
+  public boolean getMicroviasAllowed() {
+    return autorouter != null && autorouter.microviasAllowed != null
+        ? autorouter.microviasAllowed
+        : true;
+  }
+
+  /** Sets whether laser-drilled HDI microvias may be placed. */
+  public void setMicroviasAllowed(Boolean value) {
+    Boolean oldValue = autorouter != null ? autorouter.microviasAllowed : null;
+    autorouter().microviasAllowed = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autorouter.microviasAllowed", oldValue, value);
+    }
+  }
+
+  /** Returns whether default HDI microvias should be synthesized automatically. */
+  public boolean getAutoGenerateMicrovias() {
+    return autorouter != null && autorouter.autoGenerateMicrovias != null
+        ? autorouter.autoGenerateMicrovias
+        : false;
+  }
+
+  /** Sets whether default HDI microvias should be synthesized automatically. */
+  public void setAutoGenerateMicrovias(Boolean value) {
+    Boolean oldValue = autorouter != null ? autorouter.autoGenerateMicrovias : null;
+    autorouter().autoGenerateMicrovias = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autorouter.autoGenerateMicrovias", oldValue, value);
+    }
+  }
+
+  /** Returns whether same-net adjacent microvias may stack coaxially. */
+  public boolean getStackedMicroviasAllowed() {
+    return autorouter != null && autorouter.stackedMicroviasAllowed != null
+        ? autorouter.stackedMicroviasAllowed
+        : false;
+  }
+
+  /** Sets whether same-net adjacent microvias may stack coaxially. */
+  public void setStackedMicroviasAllowed(Boolean value) {
+    Boolean oldValue = autorouter != null ? autorouter.stackedMicroviasAllowed : null;
+    autorouter().stackedMicroviasAllowed = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autorouter.stackedMicroviasAllowed", oldValue, value);
+    }
+  }
+
+  /** Returns the pad diameter in micrometres for synthesized microvias. */
+  public double getMicroviaDiameterUm() {
+    return autorouter != null && autorouter.microviaDiameterUm != null
+        ? autorouter.microviaDiameterUm
+        : 200.0;
+  }
+
+  /** Returns the drill diameter in micrometres for synthesized microvias. */
+  public double getMicroviaDrillUm() {
+    return autorouter != null && autorouter.microviaDrillUm != null
+        ? autorouter.microviaDrillUm
+        : 100.0;
+  }
+
   /** Returns the cost assigned to regular vias. */
   public int getViaCosts() {
     return scoring != null && scoring.viaCosts != null ? scoring.viaCosts : 1;
@@ -1044,6 +1106,24 @@ public class RouterSettings implements Serializable, Cloneable {
     scoring.buriedViaCosts = clamped;
     if (pcs != null) {
       pcs.firePropertyChange("scoring.buriedViaCosts", oldValue, Integer.valueOf(clamped));
+    }
+  }
+
+  /** Returns the cost assigned to microvias, falling back to {@link #getViaCosts()}. */
+  public int getMicroviaCosts() {
+    return scoring != null && scoring.microviaCosts != null ? scoring.microviaCosts : getViaCosts();
+  }
+
+  /** Sets the cost assigned to microvias. */
+  public void setMicroviaCosts(int value) {
+    if (scoring == null) {
+      scoring = new RoutingCostSettings();
+    }
+    Integer oldValue = scoring.microviaCosts;
+    int clamped = Math.max(value, 1);
+    scoring.microviaCosts = clamped;
+    if (pcs != null) {
+      pcs.firePropertyChange("scoring.microviaCosts", oldValue, Integer.valueOf(clamped));
     }
   }
 
@@ -1430,6 +1510,24 @@ public class RouterSettings implements Serializable, Cloneable {
             null,
             this.scoring != null ? this.scoring.blindViaCosts : null);
       }
+      if (settings.autorouter != null && settings.autorouter.microviasAllowed != null) {
+        pcs.firePropertyChange(
+            "autorouter.microviasAllowed",
+            null,
+            this.autorouter != null ? this.autorouter.microviasAllowed : null);
+      }
+      if (settings.autorouter != null && settings.autorouter.stackedMicroviasAllowed != null) {
+        pcs.firePropertyChange(
+            "autorouter.stackedMicroviasAllowed",
+            null,
+            this.autorouter != null ? this.autorouter.stackedMicroviasAllowed : null);
+      }
+      if (settings.scoring != null && settings.scoring.microviaCosts != null) {
+        pcs.firePropertyChange(
+            "scoring.microviaCosts",
+            null,
+            this.scoring != null ? this.scoring.microviaCosts : null);
+      }
       pcs.firePropertyChange(
           "autorouter.buriedViasAllowed",
           null,
@@ -1582,6 +1680,19 @@ public class RouterSettings implements Serializable, Cloneable {
               + board.getLayerCount()
               + "-layer boards (at least 3 layers are required); "
               + "ignoring auto_generate_blind_vias";
+      FRLogger.warn(warning);
+      this.validationWarnings.add(warning);
+    }
+
+    if (board != null
+        && board.getLayerCount() < 3
+        && this.autorouter != null
+        && Boolean.TRUE.equals(this.autorouter.autoGenerateMicrovias)) {
+      String warning =
+          "Microvias are not supported on "
+              + board.getLayerCount()
+              + "-layer boards (at least 3 layers are required); "
+              + "ignoring auto_generate_microvias";
       FRLogger.warn(warning);
       this.validationWarnings.add(warning);
     }

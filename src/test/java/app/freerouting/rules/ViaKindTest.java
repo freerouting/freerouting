@@ -85,5 +85,39 @@ class ViaKindTest {
     assertFalse(ViaKind.BURIED.isAllowed(true, true, 3));
     assertTrue(ViaKind.BURIED.isAllowed(false, true, 4));
     assertFalse(ViaKind.BURIED.isAllowed(true, false, 4));
+
+    // Microvia requires microviasAllowed && layerCount >= 3
+    ViaPolicy noMicrovia = new ViaPolicy(true, true, false, false, 4);
+    ViaPolicy twoLayer = new ViaPolicy(true, true, true, false, 2);
+    ViaPolicy threeLayer = new ViaPolicy(false, false, true, false, 3);
+    assertFalse(ViaKind.MICROVIA.isAllowed(noMicrovia));
+    assertFalse(ViaKind.MICROVIA.isAllowed(twoLayer));
+    assertTrue(ViaKind.MICROVIA.isAllowed(threeLayer));
+  }
+
+  @Test
+  void classifyMicroviaRequiresExplicitFlagAndAdjacentSpan() {
+    Layer[] layers = {
+      new Layer("F.Cu", true),
+      new Layer("In1.Cu", true),
+      new Layer("In2.Cu", true),
+      new Layer("B.Cu", true)
+    };
+    Padstacks padstacks = new Padstacks(new LayerStructure(layers));
+    ConvexShape pad = new Circle(new IntPoint(0, 0), 100);
+
+    Padstack adjacentTop =
+        padstacks.add("uvia_top", new ConvexShape[] {pad, pad, null, null}, true, false);
+    adjacentTop.setMicrovia(true);
+    Padstack adjacentInner =
+        padstacks.add("uvia_inner", new ConvexShape[] {null, pad, pad, null}, true, false);
+    adjacentInner.setMicrovia(true);
+    Padstack multiSpan =
+        padstacks.add("skip_via", new ConvexShape[] {pad, pad, pad, null}, true, false);
+    multiSpan.setMicrovia(true);
+
+    assertEquals(ViaKind.MICROVIA, ViaKind.classify(adjacentTop));
+    assertEquals(ViaKind.MICROVIA, ViaKind.classify(adjacentInner));
+    assertEquals(ViaKind.BLIND, ViaKind.classify(multiSpan));
   }
 }

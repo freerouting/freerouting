@@ -48,6 +48,10 @@ public class RoutingCostSettings implements Serializable, Cloneable {
   @SerializedName("buried_via_costs")
   public Integer buriedViaCosts;
 
+  // The cost of a laser-drilled HDI microvia on a regular net.
+  @SerializedName("microvia_costs")
+  public Integer microviaCosts;
+
   /**
    * Base rip-up cost for the first rip-up-and-reroute pass. This is a routing-control parameter
    * multiplied by the pass number inside {@code BatchAutorouter}; it does not appear in the board

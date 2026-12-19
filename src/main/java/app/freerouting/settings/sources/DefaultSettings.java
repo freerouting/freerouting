@@ -199,6 +199,24 @@ public class DefaultSettings implements SettingsSource {
    */
   public static final int DEFAULT_BURIED_VIA_COSTS = 75;
 
+  /** Default policy for placing rule-defined HDI microvias on 3+ layer boards. */
+  public static final boolean DEFAULT_MICROVIAS_ALLOWED = true;
+
+  /** Default policy for auto-synthesizing microvias when a board defines none. */
+  public static final boolean DEFAULT_AUTO_GENERATE_MICROVIAS = false;
+
+  /** Default policy for coaxially stacking adjacent-layer same-net microvias. */
+  public static final boolean DEFAULT_STACKED_MICROVIAS_ALLOWED = false;
+
+  /** Default pad diameter in micrometres for synthesized microvias. */
+  public static final double DEFAULT_MICROVIA_DIAMETER_UM = 200.0;
+
+  /** Default drill diameter in micrometres for synthesized microvias. */
+  public static final double DEFAULT_MICROVIA_DRILL_UM = 100.0;
+
+  /** Default cost assigned to HDI microvias (between via_costs and blind_via_costs). */
+  public static final int DEFAULT_MICROVIA_COSTS = 55;
+
   private static final int PRIORITY = 0;
 
   @Override
@@ -236,6 +254,11 @@ public class DefaultSettings implements SettingsSource {
     settings.autorouter.autoGenerateBlindVias = DEFAULT_AUTO_GENERATE_BLIND_VIAS;
     settings.autorouter.buriedViasAllowed = DEFAULT_BURIED_VIAS_ALLOWED;
     settings.autorouter.autoGenerateBuriedVias = DEFAULT_AUTO_GENERATE_BURIED_VIAS;
+    settings.autorouter.microviasAllowed = DEFAULT_MICROVIAS_ALLOWED;
+    settings.autorouter.autoGenerateMicrovias = DEFAULT_AUTO_GENERATE_MICROVIAS;
+    settings.autorouter.stackedMicroviasAllowed = DEFAULT_STACKED_MICROVIAS_ALLOWED;
+    settings.autorouter.microviaDiameterUm = DEFAULT_MICROVIA_DIAMETER_UM;
+    settings.autorouter.microviaDrillUm = DEFAULT_MICROVIA_DRILL_UM;
     settings.maxThreads = null;
     settings.autorouter.maxThreads = null;
     settings.copperToEdgeClearanceUm = DEFAULT_COPPER_TO_EDGE_CLEARANCE_UM;
@@ -306,6 +329,7 @@ public class DefaultSettings implements SettingsSource {
     settings.scoring.planeViaCosts = DEFAULT_PLANE_VIA_COSTS;
     settings.scoring.blindViaCosts = DEFAULT_BLIND_VIA_COSTS;
     settings.scoring.buriedViaCosts = DEFAULT_BURIED_VIA_COSTS;
+    settings.scoring.microviaCosts = DEFAULT_MICROVIA_COSTS;
     settings.scoring.startRipupCosts = DEFAULT_START_RIPUP_COSTS;
     settings.scoring.unroutedNetPenalty = DEFAULT_UNROUTED_NET_PENALTY;
     settings.scoring.clearanceViolationPenalty = DEFAULT_CLEARANCE_VIOLATION_PENALTY;

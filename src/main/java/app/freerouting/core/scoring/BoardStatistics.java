@@ -118,7 +118,15 @@ public class BoardStatistics implements Serializable {
   }
 
   public BoardStatistics(BasicBoard board, boolean blindViasAllowed, boolean buriedViasAllowed) {
-    this(board, null, true, true, blindViasAllowed, buriedViasAllowed);
+    this(board, null, true, true, blindViasAllowed, buriedViasAllowed, true);
+  }
+
+  public BoardStatistics(
+      BasicBoard board,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed,
+      boolean microviasAllowed) {
+    this(board, null, true, true, blindViasAllowed, buriedViasAllowed, microviasAllowed);
   }
 
   /**
@@ -145,7 +153,7 @@ public class BoardStatistics implements Serializable {
    */
   public BoardStatistics(
       BasicBoard board, Unit unit, boolean includeClearanceViolations, boolean includeConnections) {
-    this(board, unit, includeClearanceViolations, includeConnections, true, true);
+    this(board, unit, includeClearanceViolations, includeConnections, true, true, true);
   }
 
   public BoardStatistics(
@@ -155,6 +163,24 @@ public class BoardStatistics implements Serializable {
       boolean includeConnections,
       boolean blindViasAllowed,
       boolean buriedViasAllowed) {
+    this(
+        board,
+        unit,
+        includeClearanceViolations,
+        includeConnections,
+        blindViasAllowed,
+        buriedViasAllowed,
+        true);
+  }
+
+  public BoardStatistics(
+      BasicBoard board,
+      Unit unit,
+      boolean includeClearanceViolations,
+      boolean includeConnections,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed,
+      boolean microviasAllowed) {
     if (board != null && includeClearanceViolations) {
       board.awaitPostLoad();
     }
@@ -265,7 +291,8 @@ public class BoardStatistics implements Serializable {
     // penalties stay comparable across small and large boards.
     this.difficulty.difficultyD = (float) this.difficulty.complexityC;
     this.bounds =
-        BoardStatisticsBoundsCalculator.calculate(board, blindViasAllowed, buriedViasAllowed);
+        BoardStatisticsBoundsCalculator.calculate(
+            board, blindViasAllowed, buriedViasAllowed, microviasAllowed);
     this.traces.totalLengthMm = (float) (this.traces.totalLength * boardUnitToMmFactor);
     if (this.traces.totalCount > 0) {
       this.traces.averageLength = this.traces.totalLength / this.traces.totalCount;
@@ -391,11 +418,17 @@ public class BoardStatistics implements Serializable {
     this.vias.throughHoleCount = 0;
     this.vias.blindCount = 0;
     this.vias.buriedCount = 0;
+    this.vias.microviaCount = 0;
     for (Via via : board.getVias()) {
-      switch (ViaKind.classify(via.firstLayer(), via.lastLayer(), this.layers.totalCount)) {
+      ViaKind kind =
+          via.getPadstack() != null
+              ? ViaKind.classify(via.getPadstack())
+              : ViaKind.classify(via.firstLayer(), via.lastLayer(), this.layers.totalCount);
+      switch (kind) {
         case THROUGH_HOLE -> this.vias.throughHoleCount++;
         case BLIND -> this.vias.blindCount++;
         case BURIED -> this.vias.buriedCount++;
+        case MICROVIA -> this.vias.microviaCount++;
       }
     }
 
@@ -809,12 +842,18 @@ public class BoardStatistics implements Serializable {
         (scoringSettings.buriedViaCosts != null && buriedCount > 0)
             ? buriedCount * (scoringSettings.buriedViaCosts - scoringSettings.viaCosts)
             : 0f;
+    int microviaCount = this.vias.microviaCount != null ? this.vias.microviaCount : 0;
+    float microviaDifferential =
+        (scoringSettings.microviaCosts != null && microviaCount > 0)
+            ? microviaCount * (scoringSettings.microviaCosts - scoringSettings.viaCosts)
+            : 0f;
     float costs =
         (float)
             (traceLengthForCost * scoringSettings.defaultPreferredDirectionTraceCost
                 + this.vias.totalCount * scoringSettings.viaCosts
                 + blindViaDifferential
-                + buriedViaDifferential);
+                + buriedViaDifferential
+                + microviaDifferential);
 
     return maximumScore - penalties - costs;
   }

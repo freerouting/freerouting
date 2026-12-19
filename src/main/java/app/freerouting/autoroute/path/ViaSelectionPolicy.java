@@ -3,6 +3,7 @@ package app.freerouting.autoroute.path;
 import app.freerouting.core.library.Padstack;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaPolicy;
 import app.freerouting.rules.ViaRule;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -65,9 +66,39 @@ public final class ViaSelectionPolicy {
       Integer preferredFromLayer,
       Integer preferredToLayer,
       ToIntFunction<ViaInfo> costEvaluator) {
+    return orderedCandidates(
+        rule,
+        fromLayer,
+        toLayer,
+        new ViaPolicy(blindViasAllowed, buriedViasAllowed, true, false, layerCount),
+        preferredFromLayer,
+        preferredToLayer,
+        costEvaluator);
+  }
+
+  /**
+   * Returns eligible {@link ViaInfo} candidates from {@code rule} covering {@code [fromLayer,
+   * toLayer]} under {@code policy}, sorted by:
+   *
+   * <ol>
+   *   <li>Exact match to {@code (preferredFromLayer, preferredToLayer)} when supplied,
+   *   <li>Lowest routing cost from {@code costEvaluator} when supplied,
+   *   <li>Tightest layer span ({@code toLayer - fromLayer} ascending),
+   *   <li>Original {@link ViaRule} declaration order.
+   * </ol>
+   */
+  public static List<ViaInfo> orderedCandidates(
+      ViaRule rule,
+      int fromLayer,
+      int toLayer,
+      ViaPolicy policy,
+      Integer preferredFromLayer,
+      Integer preferredToLayer,
+      ToIntFunction<ViaInfo> costEvaluator) {
     if (rule == null || rule.viaCount() == 0) {
       return List.of();
     }
+    ViaPolicy effectivePolicy = policy != null ? policy : ViaPolicy.allowAll(Integer.MAX_VALUE);
     int minLayer = Math.min(fromLayer, toLayer);
     int maxLayer = Math.max(fromLayer, toLayer);
     boolean hasPreferredSpan = preferredFromLayer != null && preferredToLayer != null;
@@ -85,9 +116,19 @@ public final class ViaSelectionPolicy {
         continue;
       }
       int effectiveLayerCount =
-          layerCount == Integer.MAX_VALUE ? padstack.boardLayerCount() : layerCount;
-      if (!ViaKind.classify(padstack)
-          .isAllowed(blindViasAllowed, buriedViasAllowed, effectiveLayerCount)) {
+          effectivePolicy.layerCount() == Integer.MAX_VALUE
+              ? padstack.boardLayerCount()
+              : effectivePolicy.layerCount();
+      ViaPolicy rowPolicy =
+          effectiveLayerCount == effectivePolicy.layerCount()
+              ? effectivePolicy
+              : new ViaPolicy(
+                  effectivePolicy.blindViasAllowed(),
+                  effectivePolicy.buriedViasAllowed(),
+                  effectivePolicy.microviasAllowed(),
+                  effectivePolicy.stackedMicroviasAllowed(),
+                  effectiveLayerCount);
+      if (!ViaKind.classify(padstack).isAllowed(rowPolicy)) {
         continue;
       }
       int spanMismatch =

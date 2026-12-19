@@ -47,6 +47,10 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JCheckBox settingsAutorouterBlindViasAllowed;
   private final JLabel buriedViasAllowedLabel;
   private final JCheckBox settingsAutorouterBuriedViasAllowed;
+  private final JLabel microviasAllowedLabel;
+  private final JCheckBox settingsAutorouterMicroviasAllowed;
+  private final JLabel stackedMicroviasAllowedLabel;
+  private final JCheckBox settingsAutorouterStackedMicroviasAllowed;
   private final JCheckBox settingsAutorouterFanoutButton;
   private final JCheckBox settingsAutorouterAutoroutePassButton;
   private final JCheckBox settingsAutorouterOptimizationButton;
@@ -58,6 +62,8 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JFormattedTextField blindViaCostField;
   private final JLabel buriedViaCostLabel;
   private final JFormattedTextField buriedViaCostField;
+  private final JLabel microviaCostLabel;
+  private final JFormattedTextField microviaCostField;
   private final JFormattedTextField startRipupCosts;
   private final JFormattedTextField maxPassesField;
   private final JLabel optimizerMaxPassesLabel;
@@ -224,6 +230,36 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     gridbag.setConstraints(settingsAutorouterBuriedViasAllowed, gridbagConstraints);
     mainPanel.add(settingsAutorouterBuriedViasAllowed);
 
+    gridbagConstraints.gridwidth = 2;
+    this.microviasAllowedLabel = new JLabel();
+    tm.setText(microviasAllowedLabel, "microvias_allowed");
+    microviasAllowedLabel.setToolTipText(tm.getText("microvias_allowed_tooltip"));
+    gridbag.setConstraints(microviasAllowedLabel, gridbagConstraints);
+    mainPanel.add(microviasAllowedLabel);
+
+    this.settingsAutorouterMicroviasAllowed = new JCheckBox();
+    settingsAutorouterMicroviasAllowed.setToolTipText(tm.getText("microvias_allowed_tooltip"));
+    settingsAutorouterMicroviasAllowed.addActionListener(new MicroviasAllowedListener());
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    gridbag.setConstraints(settingsAutorouterMicroviasAllowed, gridbagConstraints);
+    mainPanel.add(settingsAutorouterMicroviasAllowed);
+
+    gridbagConstraints.gridwidth = 2;
+    this.stackedMicroviasAllowedLabel = new JLabel();
+    tm.setText(stackedMicroviasAllowedLabel, "stacked_microvias_allowed");
+    stackedMicroviasAllowedLabel.setToolTipText(tm.getText("stacked_microvias_allowed_tooltip"));
+    gridbag.setConstraints(stackedMicroviasAllowedLabel, gridbagConstraints);
+    mainPanel.add(stackedMicroviasAllowedLabel);
+
+    this.settingsAutorouterStackedMicroviasAllowed = new JCheckBox();
+    settingsAutorouterStackedMicroviasAllowed.setToolTipText(
+        tm.getText("stacked_microvias_allowed_tooltip"));
+    settingsAutorouterStackedMicroviasAllowed.addActionListener(
+        new StackedMicroviasAllowedListener());
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    gridbag.setConstraints(settingsAutorouterStackedMicroviasAllowed, gridbagConstraints);
+    mainPanel.add(settingsAutorouterStackedMicroviasAllowed);
+
     separator = new JLabel("––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––  ");
 
     gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
@@ -359,6 +395,24 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     buriedViaCostField.setToolTipText(tm.getText("buried_via_costs_tooltip"));
     gridbag.setConstraints(buriedViaCostField, gridbagConstraints);
     mainPanel.add(buriedViaCostField);
+
+    this.microviaCostField = new JFormattedTextField(numberFormat);
+    this.microviaCostField.setHorizontalAlignment(javax.swing.JTextField.RIGHT);
+    this.microviaCostField.setColumns(3);
+    this.microviaCostField.addKeyListener(
+        new WindowAutorouteParameter.MicroviaCostFieldKeyListener());
+    this.microviaCostField.addFocusListener(
+        new WindowAutorouteParameter.MicroviaCostFieldFocusListener());
+
+    gridbagConstraints.gridwidth = 2;
+    this.microviaCostLabel = new JLabel();
+    tm.setText(microviaCostLabel, "microvia_costs");
+    gridbag.setConstraints(microviaCostLabel, gridbagConstraints);
+    mainPanel.add(microviaCostLabel);
+    gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
+    microviaCostField.setToolTipText(tm.getText("microvia_costs_tooltip"));
+    gridbag.setConstraints(microviaCostField, gridbagConstraints);
+    mainPanel.add(microviaCostField);
 
     // add label and number field for the start ripup costs.
 
@@ -773,6 +827,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
             settingsAutorouterViasAllowed.setSelected(bool);
             updateBlindViaControlsState(bool);
             updateBuriedViaControlsState(bool);
+            updateMicroviaControlsState(bool);
           }
         }
         case "autorouter.blindViasAllowed" -> {
@@ -801,6 +856,36 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         case "scoring.buriedViaCosts" -> {
           if (newValue != null) {
             buriedViaCostField.setValue(newValue);
+          }
+        }
+        case "autorouter.microviasAllowed" -> {
+          if (newValue instanceof Boolean bool) {
+            boolean hasThreeLayers =
+                boardHandling != null
+                    && boardHandling.getRoutingBoard() != null
+                    && boardHandling.getRoutingBoard().getLayerCount() >= 3;
+            settingsAutorouterMicroviasAllowed.setSelected(bool && hasThreeLayers);
+            updateMicroviaControlsState(settingsAutorouterViasAllowed.isSelected() || !bool);
+          }
+        }
+        case "autorouter.stackedMicroviasAllowed" -> {
+          if (newValue instanceof Boolean bool) {
+            boolean hasThreeLayers =
+                boardHandling != null
+                    && boardHandling.getRoutingBoard() != null
+                    && boardHandling.getRoutingBoard().getLayerCount() >= 3;
+            boolean microAllowed =
+                boardHandling != null
+                    && boardHandling.getCurrentRoutingJob() != null
+                    && boardHandling.getCurrentRoutingJob().routerSettings != null
+                    && boardHandling.getCurrentRoutingJob().routerSettings.getMicroviasAllowed();
+            settingsAutorouterStackedMicroviasAllowed.setSelected(
+                bool && hasThreeLayers && microAllowed);
+          }
+        }
+        case "scoring.microviaCosts" -> {
+          if (newValue != null) {
+            microviaCostField.setValue(newValue);
           }
         }
         case "fanout.enabled" -> {
@@ -841,6 +926,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.settingsAutorouterViasAllowed.setSelected(settings.getViasAllowed());
     updateBlindViaControlsState(settings.getViasAllowed());
     updateBuriedViaControlsState(settings.getViasAllowed());
+    updateMicroviaControlsState(settings.getViasAllowed());
     this.settingsAutorouterFanoutButton.setSelected(settings.getRunFanout());
     this.settingsAutorouterAutoroutePassButton.setSelected(settings.getRunRouter());
     this.settingsAutorouterOptimizationButton.setSelected(settings.getRunOptimizer());
@@ -862,6 +948,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.planeViaCostField.setValue(settings.getPlaneViaCosts());
     this.blindViaCostField.setValue(settings.getBlindViaCosts());
     this.buriedViaCostField.setValue(settings.getBuriedViaCosts());
+    this.microviaCostField.setValue(settings.getMicroviaCosts());
     this.startRipupCosts.setValue(settings.getStartRipupCosts());
     this.maxPassesField.setValue(
         settings.autorouter.maxPasses == null || settings.autorouter.maxPasses == Integer.MAX_VALUE
@@ -1238,6 +1325,100 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     }
   }
 
+  private void updateMicroviaControlsState(boolean viasAllowed) {
+    boolean hasThreeLayers =
+        boardHandling != null
+            && boardHandling.getRoutingBoard() != null
+            && boardHandling.getRoutingBoard().getLayerCount() >= 3;
+    boolean enabled = viasAllowed && hasThreeLayers;
+    boolean microviasAllowed =
+        enabled
+            && boardHandling.getCurrentRoutingJob() != null
+            && boardHandling.getCurrentRoutingJob().routerSettings != null
+            && boardHandling.getCurrentRoutingJob().routerSettings.getMicroviasAllowed();
+    settingsAutorouterMicroviasAllowed.setEnabled(enabled);
+    microviasAllowedLabel.setEnabled(enabled);
+    microviaCostField.setEnabled(enabled);
+    microviaCostLabel.setEnabled(enabled);
+    settingsAutorouterStackedMicroviasAllowed.setEnabled(microviasAllowed);
+    stackedMicroviasAllowedLabel.setEnabled(microviasAllowed);
+    boolean wasUpdating = isUpdatingFromSettings;
+    isUpdatingFromSettings = true;
+    try {
+      if (!hasThreeLayers) {
+        settingsAutorouterMicroviasAllowed.setSelected(false);
+        settingsAutorouterStackedMicroviasAllowed.setSelected(false);
+      } else if (boardHandling.getCurrentRoutingJob() != null
+          && boardHandling.getCurrentRoutingJob().routerSettings != null) {
+        var settings = boardHandling.getCurrentRoutingJob().routerSettings;
+        settingsAutorouterMicroviasAllowed.setSelected(settings.getMicroviasAllowed());
+        settingsAutorouterStackedMicroviasAllowed.setSelected(
+            settings.getMicroviasAllowed() && settings.getStackedMicroviasAllowed());
+      }
+    } finally {
+      isUpdatingFromSettings = wasUpdating;
+    }
+    String checkboxTooltip =
+        hasThreeLayers
+            ? tm.getText("microvias_allowed_tooltip")
+            : tm.getText("microvias_layer_count_tooltip");
+    String costTooltip =
+        hasThreeLayers
+            ? tm.getText("microvia_costs_tooltip")
+            : tm.getText("microvias_layer_count_tooltip");
+    String stackedTooltip =
+        hasThreeLayers
+            ? tm.getText("stacked_microvias_allowed_tooltip")
+            : tm.getText("microvias_layer_count_tooltip");
+    settingsAutorouterMicroviasAllowed.setToolTipText(checkboxTooltip);
+    microviasAllowedLabel.setToolTipText(checkboxTooltip);
+    microviaCostField.setToolTipText(costTooltip);
+    microviaCostLabel.setToolTipText(costTooltip);
+    settingsAutorouterStackedMicroviasAllowed.setToolTipText(stackedTooltip);
+    stackedMicroviasAllowedLabel.setToolTipText(stackedTooltip);
+  }
+
+  private class MicroviasAllowedListener implements ActionListener {
+
+    @Override
+    public void actionPerformed(ActionEvent evt) {
+      if (isUpdatingFromSettings) {
+        return;
+      }
+      isUpdatingFromSettings = true;
+      try {
+        boardHandling
+            .getCurrentRoutingJob()
+            .routerSettings
+            .setMicroviasAllowed(settingsAutorouterMicroviasAllowed.isSelected());
+        updateMicroviaControlsState(settingsAutorouterViasAllowed.isSelected());
+        syncSettingsToWorkspace();
+      } finally {
+        isUpdatingFromSettings = false;
+      }
+    }
+  }
+
+  private class StackedMicroviasAllowedListener implements ActionListener {
+
+    @Override
+    public void actionPerformed(ActionEvent evt) {
+      if (isUpdatingFromSettings) {
+        return;
+      }
+      isUpdatingFromSettings = true;
+      try {
+        boardHandling
+            .getCurrentRoutingJob()
+            .routerSettings
+            .setStackedMicroviasAllowed(settingsAutorouterStackedMicroviasAllowed.isSelected());
+        syncSettingsToWorkspace();
+      } finally {
+        isUpdatingFromSettings = false;
+      }
+    }
+  }
+
   private class FanoutListener implements ActionListener {
 
     @Override
@@ -1482,6 +1663,50 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
         boardHandling.getCurrentRoutingJob().routerSettings.setBuriedViaCosts(inputValue);
         buriedViaCostField.setValue(inputValue);
         buriedViaCostInputCompleted = true;
+        syncSettingsToWorkspace();
+      }
+    }
+
+    @Override
+    public void focusGained(FocusEvent evt) {}
+  }
+
+  private boolean microviaCostInputCompleted = true;
+
+  private class MicroviaCostFieldKeyListener extends KeyAdapter {
+
+    @Override
+    public void keyTyped(KeyEvent evt) {
+      if (evt.getKeyChar() == '\n') {
+        int oldValue = boardHandling.getCurrentRoutingJob().routerSettings.getMicroviaCosts();
+        Object input = microviaCostField.getValue();
+        int inputValue = normalizeIntInput(input, oldValue, 1, Integer.MAX_VALUE);
+        boardHandling.getCurrentRoutingJob().routerSettings.setMicroviaCosts(inputValue);
+        microviaCostField.setValue(inputValue);
+        microviaCostInputCompleted = true;
+        syncSettingsToWorkspace();
+      } else {
+        microviaCostInputCompleted = false;
+      }
+    }
+  }
+
+  private class MicroviaCostFieldFocusListener implements FocusListener {
+
+    @Override
+    public void focusLost(FocusEvent evt) {
+      if (!microviaCostInputCompleted) {
+        int oldValue = boardHandling.getCurrentRoutingJob().routerSettings.getMicroviaCosts();
+        try {
+          microviaCostField.commitEdit();
+        } catch (java.text.ParseException e) {
+          microviaCostField.setValue(oldValue);
+        }
+        Object input = microviaCostField.getValue();
+        int inputValue = normalizeIntInput(input, oldValue, 1, Integer.MAX_VALUE);
+        boardHandling.getCurrentRoutingJob().routerSettings.setMicroviaCosts(inputValue);
+        microviaCostField.setValue(inputValue);
+        microviaCostInputCompleted = true;
         syncSettingsToWorkspace();
       }
     }

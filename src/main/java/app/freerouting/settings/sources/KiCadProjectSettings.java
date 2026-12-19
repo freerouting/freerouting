@@ -32,6 +32,12 @@ public class KiCadProjectSettings implements SettingsSource {
       this.settings.autorouter.blindViasAllowed = project.allowBlindBuriedVias();
       this.settings.autorouter.buriedViasAllowed = project.allowBlindBuriedVias();
     }
+    if (project.microviaSizeUm() != null) {
+      this.settings.autorouter.microviaDiameterUm = project.microviaSizeUm();
+    }
+    if (project.microviaDrillUm() != null) {
+      this.settings.autorouter.microviaDrillUm = project.microviaDrillUm();
+    }
   }
 
   @Override

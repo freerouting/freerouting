@@ -24,6 +24,7 @@ import app.freerouting.rules.HoleSpacing;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaPolicy;
 import app.freerouting.rules.ViaRule;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -789,16 +790,46 @@ public final class ViaOptimizer {
       int viaCosts,
       int blindViaCosts,
       int buriedViaCosts) {
+    int layerCount = board != null ? board.getLayerCount() : 0;
+    return demoteExpensiveVias(
+        board,
+        new ViaPolicy(blindViasAllowed, buriedViasAllowed, true, false, layerCount),
+        viaCosts,
+        blindViaCosts,
+        buriedViaCosts,
+        55);
+  }
+
+  /**
+   * Post-route pass that replaces partial-span or higher-cost vias with strictly cheaper candidates
+   * from the net's {@link ViaRule} whenever clearance and hole spacing permit.
+   *
+   * <p>Requires strict inequality ({@code candidateCost < currentCost}) to guarantee a monotonic,
+   * cycle-free DAG without ping-pong swaps on equal costs.
+   *
+   * @return number of vias demoted
+   */
+  public static int demoteExpensiveVias(
+      RoutingBoard board,
+      ViaPolicy viaPolicy,
+      int viaCosts,
+      int blindViaCosts,
+      int buriedViaCosts,
+      int microviaCosts) {
     if (board == null || board.rules == null) {
       return 0;
     }
     int layerCount = board.getLayerCount();
+    ViaPolicy policy = viaPolicy != null ? viaPolicy : ViaPolicy.allowAll(layerCount);
     int minPossibleCost = viaCosts;
-    if (blindViasAllowed && layerCount >= 3) {
+    if (policy.blindViasAllowed() && layerCount >= 3) {
       minPossibleCost = Math.min(minPossibleCost, blindViaCosts);
     }
-    if (buriedViasAllowed && layerCount >= 4) {
+    if (policy.buriedViasAllowed() && layerCount >= 4) {
       minPossibleCost = Math.min(minPossibleCost, buriedViaCosts);
+    }
+    if (policy.microviasAllowed() && layerCount >= 3) {
+      minPossibleCost = Math.min(minPossibleCost, microviaCosts);
     }
 
     List<Via> vias = new ArrayList<>(board.getVias());
@@ -810,12 +841,12 @@ public final class ViaOptimizer {
       if (via.isShoveFixed() || via.isUserFixed() || via.netCount() != 1) {
         continue;
       }
+      ViaKind currentKind =
+          via.getPadstack() != null
+              ? ViaKind.classify(via.getPadstack())
+              : ViaKind.classify(via.firstLayer(), via.lastLayer(), layerCount);
       int currentCost =
-          viaCostForKind(
-              ViaKind.classify(via.firstLayer(), via.lastLayer(), layerCount),
-              viaCosts,
-              blindViaCosts,
-              buriedViaCosts);
+          viaCostForKind(currentKind, viaCosts, blindViaCosts, buriedViaCosts, microviaCosts);
       if (currentCost <= minPossibleCost) {
         continue;
       }
@@ -865,14 +896,16 @@ public final class ViaOptimizer {
               viaRule,
               minConnLayer,
               maxConnLayer,
-              blindViasAllowed,
-              buriedViasAllowed,
-              layerCount,
+              policy,
               null,
               null,
               vi ->
                   viaCostForKind(
-                      ViaKind.classify(vi.getPadstack()), viaCosts, blindViaCosts, buriedViaCosts));
+                      ViaKind.classify(vi.getPadstack()),
+                      viaCosts,
+                      blindViaCosts,
+                      buriedViaCosts,
+                      microviaCosts));
       if (candidates.isEmpty()) {
         continue;
       }
@@ -886,11 +919,22 @@ public final class ViaOptimizer {
       for (ViaInfo candidate : candidates) {
         int candidateCost =
             viaCostForKind(
-                ViaKind.classify(candidate.getPadstack()), viaCosts, blindViaCosts, buriedViaCosts);
+                ViaKind.classify(candidate.getPadstack()),
+                viaCosts,
+                blindViaCosts,
+                buriedViaCosts,
+                microviaCosts);
         if (candidateCost >= currentCost) {
           continue;
         }
-        if (!HoleSpacing.clear(board, candidate.getPadstack(), center)) {
+        if (!HoleSpacing.clear(
+            board,
+            candidate.getPadstack(),
+            center,
+            null,
+            null,
+            policy.stackedMicroviasAllowed(),
+            netNumbers)) {
           continue;
         }
         if (!ForcedViaInserter.check(
@@ -902,7 +946,8 @@ public final class ViaOptimizer {
             board,
             zeroHalfWidths,
             net.getNetClass().getTraceClearanceClass(),
-            candidate.attachSmdAllowed())) {
+            candidate.attachSmdAllowed(),
+            policy.stackedMicroviasAllowed())) {
           continue;
         }
         Via inserted =
@@ -929,10 +974,11 @@ public final class ViaOptimizer {
   }
 
   private static int viaCostForKind(
-      ViaKind kind, int viaCosts, int blindViaCosts, int buriedViaCosts) {
+      ViaKind kind, int viaCosts, int blindViaCosts, int buriedViaCosts, int microviaCosts) {
     return switch (kind) {
       case BLIND -> blindViaCosts;
       case BURIED -> buriedViaCosts;
+      case MICROVIA -> microviaCosts;
       case THROUGH_HOLE -> viaCosts;
     };
   }

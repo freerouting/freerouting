@@ -924,9 +924,7 @@ public final class FoundConnectionInserter {
             this.ctrl.viaRule,
             fromLayer,
             toLayer,
-            this.ctrl.blindViasAllowed,
-            this.ctrl.buriedViasAllowed,
-            this.board.getLayerCount(),
+            this.ctrl.viaPolicy(),
             preferredFromLayer,
             preferredToLayer,
             via -> this.ctrl.viaCostForInfo(via, fromLayer, toLayer));
@@ -944,7 +942,8 @@ public final class FoundConnectionInserter {
               this.board,
               this.ctrl.traceHalfWidth,
               this.ctrl.traceClearanceClassIndex,
-              this.ctrl.viaAttachAllowed(currentViaInfo))
+              this.ctrl.viaAttachAllowed(currentViaInfo),
+              this.ctrl.stackedMicroviasAllowed)
           && this.ctrl.viaHoleAllowed(this.board, currentViaInfo, location, netNumbers)) {
         viaInfo = currentViaInfo;
         break;
@@ -992,7 +991,8 @@ public final class FoundConnectionInserter {
         this.ctrl.maxShoveTraceRecursionDepth,
         this.ctrl.maxShoveViaRecursionDepth,
         this.board,
-        this.ctrl.viaAttachAllowed(viaInfo))) {
+        this.ctrl.viaAttachAllowed(viaInfo),
+        this.ctrl.stackedMicroviasAllowed)) {
       FRLogger.debug("FoundConnectionInserter: forced via failed for net #" + ctrl.netNumber);
       traceFanoutDiagnostic(
           "forced_via_insert_failed",

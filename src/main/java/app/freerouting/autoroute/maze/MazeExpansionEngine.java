@@ -18,6 +18,7 @@ import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaKind;
 import java.util.Collection;
 
 /** Expands drill pages, existing vias, and candidate via layers for a maze search. */
@@ -246,13 +247,43 @@ final class MazeExpansionEngine {
         }
         continue;
       }
-      if (fromElement.door instanceof ExpansionDrill prevDrill
+      if (fromElement.backtrackDoor instanceof ExpansionDrill prevDrill
           && prevDrill.location.equals(currentDrill.location)
-          && search.autorouteEngine.board.rules.getMinHoleToHole() > 0) {
+          && search.autorouteEngine.board.rules.getMinHoleToHole() > 0
+          && !(ctrl.stackedMicroviasAllowed
+              && canChainStackedMicrovias(ctrl, prevDrill, currentDrill, fromRoomLayer))) {
         continue;
       }
       expandToDrill(currentDrill, fromElement, 0);
     }
+  }
+
+  private static boolean canChainStackedMicrovias(
+      AutorouteControl ctrl,
+      ExpansionDrill prevDrill,
+      ExpansionDrill currentDrill,
+      int sharedLayer) {
+    boolean touchesAtBoundary =
+        (prevDrill.lastLayer == sharedLayer && currentDrill.firstLayer == sharedLayer)
+            || (currentDrill.lastLayer == sharedLayer && prevDrill.firstLayer == sharedLayer);
+    return touchesAtBoundary
+        && hasEnabledMicroviaMask(ctrl, prevDrill)
+        && hasEnabledMicroviaMask(ctrl, currentDrill);
+  }
+
+  private static boolean hasEnabledMicroviaMask(AutorouteControl ctrl, ExpansionDrill drill) {
+    if (ctrl.viaInfos == null) {
+      return false;
+    }
+    for (AutorouteControl.ViaMask mask : ctrl.viaInfos) {
+      if (ctrl.isViaMaskEnabled(mask)
+          && mask.kind == ViaKind.MICROVIA
+          && mask.fromLayer == drill.firstLayer
+          && mask.toLayer == drill.lastLayer) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void expandToOtherLayers(MazeListElement listElement) {
@@ -349,7 +380,13 @@ final class MazeExpansionEngine {
       ViaInfo viaInfo = ctrl.viaRule.getVia(mask.viaRuleIndex);
       Padstack viaPadstack = viaInfo.getPadstack();
       if (!app.freerouting.rules.HoleSpacing.clear(
-          search.autorouteEngine.board, viaPadstack, currentDrill.location)) {
+          search.autorouteEngine.board,
+          viaPadstack,
+          currentDrill.location,
+          null,
+          null,
+          ctrl.stackedMicroviasAllowed,
+          netNumbers)) {
         continue;
       }
       if (!ctrl.viaHoleAllowed(

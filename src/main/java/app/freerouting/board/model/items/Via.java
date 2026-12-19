@@ -143,9 +143,22 @@ public class Via extends DrillItem implements Serializable {
             : 0;
     double radius = this.padstack.getDrillRadius();
     app.freerouting.geometry.planar.FloatPoint center = getCenter().toFloat();
+    boolean isMicrovia =
+        app.freerouting.rules.ViaKind.classify(this.padstack)
+            == app.freerouting.rules.ViaKind.MICROVIA;
+    int[] netNumbers = this.netCount() == 1 ? new int[] {this.getNetNumber(0)} : null;
     for (app.freerouting.rules.HoleSpacing.TooCloseItem tooClose :
         app.freerouting.rules.HoleSpacing.tooClose(
-            this.board, center, radius, firstLayer(), lastLayer(), minimum - tolerance, this)) {
+            this.board,
+            center,
+            radius,
+            firstLayer(),
+            lastLayer(),
+            minimum - tolerance,
+            this,
+            this.board.rules.isStackedMicroviasAllowed(),
+            isMicrovia,
+            netNumbers)) {
       DrillItem other = tooClose.item;
       double gap = tooClose.gap;
       app.freerouting.geometry.planar.IntPoint c = center.round();
@@ -334,7 +347,7 @@ public class Via extends DrillItem implements Serializable {
   public void printInfo(ItemInfoPrinter printer, Locale locale) {
     TextManager tm = new TextManager(this.getClass(), locale);
 
-    printer.appendBold(tm.getText("via"));
+    printer.appendBold(getViaTypeLabel(tm));
     printer.append(" " + tm.getText("at") + " ");
     printer.append(this.getCenter().toFloat());
     printer.append(", " + tm.getText("padstack"));
@@ -352,7 +365,20 @@ public class Via extends DrillItem implements Serializable {
     String padstackName = padstack.name;
     String connInfo = this.getConnectableItemHoverInfo(locale);
 
-    return tm.getText("via_hover_info", padstackName, fromLayer, toLayer, connInfo);
+    return tm.getText(
+        "via_hover_info_typed", getViaTypeLabel(tm), padstackName, fromLayer, toLayer, connInfo);
+  }
+
+  private String getViaTypeLabel(TextManager tm) {
+    if (this.padstack == null) {
+      return tm.getText("via");
+    }
+    return switch (app.freerouting.rules.ViaKind.classify(this.padstack)) {
+      case THROUGH_HOLE -> tm.getText("via_type_through_hole");
+      case BLIND -> tm.getText("via_type_blind");
+      case BURIED -> tm.getText("via_type_buried");
+      case MICROVIA -> tm.getText("via_type_microvia");
+    };
   }
 
   @Override

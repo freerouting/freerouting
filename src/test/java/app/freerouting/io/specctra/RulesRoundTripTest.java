@@ -57,6 +57,9 @@ class RulesRoundTripTest {
     settings.setBlindViaCosts(85);
     settings.setBuriedViasAllowed(false);
     settings.setBuriedViaCosts(95);
+    settings.setMicroviasAllowed(false);
+    settings.setStackedMicroviasAllowed(true);
+    settings.setMicroviaCosts(62);
     settings.setLayerActive(0, true);
     settings.setLayerActive(1, true);
     settings.setPreferredDirectionIsHorizontal(0, true);
@@ -89,6 +92,9 @@ class RulesRoundTripTest {
     assertEquals(85, targetSettings.getBlindViaCosts());
     assertFalse(targetSettings.getBuriedViasAllowed());
     assertEquals(95, targetSettings.getBuriedViaCosts());
+    assertFalse(targetSettings.getMicroviasAllowed());
+    assertTrue(targetSettings.getStackedMicroviasAllowed());
+    assertEquals(62, targetSettings.getMicroviaCosts());
     assertTrue(targetSettings.getPreferredDirectionIsHorizontal(0));
     assertFalse(targetSettings.getPreferredDirectionIsHorizontal(1));
     assertEquals(1.2, targetSettings.getPreferredDirectionTraceCosts(0));
