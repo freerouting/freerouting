@@ -16,7 +16,12 @@ public class PolylineArea implements Area, Serializable {
 
   final PolylineShape borderShape;
   final PolylineShape[] holeArr;
-  private transient TileShape[] precalculatedConvexPieces;
+
+  /**
+   * Volatile and assigned only when filled: the pieces are shared with the deep copies of a board,
+   * which are read back on other threads.
+   */
+  private transient volatile TileShape[] precalculatedConvexPieces;
 
   /** Creates a new instance of PolylineShapeWithHoles. */
   public PolylineArea(PolylineShape borderShape, PolylineShape[] holeArr) {
@@ -200,7 +205,8 @@ public class PolylineArea implements Area, Serializable {
    * result. If stoppableThread != null, this function can be interrupted.
    */
   public TileShape[] splitToConvex(Stoppable stoppableThread) {
-    if (precalculatedConvexPieces == null) {
+    var pieces = precalculatedConvexPieces;
+    if (pieces == null) {
       TileShape[] convexBorderPieces = borderShape.splitToConvex();
       if (convexBorderPieces == null) {
         // split failed
@@ -228,13 +234,14 @@ public class PolylineArea implements Area, Serializable {
           currentPieceList = newPieceList;
         }
       }
-      precalculatedConvexPieces = new TileShape[currentPieceList.size()];
+      pieces = new TileShape[currentPieceList.size()];
       Iterator<TileShape> it = currentPieceList.iterator();
-      for (int i = 0; i < precalculatedConvexPieces.length; i++) {
-        precalculatedConvexPieces[i] = it.next();
+      for (int i = 0; i < pieces.length; i++) {
+        pieces[i] = it.next();
       }
+      precalculatedConvexPieces = pieces;
     }
-    return precalculatedConvexPieces;
+    return pieces;
   }
 
   @Override
