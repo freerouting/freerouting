@@ -33,8 +33,6 @@ import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.logger.FRLogger;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -626,7 +624,10 @@ public class MazeSearchEngine {
    * would close a cycle in the backtrack chain.
    */
   static boolean closesBacktrackCycle(MazeListElement listElement, MazeSearchElement section) {
-    Set<MazeSearchElement> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    // Brent's cycle detection
+    MazeSearchElement saved = null;
+    int power = 1;
+    int steps = 0;
     ExpandableObject door = listElement.backtrackDoor;
     int sectionNo = listElement.sectionNoOfBacktrackDoor;
     while (door != null) {
@@ -635,8 +636,13 @@ public class MazeSearchEngine {
       if (current == section) {
         return true;
       }
-      if (!visited.add(current)) {
+      if (current == saved) {
         return false;
+      }
+      if (++steps == power) {
+        saved = current;
+        power <<= 1;
+        steps = 0;
       }
       door = current.backtrackDoor;
       sectionNo = current.sectionNoOfBacktrackDoor;
