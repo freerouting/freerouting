@@ -1394,8 +1394,10 @@ public class HeadlessBoardManager implements BoardManager {
       applyPlaneAsObstacleOverride();
       applyClearanceToleranceOverride();
       applyMeanderSettingsOverride();
-      this.board.rules.setStackedMicroviasAllowed(
-          this.routingJob.routerSettings.getStackedMicroviasAllowed());
+      if (this.board.rules != null) {
+        this.board.rules.setStackedMicroviasAllowed(
+            this.routingJob.routerSettings.getStackedMicroviasAllowed());
+      }
       app.freerouting.core.BoardSettingsApplier.applyBlindViaSynthesis(this.board, this.routingJob);
       app.freerouting.core.BoardSettingsApplier.applyBuriedViaSynthesis(
           this.board, this.routingJob);

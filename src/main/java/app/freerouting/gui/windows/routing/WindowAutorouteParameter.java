@@ -865,7 +865,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
                     && boardHandling.getRoutingBoard() != null
                     && boardHandling.getRoutingBoard().getLayerCount() >= 3;
             settingsAutorouterMicroviasAllowed.setSelected(bool && hasThreeLayers);
-            updateMicroviaControlsState(settingsAutorouterViasAllowed.isSelected() || !bool);
+            updateMicroviaControlsState(settingsAutorouterViasAllowed.isSelected());
           }
         }
         case "autorouter.stackedMicroviasAllowed" -> {

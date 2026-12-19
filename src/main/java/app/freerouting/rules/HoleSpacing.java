@@ -239,11 +239,14 @@ public final class HoleSpacing {
         continue;
       }
       if (stackedMicroviaCheck
+          && other instanceof app.freerouting.board.model.items.Via
           && netNumbers != null
-          && netNumbers.length > 0
+          && netNumbers.length == 1
+          && other.netCount() == 1
+          && other.getNetNumber(0) == netNumbers[0]
+          && netNumbers[0] > 0
           && (other.lastLayer() == fromLayer || other.firstLayer() == toLayer)
           && ViaKind.classify(otherPadstack) == ViaKind.MICROVIA
-          && sharesSameNet(other, netNumbers)
           && center.distance(other.getCenter().toFloat()) <= 1.0) {
         continue;
       }
@@ -262,14 +265,5 @@ public final class HoleSpacing {
         return;
       }
     }
-  }
-
-  private static boolean sharesSameNet(DrillItem other, int[] netNumbers) {
-    for (int netNo : netNumbers) {
-      if (netNo > 0 && other.containsNet(netNo)) {
-        return true;
-      }
-    }
-    return false;
   }
 }

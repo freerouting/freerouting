@@ -162,23 +162,6 @@ public class BoardStatistics implements Serializable {
       boolean includeClearanceViolations,
       boolean includeConnections,
       boolean blindViasAllowed,
-      boolean buriedViasAllowed) {
-    this(
-        board,
-        unit,
-        includeClearanceViolations,
-        includeConnections,
-        blindViasAllowed,
-        buriedViasAllowed,
-        true);
-  }
-
-  public BoardStatistics(
-      BasicBoard board,
-      Unit unit,
-      boolean includeClearanceViolations,
-      boolean includeConnections,
-      boolean blindViasAllowed,
       boolean buriedViasAllowed,
       boolean microviasAllowed) {
     if (board != null && includeClearanceViolations) {
