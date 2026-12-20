@@ -1,4 +1,5 @@
 using System;
+using Basic;
 
 namespace RT_PCB
 {
@@ -8,24 +9,31 @@ namespace RT_PCB
         eV6_MidLayer1 = 2,
         eV6_MidLayer30 = 31,
         eV6_BottomLayer = 32,
-        eV6_InternalPlane1 = 33,
-        eV6_InternalPlane16 = 48,
-        eV6_KeepOutLayer = 55,
+        eV6_TopOverlay = 33,
+        eV6_BottomOverlay = 34,
+        eV6_TopPaste = 35,
+        eV6_BottomPaste = 36,
+        eV6_TopSolder = 37,
+        eV6_BottomSolder = 38,
+        eV6_InternalPlane1 = 39,
+        eV6_InternalPlane16 = 54,
+        eV6_KeepOutLayer = 56,
+        eV6_MultiLayer = 74,
     }
 
     public enum TObjectId
     {
         eNoDimension = 0,
-        eTrackObject = 1,
         ePadObject = 2,
         eViaObject = 3,
-        eComponentObject = 4,
-        ePolyObject = 5,
+        eTrackObject = 4,
         eFillObject = 6,
-        eRegionObject = 7,
-        eRuleObject = 8,
-        eClassObject = 9,
-        eNetObject = 10,
+        eNetObject = 8,
+        eComponentObject = 9,
+        ePolyObject = 10,
+        eRegionObject = 11,
+        eClassObject = 15,
+        eRuleObject = 16,
     }
 
     public enum TDimensionKind
@@ -45,26 +53,28 @@ namespace RT_PCB
 
     public enum TShape
     {
-        eRectangular = 0,
-        eRoundedRectangular = 1,
-        eRotatedRectShape = 2,
+        eRounded = 1,
+        eRectangular = 2,
         eOctagonal = 3,
-        eRounded = 4,
+        eRotatedRectShape = 8,
+        eRoundedRectangular = 9,
     }
 
     public enum TRegionKind
     {
-        eRegionKind_Cutout = 0,
-        eRegionKind_BoardCutout = 1,
+        eRegionKind_Copper = 0,
+        eRegionKind_Cutout = 1,
+        eRegionKind_NamedRegion = 2,
+        eRegionKind_BoardCutout = 3,
     }
 
     public enum TRuleKind
     {
         eRule_Clearance = 0,
-        eRule_MaxMinWidth = 1,
-        eRule_RoutingViaStyle = 2,
-        eRule_BoardOutlineClearance = 3,
-        eRule_HoleToHoleClearance = 4,
+        eRule_MaxMinWidth = 2,
+        eRule_RoutingViaStyle = 11,
+        eRule_HoleToHoleClearance = 52,
+        eRule_BoardOutlineClearance = 63,
     }
 
     public enum TClassMemberKind
@@ -72,30 +82,35 @@ namespace RT_PCB
         eClassMemberKind_Net = 0,
     }
 
-    public class TObjectSet
+    public struct TObjectSet
     {
-        public TObjectSet() { }
-        public TObjectSet(params TObjectId[] ids) { }
+        public uint RawData;
+        public TObjectSet(TObjectId id) { RawData = 0; }
+        public TObjectSet(TObjectId id1, TObjectId id2) { RawData = 0; }
+        public TObjectSet(TObjectId id1, TObjectId id2, TObjectId id3) { RawData = 0; }
+        public TObjectSet(params TObjectId[] ids) { RawData = 0; }
     }
 
-    public class TCoordRect
+    public enum TPolySegmentType
     {
-        public int Left { get; set; }
-        public int Bottom { get; set; }
-        public int Right { get; set; }
-        public int Top { get; set; }
+        ePolySegmentLine = 0,
+        ePolySegmentArc = 1,
     }
 
-    public interface IPCB_Segment
+    public struct TPolySegment
     {
-        int Kind { get; }
-        int vx { get; }
-        int vy { get; }
+        public TPolySegmentType Kind;
+        public int vx;
+        public int vy;
+        public int cx;
+        public int cy;
+        public int Radius;
+        public double Angle1;
+        public double Angle2;
     }
 
     public interface IPCB_Contour
     {
-        int Count();
         int GetState_Count();
         int GetState_PointX(int index);
         int GetState_PointY(int index);
@@ -135,8 +150,8 @@ namespace RT_PCB
     public interface IPCB_LayerObject
     {
         string GetState_LayerName();
-        TV6_Layer V6_LayerID { get; }
-        bool IsUsed { get; }
+        TV6_Layer V6_LayerID();
+        bool GetState_UsedByPrims();
         bool IsInLayerStack();
     }
 
@@ -151,7 +166,7 @@ namespace RT_PCB
     public interface IPCB_BoardOutline : IPCB_Primitive
     {
         int GetState_PointCount();
-        IPCB_Segment GetState_Segments(int index);
+        TPolySegment GetState_Segments(int index);
         IPCB_GeometricPolygon BoardOutline_GeometricPolygon();
         int GetState_PointX(int index);
         int GetState_PointY(int index);
@@ -160,7 +175,7 @@ namespace RT_PCB
 
     public interface IPCB_Board
     {
-        string FileName { get; }
+        string GetState_FileName();
         IPCB_LayerStack GetState_LayerStack();
         IPCB_BoardOutline GetState_BoardOutline();
         IPCB_BoardIterator BoardIterator_Create();
@@ -249,12 +264,14 @@ namespace RT_PCB
         void SetState_XLocation(int v);
         int GetState_YLocation();
         void SetState_YLocation(int v);
-        int GetState_Width();
+        int GetState_Size();
         void SetState_Size(int v);
         int GetState_HoleSize();
         void SetState_HoleSize(int v);
-        TV6_Layer LowLayer { get; set; }
-        TV6_Layer HighLayer { get; set; }
+        TV6_Layer GetState_LowLayer();
+        void SetState_LowLayer(TV6_Layer layer);
+        TV6_Layer GetState_HighLayer();
+        void SetState_HighLayer(TV6_Layer layer);
     }
 
     public interface IPCB_Fill : IPCB_Primitive
@@ -269,7 +286,6 @@ namespace RT_PCB
     public interface IPCB_Region : IPCB_Primitive
     {
         TRegionKind GetState_Kind();
-        IPCB_Contour GetState_Contour(int index);
         IPCB_Contour GetMainContour();
     }
 
@@ -324,13 +340,5 @@ namespace RT_PCB
     public interface IPCB_HoleToHoleClearanceRule : IPCB_Rule
     {
         int GetState_Gap();
-    }
-}
-
-namespace PCB
-{
-    public static class GlobalVars
-    {
-        public static RT_PCB.IPCB_ServerInterface PCBServer { get; set; }
     }
 }

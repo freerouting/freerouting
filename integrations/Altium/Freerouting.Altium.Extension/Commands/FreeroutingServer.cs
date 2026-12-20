@@ -3,10 +3,12 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using DXP;
 using Freerouting.Altium.Daemon;
 using PCB;
+using RT_ClientServerInterface;
 using RT_PCB;
 
 namespace CSharpPlugin
@@ -20,7 +22,16 @@ namespace CSharpPlugin
         {
             Freerouting.Altium.Extension.Commands.FreeroutingServerModule.LogTrace(
                 "InvokePluginFactory called by Altium DXP host.");
-            return new Freerouting.Altium.Extension.Commands.FreeroutingServerModule(client);
+            try
+            {
+                return new Freerouting.Altium.Extension.Commands.FreeroutingServerModule(client);
+            }
+            catch (Exception ex)
+            {
+                Freerouting.Altium.Extension.Commands.FreeroutingServerModule.LogError(
+                    "InvokePluginFactory failed while constructing FreeroutingServerModule", ex);
+                throw;
+            }
         }
     }
 }
@@ -118,11 +129,12 @@ namespace Freerouting.Altium.Extension.Commands
                     LogError("Command_AutoRoute invoked with no active PCB document.");
                     return;
                 }
+                var uiSyncContext = SynchronizationContext.Current;
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        await _server.Value.LaunchAsync(pcbServer, board).ConfigureAwait(false);
+                        await _server.Value.LaunchAsync(pcbServer, board, uiSyncContext: uiSyncContext).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
@@ -152,7 +164,11 @@ namespace Freerouting.Altium.Extension.Commands
     {
         private AltiumSessionBridge? _activeBridge;
 
-        public async Task LaunchAsync(IPCB_ServerInterface pcbServer, IPCB_Board board, string hostVersion = "AD")
+        public async Task LaunchAsync(
+            IPCB_ServerInterface pcbServer,
+            IPCB_Board board,
+            string hostVersion = "AD",
+            SynchronizationContext? uiSyncContext = null)
         {
             if (pcbServer == null) throw new ArgumentNullException(nameof(pcbServer));
             if (board == null) throw new ArgumentNullException(nameof(board));
@@ -174,7 +190,7 @@ namespace Freerouting.Altium.Extension.Commands
 
             var daemon = new NamedPipeDaemonClient(cliPath, checkForUpdates: checkUpdates);
             var bridge = new AltiumSessionBridge(
-                new AltiumBoardBridge(pcbServer, board, hostVersion),
+                new AltiumBoardBridge(pcbServer, board, hostVersion, uiSyncContext),
                 daemon,
                 webUiDir);
             await bridge.StartAsync().ConfigureAwait(false);
