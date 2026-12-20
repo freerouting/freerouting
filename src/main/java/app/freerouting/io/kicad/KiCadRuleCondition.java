@@ -24,7 +24,9 @@ import java.util.regex.Pattern;
  * <p>The result has three values. A part of the condition that Freerouting cannot evaluate (a
  * geometric function, an unknown property, a numeric comparison of a property...) is {@link
  * Tri#UNKNOWN}, and {@link #unsupportedParts()} names it, so that the caller can apply the rule
- * wherever it may match and warn about it.
+ * wherever it may match and warn about it. The courtyard functions ({@code intersectsCourtyard()}
+ * and its variants) are evaluated for the items whose {@link Item#courtyards()} are known, and are
+ * unknown for the others.
  */
 public final class KiCadRuleCondition {
 
@@ -89,6 +91,9 @@ public final class KiCadRuleCondition {
    * @param renamedFrom the other reference the footprint of a pad may have: the KiCad export names
    *     the second footprint {@code P1} {@code P1_1}, so a footprint {@code P1_1} on a board that
    *     has a {@code P1} may be either; else null
+   * @param courtyards the courtyards the item may touch, every other courtyard of the board missed
+   *     for sure; null where they are unknown: without the courtyards of the board, or for copper
+   *     the router may add, move or remove
    */
   public record Item(
       ItemType type,
@@ -98,7 +103,21 @@ public final class KiCadRuleCondition {
       String padNumber,
       boolean smd,
       String libraryId,
-      String renamedFrom) {
+      String renamedFrom,
+      List<Courtyard> courtyards) {
+
+    /** An item whose courtyards are unknown. */
+    public Item(
+        ItemType type,
+        String netName,
+        String netClass,
+        String footprint,
+        String padNumber,
+        boolean smd,
+        String libraryId,
+        String renamedFrom) {
+      this(type, netName, netClass, footprint, padNumber, smd, libraryId, renamedFrom, null);
+    }
 
     /** An item whose footprint, if any, has no known library identifier. */
     public Item(
@@ -125,18 +144,42 @@ public final class KiCadRuleCondition {
 
     /** The item as it would be if its footprint had its other possible reference. */
     Item renamed() {
-      return new Item(type, netName, netClass, renamedFrom, padNumber, smd, libraryId, null);
+      return new Item(
+          type, netName, netClass, renamedFrom, padNumber, smd, libraryId, null, courtyards);
     }
   }
+
+  /**
+   * The courtyard of a footprint that an item may touch.
+   *
+   * @param reference the reference of the footprint
+   * @param libraryId its library identifier ({@code lib:name}), empty if unknown
+   * @param front whether the item touches the front courtyard
+   * @param back whether the item touches the back courtyard
+   */
+  public record Courtyard(String reference, String libraryId, Tri front, Tri back) {}
 
   /** Whether a condition asks about the footprint of an item: its reference or library. */
   private static final Pattern FOOTPRINT_TEST =
       Pattern.compile("(?i)memberOfFootprint|\\.\\s*(reference|parent)\\b");
 
+  /** Whether a condition asks about the courtyards an item touches. */
+  private static final Pattern COURTYARD_TEST =
+      Pattern.compile("(?i)\\b(intersects|inside)(front|back)?courtyard\\s*\\(");
+
   private static final Set<String> PROPERTIES =
       Set.of("netclass", "netname", "type", "pad_type", "reference", "parent", "pad_number");
   private static final Set<String> FUNCTIONS =
-      Set.of("memberoffootprint", "hasnetclass", "isplated");
+      Set.of(
+          "memberoffootprint",
+          "hasnetclass",
+          "isplated",
+          "intersectscourtyard",
+          "intersectsfrontcourtyard",
+          "intersectsbackcourtyard",
+          "insidecourtyard",
+          "insidefrontcourtyard",
+          "insidebackcourtyard");
 
   private final String expression;
   private final Node root;
@@ -177,6 +220,14 @@ public final class KiCadRuleCondition {
   /** True if the condition asks about the footprint of an item (reference, parent, library). */
   public boolean testsTheFootprint() {
     return FOOTPRINT_TEST.matcher(expression).find();
+  }
+
+  /**
+   * True if the condition asks about the courtyards an item touches ({@code intersectsCourtyard()}
+   * and its variants), which are known only for the items whose {@link Item#courtyards()} are set.
+   */
+  public boolean testsTheCourtyard() {
+    return COURTYARD_TEST.matcher(expression).find();
   }
 
   /**
@@ -335,6 +386,45 @@ public final class KiCadRuleCondition {
    */
   private static boolean unknownPad(Item item) {
     return item.type() == ItemType.PAD && item.padNumber() == null;
+  }
+
+  /**
+   * Whether the item touches the front or the back courtyard of a footprint the selector names, as
+   * KiCad 10 evaluates {@code intersectsCourtyard()} and its variants ({@code
+   * intersectsCourtyardFunc}, {@code searchFootprintsNearItem} and {@code testFootprintSelector} in
+   * {@code pcbexpr_functions.cpp}): {@code A} names the first item of the pair and {@code B} the
+   * second, a footprint only if that item is one, which a copper item never is; a component class
+   * is unknown; any other selector names the footprints whose reference, or with a {@code :} whose
+   * library identifier, it matches with {@code wxString::Matches}.
+   */
+  private static Tri courtyard(Item item, String selector, boolean front, boolean back) {
+    if (selector.isEmpty() || "A".equals(selector) || "B".equals(selector)) {
+      return Tri.FALSE;
+    }
+    if (item.courtyards() == null) {
+      return Tri.UNKNOWN;
+    }
+    boolean componentClass = isClassSelector(selector);
+    Tri result = Tri.FALSE;
+    for (Courtyard courtyard : item.courtyards()) {
+      Tri selected =
+          componentClass
+              ? Tri.UNKNOWN
+              : Tri.of(
+                  matches(selector, courtyard.reference(), true)
+                      || (selector.indexOf(':') >= 0
+                          && matches(selector, courtyard.libraryId(), true)));
+      Tri touched = (front ? courtyard.front() : Tri.FALSE).or(back ? courtyard.back() : Tri.FALSE);
+      result = result.or(selected.and(touched));
+    }
+    return result;
+  }
+
+  /** Whether a footprint selector names a component class: {@code ${CLASS:name}}. */
+  private static boolean isClassSelector(String selector) {
+    return selector.startsWith("$")
+        && selector.endsWith("}")
+        && selector.toUpperCase(Locale.ROOT).startsWith("${CLASS:");
   }
 
   /** Whether the value of a property is unknown for the item. */
@@ -631,6 +721,12 @@ public final class KiCadRuleCondition {
                 unknownPad(item)
                     ? Tri.UNKNOWN
                     : Tri.of(item.type() == ItemType.VIA || (pad && !item.smd()));
+            // KiCad registers insideCourtyard() and its variants as the same functions
+            case "intersectscourtyard", "insidecourtyard" -> courtyard(item, arg, true, true);
+            case "intersectsfrontcourtyard", "insidefrontcourtyard" ->
+                courtyard(item, arg, true, false);
+            case "intersectsbackcourtyard", "insidebackcourtyard" ->
+                courtyard(item, arg, false, true);
             default -> Tri.UNKNOWN;
           });
     }
@@ -642,6 +738,10 @@ public final class KiCadRuleCondition {
       } else if ("memberoffootprint".equals(name)
           && !args.isEmpty()
           && args.getFirst().startsWith("${")) {
+        out.add("'" + text + "' (component class selector)");
+      } else if (name.endsWith("courtyard")
+          && !args.isEmpty()
+          && isClassSelector(args.getFirst())) {
         out.add("'" + text + "' (component class selector)");
       }
     }

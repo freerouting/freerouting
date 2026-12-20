@@ -169,7 +169,7 @@ public record KiCadCopperGraphic(
   }
 
   /** The corners of an arc into corners; returns the sagitta of its segments. */
-  private static double arcCorners(SexprNode item, int version, List<double[]> corners) {
+  static double arcCorners(SexprNode item, int version, List<double[]> corners) {
     SexprNode mid = item.child("mid");
     if (mid == null) {
       // up to KiCad 5: (start <centre>) (end <first point>) (angle <degrees>)
@@ -205,7 +205,7 @@ public record KiCadCopperGraphic(
    * the arc; a stroked one gets corners on the circle and the sagitta is returned, to be added to
    * the width.
    */
-  private static double arc(
+  static double arc(
       double[] centre,
       double radius,
       double start,
@@ -436,7 +436,7 @@ public record KiCadCopperGraphic(
   }
 
   /** The first two numbers of a node, in micrometres; the origin if there is none. */
-  private static double[] point(SexprNode node) {
+  static double[] point(SexprNode node) {
     if (node == null) {
       return new double[2];
     }
