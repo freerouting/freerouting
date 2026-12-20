@@ -124,18 +124,18 @@
         </div>
     </div>
 
-    <!-- FREQUENCY TABS (Monthly Default) -->
+    <!-- FREQUENCY TABS (One-Time Default) -->
     <div class="tab-controls" role="tablist" aria-label="Donation frequency">
-        <button class="tab-btn active" id="tab-monthly" role="tab" aria-selected="true" aria-controls="section-monthly" onclick="switchTab('monthly', true)">
-            <i class="fas fa-sync-alt"></i> <span data-i18n="tab_monthly">Monthly Sponsorship</span>
-        </button>
-        <button class="tab-btn" id="tab-onetime" role="tab" aria-selected="false" aria-controls="section-onetime" onclick="switchTab('onetime', true)">
+        <button class="tab-btn active" id="tab-onetime" role="tab" aria-selected="true" aria-controls="section-onetime" onclick="switchTab('onetime', true)">
             <i class="fas fa-gift"></i> <span data-i18n="tab_onetime">One-Time Support</span>
+        </button>
+        <button class="tab-btn" id="tab-monthly" role="tab" aria-selected="false" aria-controls="section-monthly" onclick="switchTab('monthly', true)">
+            <i class="fas fa-sync-alt"></i> <span data-i18n="tab_monthly">Monthly Sponsorship</span>
         </button>
     </div>
 
-    <!-- RECURRING MEMBERSHIP TIERS (Default Visible) -->
-    <div id="section-monthly" class="tier-grid" role="tabpanel" aria-labelledby="tab-monthly">
+    <!-- RECURRING MEMBERSHIP TIERS -->
+    <div id="section-monthly" class="tier-grid" role="tabpanel" aria-labelledby="tab-monthly" style="display: none;">
         <div class="tier-card">
             <div class="tier-icon"><i class="fas fa-seedling" aria-hidden="true"></i></div>
             <div class="tier-title" data-i18n="tier_supporter_title">Supporter</div>
@@ -204,13 +204,13 @@
         </div>
     </div>
 
-    <p class="tab-hint" id="regional-wallet-hint">
+    <p class="tab-hint" id="regional-wallet-hint" style="display: none;">
         <span data-i18n="regional_hint_prefix">Paying via Alipay, TWINT, iDEAL, or BLIK?</span>
         <button type="button" onclick="switchTab('onetime', true)" data-i18n="regional_hint_action">Switch to One-Time Support</button>
     </p>
 
-    <!-- ONE-TIME DONATION TIERS -->
-    <div id="section-onetime" class="tier-grid" role="tabpanel" aria-labelledby="tab-onetime" style="display: none;">
+    <!-- ONE-TIME DONATION TIERS (Default Visible) -->
+    <div id="section-onetime" class="tier-grid" role="tabpanel" aria-labelledby="tab-onetime">
         <div class="tier-card">
             <div class="tier-icon"><i class="fas fa-mug-hot" aria-hidden="true"></i></div>
             <div class="tier-title" data-i18n="tier_coffee_title">Coffee Backer</div>
@@ -428,7 +428,7 @@
     });
 
     function switchTab(tabName, userInitiated) {
-        const isMonthly = tabName !== 'onetime';
+        const isMonthly = tabName === 'monthly';
         document.getElementById('section-monthly').style.display = isMonthly ? 'grid' : 'none';
         document.getElementById('section-onetime').style.display = isMonthly ? 'none' : 'grid';
         document.getElementById('tab-monthly').classList.toggle('active', isMonthly);
@@ -469,7 +469,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        // Respect ?tab=onetime or ?tab=monthly while defaulting to monthly
+        // Respect ?tab=onetime or ?tab=monthly while defaulting to onetime
         try {
             const params = new URLSearchParams(window.location.search);
             const requestedTab = params.get('tab');
