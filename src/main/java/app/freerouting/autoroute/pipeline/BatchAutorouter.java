@@ -58,9 +58,6 @@ public final class BatchAutorouter extends NamedAlgorithm {
   static final int LAST_MILE_INCOMPLETE_LIMIT = 8;
   static final int LAST_MILE_STAGNATION_PASSES = 3;
   static final int LAST_MILE_MAX_ATTEMPTS = 2;
-  // The necked retry is a last resort, like the last-mile rip-up: it starts once the passes have
-  // not improved the board for this many passes with connections still open.
-  static final int NECK_STAGNATION_PASSES = 3;
   // Progress statistics are informational only; avoid rebuilding the expensive snapshot for
   // every item while keeping the GUI reasonably current on large boards.
   static final int PROGRESS_STATISTICS_ITEM_INTERVAL = 10;
@@ -160,9 +157,9 @@ public final class BatchAutorouter extends NamedAlgorithm {
 
   /**
    * Whether the necked retry may run in the pass loop. It is set once the passes stop improving the
-   * board with connections still open (see {@link #NECK_STAGNATION_PASSES}), and stays set: until
-   * then a connection that fails at its class width is left to the next pass, whose higher ripup
-   * costs resolve congestion, the usual cause of such a failure (discussion #508).
+   * board with connections still open (see {@link RouterSettings#neckStagnationPasses}), and stays
+   * set: until then a connection that fails at its class width is left to the next pass, whose
+   * higher ripup costs resolve congestion, the usual cause of such a failure (discussion #508).
    */
   boolean neckingUnlocked;
 
@@ -290,6 +287,7 @@ public final class BatchAutorouter extends NamedAlgorithm {
     this.startRipupCosts = startRipupCosts;
     this.tracePullTightAccuracy = pullTightAccuracy;
     this.retainAutorouteDatabase = BENCHMARK_RETAIN_AUTOROUTE_DATABASE;
+    this.neckingUnlocked = settings.getNeckStagnationPasses() == 0;
     this.startNecked =
         settings.autorouter == null
             || settings.autorouter.startNecked == null
