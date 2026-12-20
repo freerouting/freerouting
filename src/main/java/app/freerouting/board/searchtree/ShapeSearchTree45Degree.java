@@ -256,6 +256,7 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
 
     IntOctagon boundingShape = startShape;
     int roomLayer = room.getLayer();
+    var roomLayers = layerBit(roomLayer);
     boolean debugAnchor = isCompleteShapeDebugAnchor(netNumber, roomLayer, startShape);
     int debugStep = 0;
     RoomPieceLists pieceLists = RoomPieceLists.acquire();
@@ -273,7 +274,8 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
         if (currentNode == null) {
           break;
         }
-        if (currentNode.boundingShape.intersects(boundingShape)) {
+        if (currentNode.hasShapesOn(roomLayers)
+            && currentNode.boundingShape.intersects(boundingShape)) {
           if (currentNode instanceof Leaf currentLeaf) {
             SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
             int shapeIndex = currentLeaf.shapeIndexInObject;
@@ -408,10 +410,14 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
           } else {
             TreeNode first = ((InnerNode) currentNode).firstChild;
             TreeNode second = ((InnerNode) currentNode).secondChild;
-            if (first != null && first.boundingShape.intersects(boundingShape)) {
+            if (first != null
+                && first.hasShapesOn(roomLayers)
+                && first.boundingShape.intersects(boundingShape)) {
               stack.push(first);
             }
-            if (second != null && second.boundingShape.intersects(boundingShape)) {
+            if (second != null
+                && second.hasShapesOn(roomLayers)
+                && second.boundingShape.intersects(boundingShape)) {
               stack.push(second);
             }
           }

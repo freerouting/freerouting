@@ -74,6 +74,7 @@ public class ShapeSearchTree90Degree extends ShapeSearchTree {
     }
     IntBox boundingShape = startShape;
     int roomLayer = room.getLayer();
+    var roomLayers = layerBit(roomLayer);
     boolean debugAnchor = isCompleteShapeDebugAnchor(netNumber, roomLayer, startShape);
     int debugStep = 0;
     Collection<IncompleteFreeSpaceExpansionRoom> result = new ArrayList<>();
@@ -92,7 +93,8 @@ public class ShapeSearchTree90Degree extends ShapeSearchTree {
         if (currentNode == null) {
           break;
         }
-        if (currentNode.boundingShape.intersects(boundingShape)) {
+        if (currentNode.hasShapesOn(roomLayers)
+            && currentNode.boundingShape.intersects(boundingShape)) {
           if (currentNode instanceof Leaf currentLeaf) {
             SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
             int shapeIndex = currentLeaf.shapeIndexInObject;
