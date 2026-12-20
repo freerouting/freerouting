@@ -189,6 +189,7 @@ public final class RoutingBoardUndoFacade {
       Set<Integer> changedNets) {
     for (UndoableObjects.Storable storable : cancelledObjects) {
       Item currentItem = (Item) storable;
+      board.additionalUpdateAfterChange(currentItem);
       board.searchTreeManager.remove(currentItem);
       board.incrementRevision(currentItem);
       board.routingLedger().noteRemoved(currentItem);
@@ -207,6 +208,7 @@ public final class RoutingBoardUndoFacade {
       board.searchTreeManager.insert(currentItem);
       board.incrementRevision(currentItem);
       board.routingLedger().noteInserted(currentItem);
+      board.additionalUpdateAfterChange(currentItem);
       currentItem.clearAutorouteInfo();
       if (board.communication != null && board.communication.observers != null) {
         board.communication.observers.notifyNew(currentItem);
