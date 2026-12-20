@@ -14,6 +14,9 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  */
 public abstract class ShapeTree {
 
+  /** The bits of all layers in {@link TreeNode#layers}. */
+  protected static final long ALL_LAYERS = -1L;
+
   /** Fixed directions for calculating bounding regular tile shapes stored in this tree. */
   protected final ShapeBoundingDirections boundingDirections;
 
@@ -84,6 +87,7 @@ public abstract class ShapeTree {
       }
       // Construct a new KdLeaf and set it up
       Leaf newLeaf = new Leaf(object, index, null, boundingShape);
+      newLeaf.layers = layerBits(object, index);
       this.insert(newLeaf);
       return newLeaf;
     } finally {
@@ -92,6 +96,19 @@ public abstract class ShapeTree {
   }
 
   abstract void insert(Leaf leaf);
+
+  /**
+   * Returns the bits of the layers of the shape with index of object, see {@link TreeNode#layers}.
+   * All bits by default, for trees whose objects have no layers.
+   */
+  protected long layerBits(ShapeTree.Storable object, int index) {
+    return ALL_LAYERS;
+  }
+
+  /** Returns the bit of layer in {@link TreeNode#layers}, all bits for a negative layer. */
+  protected static long layerBit(int layer) {
+    return layer < 0 ? ALL_LAYERS : 1L << Math.min(layer, Long.SIZE - 1);
+  }
 
   public abstract void removeLeaf(Leaf leaf);
 
@@ -235,6 +252,17 @@ public abstract class ShapeTree {
 
     public RegularTileShape boundingShape;
     InnerNode parent;
+
+    /**
+     * A bit for each layer with a shape in this subtree, so that a walk for one layer can skip the
+     * subtrees without shapes on it. Layers from 63 up share the highest bit.
+     */
+    public long layers = ALL_LAYERS;
+
+    /** Whether this subtree has a shape on one of layers. */
+    public final boolean hasShapesOn(long layers) {
+      return (this.layers & layers) != 0;
+    }
   }
 
   //////////////////////////////////////////////////////////
