@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DXP;
 using Freerouting.Altium.Daemon;
 using PCB;
+using RT_ClientServerInterface;
 using RT_PCB;
 
 namespace CSharpPlugin
@@ -20,7 +21,16 @@ namespace CSharpPlugin
         {
             Freerouting.Altium.Extension.Commands.FreeroutingServerModule.LogTrace(
                 "InvokePluginFactory called by Altium DXP host.");
-            return new Freerouting.Altium.Extension.Commands.FreeroutingServerModule(client);
+            try
+            {
+                return new Freerouting.Altium.Extension.Commands.FreeroutingServerModule(client);
+            }
+            catch (Exception ex)
+            {
+                Freerouting.Altium.Extension.Commands.FreeroutingServerModule.LogError(
+                    "InvokePluginFactory failed while constructing FreeroutingServerModule", ex);
+                throw;
+            }
         }
     }
 }

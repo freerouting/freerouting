@@ -1,4 +1,5 @@
 using System;
+using Basic;
 
 namespace RT_PCB
 {
@@ -72,25 +73,31 @@ namespace RT_PCB
         eClassMemberKind_Net = 0,
     }
 
-    public class TObjectSet
+    public struct TObjectSet
     {
-        public TObjectSet() { }
-        public TObjectSet(params TObjectId[] ids) { }
+        public uint RawData;
+        public TObjectSet(TObjectId id) { RawData = 0; }
+        public TObjectSet(TObjectId id1, TObjectId id2) { RawData = 0; }
+        public TObjectSet(TObjectId id1, TObjectId id2, TObjectId id3) { RawData = 0; }
+        public TObjectSet(params TObjectId[] ids) { RawData = 0; }
     }
 
-    public class TCoordRect
+    public enum TPolySegmentType
     {
-        public int Left { get; set; }
-        public int Bottom { get; set; }
-        public int Right { get; set; }
-        public int Top { get; set; }
+        ePolySegmentLine = 0,
+        ePolySegmentArc = 1,
     }
 
-    public interface IPCB_Segment
+    public struct TPolySegment
     {
-        int Kind { get; }
-        int vx { get; }
-        int vy { get; }
+        public TPolySegmentType Kind;
+        public int vx;
+        public int vy;
+        public int cx;
+        public int cy;
+        public int Radius;
+        public double Angle1;
+        public double Angle2;
     }
 
     public interface IPCB_Contour
@@ -151,7 +158,7 @@ namespace RT_PCB
     public interface IPCB_BoardOutline : IPCB_Primitive
     {
         int GetState_PointCount();
-        IPCB_Segment GetState_Segments(int index);
+        TPolySegment GetState_Segments(int index);
         IPCB_GeometricPolygon BoardOutline_GeometricPolygon();
         int GetState_PointX(int index);
         int GetState_PointY(int index);
@@ -324,13 +331,5 @@ namespace RT_PCB
     public interface IPCB_HoleToHoleClearanceRule : IPCB_Rule
     {
         int GetState_Gap();
-    }
-}
-
-namespace PCB
-{
-    public static class GlobalVars
-    {
-        public static RT_PCB.IPCB_ServerInterface PCBServer { get; set; }
     }
 }
