@@ -6,13 +6,18 @@ import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.Unit;
+import app.freerouting.core.library.Padstack;
 import app.freerouting.geometry.planar.Circle;
+import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.CornerStyle;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetMeanderConstraint;
+import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaRule;
 import app.freerouting.settings.AutorouterSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import java.util.ArrayList;
@@ -59,6 +64,10 @@ public final class BoardSettingsApplier {
     applyPlaneAsObstacleOverride(board, routingJob);
     applyClearanceToleranceOverride(board, routingJob);
     applyMeanderSettingsOverride(board, routingJob);
+    board.rules.setStackedMicroviasAllowed(routingJob.routerSettings.getStackedMicroviasAllowed());
+    applyBlindViaSynthesis(board, routingJob);
+    applyBuriedViaSynthesis(board, routingJob);
+    applyMicroviaSynthesis(board, routingJob);
   }
 
   /** Applies {@code router.hole_to_hole_um} to board rules. */
@@ -567,6 +576,312 @@ public final class BoardSettingsApplier {
               + type
               + ": "
               + constraint);
+    }
+  }
+
+  /**
+   * Synthesizes default outer-to-inner blind via padstacks and {@link ViaInfo} rules on 3+ layer
+   * boards when both {@code blind_vias_allowed} and {@code auto_generate_blind_vias} are enabled
+   * and a {@link ViaRule} does not already define any blind via.
+   */
+  public static void applyBlindViaSynthesis(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null
+        || board.rules == null
+        || board.library == null
+        || board.library.padstacks == null
+        || routingJob == null
+        || routingJob.routerSettings == null) {
+      return;
+    }
+    if (!routingJob.routerSettings.getBlindViasAllowed()
+        || !routingJob.routerSettings.getAutoGenerateBlindVias()) {
+      return;
+    }
+    int layerCount = board.getLayerCount();
+    if (layerCount < 3) {
+      return;
+    }
+
+    int firstInnerSignal = -1;
+    int lastInnerSignal = -1;
+    for (int l = 1; l < layerCount - 1; l++) {
+      if (board.layerStructure.layers[l].isSignal) {
+        if (firstInnerSignal < 0) {
+          firstInnerSignal = l;
+        }
+        lastInnerSignal = l;
+      }
+    }
+
+    for (ViaRule rule : board.rules.viaRules) {
+      if (rule == null || hasViaKind(rule, ViaKind.BLIND)) {
+        continue;
+      }
+      ViaInfo template = findTemplateVia(rule, board);
+      if (template == null) {
+        continue;
+      }
+      Padstack templatePadstack = template.getPadstack();
+      ConvexShape templateShape = templatePadstack.getShape(templatePadstack.fromLayer());
+      if (templateShape == null) {
+        continue;
+      }
+      synthesizeViaSpan(board, rule, template, templateShape, null, false, "blind", 0, 1);
+      synthesizeViaSpan(
+          board,
+          rule,
+          template,
+          templateShape,
+          null,
+          false,
+          "blind",
+          layerCount - 2,
+          layerCount - 1);
+      if (firstInnerSignal > 1) {
+        synthesizeViaSpan(
+            board, rule, template, templateShape, null, false, "blind", 0, firstInnerSignal);
+      }
+      if (lastInnerSignal >= 1 && lastInnerSignal < layerCount - 2) {
+        synthesizeViaSpan(
+            board,
+            rule,
+            template,
+            templateShape,
+            null,
+            false,
+            "blind",
+            lastInnerSignal,
+            layerCount - 1);
+      }
+    }
+  }
+
+  /**
+   * Synthesizes default adjacent-layer HDI microvia padstacks and {@link ViaInfo} rules on 3+ layer
+   * boards when both {@code microvias_allowed} and {@code auto_generate_microvias} are enabled and
+   * a {@link ViaRule} does not already define any microvia.
+   */
+  public static void applyMicroviaSynthesis(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null
+        || board.rules == null
+        || board.library == null
+        || board.library.padstacks == null
+        || board.communication == null
+        || routingJob == null
+        || routingJob.routerSettings == null) {
+      return;
+    }
+    if (!routingJob.routerSettings.getMicroviasAllowed()
+        || !routingJob.routerSettings.getAutoGenerateMicrovias()) {
+      return;
+    }
+    int layerCount = board.getLayerCount();
+    if (layerCount < 3) {
+      return;
+    }
+
+    double padDiameterUm = routingJob.routerSettings.getMicroviaDiameterUm();
+    double drillDiameterUm = routingJob.routerSettings.getMicroviaDrillUm();
+    int padRadius =
+        Math.max(
+            1,
+            (int)
+                Math.round(
+                    board.communication.physicalToBoard(
+                        padDiameterUm * 0.5, app.freerouting.board.model.structure.Unit.UM)));
+    double drillRadius =
+        Math.max(
+            0.0,
+            board.communication.physicalToBoard(
+                drillDiameterUm * 0.5, app.freerouting.board.model.structure.Unit.UM));
+    ConvexShape microviaShape =
+        new app.freerouting.geometry.planar.Circle(
+            new app.freerouting.geometry.planar.IntPoint(0, 0), padRadius);
+    boolean stackedAllowed = routingJob.routerSettings.getStackedMicroviasAllowed();
+
+    for (ViaRule rule : board.rules.viaRules) {
+      if (rule == null || hasViaKind(rule, ViaKind.MICROVIA)) {
+        continue;
+      }
+      ViaInfo template = findTemplateVia(rule, board);
+      if (template == null) {
+        continue;
+      }
+      synthesizeViaSpan(board, rule, template, microviaShape, drillRadius, true, "microvia", 0, 1);
+      synthesizeViaSpan(
+          board,
+          rule,
+          template,
+          microviaShape,
+          drillRadius,
+          true,
+          "microvia",
+          layerCount - 2,
+          layerCount - 1);
+      if (stackedAllowed && layerCount >= 6) {
+        if (board.layerStructure.layers[1].isSignal && board.layerStructure.layers[2].isSignal) {
+          synthesizeViaSpan(
+              board, rule, template, microviaShape, drillRadius, true, "microvia", 1, 2);
+        }
+        if (board.layerStructure.layers[layerCount - 3].isSignal
+            && board.layerStructure.layers[layerCount - 2].isSignal) {
+          synthesizeViaSpan(
+              board,
+              rule,
+              template,
+              microviaShape,
+              drillRadius,
+              true,
+              "microvia",
+              layerCount - 3,
+              layerCount - 2);
+        }
+      }
+    }
+  }
+
+  /**
+   * Synthesizes default inner-signal-layer buried via padstacks and {@link ViaInfo} rules on 4+
+   * layer boards when both {@code buried_vias_allowed} and {@code auto_generate_buried_vias} are
+   * enabled and a {@link ViaRule} does not already define any buried via.
+   */
+  public static void applyBuriedViaSynthesis(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null
+        || board.rules == null
+        || board.library == null
+        || board.library.padstacks == null
+        || routingJob == null
+        || routingJob.routerSettings == null) {
+      return;
+    }
+    if (!routingJob.routerSettings.getBuriedViasAllowed()
+        || !routingJob.routerSettings.getAutoGenerateBuriedVias()) {
+      return;
+    }
+    int layerCount = board.getLayerCount();
+    if (layerCount < 4) {
+      return;
+    }
+    List<Integer> innerSignalLayers = new ArrayList<>();
+    for (int l = 1; l < layerCount - 1; l++) {
+      if (board.layerStructure.layers[l].isSignal) {
+        innerSignalLayers.add(l);
+      }
+    }
+    if (innerSignalLayers.size() < 2) {
+      return;
+    }
+
+    for (ViaRule rule : board.rules.viaRules) {
+      if (rule == null || hasViaKind(rule, ViaKind.BURIED)) {
+        continue;
+      }
+      ViaInfo template = findTemplateVia(rule, board);
+      if (template == null) {
+        continue;
+      }
+      Padstack templatePadstack = template.getPadstack();
+      ConvexShape templateShape = templatePadstack.getShape(templatePadstack.fromLayer());
+      if (templateShape == null) {
+        continue;
+      }
+      for (int i = 0; i < innerSignalLayers.size() - 1; i++) {
+        synthesizeViaSpan(
+            board,
+            rule,
+            template,
+            templateShape,
+            null,
+            false,
+            "buried",
+            innerSignalLayers.get(i),
+            innerSignalLayers.get(i + 1));
+      }
+      if (innerSignalLayers.size() > 2) {
+        synthesizeViaSpan(
+            board,
+            rule,
+            template,
+            templateShape,
+            null,
+            false,
+            "buried",
+            innerSignalLayers.get(0),
+            innerSignalLayers.get(innerSignalLayers.size() - 1));
+      }
+    }
+  }
+
+  private static boolean hasViaKind(ViaRule rule, ViaKind kind) {
+    for (int i = 0; i < rule.viaCount(); i++) {
+      ViaInfo via = rule.getVia(i);
+      if (via != null && via.getPadstack() != null && ViaKind.classify(via.getPadstack()) == kind) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static ViaInfo findTemplateVia(ViaRule rule, RoutingBoard board) {
+    for (int i = 0; i < rule.viaCount(); i++) {
+      ViaInfo via = rule.getVia(i);
+      if (via != null
+          && via.getPadstack() != null
+          && via.getPadstack().getShape(via.getPadstack().fromLayer()) != null) {
+        return via;
+      }
+    }
+    for (int i = 0; i < board.rules.viaInfos.count(); i++) {
+      ViaInfo via = board.rules.viaInfos.get(i);
+      if (via != null
+          && via.getPadstack() != null
+          && via.getPadstack().getShape(via.getPadstack().fromLayer()) != null) {
+        return via;
+      }
+    }
+    return null;
+  }
+
+  private static void synthesizeViaSpan(
+      RoutingBoard board,
+      ViaRule rule,
+      ViaInfo template,
+      ConvexShape spanShape,
+      Double drillRadiusOverride,
+      boolean isMicrovia,
+      String prefix,
+      int fromLayer,
+      int toLayer) {
+    Padstack templatePadstack = template.getPadstack();
+    String name = prefix + "_" + templatePadstack.name + "_L" + fromLayer + "_L" + toLayer;
+    Padstack synthesizedPadstack = board.library.padstacks.get(name);
+    if (synthesizedPadstack == null) {
+      ConvexShape[] shapes = new ConvexShape[board.getLayerCount()];
+      for (int l = fromLayer; l <= toLayer; l++) {
+        shapes[l] = spanShape;
+      }
+      synthesizedPadstack =
+          board.library.padstacks.add(
+              name, shapes, templatePadstack.attachAllowed, templatePadstack.placedAbsolute);
+      synthesizedPadstack.explicitDrillRadius =
+          drillRadiusOverride != null ? drillRadiusOverride : templatePadstack.explicitDrillRadius;
+      synthesizedPadstack.setMicrovia(isMicrovia);
+      board.library.addViaPadstack(synthesizedPadstack);
+    }
+
+    ViaInfo viaInfo = board.rules.viaInfos.get(name);
+    if (viaInfo == null) {
+      viaInfo =
+          new ViaInfo(
+              name,
+              synthesizedPadstack,
+              template.getClearanceClassIndex(),
+              template.attachSmdAllowed(),
+              board.rules);
+      board.rules.viaInfos.add(viaInfo);
+    }
+    if (!rule.contains(viaInfo)) {
+      rule.appendVia(viaInfo);
     }
   }
 }

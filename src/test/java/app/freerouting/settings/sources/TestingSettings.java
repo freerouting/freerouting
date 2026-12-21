@@ -57,6 +57,51 @@ public class TestingSettings implements SettingsSource {
     this.settings.setPlaneViaCosts(planeViaCosts);
   }
 
+  /** Sets whether blind vias (connecting one outer layer to inner layers) may be placed. */
+  public void setBlindViasAllowed(boolean allowed) {
+    this.settings.setBlindViasAllowed(allowed);
+  }
+
+  /** Sets whether default outer-to-inner blind vias should be synthesized automatically. */
+  public void setAutoGenerateBlindVias(boolean enabled) {
+    this.settings.setAutoGenerateBlindVias(enabled);
+  }
+
+  /** Sets the cost of a blind via. */
+  public void setBlindViaCosts(int blindViaCosts) {
+    this.settings.setBlindViaCosts(blindViaCosts);
+  }
+
+  /** Sets whether buried vias (spanning only inner layers) may be placed. */
+  public void setBuriedViasAllowed(boolean allowed) {
+    this.settings.setBuriedViasAllowed(allowed);
+  }
+
+  /** Sets the cost of a buried via. */
+  public void setBuriedViaCosts(int buriedViaCosts) {
+    this.settings.setBuriedViaCosts(buriedViaCosts);
+  }
+
+  /** Sets whether laser-drilled HDI microvias may be placed. */
+  public void setMicroviasAllowed(boolean allowed) {
+    this.settings.setMicroviasAllowed(allowed);
+  }
+
+  /** Sets whether default HDI microvias should be synthesized automatically. */
+  public void setAutoGenerateMicrovias(boolean enabled) {
+    this.settings.setAutoGenerateMicrovias(enabled);
+  }
+
+  /** Sets whether same-net adjacent microvias may stack coaxially. */
+  public void setStackedMicroviasAllowed(boolean allowed) {
+    this.settings.setStackedMicroviasAllowed(allowed);
+  }
+
+  /** Sets the cost of a microvia. */
+  public void setMicroviaCosts(int microviaCosts) {
+    this.settings.setMicroviaCosts(microviaCosts);
+  }
+
   /**
    * Drops each plane pad into its plane through its own via (router.autorouter.plane_as_priority).
    */

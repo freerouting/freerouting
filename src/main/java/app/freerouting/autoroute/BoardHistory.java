@@ -2,7 +2,6 @@ package app.freerouting.autoroute;
 
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.facade.RoutingBoard;
-import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.drc.ClearanceBaseline;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.RoutingCostSettings;
@@ -67,7 +66,7 @@ public class BoardHistory {
     if (boards.size() >= maxHistorySize) {
       // Compute the new board's score before the expensive serialisation so we can
       // skip adding boards that would not improve the history.
-      float newScore = new BoardStatistics(board).getRouterScore(routerSettings);
+      float newScore = board.getStatistics(routerSettings).getRouterScore(routerSettings);
 
       // Find the worst-scoring entry via a linear scan (O(n), n ≤ MAX_HISTORY_SIZE).
       // Thread safety: this method is `synchronized`, so no other thread can modify
@@ -221,7 +220,7 @@ public class BoardHistory {
     public BoardHistoryEntry(RoutingBoard board, RouterSettings routerSettings) {
       this.board = board.serialize(false);
       this.hash = board.getHash();
-      this.score = new BoardStatistics(board).getRouterScore(routerSettings);
+      this.score = board.getStatistics(routerSettings).getRouterScore(routerSettings);
       // Read after the statistics, which wait for the post-load DRC that builds the baseline.
       this.clearanceBaseline = board.clearanceBaseline;
       this.restoreCount = 0;

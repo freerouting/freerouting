@@ -54,6 +54,7 @@ public class BoardRules implements Serializable {
   private Boolean exactCopper = true;
   private boolean viaInPad;
   private boolean viaTouchingPad;
+  private boolean stackedMicroviasAllowed;
   public transient double clearanceToleranceUm = 1.0;
   public transient java.util.Map<Integer, PinClearanceSource> pinClearanceSources;
 
@@ -305,6 +306,16 @@ public class BoardRules implements Serializable {
   public void setViaInPad(boolean viaInPad, boolean viaTouchingPad) {
     this.viaInPad = viaInPad;
     this.viaTouchingPad = viaTouchingPad;
+  }
+
+  /** Whether stacked microvias at identical coordinates are permitted on adjacent spans. */
+  public boolean isStackedMicroviasAllowed() {
+    return this.stackedMicroviasAllowed;
+  }
+
+  /** Sets whether stacked microvias at identical coordinates are permitted on adjacent spans. */
+  public void setStackedMicroviasAllowed(boolean stackedMicroviasAllowed) {
+    this.stackedMicroviasAllowed = stackedMicroviasAllowed;
   }
 
   /** Changes the default trace half-width used for routing on the input layer. */

@@ -401,6 +401,15 @@ public class HeadlessBoardManager implements BoardManager {
     applyPlaneAsObstacleOverride();
     applyClearanceToleranceOverride();
     applyMeanderSettingsOverride();
+    if (this.board.rules != null
+        && this.routingJob != null
+        && this.routingJob.routerSettings != null) {
+      this.board.rules.setStackedMicroviasAllowed(
+          this.routingJob.routerSettings.getStackedMicroviasAllowed());
+    }
+    app.freerouting.core.BoardSettingsApplier.applyBlindViaSynthesis(this.board, this.routingJob);
+    app.freerouting.core.BoardSettingsApplier.applyBuriedViaSynthesis(this.board, this.routingJob);
+    app.freerouting.core.BoardSettingsApplier.applyMicroviaSynthesis(this.board, this.routingJob);
   }
 
   private void applyHoleToHole() {
@@ -1385,6 +1394,14 @@ public class HeadlessBoardManager implements BoardManager {
       applyPlaneAsObstacleOverride();
       applyClearanceToleranceOverride();
       applyMeanderSettingsOverride();
+      if (this.board.rules != null) {
+        this.board.rules.setStackedMicroviasAllowed(
+            this.routingJob.routerSettings.getStackedMicroviasAllowed());
+      }
+      app.freerouting.core.BoardSettingsApplier.applyBlindViaSynthesis(this.board, this.routingJob);
+      app.freerouting.core.BoardSettingsApplier.applyBuriedViaSynthesis(
+          this.board, this.routingJob);
+      app.freerouting.core.BoardSettingsApplier.applyMicroviaSynthesis(this.board, this.routingJob);
     }
   }
 

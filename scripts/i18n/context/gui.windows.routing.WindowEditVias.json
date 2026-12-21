@@ -63,6 +63,22 @@
     "related_keys": [],
     "ui_role": "label"
   },
+  "SPAN": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowEditVias"
+    ],
+    "english_hash": "d1bbdfebcc9cb69b6def2cd71aa1fbe6a1129e2bf8020c05f379949276260402",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowEditVias",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
   "add": {
     "bundle_desc": "GUI (graphical user interface)",
     "code_references": [

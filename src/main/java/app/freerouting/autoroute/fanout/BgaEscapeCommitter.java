@@ -3,6 +3,7 @@ package app.freerouting.autoroute.fanout;
 import app.freerouting.autoroute.fanout.BgaEscapeDescriptor.BgaPinDescriptor;
 import app.freerouting.autoroute.fanout.BgaEscapeDescriptor.PinDisposition;
 import app.freerouting.autoroute.fanout.BgaEscapeSolver.PinEscapeProposal;
+import app.freerouting.autoroute.path.ViaSelectionPolicy;
 import app.freerouting.board.actions.DrillItemMover;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
@@ -22,7 +23,10 @@ import app.freerouting.rules.HoleSpacing;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaPolicy;
 import app.freerouting.rules.ViaRule;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -100,6 +104,47 @@ public final class BgaEscapeCommitter {
    */
   public static CommitResult commit(
       RoutingBoard board, BgaEscapeDescriptor bga, List<PinEscapeProposal> proposals) {
+    return commit(board, bga, proposals, true, true, 50, 65, 75);
+  }
+
+  public static CommitResult commit(
+      RoutingBoard board,
+      BgaEscapeDescriptor bga,
+      List<PinEscapeProposal> proposals,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed,
+      int viaCosts,
+      int blindViaCosts,
+      int buriedViaCosts) {
+    return commit(
+        board,
+        bga,
+        proposals,
+        new ViaPolicy(
+            blindViasAllowed,
+            buriedViasAllowed,
+            true,
+            false,
+            board != null ? board.getLayerCount() : 0),
+        viaCosts,
+        blindViaCosts,
+        buriedViaCosts,
+        55);
+  }
+
+  public static CommitResult commit(
+      RoutingBoard board,
+      BgaEscapeDescriptor bga,
+      List<PinEscapeProposal> proposals,
+      ViaPolicy viaPolicy,
+      int viaCosts,
+      int blindViaCosts,
+      int buriedViaCosts,
+      int microviaCosts) {
+    ViaPolicy policy =
+        viaPolicy != null
+            ? viaPolicy
+            : ViaPolicy.allowAll(board != null ? board.getLayerCount() : 0);
 
     if (board == null
         || board.rules == null
@@ -348,8 +393,18 @@ public final class BgaEscapeCommitter {
       if (nc != null && nc.areViasForbidden()) {
         continue; // the net class allows no via (e.g. via_count max 0 in a .kicad_dru)
       }
-      ResolvedVia resolvedVia = resolveVia(board, pinLayer, targetLayer, nc, viaClClass);
-      if (resolvedVia == null) {
+      List<ResolvedVia> resolvedViaCandidates =
+          resolveViaCandidates(
+              board,
+              pinLayer,
+              targetLayer,
+              nc,
+              policy,
+              viaCosts,
+              blindViaCosts,
+              buriedViaCosts,
+              microviaCosts);
+      if (resolvedViaCandidates.isEmpty()) {
         FRLogger.warn(
             "BGA escape committer: no suitable via padstack configured on board for net "
                 + netNo
@@ -361,8 +416,6 @@ public final class BgaEscapeCommitter {
         drcRejections++;
         continue;
       }
-      Padstack viaPadstack = resolvedVia.padstack();
-      int effectiveViaClClass = resolvedVia.clearanceClassIdx();
 
       int pinU = (int) Math.round(pd.localU());
       int pinV = (int) Math.round(pd.localV());
@@ -395,17 +448,31 @@ public final class BgaEscapeCommitter {
         boolean isPlaneDrop = (pd.disposition() == PinDisposition.PLANE_DROP);
         boolean viaAlreadyPlaced = isPlaneDrop && placedPlaneVias.containsKey(viaKey);
 
+        ResolvedVia chosenVia = resolvedViaCandidates.get(0);
         if (!viaAlreadyPlaced) {
           if (committedViaLocations.contains(globalViaCenter)) {
             continue; // Collides with already committed via site
           }
-          boolean viaClear =
-              checkViaClearance(
-                  board, viaPadstack, globalViaCenter, netNo, netNumbers, effectiveViaClClass);
-          if (!viaClear) {
-            continue; // Clearance violation or hole spacing violation
+          chosenVia = null;
+          for (ResolvedVia candidateVia : resolvedViaCandidates) {
+            if (checkViaClearance(
+                board,
+                candidateVia.padstack(),
+                globalViaCenter,
+                netNo,
+                netNumbers,
+                candidateVia.clearanceClassIdx(),
+                policy.stackedMicroviasAllowed())) {
+              chosenVia = candidateVia;
+              break;
+            }
+          }
+          if (chosenVia == null) {
+            continue; // Clearance violation or hole spacing violation for all via candidates
           }
         }
+        Padstack viaPadstack = chosenVia.padstack();
+        int effectiveViaClClass = chosenVia.clearanceClassIdx();
 
         // Validate dogbone trace on pinLayer
         double maxAllowedDogbone =
@@ -655,7 +722,20 @@ public final class BgaEscapeCommitter {
       int netNo,
       int[] netNumbers,
       int viaClClass) {
-    if (!HoleSpacing.clear(board, viaPadstack, globalViaCenter)) {
+    return checkViaClearance(
+        board, viaPadstack, globalViaCenter, netNo, netNumbers, viaClClass, false);
+  }
+
+  static boolean checkViaClearance(
+      RoutingBoard board,
+      Padstack viaPadstack,
+      IntPoint globalViaCenter,
+      int netNo,
+      int[] netNumbers,
+      int viaClClass,
+      boolean stackedMicroviasAllowed) {
+    if (!HoleSpacing.clear(
+        board, viaPadstack, globalViaCenter, null, null, stackedMicroviasAllowed, netNumbers)) {
       return false;
     }
     for (int l = viaPadstack.fromLayer(); l <= viaPadstack.toLayer(); l++) {
@@ -693,67 +773,48 @@ public final class BgaEscapeCommitter {
 
   private record ResolvedVia(Padstack padstack, int clearanceClassIdx) {}
 
-  private static boolean coversSpan(Padstack ps, int lowL, int highL) {
-    return ps != null && ps.fromLayer() <= lowL && ps.toLayer() >= highL;
-  }
-
-  private static ResolvedVia resolveVia(
-      RoutingBoard board, int fromLayer, int toLayer, NetClass nc, int defaultViaClClass) {
+  private static List<ResolvedVia> resolveViaCandidates(
+      RoutingBoard board,
+      int fromLayer,
+      int toLayer,
+      NetClass nc,
+      ViaPolicy policy,
+      int viaCosts,
+      int blindViaCosts,
+      int buriedViaCosts,
+      int microviaCosts) {
     int lowL = Math.min(fromLayer, toLayer);
     int highL = Math.max(fromLayer, toLayer);
 
-    // 1. Check NetClass via rule for an exact layer-span match (e.g. blind/microvia)
-    if (nc != null && nc.getViaRule() != null) {
-      ViaRule vr = nc.getViaRule();
-      for (int i = 0; i < vr.viaCount(); i++) {
-        ViaInfo vi = vr.getVia(i);
-        if (vi != null && vi.getPadstack() != null) {
-          Padstack ps = vi.getPadstack();
-          if (ps.fromLayer() == lowL && ps.toLayer() == highL) {
-            return new ResolvedVia(ps, vi.getClearanceClassIndex());
-          }
-        }
-      }
+    ViaRule viaRule = nc != null ? nc.getViaRule() : null;
+    if (viaRule == null) {
+      NetClass defaultNc = board.rules.getDefaultNetClass();
+      viaRule = defaultNc != null ? defaultNc.getViaRule() : null;
+    }
+    if (viaRule == null || viaRule.viaCount() == 0) {
+      return List.of();
     }
 
-    // 2. Check board.rules.viaInfos for an exact layer-span match
-    for (int i = 0; i < board.rules.viaInfos.count(); i++) {
-      ViaInfo vi = board.rules.viaInfos.get(i);
-      if (vi != null && vi.getPadstack() != null) {
-        Padstack ps = vi.getPadstack();
-        if (ps.fromLayer() == lowL && ps.toLayer() == highL) {
-          return new ResolvedVia(ps, vi.getClearanceClassIndex());
-        }
-      }
-    }
+    List<ViaInfo> ordered =
+        ViaSelectionPolicy.orderedCandidates(
+            viaRule,
+            lowL,
+            highL,
+            policy,
+            lowL,
+            highL,
+            vi ->
+                switch (ViaKind.classify(vi.getPadstack())) {
+                  case BLIND -> blindViaCosts;
+                  case BURIED -> buriedViaCosts;
+                  case MICROVIA -> microviaCosts;
+                  case THROUGH_HOLE -> viaCosts;
+                });
 
-    // 3. Fallback to any via whose layer span covers [lowL, highL]
-    NetClass defaultNc = board.rules.getDefaultNetClass();
-    if (defaultNc != null) {
-      ViaRule vr = defaultNc.getViaRule();
-      if (vr != null) {
-        for (int i = 0; i < vr.viaCount(); i++) {
-          ViaInfo vi = vr.getVia(i);
-          if (vi != null && coversSpan(vi.getPadstack(), lowL, highL)) {
-            return new ResolvedVia(vi.getPadstack(), vi.getClearanceClassIndex());
-          }
-        }
-      }
+    List<ResolvedVia> result = new ArrayList<>(ordered.size());
+    for (ViaInfo vi : ordered) {
+      result.add(new ResolvedVia(vi.getPadstack(), vi.getClearanceClassIndex()));
     }
-    for (int i = 0; i < board.rules.viaInfos.count(); i++) {
-      ViaInfo vi = board.rules.viaInfos.get(i);
-      if (vi != null && coversSpan(vi.getPadstack(), lowL, highL)) {
-        return new ResolvedVia(vi.getPadstack(), vi.getClearanceClassIndex());
-      }
-    }
-    if (board.library != null
-        && board.library.padstacks != null
-        && board.library.padstacks.count() > 0) {
-      Padstack ps = board.library.padstacks.get(1);
-      if (coversSpan(ps, lowL, highL)) {
-        return new ResolvedVia(ps, defaultViaClClass);
-      }
-    }
-    return null;
+    return result;
   }
 }
