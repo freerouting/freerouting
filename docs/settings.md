@@ -181,6 +181,7 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 - **`plane_nets`**: Explicit array of net names to treat as power-plane nets, enabling plane-routing mode and discounted plane via costs for these nets.
 - **`plane_as_obstacle`**: Boolean controlling whether conduction areas (copper pours) act as obstacles blocking foreign traces from passing through. Default is `false` (foreign traces may route through fills).
 - **`automatic_neckdown`**: Enables or disables automatic neckdown of traces. When disabled, the router narrows no trace on its own: neither at the pins, nor with the `continue-auto-neck` fallback strategy (150 um when the routing stays incomplete). A `neck_width_um` that is set still applies.
+- **`neck_stagnation_passes`**: The number of passes without improvement after which a connection that fails at its net class width is retried at `neck_width_um`. Default is `3`: an earlier failure is usually congestion that the next pass resolves. Set `0` to neck from the first pass, for boards whose pads cannot be routed at the net class width.
 - **`meander_min_amplitude_mm`**: Minimum excursion amplitude for trace length tuning meanders in millimeters. Default is `0.2`.
 - **`meander_max_amplitude_mm`**: Maximum excursion amplitude for trace length tuning meanders in millimeters. Default is `1.0`.
 - **`meander_spacing_mm`**: Spacing between parallel meander traces in millimeters. Default is `0.6` (for single track and diff-pair skew; diff-pair preset spacing is `1.0`).

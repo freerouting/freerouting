@@ -6,7 +6,6 @@ import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_INCOM
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_MAX_ATTEMPTS;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_STAGNATION_PASSES;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.MAXIMUM_TRIES_ON_THE_SAME_BOARD;
-import static app.freerouting.autoroute.pipeline.BatchAutorouter.NECK_STAGNATION_PASSES;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STAGNATION_SCORE_THRESHOLD;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STOP_AT_PASS_MINIMUM;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STOP_AT_PASS_MODULO;
@@ -548,7 +547,7 @@ final class AutorouteBatchLoop {
           int incompleteNow = boardStatisticsAfter.connections.incompleteCount;
           if (!router.neckingUnlocked
               && incompleteNow > 0
-              && consecutiveNoImprovementPasses >= NECK_STAGNATION_PASSES
+              && consecutiveNoImprovementPasses >= router.settings.getNeckStagnationPasses()
               && router.settings.getNeckWidthUm() > 0) {
             router.neckingUnlocked = true;
             job.logInfo(
