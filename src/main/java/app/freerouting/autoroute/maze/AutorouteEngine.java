@@ -456,7 +456,9 @@ public class AutorouteEngine {
         int[] touchingSides = roomShape.touchingSides(neighbourShape);
         Line[] lines = new Line[1];
         lines[0] = neighbourShape.borderLine(touchingSides[1]).opposite();
-        Simplex newIncompleteRoomShape = Simplex.getInstance(lines);
+        // Bounded, so that the 45 and 90 degree search trees can complete it.
+        Simplex newIncompleteRoomShape =
+            Simplex.getInstance(lines).intersection(this.board.getBoundingBox());
         IncompleteFreeSpaceExpansionRoom newIncompleteRoom =
             addIncompleteExpansionRoom(newIncompleteRoomShape, roomLayer, intersection);
         ExpansionDoor newDoor = new ExpansionDoor(currentNeighbour, newIncompleteRoom, 1);

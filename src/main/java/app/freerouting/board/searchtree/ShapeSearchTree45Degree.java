@@ -246,12 +246,12 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
 
     IntOctagon startShape = board.getBoundingBox().boundingOctagon();
     if (room.getShape() != null) {
-      if (!(room.getShape() instanceof IntOctagon)) {
-        FRLogger.warn(
-            "ShapeSearchTree45Degree.complete_shape: startShape of type IntOctagon expected");
+      var roomBounds = room.getShape().boundingOctagon();
+      if (roomBounds == null) {
+        FRLogger.warn("ShapeSearchTree45Degree.complete_shape: bounded start shape expected");
         return new LinkedList<>();
       }
-      startShape = room.getShape().boundingOctagon().intersection(startShape);
+      startShape = roomBounds.intersection(startShape);
     }
 
     IntOctagon boundingShape = startShape;

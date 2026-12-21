@@ -920,6 +920,9 @@ public class RoutingBoard extends BasicBoard implements Serializable {
         || !retainAutorouteDatabase
         || this.autorouteEngine.autorouteSearchTree.compensatedClearanceClassNo
             != traceClearanceClassIndex) {
+      if (this.autorouteEngine != null && this.autorouteEngine.maintainDatabase) {
+        this.autorouteEngine.clear();
+      }
       this.autorouteEngine =
           new AutorouteEngine(this, traceClearanceClassIndex, retainAutorouteDatabase);
     }

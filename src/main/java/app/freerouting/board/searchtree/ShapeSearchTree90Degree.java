@@ -66,11 +66,7 @@ public class ShapeSearchTree90Degree extends ShapeSearchTree {
     }
     IntBox startShape = board.getBoundingBox();
     if (room.getShape() != null) {
-      if (!(room.getShape() instanceof IntBox)) {
-        FRLogger.warn("BoxShapeSearchTree.complete_shape: startShape of type IntBox expected");
-        return new LinkedList<>();
-      }
-      startShape = ((IntBox) room.getShape()).intersection(startShape);
+      startShape = room.getShape().boundingBox().intersection(startShape);
     }
     IntBox boundingShape = startShape;
     int roomLayer = room.getLayer();
