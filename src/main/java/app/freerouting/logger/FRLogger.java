@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -29,6 +30,11 @@ public final class FRLogger {
   private static final LogEntries logEntries = new LogEntries();
   private static final CopyOnWriteArrayList<TraceEventListener> traceEventListeners =
       new CopyOnWriteArrayList<>();
+
+  /** The number of distinct warnings whose repetitions are counted, to bound the memory. */
+  private static final int COUNTED_WARNINGS = 1000;
+
+  private static final ConcurrentHashMap<String, Long> warningCounts = new ConcurrentHashMap<>();
   public static boolean granularTraceEnabled;
   private static Logger logger;
   private static boolean enabled = true;
@@ -268,6 +274,13 @@ public final class FRLogger {
       logger = LogManager.getLogger(LOGGER_NAME);
     }
 
+    var count = countWarning(msg);
+    if (count >= 10) {
+      if (!isPowerOfTen(count)) {
+        return null;
+      }
+      msg += " (repeated " + count + " times)";
+    }
     logger.warn(msg);
 
     return logEntries.add(LogEntryType.Warning, msg, topic);
@@ -281,6 +294,24 @@ public final class FRLogger {
    */
   public static LogEntry warn(String msg) {
     return warn(msg, null);
+  }
+
+  /**
+   * Counts the occurrences of a warning. A warning repeated 10 times or more is logged only at
+   * powers of ten, so that a warning raised in a loop cannot flood the log.
+   */
+  private static long countWarning(String msg) {
+    if (warningCounts.size() >= COUNTED_WARNINGS && !warningCounts.containsKey(msg)) {
+      return 1;
+    }
+    return warningCounts.merge(msg, 1L, Long::sum);
+  }
+
+  private static boolean isPowerOfTen(long n) {
+    while (n % 10 == 0) {
+      n /= 10;
+    }
+    return n == 1;
   }
 
   /**

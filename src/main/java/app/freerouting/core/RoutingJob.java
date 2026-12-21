@@ -812,6 +812,9 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
 
   /** Notifies listeners that a log entry was added. */
   public void fireLogEntryAddedEvent(LogEntry logEntry) {
+    if (logEntry == null) {
+      return;
+    }
     RoutingJobLogEntryAddedEvent event = new RoutingJobLogEntryAddedEvent(this, this, logEntry);
     for (RoutingJobLogEntryAddedEventListener listener : logEntryAddedEventListeners) {
       listener.onLogEntryAdded(event);
