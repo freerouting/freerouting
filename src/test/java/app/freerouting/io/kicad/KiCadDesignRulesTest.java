@@ -17,8 +17,12 @@ import app.freerouting.geometry.planar.Circle;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.rules.ClearanceMatrix;
+import app.freerouting.rules.DifferentialPair;
+import app.freerouting.rules.MatchedLengthGroup;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
+import app.freerouting.rules.NetLengthConstraint;
+import app.freerouting.rules.PhysicalLengthUnits;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -815,5 +819,159 @@ class KiCadDesignRulesTest {
         second.getNetClass().getTraceClearanceClass(),
         0,
         false);
+  }
+
+  @Test
+  void parsesHighSpeedConstraintBounds() {
+    KiCadDesignRules rules =
+        KiCadDesignRules.parse(
+            """
+            (version 1)
+            (rule "usb_dp"
+              (condition "A.NetName == 'USB*'")
+              (constraint diff_pair_gap (min 0.1mm) (opt 0.15mm) (max 0.2mm))
+              (constraint diff_pair_uncoupled (max 2.5mm))
+              (constraint skew (max 0.5mm)))
+            (rule "ddr_len"
+              (condition "A.NetName == 'DQ*'")
+              (constraint length (min 20mm) (max 40mm)))
+            """,
+            "hs.kicad_dru");
+
+    assertEquals(2, rules.rules().size());
+    KiCadDesignRules.Rule usb = rules.rules().get(0);
+    assertEquals(List.of(), usb.otherConstraints());
+    assertEquals(100.0, usb.highSpeedConstraints().get("diff_pair_gap").minUm(), 1e-9);
+    assertEquals(150.0, usb.highSpeedConstraints().get("diff_pair_gap").optUm(), 1e-9);
+    assertEquals(200.0, usb.highSpeedConstraints().get("diff_pair_gap").maxUm(), 1e-9);
+    assertEquals(2500.0, usb.highSpeedConstraints().get("diff_pair_uncoupled").maxUm(), 1e-9);
+    assertEquals(500.0, usb.highSpeedConstraints().get("skew").maxUm(), 1e-9);
+
+    KiCadDesignRules.Rule ddr = rules.rules().get(1);
+    assertEquals(List.of(), ddr.otherConstraints());
+    assertEquals(20000.0, ddr.highSpeedConstraints().get("length").minUm(), 1e-9);
+    assertEquals(40000.0, ddr.highSpeedConstraints().get("length").maxUm(), 1e-9);
+  }
+
+  @Test
+  void evaluatesSingleItemConditionWithInDiffPairAndNullB() {
+    KiCadRuleCondition diffPairCond = KiCadRuleCondition.parse("A.inDiffPair()");
+    KiCadRuleCondition pairScopedCond =
+        KiCadRuleCondition.parse("A.NetClass == 'Default' && B.NetClass == 'Default'");
+    assertTrue(diffPairCond.unsupportedParts().isEmpty());
+
+    KiCadRuleCondition.Item dpItem =
+        new KiCadRuleCondition.Item(
+            KiCadRuleCondition.ItemType.TRACK,
+            "USB_P",
+            "Default",
+            null,
+            null,
+            false,
+            null,
+            null,
+            true);
+    KiCadRuleCondition.Item singleItem =
+        new KiCadRuleCondition.Item(
+            KiCadRuleCondition.ItemType.TRACK, "CLK", "Default", null, null, false);
+
+    assertEquals(KiCadRuleCondition.Tri.TRUE, diffPairCond.evaluateSingle(dpItem));
+    assertEquals(KiCadRuleCondition.Tri.FALSE, diffPairCond.evaluateSingle(singleItem));
+    assertEquals(KiCadRuleCondition.Tri.UNKNOWN, pairScopedCond.evaluateSingle(singleItem));
+  }
+
+  @Test
+  void translatesHighSpeedDiffPairLengthAndMatchedGroupRules() throws IOException {
+    BasicBoard board = loadBoard(dsn -> dsn.replace("/KN1", "USB_P").replace("/KN2", "USB_N"));
+    Net usbP = board.rules.nets.get("USB_P", 1);
+    Net usbN = board.rules.nets.get("USB_N", 1);
+    assertNotNull(usbP);
+    assertNotNull(usbN);
+    board.rules.nets.add("DATA0", 1, false);
+    board.rules.nets.add("DATA0", 2, false);
+    board.rules.nets.add("DATA1", 1, false);
+
+    KiCadDesignRules rules =
+        KiCadDesignRules.parse(
+            """
+            (version 1)
+            (rule "usb_dp"
+              (condition "A.inDiffPair() && A.NetName == 'USB_*'")
+              (constraint diff_pair_gap (min 0.1mm) (opt 0.18mm))
+              (constraint diff_pair_uncoupled (max 3.0mm))
+              (constraint skew (max 0.25mm)))
+            (rule "data_min"
+              (condition "A.NetName == 'DATA*'")
+              (constraint length (min 15mm)))
+            (rule "data_max"
+              (condition "A.NetName == 'DATA*'")
+              (constraint length (max 35mm)))
+            (rule "data_bus"
+              (condition "A.NetName == 'DATA*'")
+              (constraint skew (max 0.4mm)))
+            (rule "ignored_hs"
+              (condition "A.NetName == 'USB_*'")
+              (constraint length (max 10mm))
+              (severity ignore))
+            """,
+            "hs_translate.kicad_dru");
+
+    KiCadDesignRulesTranslator.Result result = KiCadDesignRulesTranslator.apply(board, rules);
+
+    assertEquals(0, result.translatedRules());
+    assertEquals(4, result.translatedHighSpeedRules());
+
+    DifferentialPair pair = board.rules.differentialPairs.findForNet(usbP);
+    assertNotNull(pair);
+    assertEquals(usbN, pair.negativeNet());
+    assertEquals(
+        180_000L, PhysicalLengthUnits.boardToNm(pair.coupledSpacing(), board.communication), 100L);
+    assertEquals(
+        3_000_000L,
+        PhysicalLengthUnits.boardToNm(pair.maxUncoupledLength(), board.communication),
+        100L);
+    assertEquals(
+        250_000L, PhysicalLengthUnits.boardToNm(pair.maxSkew(), board.communication), 100L);
+    // ignored rule did not set a length constraint on USB_D+
+    assertFalse(usbP.hasExplicitLengthConstraint());
+
+    Net data0Sub1 = board.rules.nets.get("DATA0", 1);
+    NetLengthConstraint dataLen = data0Sub1.getExplicitLengthConstraint();
+    assertNotNull(dataLen);
+    assertEquals(
+        15_000_000L, PhysicalLengthUnits.boardToNm(dataLen.minLength(), board.communication), 100L);
+    assertEquals(
+        35_000_000L, PhysicalLengthUnits.boardToNm(dataLen.maxLength(), board.communication), 100L);
+
+    MatchedLengthGroup group = board.rules.matchedLengthGroups.get("data_bus");
+    assertNotNull(group);
+    assertEquals(List.of("DATA0", "DATA1"), group.netNames());
+    assertEquals(400_000L, group.toleranceNm());
+  }
+
+  @Test
+  void warnsOnOptOnlyLengthAndMaxLessThanMin() throws IOException {
+    BasicBoard board = loadBoard();
+    board.rules.nets.add("SIG1", 1, false);
+    KiCadDesignRules rules =
+        KiCadDesignRules.parse(
+            """
+            (version 1)
+            (rule "opt_only"
+              (condition "A.NetName == 'SIG1'")
+              (constraint length (opt 25mm)))
+            (rule "inverted_bounds"
+              (condition "A.NetName == 'SIG1'")
+              (constraint length (min 30mm) (max 10mm)))
+            """,
+            "hs_warnings.kicad_dru");
+
+    KiCadDesignRulesTranslator.Result result = KiCadDesignRulesTranslator.apply(board, rules);
+    assertTrue(
+        result.warnings().stream().anyMatch(w -> w.contains("without min/max bounds")),
+        result.warnings().toString());
+    assertTrue(
+        result.warnings().stream().anyMatch(w -> w.contains("is less than min")),
+        result.warnings().toString());
   }
 }

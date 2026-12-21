@@ -722,6 +722,10 @@ public class Structure extends ScopeKeyword {
         NetMeanderConstraint updated =
             rule.applyTo(currentDefault, scopeParameter.coordinateTransform);
         boardRules.setDefaultMeanderConstraint(MeanderPatternType.SINGLE_TRACK, updated);
+      } else if (currentObject instanceof Rule.EffectiveViaLengthRule rule) {
+        double viaLen =
+            (rule.value > 0.0) ? scopeParameter.coordinateTransform.dsnToBoard(rule.value) : 0.0;
+        boardRules.setEffectiveViaLength(viaLen);
       }
     }
     for (LayerRule layerRule : boardConstructionInfo.layerDependentRules) {

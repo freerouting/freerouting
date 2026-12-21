@@ -201,7 +201,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    * @return the effective meander constraint, never null
    */
   public NetMeanderConstraint getMeanderConstraint() {
-    if (this.meanderConstraint != null && this.meanderConstraint.isConstrained()) {
+    if (this.meanderConstraint != null && this.meanderConstraint.hasAnyConstraint()) {
       return this.meanderConstraint;
     }
     if (this.netClass != null && this.netClass.hasMeanderConstraint()) {
@@ -232,7 +232,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    * @return true if an explicit constraint is configured on this net
    */
   public boolean hasExplicitMeanderConstraint() {
-    return this.meanderConstraint != null && this.meanderConstraint.isConstrained();
+    return this.meanderConstraint != null && this.meanderConstraint.hasAnyConstraint();
   }
 
   /**
@@ -311,6 +311,209 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
       }
     }
     return cumulativeTraceLength;
+  }
+
+  /**
+   * Returns the total vertical via barrel length in internal board units for all vias on this net,
+   * using {@link app.freerouting.board.model.structure.LayerStructure#viaLengthMm(int, int)} when
+   * layer Z positions are present and falling back to {@link BoardRules#getEffectiveViaLength()}
+   * otherwise.
+   */
+  public double getViaVerticalLengthBoardUnits() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    if (board == null) {
+      return 0.0;
+    }
+    double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
+    double viaLengthBoardUnits = 0.0;
+    Collection<Item> netItems = board.getConnectableItems(this.netNumber);
+    for (Item currentItem : netItems) {
+      if (currentItem instanceof Via via) {
+        double spanMm =
+            (board.layerStructure != null)
+                ? board.layerStructure.viaLengthMm(via.firstLayer(), via.lastLayer())
+                : 0.0;
+        if (spanMm > 0.0) {
+          viaLengthBoardUnits += PhysicalLengthUnits.mmToBoard(spanMm, board.communication);
+        } else if (fallbackBoardUnits > 0.0) {
+          viaLengthBoardUnits += fallbackBoardUnits;
+        }
+      }
+    }
+    return viaLengthBoardUnits;
+  }
+
+  /**
+   * Returns the effective length of this net (2D copper traces plus vertical via barrel Z-length)
+   * in internal board coordinate units.
+   */
+  public double getEffectiveLengthBoardUnits() {
+    return getTraceLength() + getViaVerticalLengthBoardUnits();
+  }
+
+  /**
+   * Returns the effective length of this net (2D copper traces plus vertical via barrel Z-length)
+   * in millimeters.
+   */
+  public double getEffectiveLengthMm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToMm(
+        getEffectiveLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
+   * Returns the effective length of this net (2D copper traces plus vertical via barrel Z-length)
+   * in physical nanometers.
+   */
+  public long getEffectiveLengthNm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToNm(
+        getEffectiveLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
+   * Returns the estimated signal propagation delay of this net in picoseconds using its net-class
+   * {@link TuningProfile}, or {@code null} if no tuning profile or propagation velocity is
+   * configured.
+   */
+  public Double getEffectiveDelayPs() {
+    return getEffectiveDelayPs(null);
+  }
+
+  /**
+   * Returns the estimated signal propagation delay of this net in picoseconds using its net-class
+   * {@link TuningProfile} and an optional fallback {@code defaultPsPerCm} for layers without an
+   * explicit {@link TrackPropagation} entry, or {@code null} if no velocity model applies.
+   */
+  public Double getEffectiveDelayPs(Double defaultPsPerCm) {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    if (board == null || board.rules == null) {
+      return null;
+    }
+    TuningProfile profile =
+        (this.netClass != null) ? this.netClass.getTuningProfile(board.rules) : null;
+    double fallbackRate =
+        (defaultPsPerCm != null && Double.isFinite(defaultPsPerCm) && defaultPsPerCm > 0.0)
+            ? defaultPsPerCm
+            : 0.0;
+    if (profile == null && fallbackRate <= 0.0) {
+      return null;
+    }
+
+    double totalPs = 0.0;
+    boolean hasVelocityModel =
+        fallbackRate > 0.0
+            || (profile != null
+                && (profile.globalViaUnitDelay() > 0.0
+                    || profile.trackPropagations().stream()
+                        .anyMatch(tp -> tp.timeLengthFactor() > 0.0)
+                    || !profile.viaDelayOverrides().isEmpty()));
+    double fallbackViaBoardUnits = board.rules.getEffectiveViaLength();
+    Collection<Item> netItems = board.getConnectableItems(this.netNumber);
+    for (Item currentItem : netItems) {
+      if (currentItem instanceof Trace trace) {
+        int layerIdx = trace.getLayer();
+        double ratePsPerCm = fallbackRate;
+        if (profile != null
+            && board.layerStructure != null
+            && layerIdx >= 0
+            && layerIdx < board.layerStructure.layers.length) {
+          TrackPropagation tp =
+              profile.getTrackPropagation(board.layerStructure.layers[layerIdx].name);
+          if (tp != null && tp.timeLengthFactor() > 0.0) {
+            ratePsPerCm = tp.timeLengthFactor();
+          }
+        }
+        if (ratePsPerCm > 0.0) {
+          hasVelocityModel = true;
+          double traceMm = PhysicalLengthUnits.boardToMm(trace.getLength(), board.communication);
+          totalPs += PhysicalLengthUnits.mmToPs(traceMm, ratePsPerCm);
+        }
+      } else if (currentItem instanceof Via via && profile != null) {
+        int fromLayer = via.firstLayer();
+        int toLayer = via.lastLayer();
+        ViaDelayOverride override = null;
+        if (!profile.viaDelayOverrides().isEmpty()
+            && board.layerStructure != null
+            && fromLayer >= 0
+            && toLayer >= 0
+            && fromLayer < board.layerStructure.layers.length
+            && toLayer < board.layerStructure.layers.length) {
+          override =
+              profile.getViaDelayOverride(
+                  board.layerStructure.layers[fromLayer].name,
+                  board.layerStructure.layers[toLayer].name);
+        }
+        if (override != null) {
+          hasVelocityModel = true;
+          totalPs += override.delayPs();
+        } else if (profile.globalViaUnitDelay() > 0.0) {
+          double spanMm =
+              (board.layerStructure != null)
+                  ? board.layerStructure.viaLengthMm(fromLayer, toLayer)
+                  : 0.0;
+          if (spanMm <= 0.0 && fallbackViaBoardUnits > 0.0) {
+            spanMm = PhysicalLengthUnits.boardToMm(fallbackViaBoardUnits, board.communication);
+          }
+          if (spanMm > 0.0) {
+            hasVelocityModel = true;
+            totalPs += PhysicalLengthUnits.mmToPs(spanMm, profile.globalViaUnitDelay());
+          }
+        }
+      }
+    }
+    return hasVelocityModel ? totalPs : null;
+  }
+
+  /**
+   * Returns the effective length across all subnets sharing {@link #name} in internal board units,
+   * useful for multi-subnet ({@code fromto}/{@code order}) logical net totals.
+   */
+  public double getLogicalEffectiveLengthBoardUnits() {
+    if (this.netList == null) {
+      return getEffectiveLengthBoardUnits();
+    }
+    Collection<Net> subnets = this.netList.get(this.name);
+    if (subnets.size() <= 1) {
+      return getEffectiveLengthBoardUnits();
+    }
+    double total = 0.0;
+    for (Net subnet : subnets) {
+      total += subnet.getEffectiveLengthBoardUnits();
+    }
+    return total;
+  }
+
+  /**
+   * Returns the effective length across all subnets sharing {@link #name} in physical nanometers.
+   */
+  public long getLogicalEffectiveLengthNm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToNm(
+        getLogicalEffectiveLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
+   * Returns the effective propagation delay across all subnets sharing {@link #name} in
+   * picoseconds, or {@code null} if any subnet lacks a tuning profile / propagation velocity.
+   */
+  public Double getLogicalEffectiveDelayPs() {
+    if (this.netList == null) {
+      return getEffectiveDelayPs();
+    }
+    Collection<Net> subnets = this.netList.get(this.name);
+    if (subnets.size() <= 1) {
+      return getEffectiveDelayPs();
+    }
+    double total = 0.0;
+    for (Net subnet : subnets) {
+      Double subDelay = subnet.getEffectiveDelayPs();
+      if (subDelay == null) {
+        return null;
+      }
+      total += subDelay;
+    }
+    return total;
   }
 
   /** Returns the count of vias on the board belonging to this net. */

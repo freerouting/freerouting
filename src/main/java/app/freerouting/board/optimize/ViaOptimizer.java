@@ -25,6 +25,22 @@ public final class ViaOptimizer {
 
   private ViaOptimizer() {}
 
+  /** Returns true if {@code item} belongs to a differential pair with active coupled spacing. */
+  static boolean isCoupledDiffPairItem(RoutingBoard board, Item item) {
+    if (board == null
+        || item == null
+        || board.rules == null
+        || board.rules.differentialPairs == null) {
+      return false;
+    }
+    for (int i = 0; i < item.netCount(); i++) {
+      if (board.rules.differentialPairs.isCoupledNet(item.getNetNumber(i))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Optimizes the location of a via connected to at most 2 traces according to the trace costs on
    * the layers of the connected traces If traceCosts == null, the horizontal and vertical trace
@@ -52,7 +68,7 @@ public final class ViaOptimizer {
       int tracePullTightAccuracy,
       int maxRecursionDepth,
       ViaMoveHistory history) {
-    if (via.isShoveFixed()) {
+    if (via.isShoveFixed() || isCoupledDiffPairItem(board, via)) {
       return false;
     }
     if (maxRecursionDepth <= 0) {

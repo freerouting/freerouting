@@ -20,7 +20,9 @@ class MeanderSettingsTest {
       "--router.meander_spacing_mm=0.8",
       "--router.meander_corner_style=CHAMFER",
       "--router.meander_radius_percentage=65.0",
-      "--router.meander_single_sided=true"
+      "--router.meander_single_sided=true",
+      "--router.length_tuning=true",
+      "--router.meander_self_spacing_factor=4.0"
     };
     CliSettings cli = new CliSettings(args);
     RouterSettings settings = cli.getSettings();
@@ -31,6 +33,8 @@ class MeanderSettingsTest {
     assertEquals("CHAMFER", settings.meanderCornerStyle);
     assertEquals(65.0, settings.meanderRadiusPercentage, 1e-9);
     assertTrue(settings.meanderSingleSided);
+    assertTrue(settings.isLengthTuningEnabled());
+    assertEquals(4.0, settings.meanderSelfSpacingFactor, 1e-9);
   }
 
   @Test
@@ -43,6 +47,8 @@ class MeanderSettingsTest {
     assertEquals("FILLET", settings.meanderCornerStyle);
     assertEquals(80.0, settings.meanderRadiusPercentage, 1e-9);
     assertFalse(settings.meanderSingleSided);
+    assertFalse(settings.isLengthTuningEnabled());
+    assertEquals(3.0, settings.meanderSelfSpacingFactor, 1e-9);
   }
 
   @Test
@@ -55,6 +61,8 @@ class MeanderSettingsTest {
     assertNull(settings.meanderCornerStyle);
     assertNull(settings.meanderRadiusPercentage);
     assertNull(settings.meanderSingleSided);
+    assertNull(settings.lengthTuning);
+    assertNull(settings.meanderSelfSpacingFactor);
   }
 
   @Test
@@ -66,6 +74,8 @@ class MeanderSettingsTest {
     original.meanderCornerStyle = "CHAMFER";
     original.meanderRadiusPercentage = 70.0;
     original.meanderSingleSided = true;
+    original.lengthTuning = true;
+    original.meanderSelfSpacingFactor = 3.5;
 
     RouterSettings copy = original.clone();
 
@@ -75,6 +85,8 @@ class MeanderSettingsTest {
     assertEquals("CHAMFER", copy.meanderCornerStyle);
     assertEquals(70.0, copy.meanderRadiusPercentage, 1e-9);
     assertTrue(copy.meanderSingleSided);
+    assertTrue(copy.lengthTuning);
+    assertEquals(3.5, copy.meanderSelfSpacingFactor, 1e-9);
   }
 
   @Test
