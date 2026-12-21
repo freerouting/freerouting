@@ -27,7 +27,13 @@ public class PolygonShape extends PolylineShape {
   private transient IntBox precalculatedBoundingBox;
 
   private transient IntOctagon precalculatedBoundingOctagon;
-  private transient TileShape[] precalculatedConvexPieces;
+
+  /**
+   * Volatile and assigned only when filled: the pieces are shared with the deep copies of a board,
+   * which are read back on other threads.
+   */
+  private transient volatile TileShape[] precalculatedConvexPieces;
+
   private transient IntBox precalculatedConvexPiecesBox;
   private transient IntBox precalculatedBorderBox;
 
@@ -637,7 +643,8 @@ public class PolygonShape extends PolylineShape {
    */
   @Override
   public TileShape[] splitToConvex() {
-    if (this.precalculatedConvexPieces == null) {
+    var pieces = this.precalculatedConvexPieces;
+    if (pieces == null) {
       // not yet precalculated
       // use a fixed seed to get reproducible result
       randomGenerator.get().setSeed(seed);
@@ -646,14 +653,15 @@ public class PolygonShape extends PolylineShape {
         // split failed, maybe the polygon has selfontersections
         return null;
       }
-      precalculatedConvexPieces = new TileShape[convexPieces.size()];
+      pieces = new TileShape[convexPieces.size()];
       Iterator<PolygonShape> it = convexPieces.iterator();
-      for (int i = 0; i < precalculatedConvexPieces.length; i++) {
+      for (int i = 0; i < pieces.length; i++) {
         PolygonShape currentPiece = it.next();
-        precalculatedConvexPieces[i] = TileShape.getInstance(currentPiece.corners);
+        pieces[i] = TileShape.getInstance(currentPiece.corners);
       }
+      this.precalculatedConvexPieces = pieces;
     }
-    return this.precalculatedConvexPieces;
+    return pieces;
   }
 
   /** Private recursive part of split_to_convex. Returns a collection of polygon shape pieces. */
