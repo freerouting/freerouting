@@ -5,4 +5,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>Altium.Edp.Classes</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Altium.Edp.Interfaces\Altium.Edp.Interfaces.csproj" />
+  </ItemGroup>
 </Project>

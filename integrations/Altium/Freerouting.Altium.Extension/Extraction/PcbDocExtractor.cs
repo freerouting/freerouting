@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Freerouting.Altium.Core.Model;
 using RT_PCB;
@@ -782,7 +782,16 @@ namespace Freerouting.Altium.Extension.Extraction
                             string netName = net != null ? net.GetState_Name() : null;
                             if (!string.IsNullOrEmpty(netName))
                             {
-                                string viaPadstackName = model.Rules.DefaultViaPadstack ?? "Via_24_12";
+                                int viaWidth = via.GetState_Size();
+                                int viaHole = via.GetState_HoleSize();
+                                if (viaWidth <= 0) viaWidth = 240000;
+                                if (viaHole <= 0) viaHole = 120000;
+                                string viaPadstackName = string.Format("Via_{0}_{1}", viaWidth, viaHole);
+                                RegisterViaPadstack(model, viaPadstackName, viaWidth, viaHole);
+                                if (!model.Rules.AvailableViaPadstacks.Contains(viaPadstackName))
+                                {
+                                    model.Rules.AvailableViaPadstacks.Add(viaPadstackName);
+                                }
                                 bool isLocked = !via.GetState_Moveable();
                                 var viaModel = new ViaModel(netName, viaPadstackName, new Point2D(via.GetState_XLocation(), via.GetState_YLocation()), isLocked);
                                 model.PreExistingVias.Add(viaModel);
