@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.io.kicad.KiCadRuleCondition.Courtyard;
 import app.freerouting.io.kicad.KiCadRuleCondition.Item;
 import app.freerouting.io.kicad.KiCadRuleCondition.ItemType;
 import app.freerouting.io.kicad.KiCadRuleCondition.Tri;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** The KiCad condition subset: KiCad 10 semantics, three-valued where Freerouting cannot tell. */
@@ -153,6 +155,66 @@ class KiCadRuleConditionTest {
     assertTrue(broken.unsupportedParts().getFirst().startsWith("unparsable"));
 
     assertTrue(KiCadRuleCondition.parse("A.NetName == B.NetName").unsupportedParts().isEmpty());
+  }
+
+  @Test
+  void courtyardFunctionsTestTheCourtyardsAnItemTouches() {
+    Item escape =
+        new Item(
+            ItemType.TRACK,
+            "/DDR/DQ0",
+            "Default",
+            null,
+            null,
+            false,
+            null,
+            null,
+            List.of(
+                new Courtyard("U2", "Package_BGA:BGA-484", Tri.TRUE, Tri.FALSE),
+                new Courtyard("C7", "Capacitor_SMD:C_0402", Tri.UNKNOWN, Tri.FALSE)));
+    Item elsewhere =
+        new Item(ItemType.TRACK, "/DDR/DQ0", "Default", null, null, false, null, null, List.of());
+
+    assertEquals(Tri.TRUE, eval("A.intersectsCourtyard('U2')", escape, elsewhere));
+    assertEquals(Tri.FALSE, eval("A.intersectsCourtyard('U2')", elsewhere, elsewhere));
+    assertEquals(Tri.TRUE, eval("A.intersectsFrontCourtyard('U?')", escape, escape));
+    assertEquals(Tri.FALSE, eval("A.intersectsBackCourtyard('U2')", escape, escape));
+    assertEquals(Tri.TRUE, eval("A.insideCourtyard('U2')", escape, escape));
+    // near the edge of a courtyard
+    assertEquals(Tri.UNKNOWN, eval("A.intersectsCourtyard('C7')", escape, escape));
+    // with a ':', the library identifier; both case-sensitive
+    assertEquals(Tri.TRUE, eval("A.intersectsCourtyard('Package_BGA:*')", escape, escape));
+    assertEquals(Tri.FALSE, eval("A.intersectsCourtyard('u2')", escape, escape));
+    // A names the first item of the pair and B the second, a footprint only if that item is one,
+    // which a copper item never is, and not a footprint whose reference is B
+    Item inB =
+        new Item(
+            ItemType.TRACK,
+            "/DDR/DQ0",
+            "Default",
+            null,
+            null,
+            false,
+            null,
+            null,
+            List.of(new Courtyard("B", "", Tri.TRUE, Tri.FALSE)));
+    assertEquals(Tri.FALSE, eval("A.intersectsCourtyard('B')", inB, inB));
+    // a component class: unknown where a courtyard may be touched
+    assertEquals(Tri.UNKNOWN, eval("A.intersectsCourtyard('${CLASS:BGA}')", escape, escape));
+    assertEquals(Tri.FALSE, eval("A.intersectsCourtyard('${CLASS:BGA}')", elsewhere, elsewhere));
+    // the courtyards of an item the router may move are unknown
+    assertEquals(Tri.UNKNOWN, eval("A.intersectsCourtyard('U2')", SIGNAL_TRACK, SIGNAL_TRACK));
+
+    KiCadRuleCondition condition = KiCadRuleCondition.parse("A.intersectsCourtyard('U2')");
+    assertTrue(condition.unsupportedParts().isEmpty());
+    assertTrue(condition.testsTheCourtyard());
+    assertFalse(KiCadRuleCondition.parse("A.memberOfFootprint('U2')").testsTheCourtyard());
+    assertTrue(
+        KiCadRuleCondition.parse("A.intersectsCourtyard('${CLASS:BGA}')")
+            .unsupportedParts()
+            .getFirst()
+            .contains("component class"));
+    assertNotEquals(condition.signature(escape), condition.signature(elsewhere));
   }
 
   @Test

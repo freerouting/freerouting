@@ -9,6 +9,7 @@ import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.io.FileFormat;
 import app.freerouting.io.kicad.KiCadBoardDrawings;
 import app.freerouting.io.kicad.KiCadBoardZones;
+import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadProject;
 import app.freerouting.logger.FRLogger;
@@ -141,6 +142,13 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
 
   /** Whether {@link #kicadProject} was read from a {@code .kicad_pro} given by a client. */
   private transient boolean kicadProjectGiven;
+
+  /**
+   * The courtyards of the footprints of the same KiCad board, against which the courtyard functions
+   * of the design rules are evaluated for the copper the router does not move. Null if there is
+   * none.
+   */
+  public transient KiCadCourtyards kicadCourtyards;
 
   @SerializedName("initial_session")
   @Schema(description = "Details of the initial session (.ses or .json) file to import")
@@ -402,6 +410,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     this.kicadProject = null;
     this.kicadBoardZones = null;
     this.kicadBoardDrawings = null;
+    this.kicadCourtyards = null;
   }
 
   /**
@@ -479,6 +488,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     try {
       this.kicadBoardZones = KiCadBoardZones.read(path);
       this.kicadBoardDrawings = KiCadBoardDrawings.read(path);
+      this.kicadCourtyards = KiCadCourtyards.read(path);
       FRLogger.info(
           "Using the "
               + this.kicadBoardZones.zones().size()
@@ -560,8 +570,10 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
       } else {
         KiCadBoardZones zones = KiCadBoardZones.parse(text, name);
         KiCadBoardDrawings drawings = KiCadBoardDrawings.parse(text, name);
+        KiCadCourtyards courtyards = KiCadCourtyards.parse(text, name);
         this.kicadBoardZones = zones;
         this.kicadBoardDrawings = drawings;
+        this.kicadCourtyards = courtyards;
         logInfo(
             "Using the "
                 + zones.zones().size()

@@ -6,9 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.TestFixtures;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.cli.CliRunner;
 import app.freerouting.io.specctra.DsnTestFixtures;
+import app.freerouting.logger.FRLogger;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsMerger;
@@ -81,6 +83,31 @@ class HeadlessRoutingSessionTest {
     assertTrue(
         session.board().rules.getMinAllowedTraceHalfWidth() > 0,
         "KiCad project min_track_width should constrain board minAllowedTraceHalfWidth");
+  }
+
+  @Test
+  void testStreamSessionGivesTheCourtyardsOfTheKiCadBoardToTheDesignRules() throws Exception {
+    String dir = "Issue283-UnconnectedTracesUnderPads/";
+    FRLogger.getLogEntries().clear();
+
+    HeadlessRoutingSession session =
+        HeadlessRoutingSession.builder()
+            .designBytes(
+                Files.readAllBytes(TestFixtures.resolvePath(dir + "Natural_Tone_Preamp.dsn")))
+            .designName("Natural_Tone_Preamp.dsn")
+            .kicadDesignRulesContent(
+                "(version 1)\n"
+                    + "(rule near_u7 (condition \"A.intersectsCourtyard('U7')\")"
+                    + " (constraint clearance (min 0.5mm)))\n")
+            .kicadDesignRulesName("courtyard.kicad_dru")
+            .kicadBoardBytes(
+                Files.readAllBytes(TestFixtures.resolvePath(dir + "Natural_Tone_Preamp.kicad_pcb")))
+            .kicadBoardName("Natural_Tone_Preamp.kicad_pcb")
+            .prepare();
+
+    assertNotNull(session.routingJob().kicadCourtyards);
+    String logs = FRLogger.getLogEntries().getAsString();
+    assertTrue(logs.contains("rule 'near_u7': the courtyards are tested for the pins"), logs);
   }
 
   @Test
