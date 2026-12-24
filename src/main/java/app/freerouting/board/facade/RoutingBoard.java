@@ -32,6 +32,7 @@ import app.freerouting.board.state.ChangedArea;
 import app.freerouting.board.state.Communication;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.scoring.BoardStatistics;
+import app.freerouting.datastructures.SearchLimit;
 import app.freerouting.datastructures.Stoppable;
 import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.datastructures.UndoableObjects;
@@ -907,6 +908,25 @@ public class RoutingBoard extends BasicBoard implements Serializable {
   }
 
   /**
+   * Initialises the auto-route database for routing a connection with a time limit. Kept so that
+   * callers compiled against this signature still link; same as {@link #initAutoroute(int, int,
+   * Stoppable, SearchLimit, boolean)}.
+   */
+  public AutorouteEngine initAutoroute(
+      int netNumber,
+      int traceClearanceClassIndex,
+      Stoppable stoppableThread,
+      TimeLimit timeLimit,
+      boolean retainAutorouteDatabase) {
+    return initAutoroute(
+        netNumber,
+        traceClearanceClassIndex,
+        stoppableThread,
+        (SearchLimit) timeLimit,
+        retainAutorouteDatabase);
+  }
+
+  /**
    * Initialises the auto-route database for routing a connection. If retainAutorouteDatabase, the
    * auto-route database is retained and maintained after the algorithm for performance reasons.
    */
@@ -914,7 +934,7 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       int netNumber,
       int traceClearanceClassIndex,
       Stoppable stoppableThread,
-      TimeLimit timeLimit,
+      SearchLimit searchLimit,
       boolean retainAutorouteDatabase) {
     if (this.autorouteEngine == null
         || !retainAutorouteDatabase
@@ -923,7 +943,7 @@ public class RoutingBoard extends BasicBoard implements Serializable {
       this.autorouteEngine =
           new AutorouteEngine(this, traceClearanceClassIndex, retainAutorouteDatabase);
     }
-    this.autorouteEngine.initConnection(netNumber, stoppableThread, timeLimit);
+    this.autorouteEngine.initConnection(netNumber, stoppableThread, searchLimit);
     return this.autorouteEngine;
   }
 

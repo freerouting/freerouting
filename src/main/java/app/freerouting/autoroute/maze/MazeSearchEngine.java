@@ -440,11 +440,12 @@ public class MazeSearchEngine {
     boolean nextElementFound = false;
     while (!mazeExpansionList.isEmpty()) {
       if (this.autorouteEngine.isStopRequested()) {
-        // The routing thread requested a stop (time limit, user cancel, or global timeout).
+        // The search limit of the connection is reached, or the routing thread requested a stop
+        // (user cancel or global timeout).
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze expansion stopped by thread request; net #"
+                "Maze expansion stopped by the search limit or a stop request; net #"
                     + ctrl.netNumber
                     + " did not reach destination",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
@@ -1272,7 +1273,9 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                "Maze initialization stopped by the search limit or a stop request for net #"
+                    + ctrl.netNumber
+                    + ".",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
@@ -1349,7 +1352,9 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                "Maze initialization stopped by the search limit or a stop request for net #"
+                    + ctrl.netNumber
+                    + ".",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
@@ -1381,7 +1386,9 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                "Maze initialization stopped by the search limit or a stop request for net #"
+                    + ctrl.netNumber
+                    + ".",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
@@ -1404,7 +1411,9 @@ public class MazeSearchEngine {
           this.failureReason =
               new FailureReason(
                   FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                  "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                  "Maze initialization stopped by the search limit or a stop request for net #"
+                      + ctrl.netNumber
+                      + ".",
                   new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
           return false;
         }
