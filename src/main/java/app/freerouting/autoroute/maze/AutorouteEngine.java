@@ -22,6 +22,7 @@ import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.board.searchtree.ShapeSearchTree;
 import app.freerouting.datastructures.SearchLimit;
 import app.freerouting.datastructures.Stoppable;
+import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.Line;
 import app.freerouting.geometry.planar.Simplex;
@@ -91,6 +92,15 @@ public class AutorouteEngine {
     maxDrillPageWidth = Math.max(maxDrillPageWidth, 10000);
     this.drillPageArray = new DrillPageArray(this.board, maxDrillPageWidth);
     this.stoppableThread = null;
+  }
+
+  /**
+   * Initializes a connection search for the specified net number with a time limit. Kept so that
+   * callers compiled against this signature still link; same as {@link #initConnection(int,
+   * Stoppable, SearchLimit)}.
+   */
+  public void initConnection(int netNumber, Stoppable stoppableThread, TimeLimit timeLimit) {
+    initConnection(netNumber, stoppableThread, (SearchLimit) timeLimit);
   }
 
   /** Initializes a connection search for the specified net number. */

@@ -117,7 +117,8 @@ final class AutorouteConnectionRouter {
    */
   static long maxSearchSteps(int ripupPassNo) {
     int doublings = Math.max(0, ripupPassNo - 1);
-    if (doublings >= Long.numberOfLeadingZeros(FIRST_PASS_MAX_SEARCH_STEPS) - 1) {
+    // A shift by fewer places than the leading zeros of the value keeps its sign bit clear.
+    if (doublings >= Long.numberOfLeadingZeros(FIRST_PASS_MAX_SEARCH_STEPS)) {
       return Long.MAX_VALUE;
     }
     return FIRST_PASS_MAX_SEARCH_STEPS << doublings;

@@ -908,6 +908,25 @@ public class RoutingBoard extends BasicBoard implements Serializable {
   }
 
   /**
+   * Initialises the auto-route database for routing a connection with a time limit. Kept so that
+   * callers compiled against this signature still link; same as {@link #initAutoroute(int, int,
+   * Stoppable, SearchLimit, boolean)}.
+   */
+  public AutorouteEngine initAutoroute(
+      int netNumber,
+      int traceClearanceClassIndex,
+      Stoppable stoppableThread,
+      TimeLimit timeLimit,
+      boolean retainAutorouteDatabase) {
+    return initAutoroute(
+        netNumber,
+        traceClearanceClassIndex,
+        stoppableThread,
+        (SearchLimit) timeLimit,
+        retainAutorouteDatabase);
+  }
+
+  /**
    * Initialises the auto-route database for routing a connection. If retainAutorouteDatabase, the
    * auto-route database is retained and maintained after the algorithm for performance reasons.
    */
