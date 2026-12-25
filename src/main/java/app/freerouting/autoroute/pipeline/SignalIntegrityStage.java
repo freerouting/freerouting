@@ -1,13 +1,12 @@
 package app.freerouting.autoroute.pipeline;
 
-import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.signalintegrity.TraceSpreadingOptimizer;
+import app.freerouting.board.signalintegrity.adapter.BoardDeltaJournal;
+import app.freerouting.board.signalintegrity.query.MoveTelemetry;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.settings.SignalIntegritySettings;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.ObjectInputStream;
+import app.freerouting.util.RuntimeTelemetryProvider;
 import java.util.Locale;
 
 /**
@@ -47,65 +46,87 @@ public final class SignalIntegrityStage {
         new DesignRulesChecker(job.board, null).getAllClearanceViolations().size();
     double beforeLength = job.board.getStatistics().traces.totalWeightedLength;
 
-    byte[] snapshot = null;
+    RuntimeTelemetryProvider telemetryProvider = RuntimeTelemetryProvider.get();
+    float entryHeapMb = telemetryProvider.currentHeapUsageMb();
+    float peakHeapMb = entryHeapMb;
+
+    BoardDeltaJournal journal = new BoardDeltaJournal(job.board);
+    MoveTelemetry moveTelemetry = new MoveTelemetry();
+    boolean committed = false;
     try {
-      snapshot = job.board.serialize(false);
-    } catch (RuntimeException e) {
-      job.logWarning("Signal-integrity snapshot failed: " + e.getMessage());
-    }
+      TraceSpreadingOptimizer.Result result =
+          TraceSpreadingOptimizer.run(job.board, settings, job.thread, journal, moveTelemetry);
+      peakHeapMb = Math.max(peakHeapMb, telemetryProvider.currentHeapUsageMb());
 
-    TraceSpreadingOptimizer.Result result =
-        TraceSpreadingOptimizer.run(job.board, settings, job.thread);
+      job.logInfo(
+          String.format(
+              Locale.US,
+              "Signal-integrity trace spreading: energy %.4f -> %.4f in %d iterations (%d of %d"
+                  + " moves kept; rejected clearance=%d, length=%d, angle=%d, energy=%d) in %.3f"
+                  + " ms.",
+              result.initialEnergy(),
+              result.finalEnergy(),
+              result.iterations(),
+              result.acceptedMoves(),
+              result.triedMoves(),
+              moveTelemetry.rejectedClearance(),
+              moveTelemetry.rejectedLength(),
+              moveTelemetry.rejectedAngle(),
+              moveTelemetry.rejectedEnergy(),
+              result.elapsedNanos() / 1_000_000.0));
 
-    job.logInfo(
-        String.format(
-            Locale.US,
-            "Signal-integrity trace spreading: energy %.4f -> %.4f in %d iterations (%d of %d"
-                + " moves kept) in %.3f ms.",
-            result.initialEnergy(),
-            result.finalEnergy(),
-            result.iterations(),
-            result.acceptedMoves(),
-            result.triedMoves(),
-            result.elapsedNanos() / 1_000_000.0));
-
-    if (result.acceptedMoves() == 0) {
-      return false;
-    }
-
-    int afterIncomplete = job.board.routingLedger().incompleteCount();
-    int afterViolations =
-        new DesignRulesChecker(job.board, null).getAllClearanceViolations().size();
-    double afterLength = job.board.getStatistics().traces.totalWeightedLength;
-    double overheadRatio =
-        (settings.maxLengthOverheadRatio != null
-                && Double.isFinite(settings.maxLengthOverheadRatio)
-                && settings.maxLengthOverheadRatio >= 0.0)
-            ? settings.maxLengthOverheadRatio
-            : DEFAULT_MAX_LENGTH_OVERHEAD_RATIO;
-    double maxAllowedLength =
-        beforeLength > 0.0 ? beforeLength * (1.0 + overheadRatio) : Double.POSITIVE_INFINITY;
-
-    boolean regressed =
-        afterIncomplete > beforeIncomplete
-            || afterViolations > beforeViolations
-            || result.finalEnergy() > result.initialEnergy() + 1e-9
-            || afterLength > maxAllowedLength;
-
-    if (regressed) {
-      if (snapshot != null) {
-        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(snapshot))) {
-          job.board = (RoutingBoard) in.readObject();
-          job.logInfo(
-              "Signal-integrity stage rolled back because post-stage invariants or length budget"
-                  + " regressed.");
-        } catch (IOException | ClassNotFoundException e) {
-          job.logWarning("Signal-integrity rollback failed: " + e.getMessage());
-        }
+      if (result.acceptedMoves() == 0) {
+        return false;
       }
-      return false;
-    }
 
-    return true;
+      if (job.thread != null && job.thread.isStopRequested()) {
+        return false;
+      }
+
+      int afterIncomplete = job.board.routingLedger().incompleteCount();
+      int afterViolations =
+          new DesignRulesChecker(job.board, null).getAllClearanceViolations().size();
+      double afterLength = job.board.getStatistics().traces.totalWeightedLength;
+      double overheadRatio =
+          (settings.maxLengthOverheadRatio != null
+                  && Double.isFinite(settings.maxLengthOverheadRatio)
+                  && settings.maxLengthOverheadRatio >= 0.0)
+              ? settings.maxLengthOverheadRatio
+              : DEFAULT_MAX_LENGTH_OVERHEAD_RATIO;
+      double maxAllowedLength =
+          beforeLength > 0.0 ? beforeLength * (1.0 + overheadRatio) : Double.POSITIVE_INFINITY;
+
+      boolean regressed =
+          afterIncomplete > beforeIncomplete
+              || afterViolations > beforeViolations
+              || result.finalEnergy() > result.initialEnergy() + 1e-9
+              || afterLength > maxAllowedLength;
+
+      if (regressed) {
+        return false;
+      }
+
+      journal.commit();
+      committed = true;
+      return true;
+    } finally {
+      if (!committed && !journal.isEmpty()) {
+        int reverted = journal.rollback();
+        moveTelemetry.recordRolledBack();
+        job.logInfo(
+            "Signal-integrity stage rolled back "
+                + reverted
+                + " trace edit(s) because invariants regressed or execution was interrupted.");
+      }
+      float exitHeapMb = telemetryProvider.currentHeapUsageMb();
+      peakHeapMb = Math.max(peakHeapMb, exitHeapMb);
+      job.logInfo(
+          String.format(
+              Locale.US,
+              "Signal-integrity stage heap: entry %.1f MB, exit %.1f MB, %.1f MB peak heap usage.",
+              entryHeapMb,
+              exitHeapMb,
+              peakHeapMb));
+    }
   }
 }

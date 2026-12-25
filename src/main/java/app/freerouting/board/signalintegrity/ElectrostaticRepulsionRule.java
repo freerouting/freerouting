@@ -3,6 +3,7 @@ package app.freerouting.board.signalintegrity;
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.searchtree.ShapeSearchTree;
+import app.freerouting.board.signalintegrity.model.BoardCoordSpace;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.datastructures.ShapeTree.TreeEntry;
 import app.freerouting.geometry.planar.FloatPoint;
@@ -64,10 +65,10 @@ public final class ElectrostaticRepulsionRule {
       }
     }
 
-    int minX = (int) Math.floor(Math.min(x1, x2) - halfWidth - cutoffUnits);
-    int minY = (int) Math.floor(Math.min(y1, y2) - halfWidth - cutoffUnits);
-    int maxX = (int) Math.ceil(Math.max(x1, x2) + halfWidth + cutoffUnits);
-    int maxY = (int) Math.ceil(Math.max(y1, y2) + halfWidth + cutoffUnits);
+    int minX = BoardCoordSpace.clampToInt(Math.floor(Math.min(x1, x2) - halfWidth - cutoffUnits));
+    int minY = BoardCoordSpace.clampToInt(Math.floor(Math.min(y1, y2) - halfWidth - cutoffUnits));
+    int maxX = BoardCoordSpace.clampToInt(Math.ceil(Math.max(x1, x2) + halfWidth + cutoffUnits));
+    int maxY = BoardCoordSpace.clampToInt(Math.ceil(Math.max(y1, y2) + halfWidth + cutoffUnits));
     IntBox queryBox = new IntBox(minX, minY, maxX, maxY);
 
     scratchEntries.clear();
@@ -252,10 +253,10 @@ public final class ElectrostaticRepulsionRule {
     double ux = (x2 - x1) / segLen;
     double uy = (y2 - y1) / segLen;
 
-    int minX = (int) Math.floor(Math.min(x1, x2) - halfWidth - cutoffUnits);
-    int minY = (int) Math.floor(Math.min(y1, y2) - halfWidth - cutoffUnits);
-    int maxX = (int) Math.ceil(Math.max(x1, x2) + halfWidth + cutoffUnits);
-    int maxY = (int) Math.ceil(Math.max(y1, y2) + halfWidth + cutoffUnits);
+    int minX = BoardCoordSpace.clampToInt(Math.floor(Math.min(x1, x2) - halfWidth - cutoffUnits));
+    int minY = BoardCoordSpace.clampToInt(Math.floor(Math.min(y1, y2) - halfWidth - cutoffUnits));
+    int maxX = BoardCoordSpace.clampToInt(Math.ceil(Math.max(x1, x2) + halfWidth + cutoffUnits));
+    int maxY = BoardCoordSpace.clampToInt(Math.ceil(Math.max(y1, y2) + halfWidth + cutoffUnits));
     IntBox queryBox = new IntBox(minX, minY, maxX, maxY);
 
     scratchEntries.clear();

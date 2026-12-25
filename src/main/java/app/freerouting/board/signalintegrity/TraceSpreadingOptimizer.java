@@ -7,6 +7,9 @@ import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.structure.AngleRestriction;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.searchtree.ShapeSearchTree;
+import app.freerouting.board.signalintegrity.adapter.BoardDeltaJournal;
+import app.freerouting.board.signalintegrity.model.BoardCoordSpace;
+import app.freerouting.board.signalintegrity.query.MoveTelemetry;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.datastructures.ShapeTree.TreeEntry;
 import app.freerouting.datastructures.Stoppable;
@@ -73,6 +76,32 @@ public final class TraceSpreadingOptimizer {
    */
   public static Result run(
       RoutingBoard board, SignalIntegritySettings settings, Stoppable stoppable) {
+    return run(board, settings, stoppable, null);
+  }
+
+  /**
+   * Executes the parallel trace-spreading pass on {@code board}, recording accepted trace
+   * replacements in {@code journal} when non-null so the caller can roll back cleanly in {@code
+   * O(acceptedMoves)} memory.
+   */
+  public static Result run(
+      RoutingBoard board,
+      SignalIntegritySettings settings,
+      Stoppable stoppable,
+      BoardDeltaJournal journal) {
+    return run(board, settings, stoppable, journal, null);
+  }
+
+  /**
+   * Executes the parallel trace-spreading pass on {@code board}, optionally recording replacements
+   * in {@code journal} and candidate outcome counts in {@code telemetry}.
+   */
+  public static Result run(
+      RoutingBoard board,
+      SignalIntegritySettings settings,
+      Stoppable stoppable,
+      BoardDeltaJournal journal,
+      MoveTelemetry telemetry) {
     long startNanos = System.nanoTime();
     if (board == null || settings == null || !Boolean.TRUE.equals(settings.enabled)) {
       return new Result(0.0, 0.0, 0, 0, 0, System.nanoTime() - startNanos);
@@ -104,6 +133,8 @@ public final class TraceSpreadingOptimizer {
         maxIterations,
         repulsionWeight > 0.0,
         stoppable,
+        journal,
+        telemetry,
         startNanos);
   }
 
@@ -114,6 +145,28 @@ public final class TraceSpreadingOptimizer {
       int maxIterations,
       boolean relaxTraces,
       Stoppable stoppable,
+      long startNanos) {
+    return runWithContext(
+        board,
+        context,
+        repulsionWeight,
+        maxIterations,
+        relaxTraces,
+        stoppable,
+        null,
+        null,
+        startNanos);
+  }
+
+  static Result runWithContext(
+      RoutingBoard board,
+      BoardFieldContext context,
+      double repulsionWeight,
+      int maxIterations,
+      boolean relaxTraces,
+      Stoppable stoppable,
+      BoardDeltaJournal journal,
+      MoveTelemetry telemetry,
       long startNanos) {
     if (board == null || context == null) {
       return new Result(0.0, 0.0, 0, 0, 0, System.nanoTime() - startNanos);
@@ -181,7 +234,9 @@ public final class TraceSpreadingOptimizer {
                 angleRestriction,
                 cutoffUnits,
                 scratchNeighborEntries,
-                scratchOverlapIgnoreNet);
+                scratchOverlapIgnoreNet,
+                journal,
+                telemetry);
         triedMoves += attempt.tried();
         if (attempt.accepted() && attempt.replacement() != null) {
           acceptedMoves++;
@@ -213,7 +268,9 @@ public final class TraceSpreadingOptimizer {
           modifiedTraceIds,
           angleRestriction,
           scratchNeighborEntries,
-          scratchOverlapIgnoreNet);
+          scratchOverlapIgnoreNet,
+          journal,
+          telemetry);
       currentEnergy =
           repulsionWeight * ElectrostaticRepulsionRule.INSTANCE.evaluateBoard(board, context);
     }
@@ -240,8 +297,13 @@ public final class TraceSpreadingOptimizer {
     if (box == null || box.isEmpty()) {
       return;
     }
-    int pad = (int) Math.ceil(cutoffUnits);
-    IntBox queryBox = new IntBox(box.ll.x - pad, box.ll.y - pad, box.ur.x + pad, box.ur.y + pad);
+    long pad = (long) Math.ceil(Math.max(0.0, cutoffUnits));
+    IntBox queryBox =
+        new IntBox(
+            BoardCoordSpace.clampToInt((long) box.ll.x - pad),
+            BoardCoordSpace.clampToInt((long) box.ll.y - pad),
+            BoardCoordSpace.clampToInt((long) box.ur.x + pad),
+            BoardCoordSpace.clampToInt((long) box.ur.y + pad));
     scratchEntries.clear();
     tree.overlappingTreeEntries(queryBox, movedTrace.getLayer(), new int[0], scratchEntries);
     for (int i = 0, n = scratchEntries.size(); i < n; i++) {
@@ -260,7 +322,9 @@ public final class TraceSpreadingOptimizer {
       AngleRestriction angleRestriction,
       double cutoffUnits,
       List<TreeEntry> scratchEntries,
-      int[] scratchIgnoreNet) {
+      int[] scratchIgnoreNet,
+      BoardDeltaJournal journal,
+      MoveTelemetry telemetry) {
     Polyline polyline = trace.polyline();
     int cornerCount = polyline.cornerCount();
     int layer = trace.getLayer();
@@ -301,7 +365,9 @@ public final class TraceSpreadingOptimizer {
                 angleRestriction,
                 cutoffUnits,
                 scratchEntries,
-                scratchIgnoreNet);
+                scratchIgnoreNet,
+                journal,
+                telemetry);
         tried += shiftResult.tried();
         if (shiftResult.accepted()) {
           return new MoveAttempt(tried, true, shiftResult.replacement());
@@ -324,7 +390,9 @@ public final class TraceSpreadingOptimizer {
               jogStep,
               cutoffUnits,
               scratchEntries,
-              scratchIgnoreNet);
+              scratchIgnoreNet,
+              journal,
+              telemetry);
       tried += jogResult.tried();
       if (jogResult.accepted()) {
         return new MoveAttempt(tried, true, jogResult.replacement());
@@ -347,7 +415,9 @@ public final class TraceSpreadingOptimizer {
       AngleRestriction angleRestriction,
       double cutoffUnits,
       List<TreeEntry> scratchEntries,
-      int[] scratchIgnoreNet) {
+      int[] scratchIgnoreNet,
+      BoardDeltaJournal journal,
+      MoveTelemetry telemetry) {
     int cornerCount = baseCorners.length;
     int tried = 0;
     double bestDeltaE = -1e-6;
@@ -416,6 +486,9 @@ public final class TraceSpreadingOptimizer {
         if (!isSegmentAngleValid(p0, cand1, angleRestriction)
             || !isSegmentAngleValid(cand1, cand2, angleRestriction)
             || !isSegmentAngleValid(cand2, p3, angleRestriction)) {
+          if (telemetry != null) {
+            telemetry.recordRejectedAngle();
+          }
           continue;
         }
 
@@ -423,6 +496,9 @@ public final class TraceSpreadingOptimizer {
         if (segmentLength(p0, cand1) < minSegLen
             || segmentLength(cand1, cand2) < minSegLen
             || segmentLength(cand2, p3) < minSegLen) {
+          if (telemetry != null) {
+            telemetry.recordRejectedLength();
+          }
           continue;
         }
 
@@ -430,6 +506,9 @@ public final class TraceSpreadingOptimizer {
             segmentLength(p0, cand1) + segmentLength(cand1, cand2) + segmentLength(cand2, p3);
         // Bounded per-move wire-length tolerance: up to 2 * step for spreading
         if (candLength > baseLength + 2.0 * step) {
+          if (telemetry != null) {
+            telemetry.recordRejectedLength();
+          }
           continue;
         }
 
@@ -478,6 +557,8 @@ public final class TraceSpreadingOptimizer {
           bestSegIndex = k;
           bestCand1 = cand1;
           bestCand2 = cand2;
+        } else if (telemetry != null) {
+          telemetry.recordRejectedEnergy();
         }
       }
     }
@@ -496,7 +577,8 @@ public final class TraceSpreadingOptimizer {
 
     int fromSeg = Math.max(0, bestSegIndex - 1);
     int toSeg = Math.min(candPolyline.cornerCount() - 2, bestSegIndex + 1);
-    PolylineTrace inserted = commitIfClearanceClean(board, trace, candPolyline, fromSeg, toSeg);
+    PolylineTrace inserted =
+        commitIfClearanceClean(board, trace, candPolyline, fromSeg, toSeg, journal, telemetry);
     return new MoveAttempt(tried, inserted != null, inserted);
   }
 
@@ -512,7 +594,9 @@ public final class TraceSpreadingOptimizer {
       int step,
       double cutoffUnits,
       List<TreeEntry> scratchEntries,
-      int[] scratchIgnoreNet) {
+      int[] scratchIgnoreNet,
+      BoardDeltaJournal journal,
+      MoveTelemetry telemetry) {
     int cornerCount = baseCorners.length;
     int tried = 0;
 
@@ -665,6 +749,9 @@ public final class TraceSpreadingOptimizer {
                 + (WIRE_LENGTH_PENALTY_PER_STEP * 0.83)
                 + (4.0 * BEND_PENALTY_PER_CORNER);
         if (deltaE >= -1e-6) {
+          if (telemetry != null) {
+            telemetry.recordRejectedEnergy();
+          }
           continue;
         }
 
@@ -680,7 +767,8 @@ public final class TraceSpreadingOptimizer {
         if (candPolyline.cornerCount() != candCorners.length) {
           continue;
         }
-        PolylineTrace inserted = commitIfClearanceClean(board, trace, candPolyline, k, k + 4);
+        PolylineTrace inserted =
+            commitIfClearanceClean(board, trace, candPolyline, k, k + 4, journal, telemetry);
         if (inserted != null) {
           return new MoveAttempt(tried, true, inserted);
         }
@@ -691,7 +779,13 @@ public final class TraceSpreadingOptimizer {
   }
 
   private static PolylineTrace commitIfClearanceClean(
-      RoutingBoard board, PolylineTrace trace, Polyline candPolyline, int fromSeg, int toSeg) {
+      RoutingBoard board,
+      PolylineTrace trace,
+      Polyline candPolyline,
+      int fromSeg,
+      int toSeg,
+      BoardDeltaJournal journal,
+      MoveTelemetry telemetry) {
     int layer = trace.getLayer();
     int halfWidth = trace.getHalfWidth();
     int clearanceClass = trace.clearanceClassIndex();
@@ -703,24 +797,45 @@ public final class TraceSpreadingOptimizer {
     for (TileShape shape : shapes) {
       if (shape == null
           || !board.checkTraceShape(shape, layer, netNumbers, clearanceClass, contactPins)) {
+        if (telemetry != null) {
+          telemetry.recordRejectedClearance();
+        }
         return null;
       }
     }
 
+    boolean committed = false;
     board.generateSnapshot();
-    if (!board.removeItems(List.of((Item) trace))) {
-      board.undo(null);
-      return null;
+    try {
+      if (!board.removeItems(List.of((Item) trace))) {
+        if (telemetry != null) {
+          telemetry.recordRejectedClearance();
+        }
+        return null;
+      }
+      PolylineTrace inserted =
+          board.insertTraceWithoutCleaning(
+              candPolyline, layer, halfWidth, netNumbers, clearanceClass, fixedState);
+      if (inserted == null || !inserted.clearanceViolations().isEmpty()) {
+        if (telemetry != null) {
+          telemetry.recordRejectedClearance();
+        }
+        return null;
+      }
+      board.popSnapshot();
+      committed = true;
+      if (journal != null) {
+        journal.recordReplacement(trace, inserted);
+      }
+      if (telemetry != null) {
+        telemetry.recordAccepted();
+      }
+      return inserted;
+    } finally {
+      if (!committed) {
+        board.undo(null);
+      }
     }
-    PolylineTrace inserted =
-        board.insertTraceWithoutCleaning(
-            candPolyline, layer, halfWidth, netNumbers, clearanceClass, fixedState);
-    if (inserted == null || !inserted.clearanceViolations().isEmpty()) {
-      board.undo(null);
-      return null;
-    }
-    board.popSnapshot();
-    return inserted;
   }
 
   private static double segmentEnergy(
@@ -789,7 +904,9 @@ public final class TraceSpreadingOptimizer {
       TreeSet<Integer> modifiedTraceIds,
       AngleRestriction angleRestriction,
       List<TreeEntry> scratchEntries,
-      int[] scratchIgnoreNet) {
+      int[] scratchIgnoreNet,
+      BoardDeltaJournal journal,
+      MoveTelemetry telemetry) {
     if (modifiedTraceIds.isEmpty()) {
       return;
     }
@@ -880,7 +997,8 @@ public final class TraceSpreadingOptimizer {
           }
           int fromSeg = Math.max(0, i - 1);
           int toSeg = Math.min(candPoly.cornerCount() - 2, i - 1);
-          PolylineTrace inserted = commitIfClearanceClean(board, trace, candPoly, fromSeg, toSeg);
+          PolylineTrace inserted =
+              commitIfClearanceClean(board, trace, candPoly, fromSeg, toSeg, journal, telemetry);
           if (inserted != null) {
             trace = inserted;
             changed = true;
@@ -966,7 +1084,8 @@ public final class TraceSpreadingOptimizer {
           }
           int fromSeg = Math.max(0, i - 1);
           int toSeg = Math.min(candPoly.cornerCount() - 2, i - 1);
-          PolylineTrace inserted = commitIfClearanceClean(board, trace, candPoly, fromSeg, toSeg);
+          PolylineTrace inserted =
+              commitIfClearanceClean(board, trace, candPoly, fromSeg, toSeg, journal, telemetry);
           if (inserted != null) {
             trace = inserted;
             changed = true;
