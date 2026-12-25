@@ -17,9 +17,23 @@ public record StructuralContext(
     LayerTransitionEvent[] layerTransitions,
     TraceTopologySummary topology) {
 
+  /** Compact constructor normalizing null arrays to empty arrays for safe downstream reads. */
+  public StructuralContext {
+    planesByLayer = planesByLayer != null ? planesByLayer : new PlaneCandidate[0];
+    antipadWalls = antipadWalls != null ? antipadWalls : new AntipadWall[0];
+    netGroups = netGroups != null ? netGroups : new NetGroupClassification[0];
+    vias = vias != null ? vias : new ViaClassification[0];
+    sharedSpanViaPairs = sharedSpanViaPairs != null ? sharedSpanViaPairs : new ForeignViaPair[0];
+    layerTransitions = layerTransitions != null ? layerTransitions : new LayerTransitionEvent[0];
+    topology =
+        topology != null
+            ? topology
+            : new TraceTopologySummary(new int[0], new int[0], new int[0], new int[0], 0);
+  }
+
   /** Returns {@code true} when {@code layer} is classified as a reference-plane candidate. */
   public boolean isReferencePlaneLayer(int layer) {
-    if (layer < 0 || layer >= planesByLayer.length) {
+    if (layer < 0 || layer >= planesByLayer.length || planesByLayer[layer] == null) {
       return false;
     }
     PlaneStatus status = planesByLayer[layer].status();
