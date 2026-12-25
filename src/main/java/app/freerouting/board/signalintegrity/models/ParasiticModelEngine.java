@@ -42,7 +42,9 @@ public final class ParasiticModelEngine {
   private static final double DEFAULT_FALLBACK_ER = 4.0;
   private static final double NOMINAL_VIA_NH_PER_MM = 0.8;
   private static final double BROADSIDECROSS_DECAY = 0.6;
-  private static final int MAX_COUPLING_RECORDS = 4096;
+
+  /** Hard cap on emitted coupling records in {@code minX}-sorted order. */
+  public static final int MAX_COUPLING_RECORDS = 4096;
 
   private ParasiticModelEngine() {}
 
@@ -159,6 +161,7 @@ public final class ParasiticModelEngine {
       }
     }
 
+    double[] avgByLayer = new double[layerCount];
     double minLayerDensity = Double.POSITIVE_INFINITY;
     double maxLayerDensity = 0.0;
     for (int l = 0; l < layerCount; l++) {
@@ -168,14 +171,25 @@ public final class ParasiticModelEngine {
         sum += density[base + i];
       }
       double avg = sum / cellsPerLayer;
+      avgByLayer[l] = avg;
       minLayerDensity = Math.min(minLayerDensity, avg);
       maxLayerDensity = Math.max(maxLayerDensity, avg);
     }
     if (!Double.isFinite(minLayerDensity)) {
       minLayerDensity = 0.0;
     }
-    double imbalance =
-        maxLayerDensity > 1e-9 ? (maxLayerDensity - minLayerDensity) / maxLayerDensity : 0.0;
+    // Compare symmetric mirror pairs (l vs. layerCount - 1 - l) so balanced 4+ layer stackups
+    // (signal / GND / PWR / signal) do not falsely score as maximum warpage imbalance.
+    double imbalance = 0.0;
+    int half = layerCount / 2;
+    for (int l = 0; l < half; l++) {
+      double a = avgByLayer[l];
+      double b = avgByLayer[layerCount - 1 - l];
+      double pairMax = Math.max(a, b);
+      if (pairMax > 1e-9) {
+        imbalance = Math.max(imbalance, Math.abs(a - b) / pairMax);
+      }
+    }
     return new CopperDensityField(
         layerCount, gridW, gridH, density, minLayerDensity, maxLayerDensity, imbalance);
   }
