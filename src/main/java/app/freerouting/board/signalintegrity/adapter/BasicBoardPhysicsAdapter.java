@@ -45,6 +45,8 @@ import java.util.List;
  */
 public final class BasicBoardPhysicsAdapter implements BoardPhysicsView {
 
+  private static final int[] EMPTY_INT_ARRAY = new int[0];
+
   private static final Comparator<SpanRecord> DETERMINISTIC_RECORD_ORDER =
       Comparator.comparingInt(SpanRecord::firstLayer)
           .thenComparingInt(SpanRecord::lastLayer)
@@ -285,7 +287,7 @@ public final class BasicBoardPhysicsAdapter implements BoardPhysicsView {
       this.scratchIgnoreNet[0] = ignoreNetNo;
       this.tree.overlappingTreeEntries(queryBox, layer, this.scratchIgnoreNet, this.scratchEntries);
     } else {
-      this.tree.overlappingTreeEntries(queryBox, layer, new int[0], this.scratchEntries);
+      this.tree.overlappingTreeEntries(queryBox, layer, EMPTY_INT_ARRAY, this.scratchEntries);
     }
     for (int i = 0, n = this.scratchEntries.size(); i < n; i++) {
       Object obj = this.scratchEntries.get(i).object;
