@@ -741,6 +741,17 @@ public class ConductionArea extends ObstacleArea implements Connectable {
     this.fractureMemo = detached.attach(getArea(), copyBoard::getItem);
   }
 
+  /**
+   * Returns fracture/island partitioning through the board-layer {@link PlaneFractureInfo} contract
+   * so downstream packages avoid depending on {@code autoroute.plane}.
+   *
+   * <p><b>Thread-safety note:</b> Like {@link #getFractureResult()}, this method is unsynchronized
+   * and safe only on a thread-confined board copy.
+   */
+  public PlaneFractureInfo getFractureInfo() {
+    return getFractureResult();
+  }
+
   /** Returns the cached or freshly computed fracture analysis result for this conduction area. */
   public FastPlaneConnectivityGrid.PlaneFractureResult getFractureResult() {
     if (this.board == null) {

@@ -672,7 +672,8 @@ public class GuiRoutingJobWorker extends InteractiveActionThread {
         }
       }
     } catch (Exception e) {
-      routingJob.logError(e.getMessage(), e);
+      String message = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
+      routingJob.logError(message, e);
       finishGuiJob(RoutingJobState.TERMINATED, false);
     }
 
