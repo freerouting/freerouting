@@ -140,8 +140,9 @@ public final class ElectrostaticRepulsionRule {
 
       double dNorm = Math.max(0.25, edgeGap / normScale);
       double lNorm = overlap / normScale;
-      // Symmetric 2x pairwise interaction: penalizes moving closer to neighbor immediately
-      energy += 2.0 * alignment * (lNorm / dNorm);
+      // Symmetric 2x pairwise interaction with inverse-square near-field decay so moves strongly
+      // avoid slamming a trace close to a quiet neighbor to gain marginal far-field spacing.
+      energy += 2.0 * alignment * (lNorm / (dNorm * dNorm));
     }
     return energy;
   }
