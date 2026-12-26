@@ -1,6 +1,6 @@
 package app.freerouting.board.signalintegrity.scoring;
 
-import app.freerouting.board.signalintegrity.models.DataFidelity;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.DataFidelity;
 import java.util.TreeMap;
 
 /**

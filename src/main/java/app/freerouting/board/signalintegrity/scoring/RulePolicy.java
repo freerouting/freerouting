@@ -1,6 +1,6 @@
 package app.freerouting.board.signalintegrity.scoring;
 
-import app.freerouting.board.signalintegrity.structure.GroupKind;
+import app.freerouting.board.signalintegrity.structure.StructuralContext.GroupKind;
 
 /**
  * Immutable hard- and soft-rule policy governing acceptability of candidate board edits.

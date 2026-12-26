@@ -52,6 +52,9 @@ public final class TraceSpreadingOptimizer {
   private static final int[][] DIRECTIONS_8 = {
     {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
   };
+  private static final int[][] DIRECTIONS_4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+  private static final int[][] DIRECTIONS_HORIZ = {{0, 1}, {0, -1}};
+  private static final int[][] DIRECTIONS_VERT = {{1, 0}, {-1, 0}};
 
   /** Structured execution metrics returned by {@link #run}. */
   public record Result(
@@ -474,10 +477,7 @@ public final class TraceSpreadingOptimizer {
                   scratchIgnoreNet);
       double baseLength = segmentLength(p0, p1) + segmentLength(p1, p2) + segmentLength(p2, p3);
 
-      for (int[] dir : DIRECTIONS_8) {
-        if (angleRestriction == AngleRestriction.NINETY_DEGREE && dir[0] != 0 && dir[1] != 0) {
-          continue;
-        }
+      for (int[] dir : legalDirectionsFor(ip1, ip2, angleRestriction)) {
         int dx = dir[0] * step;
         int dy = dir[1] * step;
         IntPoint cand1 = new IntPoint(ip1.x + dx, ip1.y + dy);
@@ -804,8 +804,9 @@ public final class TraceSpreadingOptimizer {
       }
     }
 
+    boolean removed = false;
     boolean committed = false;
-    board.generateSnapshot();
+    PolylineTrace inserted = null;
     try {
       if (!board.removeItems(List.of((Item) trace))) {
         if (telemetry != null) {
@@ -813,7 +814,8 @@ public final class TraceSpreadingOptimizer {
         }
         return null;
       }
-      PolylineTrace inserted =
+      removed = true;
+      inserted =
           board.insertTraceWithoutCleaning(
               candPolyline, layer, halfWidth, netNumbers, clearanceClass, fixedState);
       if (inserted == null || !inserted.clearanceViolations().isEmpty()) {
@@ -822,7 +824,6 @@ public final class TraceSpreadingOptimizer {
         }
         return null;
       }
-      board.popSnapshot();
       committed = true;
       if (journal != null) {
         journal.recordReplacement(trace, inserted);
@@ -832,10 +833,31 @@ public final class TraceSpreadingOptimizer {
       }
       return inserted;
     } finally {
-      if (!committed) {
-        board.undo(null);
+      if (!committed && removed) {
+        if (inserted != null) {
+          board.removeItem(inserted);
+        }
+        board.insertItem(trace);
       }
     }
+  }
+
+  /**
+   * Generates only geometrically relevant normal/axial slide directions for segment {@code ip1 ->
+   * ip2} under {@code angleRestriction}, avoiding blind 8-direction probes.
+   */
+  private static int[][] legalDirectionsFor(
+      IntPoint ip1, IntPoint ip2, AngleRestriction angleRestriction) {
+    if (angleRestriction == AngleRestriction.NINETY_DEGREE) {
+      if (ip1.y == ip2.y && ip1.x != ip2.x) {
+        return DIRECTIONS_HORIZ;
+      }
+      if (ip1.x == ip2.x && ip1.y != ip2.y) {
+        return DIRECTIONS_VERT;
+      }
+      return DIRECTIONS_4;
+    }
+    return DIRECTIONS_8;
   }
 
   private static double segmentEnergy(

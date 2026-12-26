@@ -1,5 +1,8 @@
 package app.freerouting.board.signalintegrity.models;
 
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.CrossSectionResult;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.DataFidelity;
+
 /**
  * Thread-confined, fixed-size direct-mapped primitive cache for closed-form quasi-static microstrip
  * / stripline {@code Z0} and edge-coupling estimates.

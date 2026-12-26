@@ -44,6 +44,14 @@ public final class BoardDeltaJournal {
     this.entries.add(new Entry(removed, inserted.getId()));
   }
 
+  /** Records a committed removal of {@code removed} with no replacement item. */
+  public void recordRemoval(Item removed) {
+    if (removed == null) {
+      return;
+    }
+    this.entries.add(new Entry(removed, -1));
+  }
+
   /** Returns the number of recorded mutations awaiting commit or rollback. */
   public int size() {
     return this.entries.size();
@@ -52,6 +60,45 @@ public final class BoardDeltaJournal {
   /** Returns {@code true} if no mutations have been recorded. */
   public boolean isEmpty() {
     return this.entries.isEmpty();
+  }
+
+  /**
+   * Returns a savepoint index representing the current journal depth for partial atomic rollback
+   * via {@link #rollbackTo(int)}.
+   */
+  public int mark() {
+    return this.entries.size();
+  }
+
+  /**
+   * Reverts mutations recorded after {@code mark} in reverse (LIFO) order without permanently
+   * disabling this journal, allowing multi-item operators to abort cleanly while keeping earlier
+   * accepted edits in the pass.
+   *
+   * @param mark savepoint previously returned by {@link #mark()}
+   * @return the number of replacement entries reverted
+   */
+  public int rollbackTo(int mark) {
+    if (this.rolledBack) {
+      throw new IllegalStateException("Cannot call rollbackTo after full rollback()");
+    }
+    if (mark < 0 || mark > this.entries.size()) {
+      throw new IllegalArgumentException(
+          "mark out of bounds: " + mark + " (size=" + this.entries.size() + ")");
+    }
+    int reverted = 0;
+    for (int i = this.entries.size() - 1; i >= mark; i--) {
+      Entry entry = this.entries.remove(i);
+      if (entry.insertedId() >= 0) {
+        Item current = this.board.getItem(entry.insertedId());
+        if (current != null) {
+          this.board.removeItem(current);
+        }
+      }
+      this.board.insertItem(entry.removed());
+      reverted++;
+    }
+    return reverted;
   }
 
   /** Clears the journal, committing all recorded mutations. */
@@ -73,9 +120,11 @@ public final class BoardDeltaJournal {
     int reverted = 0;
     for (int i = this.entries.size() - 1; i >= 0; i--) {
       Entry entry = this.entries.get(i);
-      Item current = this.board.getItem(entry.insertedId());
-      if (current != null) {
-        this.board.removeItem(current);
+      if (entry.insertedId() >= 0) {
+        Item current = this.board.getItem(entry.insertedId());
+        if (current != null) {
+          this.board.removeItem(current);
+        }
       }
       this.board.insertItem(entry.removed());
       reverted++;

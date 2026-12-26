@@ -334,6 +334,7 @@ Configures Stage 6 (`SignalIntegrityStage`) post-route parallel trace spreading:
 - **`max_iterations`**: Maximum trace-spreading iterations per pass. Default is `8`. CLI: `--router.signal_integrity.max_iterations=8`.
 - **`repulsion_weight`**: Weight applied to the electrostatic trace repulsion rule. Default is `1.0`. CLI: `--router.signal_integrity.repulsion_weight=1.0`.
 - **`max_length_overhead_ratio`**: Maximum relative total wire-length increase allowed for trace spreading before rollback. Default is `0.05` (5%). CLI: `--router.signal_integrity.max_length_overhead_ratio=0.05`.
+- **`enable_coupled_operators`**: Enables the opt-in Tier 4 coupled operators (dead-stub trimming, collective ribbon spreading, antipad avoidance, and degree-2 via nudging) ahead of legacy single-trace spreading, guarded by Tier 3 `CompositeScore` non-regression rollback. Default is `false`. CLI: `--router.signal_integrity.enable_coupled_operators=true`.
 
 ##### **`fanout` Sub-section**
 

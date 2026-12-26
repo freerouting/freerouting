@@ -281,6 +281,7 @@ public class DefaultSettings implements SettingsSource {
     settings.signalIntegrity.maxIterations = 8;
     settings.signalIntegrity.repulsionWeight = 1.0;
     settings.signalIntegrity.maxLengthOverheadRatio = 0.05;
+    settings.signalIntegrity.enableCoupledOperators = false;
 
     // Scalar trace-cost defaults (layer-specific arrays are omitted for the same reason as
     // the layer arrays above – their sizes depend on the board).

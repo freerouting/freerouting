@@ -35,6 +35,13 @@ public class SignalIntegritySettings implements Serializable, Cloneable {
   @SerializedName("max_length_overhead_ratio")
   public Double maxLengthOverheadRatio;
 
+  /**
+   * Enables the Tier 4 coupled operators (dead-stub trimming, collective ribbon spreading, antipad
+   * avoidance, and degree-2 via nudging) ahead of legacy single-trace spreading.
+   */
+  @SerializedName("enable_coupled_operators")
+  public Boolean enableCoupledOperators;
+
   /** Creates signal-integrity settings without source-specific values. */
   public SignalIntegritySettings() {}
 

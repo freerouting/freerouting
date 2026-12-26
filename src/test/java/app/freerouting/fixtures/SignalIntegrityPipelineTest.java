@@ -115,7 +115,8 @@ class SignalIntegrityPipelineTest extends RoutingFixtureTest {
               "--router.signal_integrity.grid_resolution_mm=0.25",
               "--router.signal_integrity.max_iterations=12",
               "--router.signal_integrity.repulsion_weight=1.5",
-              "--router.signal_integrity.max_length_overhead_ratio=0.03"
+              "--router.signal_integrity.max_length_overhead_ratio=0.03",
+              "--router.signal_integrity.enable_coupled_operators=true"
             });
 
     var si = cli.getSettings().signalIntegrity;
@@ -125,6 +126,7 @@ class SignalIntegrityPipelineTest extends RoutingFixtureTest {
     assertEquals(12, si.maxIterations);
     assertEquals(1.5, si.repulsionWeight);
     assertEquals(0.03, si.maxLengthOverheadRatio);
+    assertTrue(Boolean.TRUE.equals(si.enableCoupledOperators));
   }
 
   @Test
@@ -132,6 +134,7 @@ class SignalIntegrityPipelineTest extends RoutingFixtureTest {
     var defaults = new DefaultSettings().getSettings();
     assertNotNull(defaults.signalIntegrity);
     assertFalse(Boolean.TRUE.equals(defaults.signalIntegrity.enabled));
+    assertFalse(Boolean.TRUE.equals(defaults.signalIntegrity.enableCoupledOperators));
     assertEquals(0.5, defaults.signalIntegrity.gridResolutionMm);
     assertEquals(8, defaults.signalIntegrity.maxIterations);
     assertEquals(1.0, defaults.signalIntegrity.repulsionWeight);
@@ -162,6 +165,39 @@ class SignalIntegrityPipelineTest extends RoutingFixtureTest {
         job1.board.getHash(),
         job2.board.getHash(),
         "Repeated SignalIntegrity runs must be 100% deterministic");
+    assertTrue(
+        job1.board.getStatistics().traces.totalWeightedLength <= baselineLength * 1.05 + 1e-6,
+        "Total trace length must remain within the 5% overhead budget");
+  }
+
+  @Test
+  void coupledOperatorsPipelineIsDeterministicDrcCleanAndWithinLengthBudget() {
+    FRLogger.granularTraceEnabled = false;
+    TestingSettings baseSettings = createBoundedSettings(false, 0.0);
+    RoutingJob baseline = getRoutingJob("Issue508-DAC2020_bm01.dsn", baseSettings);
+    runRoutingJob(baseline);
+    double baselineLength = baseline.board.getStatistics().traces.totalWeightedLength;
+
+    TestingSettings coupledSettings1 = createBoundedSettings(true, 1.0);
+    coupledSettings1.getSettings().signalIntegrity.enableCoupledOperators = true;
+    RoutingJob job1 = getRoutingJob("Issue508-DAC2020_bm01.dsn", coupledSettings1);
+    runRoutingJob(job1);
+
+    TestingSettings coupledSettings2 = createBoundedSettings(true, 1.0);
+    coupledSettings2.getSettings().signalIntegrity.enableCoupledOperators = true;
+    RoutingJob job2 = getRoutingJob("Issue508-DAC2020_bm01.dsn", coupledSettings2);
+    runRoutingJob(job2);
+
+    assertTrue(
+        new DesignRulesChecker(job1.board, null).getAllClearanceViolations().isEmpty(),
+        "Coupled operators run #1 must have 0 DRC violations");
+    assertTrue(
+        new DesignRulesChecker(job2.board, null).getAllClearanceViolations().isEmpty(),
+        "Coupled operators run #2 must have 0 DRC violations");
+    assertEquals(
+        job1.board.getHash(),
+        job2.board.getHash(),
+        "Repeated coupled-operator runs must be 100% deterministic");
     assertTrue(
         job1.board.getStatistics().traces.totalWeightedLength <= baselineLength * 1.05 + 1e-6,
         "Total trace length must remain within the 5% overhead budget");

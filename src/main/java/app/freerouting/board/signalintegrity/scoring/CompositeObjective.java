@@ -1,13 +1,13 @@
 package app.freerouting.board.signalintegrity.scoring;
 
-import app.freerouting.board.signalintegrity.models.CopperDensityField;
-import app.freerouting.board.signalintegrity.models.CouplingScore;
-import app.freerouting.board.signalintegrity.models.DataFidelity;
-import app.freerouting.board.signalintegrity.models.DiscontinuityReport;
 import app.freerouting.board.signalintegrity.models.ParasiticModelEngine;
 import app.freerouting.board.signalintegrity.models.ParasiticSummary;
-import app.freerouting.board.signalintegrity.models.ReturnPathRisk;
-import app.freerouting.board.signalintegrity.models.ViaParasiticModel;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.CopperDensityField;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.CouplingScore;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.DataFidelity;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.DiscontinuityReport;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.ReturnPathRisk;
+import app.freerouting.board.signalintegrity.models.ParasiticSummary.ViaParasiticModel;
 import app.freerouting.datastructures.Stoppable;
 import java.util.Arrays;
 import java.util.Comparator;
