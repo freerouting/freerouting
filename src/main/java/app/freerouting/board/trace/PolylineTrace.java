@@ -988,8 +988,8 @@ public class PolylineTrace extends Trace implements Serializable {
 
   /** Changes the geometry of this trace to newPolyline. */
   public void change(Polyline newPolyline) {
-    if (!this.isOnTheBoard()) {
-      // Just change the polyline of this trace.
+    if (!this.isOnTheBoard() || !board.itemList.contains(this)) {
+      // Just change the polyline of this trace without touching undo or search-tree state.
       lines = newPolyline;
       return;
     }

@@ -171,6 +171,12 @@ public class ShapeSearchTree extends MinAreaTree {
     Leaf[] newLeafArr = new Leaf[newShapeCount];
     TileShape[] newPrecalculatedTreeShapes = new TileShape[newShapeCount];
     Leaf[] oldEntries = obj.getSearchTreeEntries(this);
+    if (oldEntries == null) {
+      FRLogger.warn(
+          "ShapeSearchTree.changeEntriesUnlocked: missing search tree entries for trace id="
+              + obj.getId());
+      return;
+    }
     for (int i = 0; i < keepAtStartCount; i++) {
       newLeafArr[i] = oldEntries[i];
       newPrecalculatedTreeShapes[i] = obj.getTreeShape(this, i);
