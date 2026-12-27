@@ -23,6 +23,7 @@ import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.FileFormat;
 import app.freerouting.io.kicad.KiCadBoardDrawings;
 import app.freerouting.io.kicad.KiCadBoardZones;
+import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
 import app.freerouting.io.kicad.KiCadJsonReader;
@@ -529,6 +530,7 @@ public final class HeadlessRoutingSession {
           String text = new String(kicadBoardBytes, StandardCharsets.UTF_8);
           job.kicadBoardZones = KiCadBoardZones.parse(text, sourceName);
           job.kicadBoardDrawings = KiCadBoardDrawings.parse(text, sourceName);
+          job.kicadCourtyards = KiCadCourtyards.parse(text, sourceName);
           FRLogger.info(
               "Using the "
                   + job.kicadBoardZones.zones().size()
@@ -571,7 +573,7 @@ public final class HeadlessRoutingSession {
   private static void applyKiCadSidecarsToBoard(RoutingJob job, RoutingBoard board) {
     if (job.kicadDesignRules != null) {
       KiCadDesignRulesTranslator.Result result =
-          KiCadDesignRulesTranslator.apply(board, job.kicadDesignRules);
+          KiCadDesignRulesTranslator.apply(board, job.kicadDesignRules, job.kicadCourtyards);
       for (String warning : result.warnings()) {
         job.logWarning("KiCad design rules: " + warning);
       }

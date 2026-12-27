@@ -496,7 +496,7 @@ public class HeadlessBoardManager implements BoardManager {
       return;
     }
     KiCadDesignRulesTranslator.Result result =
-        KiCadDesignRulesTranslator.apply(this.board, designRules);
+        KiCadDesignRulesTranslator.apply(this.board, designRules, this.routingJob.kicadCourtyards);
     for (String warning : result.warnings()) {
       this.routingJob.logWarning("KiCad design rules: " + warning);
     }

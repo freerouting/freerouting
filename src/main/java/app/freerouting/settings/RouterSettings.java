@@ -6,6 +6,7 @@ import app.freerouting.io.KiCadNetClassNames;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.NetClass;
+import app.freerouting.settings.sources.DefaultSettings;
 import app.freerouting.util.ReflectionUtil;
 import com.google.gson.annotations.SerializedName;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -146,6 +147,13 @@ public class RouterSettings implements Serializable, Cloneable {
    */
   @SerializedName("neck_width_um")
   public Double neckWidthUm;
+
+  /**
+   * The number of passes without improvement after which the necked retry starts. 0 starts it from
+   * the first pass, for boards whose pads cannot be routed at the net class width.
+   */
+  @SerializedName("neck_stagnation_passes")
+  public Integer neckStagnationPasses;
 
   /** Minimum amplitude for trace length tuning meanders in millimeters. */
   @SerializedName(
@@ -783,6 +791,7 @@ public class RouterSettings implements Serializable, Cloneable {
     result.planeNets = this.planeNets != null ? this.planeNets.clone() : null;
     result.planeAsObstacle = this.planeAsObstacle;
     result.neckWidthUm = this.neckWidthUm;
+    result.neckStagnationPasses = this.neckStagnationPasses;
     result.exactCopper = this.exactCopper;
     result.strictDrc = this.strictDrc;
     result.tracePullTightAccuracy = this.tracePullTightAccuracy;
@@ -815,6 +824,13 @@ public class RouterSettings implements Serializable, Cloneable {
   /** Sets the configured necking width in micrometres. */
   public void setNeckWidthUm(double width) {
     this.neckWidthUm = width;
+  }
+
+  /** Returns the number of passes without improvement after which the necked retry starts. */
+  public int getNeckStagnationPasses() {
+    return neckStagnationPasses != null
+        ? Math.max(0, neckStagnationPasses)
+        : DefaultSettings.DEFAULT_NECK_STAGNATION_PASSES;
   }
 
   /** Returns whether direct pin routing strategy is configured for fanout. */

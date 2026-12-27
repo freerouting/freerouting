@@ -166,7 +166,7 @@ public final class ExpandTestState extends InteractiveState {
             * hdlg.getCurrentRoutingJob().routerSettings.getStartRipupCosts();
     this.controlSettings.viasAllowed = false;
     this.autorouteEngine =
-        new AutorouteEngine(board, this.controlSettings.traceClearanceClassIndex, false);
+        new AutorouteEngine(board, this.controlSettings.traceClearanceClassIndex);
     this.autorouteEngine.initConnection(routeNetNo, null, null);
     if (routeItem == null) {
       // create an expansion room in the empty space

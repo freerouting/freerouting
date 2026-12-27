@@ -45,6 +45,14 @@ class RoutingFallbackTest {
   }
 
   @Test
+  void neckStagnationPassesZeroNecksFromTheFirstPass() {
+    var settings = new DefaultSettings().getSettings();
+    assertFalse(new BatchAutorouter(null, null, settings, true, true, 0, 500).neckingUnlocked);
+    settings.neckStagnationPasses = 0;
+    assertTrue(new BatchAutorouter(null, null, settings, true, true, 0, 500).neckingUnlocked);
+  }
+
+  @Test
   void noneDisablesFallbackAndUnknownNamesAreSkipped() {
     RouterSettings settings = new DefaultSettings().getSettings();
     settings.autorouter.fallbackStrategies = "none";

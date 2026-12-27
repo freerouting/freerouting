@@ -58,9 +58,6 @@ public final class BatchAutorouter extends NamedAlgorithm {
   static final int LAST_MILE_INCOMPLETE_LIMIT = 8;
   static final int LAST_MILE_STAGNATION_PASSES = 3;
   static final int LAST_MILE_MAX_ATTEMPTS = 2;
-  // The necked retry is a last resort, like the last-mile rip-up: it starts once the passes have
-  // not improved the board for this many passes with connections still open.
-  static final int NECK_STAGNATION_PASSES = 3;
   // Progress statistics are informational only; avoid rebuilding the expensive snapshot for
   // every item while keeping the GUI reasonably current on large boards.
   static final int PROGRESS_STATISTICS_ITEM_INTERVAL = 10;
@@ -69,13 +66,10 @@ public final class BatchAutorouter extends NamedAlgorithm {
   static final float STAGNATION_SCORE_THRESHOLD = 0.5F;
   private static final boolean BENCHMARK_PROFILE_ENABLED =
       Boolean.getBoolean("freerouting.benchmark.profile");
-  private static final boolean BENCHMARK_RETAIN_AUTOROUTE_DATABASE =
-      Boolean.getBoolean("freerouting.benchmark.retain_autoroute_database");
 
   final boolean removeUnconnectedVias;
   final boolean preferredDirections;
   final AutorouteControl.ExpansionCostFactor[] traceCosts;
-  final boolean retainAutorouteDatabase;
   final int startRipupCosts;
   final int tracePullTightAccuracy;
   // Reusable collections to reduce memory churn (thread-safe as each thread has
@@ -160,9 +154,9 @@ public final class BatchAutorouter extends NamedAlgorithm {
 
   /**
    * Whether the necked retry may run in the pass loop. It is set once the passes stop improving the
-   * board with connections still open (see {@link #NECK_STAGNATION_PASSES}), and stays set: until
-   * then a connection that fails at its class width is left to the next pass, whose higher ripup
-   * costs resolve congestion, the usual cause of such a failure (discussion #508).
+   * board with connections still open (see {@link RouterSettings#neckStagnationPasses}), and stays
+   * set: until then a connection that fails at its class width is left to the next pass, whose
+   * higher ripup costs resolve congestion, the usual cause of such a failure (discussion #508).
    */
   boolean neckingUnlocked;
 
@@ -289,7 +283,7 @@ public final class BatchAutorouter extends NamedAlgorithm {
 
     this.startRipupCosts = startRipupCosts;
     this.tracePullTightAccuracy = pullTightAccuracy;
-    this.retainAutorouteDatabase = BENCHMARK_RETAIN_AUTOROUTE_DATABASE;
+    this.neckingUnlocked = settings.getNeckStagnationPasses() == 0;
     this.startNecked =
         settings.autorouter == null
             || settings.autorouter.startNecked == null
@@ -332,10 +326,6 @@ public final class BatchAutorouter extends NamedAlgorithm {
 
   AutorouteControl.ExpansionCostFactor[] getTraceCosts() {
     return this.traceCosts;
-  }
-
-  boolean isRetainAutorouteDatabase() {
-    return this.retainAutorouteDatabase;
   }
 
   int getStartRipupCosts() {
@@ -394,8 +384,6 @@ public final class BatchAutorouter extends NamedAlgorithm {
             + AutorouteRuntimeMetrics.nanosToMillis(this.profileTailRemovalNanos)
             + ", statistics_ms="
             + AutorouteRuntimeMetrics.nanosToMillis(this.profileIntermediateStatisticsNanos)
-            + ", retain_database="
-            + this.retainAutorouteDatabase
             + ", board_statistics_ms="
             + AutorouteRuntimeMetrics.nanosToMillis(this.profileBoardStatisticsNanos)
             + ", incomplete_drc_ms="

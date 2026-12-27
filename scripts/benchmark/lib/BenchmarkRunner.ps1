@@ -75,9 +75,6 @@ function Invoke-BenchmarkRun {
     if ($Settings.profile_enabled) {
         $jvmArgs += "-Dfreerouting.benchmark.profile=true"
     }
-    if ($Settings.retain_autoroute_database) {
-        $jvmArgs += "-Dfreerouting.benchmark.retain_autoroute_database=true"
-    }
     $envGitSha = $Settings.git_sha
     if ($envGitSha -and $SupportsCliMode -and ($Binary.Name -notmatch 'freerouting-1\.9\.0\.jar')) {
         $jvmArgs += "-Dfreerouting.git.sha=$envGitSha"

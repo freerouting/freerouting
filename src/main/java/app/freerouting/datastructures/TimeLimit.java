@@ -2,8 +2,12 @@ package app.freerouting.datastructures;
 
 import java.util.Date;
 
-/** Class used to cancel a performance critical algorithm after a time limit is exceeded. */
-public class TimeLimit {
+/**
+ * Class used to cancel a performance critical algorithm after a time limit is exceeded. Where the
+ * point at which the algorithm stops changes its result, use a {@link WorkLimit} instead: a time
+ * limit stops it at a different point on a faster or busier machine.
+ */
+public class TimeLimit implements SearchLimit {
 
   private final long timeStamp;
   private int timeLimit;
@@ -15,6 +19,7 @@ public class TimeLimit {
   }
 
   /** Returns true, if the time limit provided in the constructor of this class is exceeded. */
+  @Override
   public boolean limitExceeded() {
     long currentTime = new Date().getTime();
     return currentTime - this.timeStamp > this.timeLimit;

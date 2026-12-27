@@ -956,7 +956,6 @@ public class BoardOutline extends Item implements Serializable {
     }
     boolean inTrees = this.isOnTheBoard() && this.board.searchTreeManager != null;
     if (inTrees) {
-      this.board.additionalUpdateAfterChange(this);
       this.board.searchTreeManager.remove(this);
     }
     this.keepoutTiles = null;
@@ -966,7 +965,6 @@ public class BoardOutline extends Item implements Serializable {
     this.clearDerivedData();
     if (inTrees) {
       this.board.searchTreeManager.insert(this);
-      this.board.additionalUpdateAfterChange(this);
     }
   }
 

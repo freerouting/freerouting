@@ -1597,12 +1597,6 @@ public class BasicBoard implements Serializable {
   }
 
   /**
-   * Stub function overwritten in class RoutingBoard to maintain the autorouter database if
-   * necessary.
-   */
-  public void additionalUpdateAfterChange(Item item) {}
-
-  /**
    * Restores the situation at the previous snapshot. Returns false, if no more undo is possible.
    * Puts the numbers of the changed nets into the set changedNets, if changedNets != null
    */

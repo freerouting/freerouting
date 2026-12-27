@@ -33,8 +33,6 @@ import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.logger.FRLogger;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -442,11 +440,12 @@ public class MazeSearchEngine {
     boolean nextElementFound = false;
     while (!mazeExpansionList.isEmpty()) {
       if (this.autorouteEngine.isStopRequested()) {
-        // The routing thread requested a stop (time limit, user cancel, or global timeout).
+        // The search limit of the connection is reached, or the routing thread requested a stop
+        // (user cancel or global timeout).
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze expansion stopped by thread request; net #"
+                "Maze expansion stopped by the search limit or a stop request; net #"
                     + ctrl.netNumber
                     + " did not reach destination",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
@@ -626,7 +625,10 @@ public class MazeSearchEngine {
    * would close a cycle in the backtrack chain.
    */
   static boolean closesBacktrackCycle(MazeListElement listElement, MazeSearchElement section) {
-    Set<MazeSearchElement> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    // Brent's cycle detection
+    MazeSearchElement saved = null;
+    int power = 1;
+    int steps = 0;
     ExpandableObject door = listElement.backtrackDoor;
     int sectionNo = listElement.sectionNoOfBacktrackDoor;
     while (door != null) {
@@ -635,8 +637,13 @@ public class MazeSearchEngine {
       if (current == section) {
         return true;
       }
-      if (!visited.add(current)) {
+      if (current == saved) {
         return false;
+      }
+      if (++steps == power) {
+        saved = current;
+        power <<= 1;
+        steps = 0;
       }
       door = current.backtrackDoor;
       sectionNo = current.sectionNoOfBacktrackDoor;
@@ -1266,7 +1273,9 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                "Maze initialization stopped by the search limit or a stop request for net #"
+                    + ctrl.netNumber
+                    + ".",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
@@ -1343,7 +1352,9 @@ public class MazeSearchEngine {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                "Maze initialization stopped by the search limit or a stop request for net #"
+                    + ctrl.netNumber
+                    + ".",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
@@ -1364,18 +1375,14 @@ public class MazeSearchEngine {
     // complete the start rooms
     Collection<CompleteFreeSpaceExpansionRoom> completedStartRooms = new LinkedList<>();
 
-    if (this.autorouteEngine.maintainDatabase) {
-      // add the completed start rooms carried over from the last autoroute to the
-      // start rooms.
-      completedStartRooms.addAll(this.autorouteEngine.getRoomsWithTargetItems(startItems));
-    }
-
     for (IncompleteFreeSpaceExpansionRoom currentRoom : startRooms) {
       if (this.autorouteEngine.isStopRequested()) {
         this.failureReason =
             new FailureReason(
                 FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                "Maze initialization stopped by the search limit or a stop request for net #"
+                    + ctrl.netNumber
+                    + ".",
                 new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
         return false;
       }
@@ -1398,7 +1405,9 @@ public class MazeSearchEngine {
           this.failureReason =
               new FailureReason(
                   FailureReason.FailureType.TIME_LIMIT_EXCEEDED,
-                  "Maze initialization stopped by thread request for net #" + ctrl.netNumber + ".",
+                  "Maze initialization stopped by the search limit or a stop request for net #"
+                      + ctrl.netNumber
+                      + ".",
                   new FailureReason.FailureContext(ctrl.netNumber, null, null, null, null));
           return false;
         }

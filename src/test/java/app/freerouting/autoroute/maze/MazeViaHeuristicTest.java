@@ -266,7 +266,7 @@ class MazeViaHeuristicTest {
     settings.applyBoardSpecificOptimizations(board);
     var control = new AutorouteControl(board, 1, settings, viaCost, settings.getTraceCosts());
     assertTrue(control.viaInfos.length > 0, "The fixture must provide a legal through via");
-    var engine = new AutorouteEngine(board, control.traceClearanceClassIndex, false);
+    var engine = new AutorouteEngine(board, control.traceClearanceClassIndex);
     var search = new MazeSearchEngine(engine, control);
     search.destinationDistance.join(
         destination.surroundingBox(), board.getLayerCount() - 1 - sourceLayer);

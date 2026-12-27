@@ -191,12 +191,12 @@ dependencies {
     implementation 'org.slf4j:slf4j-nop:2.0.20'
 
     // Add Google Cloud BigQuery dependencies for telemetry
-    implementation 'com.google.auth:google-auth-library-oauth2-http:1.60.0'
-    implementation 'com.google.api:gax:2.93.0'
+    implementation 'com.google.auth:google-auth-library-oauth2-http:1.61.0'
+    implementation 'com.google.api:gax:2.94.0'
     implementation 'com.google.api-client:google-api-client-appengine:2.9.4'
-    implementation 'com.google.cloud:google-cloud-core:2.83.0'
-    implementation 'com.google.cloud:google-cloud-core-http:2.83.0'
-    implementation 'com.google.cloud:google-cloud-bigquery:2.79.0'
+    implementation 'com.google.cloud:google-cloud-core:2.84.0'
+    implementation 'com.google.cloud:google-cloud-core-http:2.84.0'
+    implementation 'com.google.cloud:google-cloud-bigquery:2.80.0'
 
     // Add Google Sheets API dependencies for API key validation
     implementation 'com.google.api-client:google-api-client:2.9.4'
