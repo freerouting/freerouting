@@ -218,6 +218,19 @@ jobs:
         run: ./gradlew dist
       - name: Create Distribution
         run: scripts/build/create-distribution-macos-arm64.sh ${{ needs.setup-release.outputs.version }}
+      - name: Import Apple Developer ID Certificate
+        env:
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: scripts/build/macos-import-cert.sh
+      - name: Sign and Notarize macOS ARM64 DMG
+        env:
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: scripts/build/sign-macos-dmg.sh "./scripts/build/freerouting-${{ needs.setup-release.outputs.version }}-macos-arm64.dmg"
       - name: Upload macOS ARM64 DMG Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -254,6 +267,19 @@ jobs:
         run: ./gradlew dist
       - name: Create Distribution
         run: scripts/build/create-distribution-macos-x64.sh ${{ needs.setup-release.outputs.version }}
+      - name: Import Apple Developer ID Certificate
+        env:
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: scripts/build/macos-import-cert.sh
+      - name: Sign and Notarize macOS x64 DMG
+        env:
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: scripts/build/sign-macos-dmg.sh "./scripts/build/freerouting-${{ needs.setup-release.outputs.version }}-macos-x64.dmg"
       - name: Upload macOS x64 DMG Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -451,6 +477,23 @@ jobs:
           } finally {
             if (-not $proc.HasExited) { $proc.Kill() }
           }
+      - name: Import Apple Developer ID Certificate (macOS)
+        if: matrix.platform == 'macos'
+        env:
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          chmod +x scripts/build/macos-import-cert.sh scripts/build/sign-macos-cli.sh
+          scripts/build/macos-import-cert.sh
+      - name: Sign and Notarize macOS Native CLI Binary
+        if: matrix.platform == 'macos'
+        env:
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: scripts/build/sign-macos-cli.sh "./build/native/nativeCompile/${{ matrix.binary-name }}"
       - name: Package Native Executable Archive
         shell: bash
         run: |
