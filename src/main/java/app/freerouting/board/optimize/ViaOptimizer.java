@@ -1,13 +1,16 @@
 package app.freerouting.board.optimize;
 
 import app.freerouting.autoroute.maze.AutorouteControl.ExpansionCostFactor;
+import app.freerouting.autoroute.path.ViaSelectionPolicy;
 import app.freerouting.board.actions.DrillItemMover;
+import app.freerouting.board.actions.ForcedViaInserter;
 import app.freerouting.board.actions.ItemSelectionFilter;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.AngleRestriction;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.geometry.planar.FloatLine;
 import app.freerouting.geometry.planar.FloatPoint;
@@ -17,8 +20,17 @@ import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.Side;
 import app.freerouting.geometry.planar.Vector;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.HoleSpacing;
+import app.freerouting.rules.Net;
+import app.freerouting.rules.ViaInfo;
+import app.freerouting.rules.ViaKind;
+import app.freerouting.rules.ViaPolicy;
+import app.freerouting.rules.ViaRule;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Iterator;
+import java.util.List;
 
 /** Contains functions for optimizing and improving via locations. */
 public final class ViaOptimizer {
@@ -760,5 +772,214 @@ public final class ViaOptimizer {
     double dx = Math.abs(fp1.x - fp2.x);
     double dy = Math.abs(fp1.y - fp2.y);
     return (dx + dy) <= tolerance;
+  }
+
+  /**
+   * Post-route pass that replaces partial-span or higher-cost vias with strictly cheaper candidates
+   * from the net's {@link ViaRule} whenever clearance and hole spacing permit.
+   *
+   * <p>Requires strict inequality ({@code candidateCost < currentCost}) to guarantee a monotonic,
+   * cycle-free DAG without ping-pong swaps on equal costs.
+   *
+   * @return number of vias demoted
+   */
+  public static int demoteExpensiveVias(
+      RoutingBoard board,
+      boolean blindViasAllowed,
+      boolean buriedViasAllowed,
+      int viaCosts,
+      int blindViaCosts,
+      int buriedViaCosts) {
+    int layerCount = board != null ? board.getLayerCount() : 0;
+    return demoteExpensiveVias(
+        board,
+        new ViaPolicy(blindViasAllowed, buriedViasAllowed, true, false, layerCount),
+        viaCosts,
+        blindViaCosts,
+        buriedViaCosts,
+        55);
+  }
+
+  /**
+   * Post-route pass that replaces partial-span or higher-cost vias with strictly cheaper candidates
+   * from the net's {@link ViaRule} whenever clearance and hole spacing permit.
+   *
+   * <p>Requires strict inequality ({@code candidateCost < currentCost}) to guarantee a monotonic,
+   * cycle-free DAG without ping-pong swaps on equal costs.
+   *
+   * @return number of vias demoted
+   */
+  public static int demoteExpensiveVias(
+      RoutingBoard board,
+      ViaPolicy viaPolicy,
+      int viaCosts,
+      int blindViaCosts,
+      int buriedViaCosts,
+      int microviaCosts) {
+    if (board == null || board.rules == null) {
+      return 0;
+    }
+    int layerCount = board.getLayerCount();
+    ViaPolicy policy = viaPolicy != null ? viaPolicy : ViaPolicy.allowAll(layerCount);
+    int minPossibleCost = viaCosts;
+    if (policy.blindViasAllowed() && layerCount >= 3) {
+      minPossibleCost = Math.min(minPossibleCost, blindViaCosts);
+    }
+    if (policy.buriedViasAllowed() && layerCount >= 4) {
+      minPossibleCost = Math.min(minPossibleCost, buriedViaCosts);
+    }
+    if (policy.microviasAllowed() && layerCount >= 3) {
+      minPossibleCost = Math.min(minPossibleCost, microviaCosts);
+    }
+
+    List<Via> vias = new ArrayList<>(board.getVias());
+    vias.sort(Comparator.comparingInt(Item::getId));
+    int[] zeroHalfWidths = new int[layerCount];
+    int demoted = 0;
+
+    for (Via via : vias) {
+      if (via.isShoveFixed() || via.isUserFixed() || via.netCount() != 1) {
+        continue;
+      }
+      ViaKind currentKind =
+          via.getPadstack() != null
+              ? ViaKind.classify(via.getPadstack())
+              : ViaKind.classify(via.firstLayer(), via.lastLayer(), layerCount);
+      int currentCost =
+          viaCostForKind(currentKind, viaCosts, blindViaCosts, buriedViaCosts, microviaCosts);
+      if (currentCost <= minPossibleCost) {
+        continue;
+      }
+      int netNo = via.getNetNumber(0);
+      Net net = board.rules.nets.get(netNo);
+      ViaRule viaRule =
+          net != null && net.getNetClass() != null ? net.getNetClass().getViaRule() : null;
+      if (viaRule == null || viaRule.viaCount() == 0) {
+        continue;
+      }
+
+      Collection<Item> contacts = via.getNormalContacts();
+      if (contacts.isEmpty()) {
+        continue;
+      }
+      int minConnLayer = layerCount - 1;
+      int maxConnLayer = 0;
+      for (Item contact : contacts) {
+        minConnLayer = Math.min(minConnLayer, Math.max(via.firstLayer(), contact.firstLayer()));
+        maxConnLayer = Math.max(maxConnLayer, Math.min(via.lastLayer(), contact.lastLayer()));
+      }
+      // Include off-center via-in-pad pins and overlapping same-net copper pours that
+      // DrillItem.getNormalContacts() does not report when centers differ.
+      var defaultTree =
+          board.searchTreeManager != null ? board.searchTreeManager.getDefaultTree() : null;
+      for (int layer = via.firstLayer(); layer <= via.lastLayer() && defaultTree != null; layer++) {
+        var viaShape = via.getTreeShape(defaultTree, layer - via.firstLayer());
+        if (viaShape == null) {
+          continue;
+        }
+        for (Item overlap : board.overlappingItems(viaShape, layer)) {
+          if ((overlap instanceof app.freerouting.board.model.items.Pin
+                  || overlap instanceof ConductionArea)
+              && overlap.containsNet(netNo)) {
+            minConnLayer = Math.min(minConnLayer, layer);
+            maxConnLayer = Math.max(maxConnLayer, layer);
+            break;
+          }
+        }
+      }
+      if (minConnLayer > maxConnLayer) {
+        continue;
+      }
+
+      List<ViaInfo> candidates =
+          ViaSelectionPolicy.orderedCandidates(
+              viaRule,
+              minConnLayer,
+              maxConnLayer,
+              policy,
+              null,
+              null,
+              vi ->
+                  viaCostForKind(
+                      ViaKind.classify(vi.getPadstack()),
+                      viaCosts,
+                      blindViaCosts,
+                      buriedViaCosts,
+                      microviaCosts));
+      if (candidates.isEmpty()) {
+        continue;
+      }
+
+      Point center = via.getCenter();
+      FixedState fixedState = via.getFixedState();
+      int[] netNumbers = new int[] {netNo};
+      boolean replaced = false;
+      board.generateSnapshot();
+      board.removeItem(via);
+      for (ViaInfo candidate : candidates) {
+        int candidateCost =
+            viaCostForKind(
+                ViaKind.classify(candidate.getPadstack()),
+                viaCosts,
+                blindViaCosts,
+                buriedViaCosts,
+                microviaCosts);
+        if (candidateCost >= currentCost) {
+          continue;
+        }
+        if (!HoleSpacing.clear(
+            board,
+            candidate.getPadstack(),
+            center,
+            null,
+            null,
+            policy.stackedMicroviasAllowed(),
+            netNumbers)) {
+          continue;
+        }
+        if (!ForcedViaInserter.check(
+            candidate,
+            center,
+            netNumbers,
+            0,
+            0,
+            board,
+            zeroHalfWidths,
+            net.getNetClass().getTraceClearanceClass(),
+            candidate.attachSmdAllowed(),
+            policy.stackedMicroviasAllowed())) {
+          continue;
+        }
+        Via inserted =
+            board.insertVia(
+                candidate.getPadstack(),
+                center,
+                netNumbers,
+                candidate.getClearanceClassIndex(),
+                fixedState,
+                candidate.attachSmdAllowed());
+        if (inserted != null) {
+          replaced = true;
+          break;
+        }
+      }
+      if (replaced) {
+        board.popSnapshot();
+        demoted++;
+      } else {
+        board.undo(null);
+      }
+    }
+    return demoted;
+  }
+
+  private static int viaCostForKind(
+      ViaKind kind, int viaCosts, int blindViaCosts, int buriedViaCosts, int microviaCosts) {
+    return switch (kind) {
+      case BLIND -> blindViaCosts;
+      case BURIED -> buriedViaCosts;
+      case MICROVIA -> microviaCosts;
+      case THROUGH_HOLE -> viaCosts;
+    };
   }
 }

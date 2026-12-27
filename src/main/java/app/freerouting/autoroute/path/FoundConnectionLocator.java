@@ -342,8 +342,7 @@ public abstract class FoundConnectionLocator {
     if (currentBacktrackDoor instanceof TargetItemExpansionDoor door) {
       currentNextRoom = door.room;
     } else if (currentBacktrackDoor instanceof ExpansionDrill currentDrill) {
-      currentNextRoom =
-          currentDrill.roomArr[currentDrill.firstLayer + mazeSearchResult.sectionNoOfDoor];
+      currentNextRoom = currentDrill.roomArr[mazeSearchResult.sectionNoOfDoor];
       if (currentMazeSearchElement.roomRipped) {
         for (CompleteExpansionRoom tmpRoom : currentDrill.roomArr) {
           if (tmpRoom instanceof ObstacleExpansionRoom room) {
@@ -532,7 +531,13 @@ public abstract class FoundConnectionLocator {
     }
 
     int nextLayer = this.currentTraceLayer;
+    Integer viaFromLayer = null;
+    Integer viaToLayer = null;
     if (layerChanged) {
+      if (this.backtrackArray[this.currentTargetDoorIndex].door instanceof ExpansionDrill drill) {
+        viaFromLayer = drill.firstLayer;
+        viaToLayer = drill.lastLayer;
+      }
       this.currentFromDoorIndex = this.currentTargetDoorIndex + 1;
       CompleteExpansionRoom nextRoom = this.backtrackArray[this.currentFromDoorIndex].nextRoom;
       if (nextRoom != null) {
@@ -557,7 +562,7 @@ public abstract class FoundConnectionLocator {
     for (int i = 0; i < corners.length; i++) {
       corners[i] = it2.next();
     }
-    ResultItem result = new ResultItem(corners, this.currentTraceLayer);
+    ResultItem result = new ResultItem(corners, this.currentTraceLayer, viaFromLayer, viaToLayer);
     if (this.ctrl.netNumber == 33 || this.ctrl.netNumber == 66 || this.ctrl.netNumber == 67) {
       IntPoint first = corners.length > 0 ? corners[0] : null;
       IntPoint last = corners.length > 0 ? corners[corners.length - 1] : null;
@@ -833,10 +838,18 @@ public abstract class FoundConnectionLocator {
 
     public final IntPoint[] corners;
     public final int layer;
+    public final Integer viaFromLayer;
+    public final Integer viaToLayer;
 
     public ResultItem(IntPoint[] corners, int layer) {
+      this(corners, layer, null, null);
+    }
+
+    public ResultItem(IntPoint[] corners, int layer, Integer viaFromLayer, Integer viaToLayer) {
       this.corners = corners;
       this.layer = layer;
+      this.viaFromLayer = viaFromLayer;
+      this.viaToLayer = viaToLayer;
     }
   }
 

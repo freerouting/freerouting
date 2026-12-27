@@ -206,12 +206,41 @@ public final class ForcedViaInserter {
       int[] tracePenHalfwidthArr,
       int traceClearanceClassIndex,
       Boolean attachSmdAllowed) {
+    return check(
+        viaInfo,
+        location,
+        netNumbers,
+        maxRecursionDepth,
+        maxViaRecursionDepth,
+        board,
+        tracePenHalfwidthArr,
+        traceClearanceClassIndex,
+        attachSmdAllowed,
+        false);
+  }
+
+  /**
+   * Checks, if a Via is possible with the input parameter after evtl. shoving aside obstacle
+   * traces. {@code attachSmdAllowed} overrides the via rule's flag when non-null.
+   */
+  public static boolean check(
+      ViaInfo viaInfo,
+      Point location,
+      int[] netNumbers,
+      int maxRecursionDepth,
+      int maxViaRecursionDepth,
+      RoutingBoard board,
+      int[] tracePenHalfwidthArr,
+      int traceClearanceClassIndex,
+      Boolean attachSmdAllowed,
+      boolean stackedMicroviasAllowed) {
     boolean attach = attachSmdAllowed != null ? attachSmdAllowed : viaInfo.attachSmdAllowed();
     Vector translateVector = location.differenceBy(Point.ZERO);
     int calcFromSideOffset = board.getMinTraceHalfWidth();
     ForcedPadRouter forcedPadRouter = new ForcedPadRouter(board);
     Padstack viaPadstack = viaInfo.getPadstack();
-    if (!app.freerouting.rules.HoleSpacing.clear(board, viaPadstack, location)) {
+    if (!app.freerouting.rules.HoleSpacing.clear(
+        board, viaPadstack, location, null, null, stackedMicroviasAllowed, netNumbers)) {
       return false;
     }
     Shape holeShape = holeCheckShape(viaPadstack, location, board);
@@ -364,12 +393,41 @@ public final class ForcedViaInserter {
       int maxViaRecursionDepth,
       RoutingBoard board,
       Boolean attachSmdAllowed) {
+    return insert(
+        viaInfo,
+        location,
+        netNumbers,
+        traceClearanceClassIndex,
+        tracePenHalfwidthArr,
+        maxRecursionDepth,
+        maxViaRecursionDepth,
+        board,
+        attachSmdAllowed,
+        false);
+  }
+
+  /**
+   * Shoves aside traces, so that a via with the input parameters can be inserted without clearance
+   * violations. {@code attachSmdAllowed} overrides the via rule's flag when non-null.
+   */
+  public static boolean insert(
+      ViaInfo viaInfo,
+      Point location,
+      int[] netNumbers,
+      int traceClearanceClassIndex,
+      int[] tracePenHalfwidthArr,
+      int maxRecursionDepth,
+      int maxViaRecursionDepth,
+      RoutingBoard board,
+      Boolean attachSmdAllowed,
+      boolean stackedMicroviasAllowed) {
     boolean attach = attachSmdAllowed != null ? attachSmdAllowed : viaInfo.attachSmdAllowed();
     Vector translateVector = location.differenceBy(Point.ZERO);
     int calcFromSideOffset = board.getMinTraceHalfWidth();
     ForcedPadRouter forcedPadRouter = new ForcedPadRouter(board);
     Padstack viaPadstack = viaInfo.getPadstack();
-    if (!app.freerouting.rules.HoleSpacing.clear(board, viaPadstack, location)) {
+    if (!app.freerouting.rules.HoleSpacing.clear(
+        board, viaPadstack, location, null, null, stackedMicroviasAllowed, netNumbers)) {
       return false;
     }
     Shape holeShape = holeCheckShape(viaPadstack, location, board);

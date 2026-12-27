@@ -59,6 +59,9 @@ public class Padstack implements Comparable<Padstack>, ItemInfoPrinter.Printable
   /** Native drill radius in board units; zero means no drill. Null retains DSN inference. */
   public Double explicitDrillRadius;
 
+  /** Whether this padstack represents a laser-drilled HDI microvia. */
+  private boolean microvia;
+
   /** Cached drill radius to avoid repeated regex parsing on every render call. */
   private transient Double cachedDrillRadius;
 
@@ -113,6 +116,16 @@ public class Padstack implements Comparable<Padstack>, ItemInfoPrinter.Printable
   public void setExplicitDrillRadius(Double explicitDrillRadius) {
     this.explicitDrillRadius = explicitDrillRadius;
     this.cachedDrillRadius = null;
+  }
+
+  /** Returns whether this padstack is marked as a laser-drilled microvia. */
+  public boolean isMicrovia() {
+    return this.microvia;
+  }
+
+  /** Marks whether this padstack is a laser-drilled microvia. */
+  public void setMicrovia(boolean microvia) {
+    this.microvia = microvia;
   }
 
   /**

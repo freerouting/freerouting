@@ -92,7 +92,7 @@ final class AutoroutePassRunner {
       // The optimizer routes each candidate with a listener-less router: no one reads these.
       router.progressStatistics =
           router.hasBoardStatisticsReaders()
-              ? new BoardStatistics(router.board, null, false)
+              ? router.board.getStatistics(router.settings, false)
               : null;
       router.progressItemsSinceStatistics = 0;
       final BoardStatistics stats = router.progressStatistics;
@@ -313,7 +313,7 @@ final class AutoroutePassRunner {
       long finalBoardStatisticsStart =
           BatchAutorouter.isBenchmarkProfileEnabled() ? System.nanoTime() : 0;
       final BoardStatistics boardStatistics =
-          router.hasBoardStatisticsReaders() ? router.board.getStatistics() : null;
+          router.hasBoardStatisticsReaders() ? router.board.getStatistics(router.settings) : null;
       if (BatchAutorouter.isBenchmarkProfileEnabled()) {
         router.profileBoardStatisticsNanos += System.nanoTime() - finalBoardStatisticsStart;
         router.profileIntermediateStatisticsNanos += System.nanoTime() - finalStatisticsStart;
@@ -850,7 +850,7 @@ final class AutoroutePassRunner {
         && router.hasBoardStatisticsReaders()) {
       long progressStatisticsStart =
           BatchAutorouter.isBenchmarkProfileEnabled() ? System.nanoTime() : 0;
-      router.progressStatistics = new BoardStatistics(router.board, null, false);
+      router.progressStatistics = router.board.getStatistics(router.settings, false);
       router.progressItemsSinceStatistics = 0;
       if (BatchAutorouter.isBenchmarkProfileEnabled()) {
         router.profileBoardStatisticsNanos += System.nanoTime() - progressStatisticsStart;

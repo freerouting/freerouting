@@ -106,7 +106,7 @@ final class DirectPinRouting {
         }
       }
     }
-    BoardStatistics stats = new BoardStatistics(board);
+    BoardStatistics stats = board.getStatistics(settings);
     FRLogger.info(
         "Direct pin routing: "
             + routed

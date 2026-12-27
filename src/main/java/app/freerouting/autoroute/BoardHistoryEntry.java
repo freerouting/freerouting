@@ -20,7 +20,7 @@ public class BoardHistoryEntry implements Comparable<BoardHistoryEntry> {
   /** Constructs a BoardHistoryEntry for the given board and complete router settings. */
   public BoardHistoryEntry(RoutingBoard board, RouterSettings routerSettings) {
     this.board = board;
-    this.statistics = board.getStatistics();
+    this.statistics = board.getStatistics(routerSettings);
     this.score = this.statistics.getRouterScore(routerSettings);
     this.hash = board.getHash();
     this.timestamp = Instant.now();

@@ -78,6 +78,23 @@ public final class HoleSpacing {
    */
   public static boolean clear(
       BasicBoard board, Padstack padstack, Point location, Item self, Collection<Item> ignore) {
+    return clear(board, padstack, location, self, ignore, false, null);
+  }
+
+  /**
+   * Whether a via of {@code padstack} at {@code location} keeps the hole-to-hole minimum from every
+   * drilled item on the board except {@code self}, {@code ignore}, and (when {@code
+   * stackedMicroviasAllowed} is {@code true}) coaxially stacked same-net microvias touching only at
+   * a single boundary layer.
+   */
+  public static boolean clear(
+      BasicBoard board,
+      Padstack padstack,
+      Point location,
+      Item self,
+      Collection<Item> ignore,
+      boolean stackedMicroviasAllowed,
+      int[] netNumbers) {
     if (board == null || board.rules == null) {
       return true;
     }
@@ -85,6 +102,7 @@ public final class HoleSpacing {
     if (minimum <= 0 || !hasHole(padstack)) {
       return true;
     }
+    boolean padstackIsMicrovia = ViaKind.classify(padstack) == ViaKind.MICROVIA;
     return firstTooClose(
             board,
             location.toFloat(),
@@ -93,7 +111,9 @@ public final class HoleSpacing {
             padstack.toLayer(),
             minimum,
             self,
-            ignore)
+            ignore,
+            stackedMicroviasAllowed && padstackIsMicrovia,
+            netNumbers)
         == null;
   }
 
@@ -110,6 +130,25 @@ public final class HoleSpacing {
       int toLayer,
       double minimum,
       Item self) {
+    return tooClose(board, center, radius, fromLayer, toLayer, minimum, self, false, false, null);
+  }
+
+  /**
+   * Overload of {@link #tooClose(BasicBoard, FloatPoint, double, int, int, double, Item)} that
+   * exempts coaxially stacked same-net microvias when {@code stackedMicroviasAllowed} and {@code
+   * padstackIsMicrovia} are both {@code true}.
+   */
+  public static List<TooCloseItem> tooClose(
+      BasicBoard board,
+      FloatPoint center,
+      double radius,
+      int fromLayer,
+      int toLayer,
+      double minimum,
+      Item self,
+      boolean stackedMicroviasAllowed,
+      boolean padstackIsMicrovia,
+      int[] netNumbers) {
     List<TooCloseItem> result = new ArrayList<>();
     visit(
         board,
@@ -120,6 +159,8 @@ public final class HoleSpacing {
         minimum,
         self,
         null,
+        stackedMicroviasAllowed && padstackIsMicrovia,
+        netNumbers,
         (item, gap) -> {
           result.add(new TooCloseItem(item, gap));
           return true;
@@ -135,7 +176,9 @@ public final class HoleSpacing {
       int toLayer,
       double minimum,
       Item self,
-      Collection<Item> ignore) {
+      Collection<Item> ignore,
+      boolean stackedMicroviaCheck,
+      int[] netNumbers) {
     DrillItem[] found = new DrillItem[1];
     visit(
         board,
@@ -146,6 +189,8 @@ public final class HoleSpacing {
         minimum,
         self,
         ignore,
+        stackedMicroviaCheck,
+        netNumbers,
         (item, gap) -> {
           found[0] = item;
           return false;
@@ -162,6 +207,8 @@ public final class HoleSpacing {
       double minimum,
       Item self,
       Collection<Item> ignore,
+      boolean stackedMicroviaCheck,
+      int[] netNumbers,
       BiPredicate<DrillItem, Double> report) {
     double maxOtherDrill =
         (board != null && board.library != null && board.library.padstacks != null)
@@ -189,6 +236,18 @@ public final class HoleSpacing {
         continue;
       }
       if (ignore != null && ignore.contains(other)) {
+        continue;
+      }
+      if (stackedMicroviaCheck
+          && other instanceof app.freerouting.board.model.items.Via
+          && netNumbers != null
+          && netNumbers.length == 1
+          && other.netCount() == 1
+          && other.getNetNumber(0) == netNumbers[0]
+          && netNumbers[0] > 0
+          && (other.lastLayer() == fromLayer || other.firstLayer() == toLayer)
+          && ViaKind.classify(otherPadstack) == ViaKind.MICROVIA
+          && center.distance(other.getCenter().toFloat()) <= 1.0) {
         continue;
       }
       double gap = gap(center, radius, other.getCenter().toFloat(), otherPadstack.getDrillRadius());

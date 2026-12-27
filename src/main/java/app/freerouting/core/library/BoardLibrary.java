@@ -118,7 +118,8 @@ public class BoardLibrary implements Serializable {
     int newToLayer = layerCount - viaPadstack.fromLayer() - 1;
     for (Padstack currentViaPadstack : viaPadstacks) {
       if (currentViaPadstack.fromLayer() == newFromLayer
-          && currentViaPadstack.toLayer() == newToLayer) {
+          && currentViaPadstack.toLayer() == newToLayer
+          && currentViaPadstack.isMicrovia() == viaPadstack.isMicrovia()) {
         return currentViaPadstack;
       }
     }

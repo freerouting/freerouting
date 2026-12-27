@@ -44,7 +44,8 @@ public final class PlannedConnection {
     Segment[] segments = new Segment[connection.connectionItems.size()];
     int index = 0;
     for (FoundConnectionLocator.ResultItem item : connection.connectionItems) {
-      segments[index++] = new Segment(copy(item.corners), item.layer);
+      segments[index++] =
+          new Segment(copy(item.corners), item.layer, item.viaFromLayer, item.viaToLayer);
     }
     int[] rippedIds = new int[rippedItems == null ? 0 : rippedItems.size()];
     if (rippedItems != null) {
@@ -76,10 +77,18 @@ public final class PlannedConnection {
   public static final class Segment {
     public final IntPoint[] corners;
     public final int layer;
+    public final Integer viaFromLayer;
+    public final Integer viaToLayer;
 
     public Segment(IntPoint[] corners, int layer) {
+      this(corners, layer, null, null);
+    }
+
+    public Segment(IntPoint[] corners, int layer, Integer viaFromLayer, Integer viaToLayer) {
       this.corners = corners;
       this.layer = layer;
+      this.viaFromLayer = viaFromLayer;
+      this.viaToLayer = viaToLayer;
     }
   }
 }

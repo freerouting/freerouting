@@ -192,6 +192,67 @@ public class AutorouterSettings implements Serializable, Cloneable {
   @Schema(description = "Pre-place straight exit stubs for fine-pitch pins with exact clearance")
   public Boolean exitStubs;
 
+  /** Whether blind vias (connecting one outer layer to inner layers) may be placed. */
+  @SerializedName("blind_vias_allowed")
+  @Schema(
+      description = "Whether blind vias connecting one outer layer to inner layers may be placed")
+  public Boolean blindViasAllowed;
+
+  /**
+   * Whether adjacent outer-to-inner blind via padstacks should be synthesized automatically on 3+
+   * layer boards that define no blind vias.
+   */
+  @SerializedName("auto_generate_blind_vias")
+  @Schema(
+      description =
+          "Synthesize default outer-to-inner blind vias on 3+ layer boards if none are defined")
+  public Boolean autoGenerateBlindVias;
+
+  /** Whether buried vias (spanning only inner layers) may be placed during routing. */
+  @SerializedName("buried_vias_allowed")
+  @Schema(description = "Whether buried vias spanning only inner layers may be placed")
+  public Boolean buriedViasAllowed;
+
+  /**
+   * Whether standard inner-signal-layer buried via padstacks should be synthesized automatically on
+   * 4+ layer boards that define no buried vias.
+   */
+  @SerializedName("auto_generate_buried_vias")
+  @Schema(
+      description =
+          "Synthesize default inner-signal buried vias on 4+ layer boards if none are defined")
+  public Boolean autoGenerateBuriedVias;
+
+  /** Whether laser-drilled HDI microvias (adjacent layers) may be placed during routing. */
+  @SerializedName("microvias_allowed")
+  @Schema(description = "Whether laser-drilled HDI microvias may be placed during routing")
+  public Boolean microviasAllowed;
+
+  /**
+   * Whether adjacent-layer microvia padstacks should be synthesized automatically on 3+ layer
+   * boards that define no microvias.
+   */
+  @SerializedName("auto_generate_microvias")
+  @Schema(description = "Synthesize default microvias on 3+ layer boards if none are defined")
+  public Boolean autoGenerateMicrovias;
+
+  /**
+   * Whether adjacent-span microvias of the same net may stack coaxially at identical coordinates.
+   */
+  @SerializedName("stacked_microvias_allowed")
+  @Schema(description = "Whether same-net adjacent microvias may stack at the same coordinate")
+  public Boolean stackedMicroviasAllowed;
+
+  /** Pad diameter in micrometres for synthesized microvias. */
+  @SerializedName("microvia_diameter_um")
+  @Schema(description = "Pad diameter in micrometres for synthesized microvias")
+  public Double microviaDiameterUm;
+
+  /** Drill diameter in micrometres for synthesized microvias. */
+  @SerializedName("microvia_drill_um")
+  @Schema(description = "Drill diameter in micrometres for synthesized microvias")
+  public Double microviaDrillUm;
+
   /** When true, intermediate board snapshots are saved between autorouter passes. */
   @SerializedName("save_intermediate_stages")
   @Schema(description = "When true, intermediate board snapshots are saved between passes")

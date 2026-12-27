@@ -1525,11 +1525,12 @@
     "related_keys": [
       "via",
       "via_hover_info",
+      "via_hover_info_typed",
       "via_info",
       "via_keepout",
       "via_rule",
       "via_rule_2",
-      "vias"
+      "via_type_blind"
     ],
     "ui_role": "label"
   },
@@ -1550,15 +1551,31 @@
       "{{to_layer}}"
     ],
     "related_keys": [
-      "via",
-      "via_count",
-      "via_info",
-      "via_keepout",
-      "via_rule",
-      "via_rule_2",
-      "vias"
+      "via_hover_info_typed"
     ],
     "ui_role": "hover_info"
+  },
+  "via_hover_info_typed": {
+    "bundle_desc": "shared/common strings",
+    "code_references": [],
+    "english_hash": "8e6ea32852a4b70c08c3391c52862cf3b7871cec44dade94b9704fe59d9519c5",
+    "grammatical_role": "fragment",
+    "has_placeholders": true,
+    "is_html": true,
+    "java_class": null,
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{connectable_item_description}}",
+      "{{from_layer}}",
+      "{{padstack_name}}",
+      "{{to_layer}}",
+      "{{via_type}}"
+    ],
+    "related_keys": [
+      "via_hover_info"
+    ],
+    "ui_role": "label"
   },
   "via_info": {
     "bundle_desc": "shared/common strings",
@@ -1575,10 +1592,11 @@
       "via",
       "via_count",
       "via_hover_info",
+      "via_hover_info_typed",
       "via_keepout",
       "via_rule",
       "via_rule_2",
-      "vias"
+      "via_type_blind"
     ],
     "ui_role": "info_label"
   },
@@ -1597,10 +1615,11 @@
       "via",
       "via_count",
       "via_hover_info",
+      "via_hover_info_typed",
       "via_info",
       "via_rule",
       "via_rule_2",
-      "vias"
+      "via_type_blind"
     ],
     "ui_role": "label"
   },
@@ -1619,10 +1638,11 @@
       "via",
       "via_count",
       "via_hover_info",
+      "via_hover_info_typed",
       "via_info",
       "via_keepout",
       "via_rule_2",
-      "vias"
+      "via_type_blind"
     ],
     "ui_role": "label"
   },
@@ -1639,6 +1659,78 @@
     "placeholders": [],
     "related_keys": [
       "via_rule"
+    ],
+    "ui_role": "label"
+  },
+  "via_type_blind": {
+    "bundle_desc": "shared/common strings",
+    "code_references": [],
+    "english_hash": "ff8208ec003b4d47735e7c38109f9ef7c386907154badd735851e1b0fddc84f9",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": null,
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "via_type_buried",
+      "via_type_microvia",
+      "via_type_through_hole"
+    ],
+    "ui_role": "label"
+  },
+  "via_type_buried": {
+    "bundle_desc": "shared/common strings",
+    "code_references": [],
+    "english_hash": "af703d43dc6a98519cceb0ac2e8a90f79afb582eab6ecfbd86ffafb2c6480204",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": null,
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "via_type_blind",
+      "via_type_microvia",
+      "via_type_through_hole"
+    ],
+    "ui_role": "label"
+  },
+  "via_type_microvia": {
+    "bundle_desc": "shared/common strings",
+    "code_references": [],
+    "english_hash": "7c419eb75a543d687f07eb2ca03eb4960cb47a4b5f3e46a58ab5a419275c477e",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": null,
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "via_type_blind",
+      "via_type_buried",
+      "via_type_through_hole"
+    ],
+    "ui_role": "label"
+  },
+  "via_type_through_hole": {
+    "bundle_desc": "shared/common strings",
+    "code_references": [],
+    "english_hash": "f0228d2bffb07d828fc0370d39625da44438635bb079dfca42dae33ee2825844",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": null,
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "via_type_blind",
+      "via_type_buried",
+      "via_type_microvia"
     ],
     "ui_role": "label"
   },

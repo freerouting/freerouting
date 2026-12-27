@@ -17,7 +17,11 @@ public class Keyword {
   public static final Keyword AUTOROUTE = new Keyword("autoroute");
   public static final Keyword AUTOROUTE_SETTINGS = new Keyword("autoroute_settings");
   public static final Keyword BACK = new Keyword("back");
+  public static final Keyword BLIND_VIAS = new Keyword("blind_vias");
+  public static final Keyword BLIND_VIA_COSTS = new Keyword("blind_via_costs");
   public static final Keyword BOUNDARY = new Keyword("boundary");
+  public static final Keyword BURIED_VIAS = new Keyword("buried_vias");
+  public static final Keyword BURIED_VIA_COSTS = new Keyword("buried_via_costs");
   public static final Keyword CHAMFER = new Keyword("chamfer");
   public static final Keyword CIRCUIT = new Keyword("circuit");
   public static final Keyword CIRCLE = new Keyword("circle");
@@ -41,6 +45,9 @@ public class Keyword {
   public static final Keyword FROMTO = new Keyword("fromto");
   public static final Keyword FRONT = new Keyword("front");
   public static final Keyword GENERATED_BY_FREEROUTING = new Keyword("generated_by_freerouting");
+  public static final Keyword MICROVIAS = new Keyword("microvias");
+  public static final Keyword MICROVIA_COSTS = new Keyword("microvia_costs");
+  public static final Keyword STACKED_MICROVIAS = new Keyword("stacked_microvias");
   public static final Keyword HORIZONTAL = new Keyword("horizontal");
   public static final Keyword HOST_CAD = new Keyword("host_cad");
   public static final Keyword HOST_VERSION = new Keyword("host_version");
