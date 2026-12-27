@@ -86,7 +86,7 @@ You can customize the behavior of the bridge using the following environment var
 | `FREEROUTING_PROFILE_ID` | Custom user profile UUID | (Generated and persisted in `~/.freerouting/profile_id`) |
 | `FREEROUTING_PROFILE_EMAIL` | Custom identifier email | (Optional; header omitted if not set) |
 | `FREEROUTING_ENVIRONMENT_HOST` | Client identification string sent in the `Freerouting-Environment-Host` header | (Auto-detected from the MCP client `initialize` handshake when not set) |
-| `FREEROUTING_MCP_DEBUG` | Write debug logs to `~/.freerouting/mcp-debug.log` | `false` (set to `true` or `1` to enable) |
+| `FREEROUTING_MCP_DEBUG` | Write debug logs to `%LOCALAPPDATA%\freerouting\logs\mcp\mcp-debug.log` (Windows) or `~/.local/share/freerouting/logs/mcp/mcp-debug.log` (Linux/macOS) | `false` (set to `true` or `1` to enable) |
 
 ---
 
