@@ -478,8 +478,8 @@ jobs:
             build/dist/freerouting-cli-${{ needs.setup-release.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.archive-ext }}.sha256
           retention-days: 1
 
-  publish-release:
-    name: 'Publish Release Assets'
+  submit-signing:
+    name: 'Stage Release & Submit SignPath Request'
     needs:
       - test
       - setup-release
@@ -493,14 +493,9 @@ jobs:
     runs-on: [ ubuntu-latest ]
     timeout-minutes: 30
     permissions:
-      contents: write
-      pull-requests: write
-      id-token: write
-      attestations: write
+      contents: read
+      actions: read
     steps:
-      - name: Checkout repository for plugin packaging
-        uses: actions/checkout@v5
-
       - name: Download all built artifacts
         uses: actions/download-artifact@v4
         with:
@@ -509,6 +504,13 @@ jobs:
 
       - name: List downloaded assets
         run: ls -la ./staging
+
+      - name: Upload combined staging artifact for post-approval publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-staging-v${{ needs.setup-release.outputs.version }}
+          path: ./staging
+          retention-days: 30
 
       - name: Stage unsigned Windows and JAR artifacts for SignPath
         run: |
@@ -527,7 +529,8 @@ jobs:
           path: ./unsigned-for-signpath
           retention-days: 1
 
-      - name: Sign release artifacts with SignPath
+      - name: Submit signing request to SignPath (async)
+        id: signpath
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
@@ -536,225 +539,22 @@ jobs:
           signing-policy-slug: '${{ vars.SIGNPATH_SIGNING_POLICY || ''test-signing'' }}'
           artifact-configuration-slug: 'freerouting-artifacts'
           github-artifact-id: '${{ steps.upload-unsigned-signpath.outputs.artifact-id }}'
-          wait-for-completion: true
-          output-artifact-directory: './signed-from-signpath'
+          wait-for-completion: false
 
-      - name: Replace staging artifacts with signed files
+      - name: Write publish instructions to step summary
         run: |
-          VER="${{ needs.setup-release.outputs.version }}"
-          cp "./signed-from-signpath/freerouting-${VER}.jar" "./staging/freerouting-${VER}.jar"
-          cp "./signed-from-signpath/freerouting-${VER}-windows-x64.msi" "./staging/freerouting-${VER}-windows-x64.msi"
-          rm -f "./staging/freerouting-cli-${VER}-windows-x64.zip"
-          zip -j -q "./staging/freerouting-cli-${VER}-windows-x64.zip" "./signed-from-signpath/freerouting-cli.exe"
-          (cd ./staging && sha256sum "freerouting-cli-${VER}-windows-x64.zip" > "freerouting-cli-${VER}-windows-x64.zip.sha256")
-
-      # Upload assets in the defined popularity order:
-      # 1. JAR
-      # 2. Windows MSI
-      # 3. Linux ZIP
-      # 4. macOS ARM64 DMG
-      # 5. macOS x64 DMG
-      # 6. AppImage
-      # 7. AppImage zsync
-      # 8. Native CLI Windows x64 ZIP
-      # 9. Native CLI Linux x64 TAR.GZ
-      # 10. Native CLI Linux ARM64 TAR.GZ
-      # 11. Native CLI macOS ARM64 TAR.GZ
-      # 12. Native CLI macOS x64 TAR.GZ
-      # 13. Native CLI Checksums
-      - name: Upload JAR
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-${{ needs.setup-release.outputs.version }}.jar'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Windows MSI
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-${{ needs.setup-release.outputs.version }}-windows-x64.msi'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Linux ZIP
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-${{ needs.setup-release.outputs.version }}-linux-x64.zip'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload macOS ARM64 DMG
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-${{ needs.setup-release.outputs.version }}-macos-arm64.dmg'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload macOS x64 DMG
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-${{ needs.setup-release.outputs.version }}-macos-x64.dmg'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload AppImage
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-${{ needs.setup-release.outputs.version }}-x86_64.AppImage'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload AppImage zsync
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-${{ needs.setup-release.outputs.version }}-x86_64.AppImage.zsync'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate Combined Native Checksums
-        run: |
-          cd ./staging
-          cat freerouting-cli-*.sha256 > "freerouting-cli-${{ needs.setup-release.outputs.version }}-checksums.txt"
-
-      - name: Upload Native CLI Windows x64 ZIP
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-cli-${{ needs.setup-release.outputs.version }}-windows-x64.zip'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Native CLI Linux x64 TAR.GZ
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-cli-${{ needs.setup-release.outputs.version }}-linux-x64.tar.gz'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Native CLI Linux ARM64 TAR.GZ
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-cli-${{ needs.setup-release.outputs.version }}-linux-arm64.tar.gz'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Native CLI macOS ARM64 TAR.GZ
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-cli-${{ needs.setup-release.outputs.version }}-macos-arm64.tar.gz'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Native CLI macOS x64 TAR.GZ
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-cli-${{ needs.setup-release.outputs.version }}-macos-x64.tar.gz'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Native CLI Checksums
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-cli-${{ needs.setup-release.outputs.version }}-checksums.txt'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Python 3.12 and Pillow
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-
-      - name: Install Pillow for Fusion icon generation
-        run: pip install pillow
-
-      - name: Set up .NET 8 SDK for Altium extension packaging
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-
-      - name: Package Offline KiCad & Fusion EDA Plugins
-        run: |
-          VER="${{ needs.setup-release.outputs.version }}"
-          mkdir -p build/cli-bins/windows-x64 build/cli-bins/linux-x64 build/cli-bins/linux-arm64 build/cli-bins/macos-arm64 build/cli-bins/macos-x64
-          unzip -q -o "./staging/freerouting-cli-${VER}-windows-x64.zip" -d build/cli-bins/windows-x64
-          tar -xzf "./staging/freerouting-cli-${VER}-linux-x64.tar.gz" -C build/cli-bins/linux-x64
-          tar -xzf "./staging/freerouting-cli-${VER}-linux-arm64.tar.gz" -C build/cli-bins/linux-arm64
-          tar -xzf "./staging/freerouting-cli-${VER}-macos-arm64.tar.gz" -C build/cli-bins/macos-arm64
-          tar -xzf "./staging/freerouting-cli-${VER}-macos-x64.tar.gz" -C build/cli-bins/macos-x64
-          python3 scripts/packaging/build-kicad-plugin.py \
-            --version "${VER}" \
-            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
-            --cli-binary "linux-x64=build/cli-bins/linux-x64/freerouting-cli" \
-            --cli-binary "linux-arm64=build/cli-bins/linux-arm64/freerouting-cli" \
-            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
-            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
-            --output "./staging/freerouting-kicad-plugin-${VER}.zip" \
-            --smoke-test
-          python3 scripts/packaging/build-fusion-plugin.py \
-            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
-            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
-            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
-            --output "./staging/freerouting-fusion-addin-${VER}.zip"
-          python3 scripts/packaging/build-altium-plugin.py \
-            --cli-binary "build/cli-bins/windows-x64/freerouting-cli.exe" \
-            --output "./staging/freerouting-altium-extension-${VER}-windows-x64.zip" \
-            --smoke-test --skip-cli-smoke
-
-      - name: Upload KiCad Plugin ZIP
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-kicad-plugin-${{ needs.setup-release.outputs.version }}.zip'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Autodesk Fusion Add-In ZIP
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-fusion-addin-${{ needs.setup-release.outputs.version }}.zip'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Altium Designer Extension ZIP
-        uses: AButler/upload-release-assets@v4.0
-        with:
-          files: './staging/freerouting-altium-extension-${{ needs.setup-release.outputs.version }}-windows-x64.zip'
-          release-tag: v${{ needs.setup-release.outputs.version }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate GitHub Build Provenance Attestations
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: |
-            ./staging/freerouting-*.jar
-            ./staging/freerouting-*.msi
-            ./staging/freerouting-*.zip
-            ./staging/freerouting-*.dmg
-            ./staging/freerouting-*.AppImage
-            ./staging/freerouting-*.AppImage.zsync
-            ./staging/freerouting-cli-*.tar.gz
-            ./staging/freerouting-cli-*.txt
-
-      - name: Open PR Updating KiCad PCM metadata.json
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          VER="${{ needs.setup-release.outputs.version }}"
-          URL="https://github.com/freerouting/freerouting/releases/download/v${VER}/freerouting-kicad-plugin-${VER}.zip"
-          python3 scripts/packaging/build-kicad-plugin.py \
-            --version "${VER}" \
-            --cli-binary "windows-x64=build/cli-bins/windows-x64/freerouting-cli.exe" \
-            --cli-binary "linux-x64=build/cli-bins/linux-x64/freerouting-cli" \
-            --cli-binary "linux-arm64=build/cli-bins/linux-arm64/freerouting-cli" \
-            --cli-binary "macos-arm64=build/cli-bins/macos-arm64/freerouting-cli" \
-            --cli-binary "macos-x64=build/cli-bins/macos-x64/freerouting-cli" \
-            --output "./staging/freerouting-kicad-plugin-${VER}.zip" \
-            --update-repo-metadata "${URL}"
-          BRANCH="chore/kicad-pcm-metadata-v${VER}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "${BRANCH}"
-          git add integrations/KiCad/metadata.json
-          git commit -m "chore(kicad): update PCM metadata.json for v${VER}"
-          git push -u origin "${BRANCH}" --force
-          gh pr create --base master --head "${BRANCH}" \
-            --title "chore(kicad): update PCM metadata.json for v${VER}" \
-            --body "Automated KiCad PCM metadata update for v${VER} (\`download_url\`, \`download_size\`, \`download_sha256\`, \`install_size\`)." || true
+          {
+            echo "## SignPath Signing Request Submitted"
+            echo ""
+            echo "- **Version:** \`${{ needs.setup-release.outputs.version }}\`"
+            echo "- **Build Run ID:** \`${{ github.run_id }}\`"
+            echo "- **Signing Request ID:** \`${{ steps.signpath.outputs.signing-request-id }}\`"
+            echo "- **SignPath Approval URL:** ${{ steps.signpath.outputs.signing-request-web-url }}"
+            echo ""
+            echo "### Next Step"
+            echo "1. Approve the signing request in SignPath (if using \`release-signing\`)."
+            echo "2. Run the **Distribution: Publish Signed Release** workflow (\`publish-signed-release.yml\`) with:"
+            echo "   - \`version\`: \`${{ needs.setup-release.outputs.version }}\`"
+            echo "   - \`signing_request_id\`: \`${{ steps.signpath.outputs.signing-request-id }}\`"
+            echo "   - \`build_run_id\`: \`${{ github.run_id }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
