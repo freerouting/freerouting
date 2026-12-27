@@ -26,6 +26,7 @@
     <None Include="Freerouting.ext" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Freerouting.ins" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Freerouting.rcs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\assets\icon\freerouting_icon_24x24_v3.png" Link="Freerouting.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Reference real Altium SDK assemblies when installed; otherwise use compile-time-only stubs (never shipped). -->

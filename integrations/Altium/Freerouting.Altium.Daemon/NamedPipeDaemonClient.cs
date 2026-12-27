@@ -96,10 +96,44 @@ public sealed class NamedPipeDaemonClient : IAsyncDisposable
         };
 
         _process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start freerouting-cli.exe");
+        var stderrBuffer = new List<string>();
+        var stderrLock = new object();
+        var connectCompleted = 0;
+        using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _process.EnableRaisingEvents = true;
+        _process.Exited += (_, _) =>
+        {
+            if (Interlocked.CompareExchange(ref connectCompleted, 1, 0) == 0)
+            {
+                try
+                {
+                    exitCts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Connect phase already finished and disposed exitCts.
+                }
+            }
+            string stderrText;
+            lock (stderrLock)
+            {
+                stderrText = string.Join(Environment.NewLine, stderrBuffer);
+            }
+            var details = string.IsNullOrWhiteSpace(stderrText) ? string.Empty : $"{Environment.NewLine}{stderrText}";
+            _readyTcs.TrySetException(new InvalidOperationException(
+                $"freerouting-cli.exe exited unexpectedly with code {_process.ExitCode}.{details}"));
+        };
         _process.ErrorDataReceived += (_, e) =>
         {
             if (!string.IsNullOrEmpty(e.Data))
             {
+                lock (stderrLock)
+                {
+                    if (stderrBuffer.Count < 50)
+                    {
+                        stderrBuffer.Add(e.Data);
+                    }
+                }
                 OnLog?.Invoke(e.Data);
             }
         };
@@ -107,7 +141,25 @@ public sealed class NamedPipeDaemonClient : IAsyncDisposable
 
         // Bidirectional pipe direction (3 = read/write)
         _pipe = new NamedPipeClientStream(".", _pipeName, (PipeDirection)3, PipeOptions.Asynchronous);
-        await _pipe.ConnectAsync(15000, ct).ConfigureAwait(false);
+        try
+        {
+            await _pipe.ConnectAsync(15000, exitCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && _process.HasExited)
+        {
+            string stderrText;
+            lock (stderrLock)
+            {
+                stderrText = string.Join(Environment.NewLine, stderrBuffer);
+            }
+            var details = string.IsNullOrWhiteSpace(stderrText) ? string.Empty : $"{Environment.NewLine}{stderrText}";
+            throw new InvalidOperationException(
+                $"freerouting-cli.exe exited before connecting pipe (exit code {_process.ExitCode}).{details}");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref connectCompleted, 1);
+        }
         _reader = new StreamReader(_pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
         _writer = new StreamWriter(_pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
 

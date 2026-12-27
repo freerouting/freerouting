@@ -788,10 +788,6 @@ namespace Freerouting.Altium.Extension.Extraction
                                 if (viaHole <= 0) viaHole = 120000;
                                 string viaPadstackName = string.Format("Via_{0}_{1}", viaWidth, viaHole);
                                 RegisterViaPadstack(model, viaPadstackName, viaWidth, viaHole);
-                                if (!model.Rules.AvailableViaPadstacks.Contains(viaPadstackName))
-                                {
-                                    model.Rules.AvailableViaPadstacks.Add(viaPadstackName);
-                                }
                                 bool isLocked = !via.GetState_Moveable();
                                 var viaModel = new ViaModel(netName, viaPadstackName, new Point2D(via.GetState_XLocation(), via.GetState_YLocation()), isLocked);
                                 model.PreExistingVias.Add(viaModel);
@@ -1003,6 +999,16 @@ namespace Freerouting.Altium.Extension.Extraction
 
         public static string ResolveBoardFileName(IPCB_Board board)
         {
+            if (board != null)
+            {
+                try
+                {
+                    string boardFileName = board.GetState_FileName();
+                    if (!string.IsNullOrEmpty(boardFileName)) return boardFileName;
+                }
+                catch { }
+            }
+
             try
             {
                 var client = Freerouting.Altium.Extension.Commands.FreeroutingServerModule.HostClient;

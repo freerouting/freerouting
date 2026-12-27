@@ -67,4 +67,35 @@ public class AltiumCoreTests
         Assert.Equal("VCC", parsed.Wires[0].NetName);
         Assert.Equal("TopLayer", parsed.Wires[0].LayerName);
     }
+
+    [Fact]
+    public void WiringScopeEmitter_RespectsIsLockedForWiresAndVias()
+    {
+        var model = new BoardModel("ESP32 RF-Board");
+        model.Layers.Add(new LayerInfo("TopLayer", LayerType.Signal, 1));
+        model.Layers.Add(new LayerInfo("BottomLayer", LayerType.Signal, 2));
+
+        var unlockedWire = new WireModel("SIG1", "TopLayer", 100000, isLocked: false);
+        unlockedWire.Vertices.Add(new Point2D(0, 0));
+        unlockedWire.Vertices.Add(new Point2D(100000, 0));
+        model.PreExistingWires.Add(unlockedWire);
+
+        var lockedWire = new WireModel("PWR", "TopLayer", 200000, isLocked: true);
+        lockedWire.Vertices.Add(new Point2D(0, 50000));
+        lockedWire.Vertices.Add(new Point2D(100000, 50000));
+        model.PreExistingWires.Add(lockedWire);
+
+        model.PreExistingVias.Add(new ViaModel("SIG1", "Via_240000_120000", new Point2D(100000, 0), isLocked: false));
+        model.PreExistingVias.Add(new ViaModel("GND", "Via_240000_120000", new Point2D(200000, 0), isLocked: true));
+
+        using var sw = new StringWriter();
+        new DsnStreamWriter().Write(model, sw);
+        var dsn = sw.ToString();
+
+        Assert.Contains("(pcb \"ESP32 RF-Board\"", dsn);
+        Assert.Contains("(net SIG1) (type route))", dsn);
+        Assert.Contains("(net PWR) (type fix))", dsn);
+        Assert.Contains("(via Via_240000_120000 10.0000 0.0000 (net SIG1) (type route))", dsn);
+        Assert.Contains("(via Via_240000_120000 20.0000 0.0000 (net GND) (type fix))", dsn);
+    }
 }

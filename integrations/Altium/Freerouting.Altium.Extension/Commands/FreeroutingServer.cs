@@ -43,10 +43,56 @@ namespace Freerouting.Altium.Extension.Commands
     /// </summary>
     public sealed class FreeroutingServerModule : ServerModule, IDisposable
     {
+        private const long MaxLogFileBytes = 5L * 1024 * 1024;
+        private static readonly object LogLock = new();
+        private static readonly string LogDirectory = ResolveLogDirectory();
         private static readonly string TraceLogPath =
-            Path.Combine(Path.GetTempPath(), "freerouting_dxp_trace.txt");
+            Path.Combine(LogDirectory, "freerouting_altium_trace.log");
         private static readonly string ErrorLogPath =
-            Path.Combine(Path.GetTempPath(), "freerouting_dxp_error.txt");
+            Path.Combine(LogDirectory, "freerouting_altium_error.log");
+        private static readonly string? IconPath = ResolveIconPath();
+
+        private static string ResolveLogDirectory()
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var baseDir = !string.IsNullOrWhiteSpace(localAppData)
+                ? Path.Combine(localAppData, "freerouting", "logs", "altium")
+                : Path.Combine(Path.GetTempPath(), "freerouting", "logs", "altium");
+            return baseDir;
+        }
+
+        private static string? ResolveIconPath()
+        {
+            try
+            {
+                var assemblyDir = Path.GetDirectoryName(typeof(FreeroutingServerModule).Assembly.Location);
+                if (!string.IsNullOrEmpty(assemblyDir))
+                {
+                    var candidate = Path.Combine(assemblyDir, "Freerouting.png");
+                    if (File.Exists(candidate)) return candidate;
+                }
+            }
+            catch
+            {
+                // Best-effort icon lookup.
+            }
+            return null;
+        }
+
+        private static void AppendLogLine(string path, string content)
+        {
+            lock (LogLock)
+            {
+                Directory.CreateDirectory(LogDirectory);
+                if (File.Exists(path) && new FileInfo(path).Length >= MaxLogFileBytes)
+                {
+                    var backup = path + ".old";
+                    if (File.Exists(backup)) File.Delete(backup);
+                    File.Move(path, backup);
+                }
+                File.AppendAllText(path, content);
+            }
+        }
 
         public static IClient? HostClient { get; private set; }
 
@@ -63,7 +109,7 @@ namespace Freerouting.Altium.Extension.Commands
             Trace.WriteLine($"[Freerouting.Altium] {message}");
             try
             {
-                File.AppendAllText(
+                AppendLogLine(
                     TraceLogPath,
                     $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}");
             }
@@ -78,7 +124,7 @@ namespace Freerouting.Altium.Extension.Commands
             Trace.TraceError($"[Freerouting.Altium] {message}" + (ex != null ? $": {ex}" : ""));
             try
             {
-                File.AppendAllText(
+                AppendLogLine(
                     ErrorLogPath,
                     $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}{Environment.NewLine}{ex}{Environment.NewLine}");
             }
@@ -116,6 +162,11 @@ namespace Freerouting.Altium.Extension.Commands
             enabled = true;
             visible = true;
             isChecked = false;
+            if (imageFile != null && !string.IsNullOrEmpty(IconPath) && IconPath.Length <= imageFile.MaxCapacity)
+            {
+                imageFile.Clear();
+                imageFile.Append(IconPath);
+            }
         }
 
         private void Command_AutoRoute(IServerDocumentView argContext, StringBuilder argParameters)
