@@ -23,6 +23,8 @@ namespace Freerouting.Altium.Extension.Commands
         private readonly SynchronizationContext? _uiSyncContext;
         private readonly PcbDocExtractor _extractor = new PcbDocExtractor();
         private readonly PcbDocBackAnnotator _backAnnotator = new PcbDocBackAnnotator();
+        private IPCB_Board? _lastExtractedBoard;
+        private string? _lastExtractedBoardFileName;
 
         public string HostVersion { get; }
 
@@ -106,7 +108,10 @@ namespace Freerouting.Altium.Extension.Commands
         {
             return RunOnUiThread(() =>
             {
-                var model = _extractor.Extract(ResolveActiveBoard());
+                var targetBoard = ResolveActiveBoard();
+                _lastExtractedBoard = targetBoard;
+                _lastExtractedBoardFileName = PcbDocExtractor.ResolveBoardFileName(targetBoard);
+                var model = _extractor.Extract(targetBoard);
                 using var sw = new StringWriter();
                 new DsnStreamWriter().Write(model, sw);
                 var dsn = sw.ToString();
@@ -119,7 +124,18 @@ namespace Freerouting.Altium.Extension.Commands
             RunOnUiThread(() =>
             {
                 var result = new SesStreamParser().Parse(new StringReader(sesContent));
-                _backAnnotator.BackAnnotate(_pcbServer, ResolveActiveBoard(), result);
+                var targetBoard = _lastExtractedBoard ?? ResolveActiveBoard();
+                var activeBoard = _pcbServer.GetCurrentPCBBoard();
+                if (_lastExtractedBoard != null && activeBoard != null && !ReferenceEquals(activeBoard, _lastExtractedBoard))
+                {
+                    var activeName = PcbDocExtractor.ResolveBoardFileName(activeBoard);
+                    if (!string.Equals(activeName, _lastExtractedBoardFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        FreeroutingServerModule.LogTrace(
+                            $"Active tab changed from '{_lastExtractedBoardFileName}' to '{activeName}' during routing; applying SES to the original extracted board.");
+                    }
+                }
+                _backAnnotator.BackAnnotate(_pcbServer, targetBoard, result);
             });
         }
     }
