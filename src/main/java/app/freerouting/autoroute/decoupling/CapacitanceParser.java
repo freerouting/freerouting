@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 /**
  * Parses capacitance values from component part-number / value strings and provides a deterministic
  * capacitor priority comparator that falls back to physical pad area (e.g., 0201 -> 0402 -> 0603 ->
- * 0805) when capacitance metadata is absent or unparseable.
+ * 0805) when capacitance metadata is absent or unparsable.
  */
 public final class CapacitanceParser {
 
