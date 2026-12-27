@@ -115,11 +115,11 @@ class DecouplingIdentifierTest {
         java.util.List.of(
             new BoardEntry(
                 "Door_Opener (ESP32-H2)",
-                "C:/Users/oppyu/.gemini/antigravity/brain/21fc1298-be63-4631-9c4f-d4667d57509b/.user_uploaded/media_1793641525430_224260a2.dsn",
+                System.getProperty("freerouting.decoupling.doorOpenerDsn", ""),
                 true),
             new BoardEntry(
                 "A64-OlinuXino Rev H (Allwinner A64)",
-                "C:/Users/oppyu/.gemini/antigravity/brain/21fc1298-be63-4631-9c4f-d4667d57509b/.user_uploaded/media_1793642930162_ac15d14f.dsn",
+                System.getProperty("freerouting.decoupling.a64Dsn", ""),
                 true),
             new BoardEntry("Tomu/Fomu (Lattice iCE40UP5K)", "Issue756-tomu-fpga.dsn", false),
             new BoardEntry(
@@ -155,6 +155,7 @@ class DecouplingIdentifierTest {
       for (BoardEntry be : boards) {
         RoutingBoard board;
         if (be.isUpload) {
+          if (be.path == null || be.path.isBlank()) continue;
           java.io.File file = new java.io.File(be.path);
           if (!file.exists()) continue;
           try (java.io.InputStream is = new java.io.FileInputStream(file)) {

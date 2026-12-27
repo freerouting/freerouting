@@ -1,12 +1,25 @@
 package app.freerouting.autoroute.pipeline;
 
+import app.freerouting.autoroute.decoupling.BatchDecouplingRouter;
+import app.freerouting.autoroute.decoupling.DecouplingRoutingSummary;
 import app.freerouting.autoroute.events.BoardUpdatedEventListener;
 import app.freerouting.autoroute.events.TaskStateChangedEventListener;
+import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.FixedState;
+import app.freerouting.core.RouterCounters;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingStage;
+import app.freerouting.core.results.RoutingResultManifest;
+import app.freerouting.core.scoring.BoardStatistics;
+import app.freerouting.settings.DecouplingLockMode;
 import app.freerouting.settings.RouterSettings;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -117,6 +130,7 @@ public final class RoutingPipeline {
         this.job.logInfo(stubs);
       }
     }
+    runDecouplingStage();
     runRoutingStage();
     runOptimizationStage();
     runViaDemotionStage();
@@ -159,13 +173,72 @@ public final class RoutingPipeline {
     }
   }
 
+  private void runDecouplingStage() {
+    if (this.job == null
+        || this.job.board == null
+        || this.job.routerSettings == null
+        || !this.job.routerSettings.isDecouplingEnabled()
+        || this.job.thread.isStopAutoRouterRequested()) {
+      return;
+    }
+
+    this.job.stage = RoutingStage.ROUTING;
+    this.job.logInfo("Decoupling capacitor pre-routing pass started.");
+    Instant decapStart = Instant.now();
+    float decapCpuStart = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
+    RouterCounters decapStartCounters = new RouterCounters();
+    decapStartCounters.phase = "decoupling";
+    decapStartCounters.queuedToBeRoutedCount = 0;
+    decapStartCounters.routedCount = 0;
+    decapStartCounters.failedToBeRoutedCount = 0;
+    decapStartCounters.fanoutExtraViasCount = 0;
+    this.autorouter.fireBoardUpdatedEvent(
+        new BoardStatistics(this.job.board), decapStartCounters, this.job.board);
+
+    DecouplingRoutingSummary summary =
+        BatchDecouplingRouter.run(this.job.board, this.job.routerSettings, this.job.thread);
+    if (this.job.resultPhaseMetrics != null && summary != null) {
+      RoutingResultManifest.DecouplingPhaseDetail phase =
+          new RoutingResultManifest.DecouplingPhaseDetail();
+      phase.durationSeconds =
+          (float) (Duration.between(decapStart, Instant.now()).toMillis() / 1000.0);
+      float decapCpuEnd = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
+      if (decapCpuStart >= 0f && decapCpuEnd >= decapCpuStart) {
+        phase.cpuSeconds = decapCpuEnd - decapCpuStart;
+      }
+      phase.candidatesTotal = summary.candidatesTotal();
+      phase.strapsRouted = summary.strapsRouted();
+      phase.alreadyConnected = summary.alreadyConnected();
+      phase.viasPlaced = summary.viasPlaced();
+      phase.coupledViaPairs = summary.coupledViaPairs();
+      phase.fallbackViaPairs = summary.fallbackViaPairs();
+      phase.failed = summary.failed();
+      phase.totalStrapLengthMm = summary.totalStrapLengthMm();
+      this.job.resultPhaseMetrics.decoupling = phase;
+    }
+    if (summary != null) {
+      RouterCounters decouplingCounters = new RouterCounters();
+      decouplingCounters.phase = "decoupling";
+      decouplingCounters.passCount = 1;
+      decouplingCounters.queuedToBeRoutedCount = summary.candidatesTotal();
+      decouplingCounters.routedCount = summary.strapsRouted();
+      decouplingCounters.failedToBeRoutedCount = summary.failed();
+      decouplingCounters.fanoutExtraViasCount = summary.viasPlaced();
+      BoardStatistics stats = new BoardStatistics(this.job.board);
+      decouplingCounters.incompleteCount = stats.connections.incompleteCount;
+      this.autorouter.fireBoardUpdatedEvent(stats, decouplingCounters, this.job.board);
+    }
+  }
+
   private void runRoutingStage() {
     boolean routerEnabled =
         this.job.routerSettings.getRunRouter()
             && (this.job.routerSettings.autorouter.maxPasses == null
                 || this.job.routerSettings.autorouter.maxPasses >= 0);
 
-    if (routerEnabled || this.job.routerSettings.isFanoutEnabled()) {
+    if (routerEnabled
+        || this.job.routerSettings.isFanoutEnabled()
+        || this.job.routerSettings.isDecouplingEnabled()) {
       this.job.stage = RoutingStage.ROUTING;
     }
 
@@ -197,7 +270,8 @@ public final class RoutingPipeline {
       if (RoutingSupervisor.explores(this.job.routerSettings)) {
         this.autorouter = fallback.explore(this.job, this.autorouter);
       }
-    } else if (this.job.routerSettings.isFanoutEnabled()
+    } else if ((this.job.routerSettings.isFanoutEnabled()
+            || this.job.routerSettings.isDecouplingEnabled())
         && !this.job.thread.isStopAutoRouterRequested()) {
       Integer originalMaxPasses = this.job.routerSettings.autorouter.maxPasses;
       try {
@@ -223,7 +297,42 @@ public final class RoutingPipeline {
     for (StageListener listener : this.stageListeners) {
       listener.beforeOptimization(this.optimizer);
     }
-    this.optimizer.runBatchLoop();
+
+    DecouplingLockMode decouplingLockMode =
+        (this.job.routerSettings != null
+                && this.job.routerSettings.decoupling != null
+                && this.job.routerSettings.decoupling.lockMode != null)
+            ? this.job.routerSettings.decoupling.lockMode
+            : DecouplingLockMode.SOFT;
+    boolean isDecouplingSoftLocked =
+        this.job.routerSettings != null
+            && this.job.routerSettings.isDecouplingEnabled()
+            && decouplingLockMode == DecouplingLockMode.SOFT;
+
+    Set<Item> elevatedSoftLockedItems = new java.util.HashSet<>();
+    if (isDecouplingSoftLocked && this.job.board != null) {
+      for (Item it : this.job.board.getItems()) {
+        if ((it instanceof Trace || it instanceof Via)
+            && it.isDecouplingProtected()
+            && it.getFixedState() == FixedState.UNFIXED) {
+          it.setFixedState(FixedState.SYSTEM_FIXED);
+          elevatedSoftLockedItems.add(it);
+        }
+      }
+    }
+
+    try {
+      this.optimizer.runBatchLoop();
+    } finally {
+      if (isDecouplingSoftLocked && this.job.board != null) {
+        for (Item it : elevatedSoftLockedItems) {
+          if (it.isOnTheBoard() && it.getFixedState() == FixedState.SYSTEM_FIXED) {
+            it.setFixedState(FixedState.UNFIXED);
+          }
+        }
+      }
+    }
+
     for (StageListener listener : this.stageListeners) {
       listener.afterOptimization(this.optimizer);
     }
