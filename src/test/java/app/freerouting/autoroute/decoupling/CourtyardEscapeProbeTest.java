@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.structure.Component;
+import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.io.specctra.DsnTestFixtures;
 import java.io.IOException;
@@ -112,7 +113,7 @@ class CourtyardEscapeProbeTest {
   void testLegalViaPlacementPossibleContainment() throws IOException {
     RoutingBoard board = DsnTestFixtures.loadBoard("Issue508-DAC2020_bm01.dsn");
     app.freerouting.autoroute.maze.AutorouteEngine engine =
-        board.initAutoroute(1, 1, null, null, false);
+        board.initAutoroute(1, 1, null, (TimeLimit) null);
 
     // Tiny 10x10 box where no via center exists must return false
     app.freerouting.geometry.planar.TileShape tinyBox =

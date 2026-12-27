@@ -64,8 +64,7 @@ class Issue1017ViaHeuristicTest extends RoutingFixtureTest {
 
     board.startMarkingChangedArea();
     var engine =
-        board.initAutoroute(
-            routeNet, control.traceClearanceClassIndex, null, new TimeLimit(10000), false);
+        board.initAutoroute(routeNet, control.traceClearanceClassIndex, null, new TimeLimit(10000));
     var ripped = new TreeSet<Item>();
     var result =
         engine.autorouteConnection(

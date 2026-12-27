@@ -27,7 +27,7 @@ class MazeSearchEngineFailureReasonTest {
     settings.setLayerCount(board.getLayerCount());
     AutorouteControl ctrl = new AutorouteControl(board, 1, settings);
     AutorouteEngine engine =
-        board.initAutoroute(1, ctrl.traceClearanceClassIndex, (StoppableThread) null, null, false);
+        board.initAutoroute(1, ctrl.traceClearanceClassIndex, (StoppableThread) null, null);
     return new MazeSearchEngine(engine, ctrl);
   }
 
@@ -148,7 +148,7 @@ class MazeSearchEngineFailureReasonTest {
       }
       AutorouteControl ctrl = new AutorouteControl(board, netNo, settings);
       AutorouteEngine autorouteEngine =
-          board.initAutoroute(netNo, ctrl.traceClearanceClassIndex, stoppable, null, false);
+          board.initAutoroute(netNo, ctrl.traceClearanceClassIndex, stoppable, null);
       MazeSearchEngine candidate =
           MazeSearchEngine.create(
               first.getConnectedSet(netNo), second.getConnectedSet(netNo), autorouteEngine, ctrl);

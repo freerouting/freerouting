@@ -228,7 +228,6 @@ public class PolylineTrace extends Trace implements Serializable {
       if ((board.communication != null) && (board.communication.observers != null)) {
         board.communication.observers.notifyChanged(this);
       }
-      board.additionalUpdateAfterChange(this);
     }
     return somethingChanged;
   }
@@ -735,11 +734,6 @@ public class PolylineTrace extends Trace implements Serializable {
     if (!ownTraceSplit) {
       result.add(this);
     }
-    if (result.size() > 1) {
-      for (Item currentItem : result) {
-        board.additionalUpdateAfterChange(currentItem);
-      }
-    }
     return result;
   }
 
@@ -1012,8 +1006,6 @@ public class PolylineTrace extends Trace implements Serializable {
       lines = newPolyline;
       return;
     }
-
-    board.additionalUpdateAfterChange(this);
 
     // The precalculated tile shapes must not be cleared here because they are used
     // and

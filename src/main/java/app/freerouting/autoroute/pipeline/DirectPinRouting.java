@@ -166,8 +166,7 @@ final class DirectPinRouting {
             net,
             control.traceClearanceClassIndex,
             thread,
-            new TimeLimit((int) Math.min(perPinMs, Integer.MAX_VALUE)),
-            false);
+            new TimeLimit((int) Math.min(perPinMs, Integer.MAX_VALUE)));
     return engine.autorouteConnection(
         pin.getConnectedSet(net), pin.getUnconnectedSet(net), control, new TreeSet<>(), null);
   }

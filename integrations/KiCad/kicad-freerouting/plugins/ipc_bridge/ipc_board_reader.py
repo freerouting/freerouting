@@ -196,7 +196,8 @@ class KiCadIpcBoardReader:
 
     def _collect_layers(self, data: Dict[str, Any], layer_id_to_index: Dict[Any, int]) -> None:
         """Enumerates copper layers and builds layer mapping in physical stackup order."""
-        from kipy.board_types import iter_copper_layers, BoardLayer
+        from kipy.board_types import BoardLayer
+        from kipy.util.board_layer import iter_copper_layers
 
         enabled = set(self.board.get_enabled_layers())
         copper_layers = [l for l in iter_copper_layers() if l in enabled]

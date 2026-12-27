@@ -15,6 +15,7 @@ import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.StoppableThread;
+import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
@@ -304,7 +305,7 @@ public final class OppositeLayerPinPrimitive {
     SameLayerPinPrimitive.applyExactHalfWidth(capControl, capLayer, capHalfWidth, board);
 
     var engine =
-        board.initAutoroute(netNo, capControl.traceClearanceClassIndex, thread, null, false);
+        board.initAutoroute(netNo, capControl.traceClearanceClassIndex, thread, (TimeLimit) null);
     AutorouteAttemptResult attempt =
         engine.autorouteConnection(
             Set.of(sourcePin), Set.of(placedVia), capControl, new TreeSet<>(), null);

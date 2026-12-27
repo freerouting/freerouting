@@ -305,8 +305,6 @@ class CapacitorScorerTest {
     assertTrue(CapacitorScorer.isPowerNetName("-VDC"));
     assertTrue(CapacitorScorer.isPowerNetName("Vdrive"));
     assertTrue(CapacitorScorer.isPowerNetName("HT"));
-    assertTrue(CapacitorScorer.isPowerNetName("VD"));
-    assertTrue(CapacitorScorer.isPowerNetName("VS"));
     assertTrue(CapacitorScorer.isPowerNetName("V-+"));
     assertTrue(CapacitorScorer.isPowerNetName("V--"));
 
@@ -333,6 +331,8 @@ class CapacitorScorerTest {
     assertFalse(CapacitorScorer.isPowerNetName("AC"));
     assertFalse(CapacitorScorer.isPowerNetName("Earth"));
     assertFalse(CapacitorScorer.isPowerNetName("Earth_Clean"));
+    assertFalse(CapacitorScorer.isPowerNetName("VD"));
+    assertFalse(CapacitorScorer.isPowerNetName("VS"));
     assertFalse(CapacitorScorer.isPowerNetName("Earth_Protective"));
     assertFalse(CapacitorScorer.isPowerNetName("CLK"));
     assertFalse(CapacitorScorer.isPowerNetName("RESET"));

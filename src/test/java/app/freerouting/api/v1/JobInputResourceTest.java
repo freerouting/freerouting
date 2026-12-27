@@ -188,6 +188,7 @@ class JobInputResourceTest {
     assertEquals(200.0, job().kicadProject.minTrackWidthUm(), 1e-9);
     assertNotNull(job().kicadBoardZones);
     assertNotNull(job().kicadBoardDrawings);
+    assertNotNull(job().kicadCourtyards);
   }
 
   @Test

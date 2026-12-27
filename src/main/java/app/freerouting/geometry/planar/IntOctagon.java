@@ -347,6 +347,20 @@ public final class IntOctagon extends RegularTileShape implements Serializable {
         && upperRightDiagonalX >= tmp2;
   }
 
+  /** Like {@link TileShape#isOutside(Point)}, without allocating border lines for an IntPoint. */
+  @Override
+  public boolean isOutside(Point point) {
+    if (!(point instanceof IntPoint intPoint)) {
+      return super.isOutside(point);
+    }
+    for (int i = 0; i < 8; i++) {
+      if (borderLineSideSign(intPoint.x, intPoint.y, i) > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @Override
   public RegularTileShape union(RegularTileShape other) {
     return other.union(this);

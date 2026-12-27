@@ -17,6 +17,7 @@ import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.core.StoppableThread;
+import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.TileShape;
@@ -1450,7 +1451,8 @@ public final class BatchDecouplingRouter {
     AutorouteAttemptResult attempt;
     try {
       var engine =
-          board.initAutoroute(railNetNo, control.traceClearanceClassIndex, thread, null, false);
+          board.initAutoroute(
+              railNetNo, control.traceClearanceClassIndex, thread, (TimeLimit) null);
       attempt =
           engine.autorouteConnection(
               filteredSupply, filteredTarget, control, new TreeSet<>(), null);
@@ -1813,7 +1815,8 @@ public final class BatchDecouplingRouter {
     DecouplingRouteCheckpoint checkpoint =
         DecouplingRouteCheckpoint.capture(board, searchBox, -1, targetNetNo);
     var engine =
-        board.initAutoroute(targetNetNo, control.traceClearanceClassIndex, thread, null, false);
+        board.initAutoroute(
+            targetNetNo, control.traceClearanceClassIndex, thread, (TimeLimit) null);
     AutorouteAttemptResult attempt =
         engine.autorouteConnection(Set.of(pin), targetPlanes, control, new TreeSet<>(), null);
     if (attempt.state != AutorouteAttemptState.ROUTED) {

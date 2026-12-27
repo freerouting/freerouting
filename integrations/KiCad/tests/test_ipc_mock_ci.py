@@ -249,8 +249,9 @@ class TestMockIpcCi(unittest.TestCase):
         mock_kipy.KiCad.return_value.get_version.return_value = "10.99.0"
         mock_kipy.KiCad.return_value.get_api_version.return_value = "1.0.0"
 
-        mock_board_types = MagicMock()
-        mock_board_types.iter_copper_layers = MagicMock(return_value=[0, 31])
+        mock_board_types = MagicMock(spec=["BoardLayer", "Pad"])
+        mock_util_board_layer = MagicMock()
+        mock_util_board_layer.iter_copper_layers = MagicMock(return_value=[0, 31])
 
         mock_proto_board = MagicMock()
         mock_proto_board.board_types_pb2.BL_Edge_Cuts = 44
@@ -262,6 +263,8 @@ class TestMockIpcCi(unittest.TestCase):
             "kipy.proto": MagicMock(),
             "kipy.proto.board": mock_proto_board,
             "kipy.proto.board.board_types_pb2": mock_proto_board.board_types_pb2,
+            "kipy.util": MagicMock(),
+            "kipy.util.board_layer": mock_util_board_layer,
         }):
             from ipc_board_reader import KiCadIpcBoardReader
             reader = KiCadIpcBoardReader(socket_path="mock://test")

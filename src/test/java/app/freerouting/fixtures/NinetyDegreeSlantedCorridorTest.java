@@ -49,7 +49,7 @@ class NinetyDegreeSlantedCorridorTest {
     control.viasAllowed = false;
     control.ripupAllowed = false;
     var engine =
-        board.initAutoroute(1, control.traceClearanceClassIndex, null, new TimeLimit(30000), false);
+        board.initAutoroute(1, control.traceClearanceClassIndex, null, new TimeLimit(30000));
     board.startMarkingChangedArea();
     var destinations = from.getUnconnectedSet(1);
     var result =

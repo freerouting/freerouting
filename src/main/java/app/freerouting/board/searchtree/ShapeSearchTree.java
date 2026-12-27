@@ -102,6 +102,13 @@ public class ShapeSearchTree extends MinAreaTree {
     return this.compensatedClearanceClassNo > 0;
   }
 
+  @Override
+  protected long layerBits(Storable object, int index) {
+    return object instanceof SearchTreeObject treeObject
+        ? layerBit(treeObject.shapeLayer(index))
+        : ALL_LAYERS;
+  }
+
   /**
    * Return the clearance compensation value of clearanceClassIndex to the clearance compensation
    * class of this search tree with on layer layer. Returns 0, if no clearance compensation is used
@@ -471,7 +478,7 @@ public class ShapeSearchTree extends MinAreaTree {
     List<Leaf> leaves = QUERY_LEAF_BUFFER.get();
     try {
       leaves.clear();
-      this.collectOverlapsUnlocked(bounds, leaves);
+      this.collectOverlapsUnlocked(bounds, layerBit(layer), leaves);
       for (Leaf currentLeaf : leaves) {
         SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
         int shapeIndex = currentLeaf.shapeIndexInObject;
@@ -523,7 +530,7 @@ public class ShapeSearchTree extends MinAreaTree {
     List<Leaf> leaves = QUERY_LEAF_BUFFER.get();
     try {
       leaves.clear();
-      this.collectOverlapsUnlocked(overallBounds, shapes, leaves);
+      this.collectOverlapsUnlocked(overallBounds, shapes, layerBit(layer), leaves);
       for (Leaf currentLeaf : leaves) {
         SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
         int shapeIndex = currentLeaf.shapeIndexInObject;
@@ -723,7 +730,7 @@ public class ShapeSearchTree extends MinAreaTree {
     try {
       // Filter in traversal order, then sort only the kept leaves: the same order as sorting all
       // candidates first, for a fraction of the comparisons.
-      this.collectOverlapsUnlocked(bounds, tmpList);
+      this.collectOverlapsUnlocked(bounds, layerBit(layer), tmpList);
       int keptCount = 0;
       for (int leafIndex = 0; leafIndex < tmpList.size(); leafIndex++) {
         Leaf currentLeaf = tmpList.get(leafIndex);
@@ -922,7 +929,7 @@ public class ShapeSearchTree extends MinAreaTree {
     try {
       // Filter in traversal order, then sort only the kept leaves: the same order as sorting all
       // candidates first, for a fraction of the comparisons.
-      collectOverlapsUnlocked(offsetBounds, tmpList);
+      collectOverlapsUnlocked(offsetBounds, layerBit(layer), tmpList);
       int keptCount = 0;
       for (int leafIndex = 0; leafIndex < tmpList.size(); leafIndex++) {
         Leaf currentLeaf = tmpList.get(leafIndex);
@@ -1291,13 +1298,15 @@ public class ShapeSearchTree extends MinAreaTree {
     // causes different room partitioning.
     List<Leaf> overlappingLeaves = new ArrayList<>();
     int roomLayer = room.getLayer();
+    var roomLayers = layerBit(roomLayer);
     ArrayStack<TreeNode> stack = acquireScratchStack();
     try {
       stack.push(this.root);
       TreeNode currentNode;
 
       while ((currentNode = stack.pop()) != null) {
-        if (currentNode.boundingShape.intersects(boundingShape)) {
+        if (currentNode.hasShapesOn(roomLayers)
+            && currentNode.boundingShape.intersects(boundingShape)) {
           if (currentNode instanceof Leaf leaf) {
             // Filter before sorting: the predicate does not depend on the visit order, so
             // sorting only the obstacles gives the same sequence as sorting everything.

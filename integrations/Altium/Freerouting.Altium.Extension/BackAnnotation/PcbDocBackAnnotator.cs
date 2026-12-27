@@ -142,6 +142,8 @@ namespace Freerouting.Altium.Extension.BackAnnotation
                             via.SetState_YLocation(viaItem.Y);
                             via.SetState_Size(viaItem.Diameter > 0 ? viaItem.Diameter : 240000);
                             via.SetState_HoleSize(viaItem.HoleSize > 0 ? viaItem.HoleSize : 120000);
+                            via.SetState_LowLayer(TV6_Layer.eV6_TopLayer);
+                            via.SetState_HighLayer(TV6_Layer.eV6_BottomLayer);
                             if (net != null) via.SetState_Net(net);
                             via.SetState_UserRouted(true);
 
@@ -221,8 +223,9 @@ namespace Freerouting.Altium.Extension.BackAnnotation
                     var objId = prim.GetState_ObjectID();
                     if (objId != TObjectId.eTrackObject && objId != TObjectId.eViaObject) continue;
 
-                    // Strictly skip non-electrical layers (never touch silkscreen or mechanical lines)
-                    if (layerMap != null && !layerMap.ContainsValue(prim.GetState_Layer())) continue;
+                    // Strictly skip tracks on non-electrical layers (never touch silkscreen or mechanical lines).
+                    // Vias report eV6_MultiLayer instead of a single copper layer, so do not filter them by layerMap.
+                    if (objId == TObjectId.eTrackObject && layerMap != null && !layerMap.ContainsValue(prim.GetState_Layer())) continue;
 
                     // Preserve locked tracks and vias (matching KiCad behavior)
                     if (!prim.GetState_Moveable()) continue;

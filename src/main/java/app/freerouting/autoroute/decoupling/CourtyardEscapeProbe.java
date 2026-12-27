@@ -10,6 +10,7 @@ import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.core.StoppableThread;
 import app.freerouting.core.scoring.BoardStatistics;
+import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.logger.FRLogger;
@@ -174,7 +175,7 @@ public final class CourtyardEscapeProbe {
 
     try {
       AutorouteEngine autorouteEngine =
-          board.initAutoroute(pinNetNo, clearanceClassIndex, thread, null, false);
+          board.initAutoroute(pinNetNo, clearanceClassIndex, thread, (TimeLimit) null);
       TileShape containedShape =
           pin.getTraceConnectionShape(autorouteEngine.autorouteSearchTree, 0);
       if (containedShape == null || containedShape.isEmpty()) {

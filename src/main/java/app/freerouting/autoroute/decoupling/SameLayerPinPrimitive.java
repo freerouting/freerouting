@@ -12,6 +12,7 @@ import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.StoppableThread;
+import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
@@ -225,7 +226,8 @@ public final class SameLayerPinPrimitive {
       maskedSource = Set.of(sourcePin, axialStub);
     }
 
-    var engine = board.initAutoroute(netNo, control.traceClearanceClassIndex, thread, null, false);
+    var engine =
+        board.initAutoroute(netNo, control.traceClearanceClassIndex, thread, (TimeLimit) null);
     AutorouteAttemptResult attempt =
         engine.autorouteConnection(maskedSource, Set.of(targetPin), control, new TreeSet<>(), null);
 

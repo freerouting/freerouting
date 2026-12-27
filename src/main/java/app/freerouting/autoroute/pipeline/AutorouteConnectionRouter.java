@@ -11,7 +11,8 @@ import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.structure.Unit;
-import app.freerouting.datastructures.TimeLimit;
+import app.freerouting.datastructures.SearchLimit;
+import app.freerouting.datastructures.WorkLimit;
 import app.freerouting.drc.ClearanceBaseline;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.logger.FRLogger;
@@ -24,6 +25,15 @@ import java.util.TreeSet;
 
 /** Executes one autoroute connection, including necked retry and strict-DRC recovery. */
 final class AutorouteConnectionRouter {
+
+  /**
+   * The steps the search for one connection may take in ripup pass 1. The limit doubles with each
+   * further pass. A step is one check of the limit by the maze search (see {@link
+   * AutorouteEngine#isStopRequested()}). Counting steps instead of milliseconds stops a search at
+   * the same point on every machine and under any load. The routing test fixtures need at most
+   * about 250,000 steps for one connection.
+   */
+  static final long FIRST_PASS_MAX_SEARCH_STEPS = 10_000_000L;
 
   private final BatchAutorouter router;
 
@@ -98,6 +108,20 @@ final class AutorouteConnectionRouter {
     double dx = Math.max(0, Math.max(b.ll.x - a.ur.x, a.ll.x - b.ur.x));
     double dy = Math.max(0, Math.max(b.ll.y - a.ur.y, a.ll.y - b.ur.y));
     return Math.hypot(dx, dy);
+  }
+
+  /**
+   * Returns the steps the search for one connection may take in the given ripup pass: {@link
+   * #FIRST_PASS_MAX_SEARCH_STEPS} in pass 1, doubled with each further pass, at most {@link
+   * Long#MAX_VALUE}.
+   */
+  static long maxSearchSteps(int ripupPassNo) {
+    int doublings = Math.max(0, ripupPassNo - 1);
+    // A shift by fewer places than the leading zeros of the value keeps its sign bit clear.
+    if (doublings >= Long.numberOfLeadingZeros(FIRST_PASS_MAX_SEARCH_STEPS)) {
+      return Long.MAX_VALUE;
+    }
+    return FIRST_PASS_MAX_SEARCH_STEPS << doublings;
   }
 
   /**
@@ -191,9 +215,7 @@ final class AutorouteConnectionRouter {
       routeDestSet = withoutFracturedAreas(routeDestSet);
       router.setAirLine(AutorouteAirlineCalculator.calculateAirline(routeStartSet, routeDestSet));
 
-      double maxMilliseconds = 100000 * Math.pow(2, ripupPassNo - 1);
-      maxMilliseconds = Math.min(maxMilliseconds, Integer.MAX_VALUE);
-      TimeLimit timeLimit = new TimeLimit((int) maxMilliseconds);
+      SearchLimit searchLimit = new WorkLimit(maxSearchSteps(ripupPassNo));
 
       boolean strictDrc = router.settings.isStrictDrc();
       // The obstacles of a plane escape are set around the class-width search below only. A necked
@@ -223,7 +245,7 @@ final class AutorouteConnectionRouter {
                 rippedItemList,
                 ripupCosts,
                 ripupPassNo,
-                timeLimit,
+                searchLimit,
                 /* planned= */ true,
                 /* quiet= */ true);
         if (started != null) {
@@ -241,15 +263,9 @@ final class AutorouteConnectionRouter {
         }
       }
 
-      // The obstacles below hold for this search only: rooms and drill pages built with them must
-      // not be retained for the next connection of the net.
       AutorouteEngine autorouteEngine =
           router.board.initAutoroute(
-              routeNetNo,
-              autorouteControl.traceClearanceClassIndex,
-              router.thread,
-              timeLimit,
-              router.isRetainAutorouteDatabase() && !escaping);
+              routeNetNo, autorouteControl.traceClearanceClassIndex, router.thread, searchLimit);
       int maxItemIdBeforeRoute = router.board.communication.idGenerator.maxGeneratedId();
       // Strict DRC needs this snapshot to undo a rejected route together with the ripups it made,
       // so it is applied only when enabled explicitly: snapshotting every connection of every late
@@ -316,7 +332,7 @@ final class AutorouteConnectionRouter {
                 rippedItemList,
                 ripupCosts,
                 ripupPassNo,
-                timeLimit,
+                searchLimit,
                 /* planned= */ false,
                 /* quiet= */ false);
         if (neckedResult != null) {
@@ -378,7 +394,7 @@ final class AutorouteConnectionRouter {
       SortedSet<Item> rippedItemList,
       Map<Item, Integer> ripupCosts,
       int ripupPassNo,
-      TimeLimit timeLimit,
+      SearchLimit searchLimit,
       boolean planned,
       boolean quiet) {
     int neckHalfWidth = AutorouteControl.neckHalfWidth(router.board, router.settings);
@@ -409,11 +425,7 @@ final class AutorouteConnectionRouter {
 
     AutorouteEngine neckEngine =
         router.board.initAutoroute(
-            routeNetNo,
-            neckControl.traceClearanceClassIndex,
-            router.thread,
-            timeLimit,
-            router.isRetainAutorouteDatabase());
+            routeNetNo, neckControl.traceClearanceClassIndex, router.thread, searchLimit);
     long neckMazeSearchStart = BatchAutorouter.isBenchmarkProfileEnabled() ? System.nanoTime() : 0;
     AutorouteAttemptResult neckResult =
         neckEngine.autorouteConnection(

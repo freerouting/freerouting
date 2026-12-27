@@ -132,8 +132,7 @@ class KeepoutCoveredPinTest {
     AutorouteControl control = new AutorouteControl(board, net, settings);
     control.ripupAllowed = true;
     AutorouteEngine engine =
-        board.initAutoroute(
-            net, control.traceClearanceClassIndex, null, new TimeLimit(20_000), false);
+        board.initAutoroute(net, control.traceClearanceClassIndex, null, new TimeLimit(20_000));
     int before = board.communication.idGenerator.maxGeneratedId();
     Set<Item> padSide = Set.of(pad);
     Set<Item> farSide = Set.of(pinOf(board, "W"));

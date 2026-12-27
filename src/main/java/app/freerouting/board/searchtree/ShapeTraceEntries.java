@@ -115,7 +115,6 @@ public class ShapeTraceEntries {
   /** Optimized function handling the performance critical standard cutout case. */
   private static void fastCutoutTrace(PolylineTrace trace, Polyline startPiece, Polyline endPiece) {
     BasicBoard board = trace.board;
-    board.additionalUpdateAfterChange(trace);
     board.itemList.saveForUndo(trace);
     PolylineTrace startTrace =
         new PolylineTrace(

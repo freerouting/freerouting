@@ -8,6 +8,7 @@ import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.Component;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.geometry.planar.Circle;
 import app.freerouting.io.kicad.KiCadRuleCondition.ItemType;
@@ -60,6 +61,13 @@ import java.util.regex.Pattern;
  * matching wherever it may match and the largest of the possible clearances is used: the board is
  * never less strict than KiCad, only more. Everything that is not translated is reported in {@link
  * Result#warnings()}.
+ *
+ * <p>Given the courtyards of the KiCad board ({@link KiCadCourtyards}), the courtyard functions
+ * ({@code intersectsCourtyard()} and its variants) are evaluated for the copper the router leaves
+ * where it is: the pins, the zones, and the traces and vias the design fixes. The courtyards such
+ * an item touches join the group it falls in, so that a fixed trace inside a courtyard can get a
+ * clearance class of its own. For the traces and vias the router may add, move or remove, they stay
+ * unknown.
  */
 public final class KiCadDesignRulesTranslator {
 
@@ -93,9 +101,15 @@ public final class KiCadDesignRulesTranslator {
 
   /**
    * A set of copper items with the same kind, net, clearance class and KiCad attributes: {@code
-   * owner} is the item id of a pin, the component id of a pad keepout, else 0.
+   * owner} is the item id of a pin, the component id of a pad keepout, else 0; {@code courtyards}
+   * those the items may touch, null where unknown.
    */
-  private record EntityKey(Kind kind, int net, int clearanceClass, int owner) {}
+  private record EntityKey(
+      Kind kind,
+      int net,
+      int clearanceClass,
+      int owner,
+      List<KiCadRuleCondition.Courtyard> courtyards) {}
 
   private record Entity(EntityKey key, KiCadRuleCondition.Item item) {}
 
@@ -129,10 +143,17 @@ public final class KiCadDesignRulesTranslator {
   /** The creepage rules that would have raised the clearance between two pads, by name. */
   private final Set<String> padCreepageRules = new TreeSet<>();
 
-  private KiCadDesignRulesTranslator(BasicBoard board) {
+  /** The courtyards of the KiCad board, null without them. */
+  private final KiCadCourtyards courtyards;
+
+  /** The courtyards the items touch, null unless the courtyards are known and a rule tests one. */
+  private KiCadCourtyardContacts contacts;
+
+  private KiCadDesignRulesTranslator(BasicBoard board, KiCadCourtyards courtyards) {
     this.board = board;
     this.matrix = board.rules.clearanceMatrix;
     this.layerCount = matrix.getLayerCount();
+    this.courtyards = courtyards;
     List<String> names = new ArrayList<>();
     for (Component component : board.components.getAll()) {
       if (component != null && component.name != null) {
@@ -165,9 +186,21 @@ public final class KiCadDesignRulesTranslator {
     return result;
   }
 
-  /** Applies the clearance rules to the board. */
+  /** Applies the clearance rules to the board, without the courtyards of the KiCad board. */
   public static Result apply(BasicBoard board, KiCadDesignRules designRules) {
-    return new KiCadDesignRulesTranslator(board).run(designRules);
+    return apply(board, designRules, null);
+  }
+
+  /**
+   * Applies the clearance rules to the board.
+   *
+   * @param courtyards the courtyards of the footprints of the KiCad board, against which the
+   *     courtyard functions are evaluated for the copper whose place the router does not change;
+   *     null if unknown
+   */
+  public static Result apply(
+      BasicBoard board, KiCadDesignRules designRules, KiCadCourtyards courtyards) {
+    return new KiCadDesignRulesTranslator(board, courtyards).run(designRules);
   }
 
   private Result run(KiCadDesignRules designRules) {
@@ -176,6 +209,20 @@ public final class KiCadDesignRulesTranslator {
       warnings.add(source + ": " + warning);
     }
     List<ClearanceRule> rules = clearanceRules(designRules);
+    if (courtyards != null
+        && rules.stream()
+            .anyMatch(r -> r.condition() != null && r.condition().testsTheCourtyard())) {
+      contacts = new KiCadCourtyardContacts(board, courtyards);
+      List<String> unused = contacts.unusedCourtyards();
+      if (!unused.isEmpty()) {
+        warnings.add(
+            courtyards.sourceName()
+                + ": the courtyards of "
+                + String.join(", ", unused)
+                + " do not close into outlines, or have a Bézier curve or a hole: the courtyard"
+                + " functions are unknown for them");
+      }
+    }
     // before the clearances may split the net classes, which the conditions name
     List<Net> netsWithoutVias = netsWithoutVias();
     resetSmdToSmdClearance();
@@ -394,6 +441,16 @@ public final class KiCadDesignRulesTranslator {
             prefix
                 + String.join(", ", rule.condition().unsupportedParts())
                 + " cannot be evaluated: the rule is applied wherever it may match");
+      }
+      if (rule.condition() != null && rule.condition().testsTheCourtyard()) {
+        warnings.add(
+            prefix
+                + (courtyards == null
+                    ? "the courtyards are not known without the KiCad board (.kicad_pcb): the rule"
+                        + " is applied wherever it may match"
+                    : "the courtyards are tested for the pins, the zones and the fixed traces and"
+                        + " vias: for the copper the router adds, the rule is applied wherever it"
+                        + " may match"));
       }
       translatedRules++;
       if (rule.clearanceUm() != null) {
@@ -695,12 +752,17 @@ public final class KiCadDesignRulesTranslator {
         continue;
       }
       NetClass netClass = net.getNetClass();
-      addEntity(entities, Kind.TRACE, net, netClass.getTraceClearanceClass(), null);
+      addEntity(entities, Kind.TRACE, net, netClass.getTraceClearanceClass(), null, null);
       addEntity(
-          entities, Kind.VIA, net, netClass.defaultItemClearanceClasses.get(ItemClass.VIA), null);
+          entities,
+          Kind.VIA,
+          net,
+          netClass.defaultItemClearanceClasses.get(ItemClass.VIA),
+          null,
+          null);
       ViaRule viaRule = netClass.getViaRule();
       for (int i = 0; viaRule != null && i < viaRule.viaCount(); i++) {
-        addEntity(entities, Kind.VIA, net, viaRule.getVia(i).getClearanceClassIndex(), null);
+        addEntity(entities, Kind.VIA, net, viaRule.getVia(i).getClearanceClassIndex(), null, null);
       }
     }
     // The items of the board
@@ -727,12 +789,32 @@ public final class KiCadDesignRulesTranslator {
       if (kind != Kind.PIN && kind != Kind.PAD_KEEPOUT && net == null) {
         continue;
       }
-      items.put(item, addEntity(entities, kind, net, item.clearanceClassIndex(), item));
+      List<KiCadRuleCondition.Courtyard> courtyards =
+          contacts != null && placeIsFixed(kind, item) ? contacts.of(item) : null;
+      items.put(item, addEntity(entities, kind, net, item.clearanceClassIndex(), item, courtyards));
     }
   }
 
+  /**
+   * Whether the router leaves the copper of an item where it is: a pin, a copper area (never
+   * routable), or a trace or via fixed by the design ({@code (type fix)}). The courtyards it
+   * touches are known for such items alone; for the others, their place may change while routing.
+   */
+  private static boolean placeIsFixed(Kind kind, Item item) {
+    return switch (kind) {
+      case PIN, AREA -> true;
+      case TRACE, VIA -> item.getFixedState() == FixedState.INPUT_FIXED;
+      default -> false;
+    };
+  }
+
   private EntityKey addEntity(
-      Map<EntityKey, Entity> entities, Kind kind, Net net, int clearanceClass, Item pinItem) {
+      Map<EntityKey, Entity> entities,
+      Kind kind,
+      Net net,
+      int clearanceClass,
+      Item pinItem,
+      List<KiCadRuleCondition.Courtyard> courtyards) {
     int netNo = net == null ? 0 : net.netNumber;
     int owner =
         switch (kind) {
@@ -740,12 +822,13 @@ public final class KiCadDesignRulesTranslator {
           case PAD_KEEPOUT -> pinItem.getComponentId();
           default -> 0;
         };
-    EntityKey key = new EntityKey(kind, netNo, clearanceClass, owner);
-    entities.computeIfAbsent(key, k -> new Entity(k, describe(kind, net, pinItem)));
+    EntityKey key = new EntityKey(kind, netNo, clearanceClass, owner, courtyards);
+    entities.computeIfAbsent(key, k -> new Entity(k, describe(kind, net, pinItem, courtyards)));
     return key;
   }
 
-  private KiCadRuleCondition.Item describe(Kind kind, Net net, Item pinItem) {
+  private KiCadRuleCondition.Item describe(
+      Kind kind, Net net, Item pinItem, List<KiCadRuleCondition.Courtyard> courtyards) {
     String netName = net == null ? "" : net.name;
     String netClass = kicadClassName(net == null ? null : net.getNetClass());
     if (kind == Kind.PAD_KEEPOUT) {
@@ -768,7 +851,8 @@ public final class KiCadDesignRulesTranslator {
             case VIA -> ItemType.VIA;
             default -> ItemType.ZONE;
           };
-      return new KiCadRuleCondition.Item(type, netName, netClass, null, null, false);
+      return new KiCadRuleCondition.Item(
+          type, netName, netClass, null, null, false, null, null, courtyards);
     }
     Pin pin = (Pin) pinItem;
     Component component = board.components.get(pin.getComponentId());
@@ -784,7 +868,8 @@ public final class KiCadDesignRulesTranslator {
         padNumber,
         pin.firstLayer() == pin.lastLayer(),
         libraryId(component),
-        component == null ? null : renamed.get(component.name));
+        component == null ? null : renamed.get(component.name),
+        courtyards);
   }
 
   /**
@@ -966,7 +1051,7 @@ public final class KiCadDesignRulesTranslator {
   }
 
   private static EntityKey key(Kind kind, Net net, int clearanceClass) {
-    return new EntityKey(kind, net.netNumber, clearanceClass, 0);
+    return new EntityKey(kind, net.netNumber, clearanceClass, 0, null);
   }
 
   /** Sets the trace and via classes of a part of a net class (classes as in updateNetClasses). */

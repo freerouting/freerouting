@@ -47,7 +47,7 @@ namespace Freerouting.Altium.Core.Dsn.Emitters
                         sb.Append(string.Format(" (net {0})", IndentStreamWriter.QuoteIdentifier(wire.NetName)));
                     }
 
-                    sb.Append(" (type fix)");
+                    sb.Append(wire.IsLocked ? " (type fix)" : " (type route)");
                     sb.Append(")");
                     writer.WriteLine(sb.ToString());
                 }
@@ -70,7 +70,7 @@ namespace Freerouting.Altium.Core.Dsn.Emitters
                         sb.Append(string.Format(" (net {0})", IndentStreamWriter.QuoteIdentifier(via.NetName)));
                     }
 
-                    sb.Append(" (type fix)");
+                    sb.Append(via.IsLocked ? " (type fix)" : " (type route)");
                     sb.Append(")");
                     writer.WriteLine(sb.ToString());
                 }
