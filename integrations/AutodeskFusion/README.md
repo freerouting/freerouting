@@ -63,4 +63,4 @@ When reporting an Autodesk Fusion issue:
    - Your **OS** and **Autodesk Fusion version**
    - Whether you installed the **Stable** release or a **SNAPSHOT** build
    - The **Copy Diagnostics** output and any error banner text shown in the UI
-   - Fusion's ULP log if relevant (`%LOCALAPPDATA%\freerouting\logs\fusion\fusion2freerouting.log`)
+   - Fusion's ULP log if relevant (`%LOCALAPPDATA%\freerouting\logs\fusion\freerouting_fusion_plugin.log`)
