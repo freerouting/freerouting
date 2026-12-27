@@ -581,4 +581,23 @@ class ModuleBoundariesArchTest {
         .because("OpenAPI/Swagger annotations must not spread into the routing engine or facade")
         .check(classes);
   }
+
+  @Test
+  void signalIntegrityMustStayIndependentFromAutorouteGuiAndApi() {
+    JavaClasses classes = importMainClasses();
+    noClasses()
+        .that()
+        .resideInAPackage("app.freerouting.board.signalintegrity..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage(
+            "app.freerouting.autoroute..",
+            "app.freerouting.gui..",
+            "app.freerouting.gui.interactive..",
+            "app.freerouting.api..",
+            "app.freerouting.management..")
+        .because(
+            "board.signalintegrity must remain a standalone, routing-engine-agnostic subsystem")
+        .check(classes);
+  }
 }

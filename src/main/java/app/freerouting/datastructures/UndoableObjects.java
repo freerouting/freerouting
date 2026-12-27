@@ -332,6 +332,11 @@ public class UndoableObjects implements Serializable {
     return true;
   }
 
+  /** Returns {@code true} if {@code object} is currently tracked in this undo store. */
+  public boolean contains(UndoableObjects.Storable object) {
+    return object != null && objects.containsKey(object);
+  }
+
   /**
    * Must be called before object will be modified after a snapshot for the first time, if it may
    * have existed before that snapshot.
@@ -342,7 +347,12 @@ public class UndoableObjects implements Serializable {
     // search object in the map
     UndoableObjectNode currentNode = objects.get(object);
     if (currentNode == null) {
-      FRLogger.warn("UndoableObjects.save_for_undo: object node not found");
+      FRLogger.warn(
+          "UndoableObjects.save_for_undo: object node not found ("
+              + (object != null ? object.getClass().getSimpleName() : "null")
+              + ", stackLevel="
+              + this.stackLevel
+              + ")");
       return;
     }
     if (currentNode.level < this.stackLevel) {

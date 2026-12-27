@@ -301,6 +301,31 @@ items for clearance and overlap queries and remain headless.
 Board trace-pull-tight, shove, and via-optimization implementations. The package contains
 algorithmic board mutation helpers and has no GUI dependency.
 
+### `app.freerouting.board.signalintegrity`
+
+Standalone, CPU-only, routing-engine-agnostic post-route signal-integrity subsystem with zero
+dependencies on `autoroute`, `gui`, or `api`. At its root it provides a per-layer coarse 2D field
+grid (`BoardFieldContext`), an inverse-square electrostatic crosstalk repulsion evaluator
+(`ElectrostaticRepulsionRule`), and a DRC-guarded parallel trace-spreading optimizer
+(`TraceSpreadingOptimizer`). Layered Tier 0–4 subpackages implement the coupled signal-integrity
+engine:
+
+- `model` (Tier 0): canonical 2.5D/3D geometry view (`BoardCoordSpace`, `ItemKind`, `LayerSpec`,
+  `LayerStackup`, `SpanRecord`).
+- `query` (Tier 0): read-only query contracts (`BoardPhysicsView`, `MoveTelemetry`,
+  `NetGroupingPort`, `PourContainment`).
+- `adapter` (Tier 0): board adapter (`BasicBoardPhysicsAdapter`) and savepoint-capable delta
+  rollback journal (`BoardDeltaJournal`).
+- `structure` (Tier 1): semantics-free structural classification (`StructuralClassifier`,
+  `StructuralContext`, `DrillSpatialIndex`) covering reference planes, merged antipad walls, net
+  groupings, via stubs, and shared-span foreign via pairs.
+- `physics` (Tier 2): quasi-static field and parasitic modeling (`ParasiticModelEngine`,
+  `ParasiticSummary`, `QuasiStaticRlgcCache`).
+- `scoring` (Tier 3): composite objective and rule policy (`CompositeObjective`, `CompositeScore`,
+  `ComparisonResult`, `ObjectiveWeights`, `RulePolicy`, `LengthBudgetSnapshot`).
+- `operators` (Tier 4): opt-in coupled movement operators (`DeadStubTrimmingOperator`,
+  `CollectiveRibbonOperator`, `AntipadAvoidanceOperator`, `DegreeTwoViaNudgingOperator`).
+
 ### `app.freerouting.autoroute.pipeline`
 
 Routing orchestration and stage implementations: fanout, batch autorouting, optimization, pipeline
