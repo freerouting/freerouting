@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Automated Installer & Uninstaller for Freerouting Altium Designer Extension.
 .DESCRIPTION
@@ -247,6 +247,10 @@ foreach ($inst in $installations) {
             Write-Host "  [+] Copied: Freerouting.png" -ForegroundColor Gray
         }
         $sharedUiSrc = Join-Path $binDir "_shared\web-ui"
+        if (-not (Test-Path $sharedUiSrc)) {
+            $repoSharedUi = Join-Path (Split-Path -Parent $scriptDir) "shared\web-ui"
+            if (Test-Path $repoSharedUi) { $sharedUiSrc = $repoSharedUi }
+        }
         if (Test-Path $sharedUiSrc) {
             $sharedUiDest = Join-Path $targetDir "_shared\web-ui"
             if (Test-Path $sharedUiDest) { Remove-Item -Path $sharedUiDest -Recurse -Force }

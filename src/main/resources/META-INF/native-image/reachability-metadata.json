@@ -274,7 +274,13 @@
           "name": "stage"
         },
         {
+          "name": "traceLengthMm"
+        },
+        {
           "name": "unrouted"
+        },
+        {
+          "name": "vias"
         }
       ]
     },
@@ -877,6 +883,86 @@
         }
       ],
       "serializable": true
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadDrcPosition",
+      "fields": [
+        {
+          "name": "coordX"
+        },
+        {
+          "name": "coordY"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadDrcReport",
+      "fields": [
+        {
+          "name": "coordinateUnits"
+        },
+        {
+          "name": "date"
+        },
+        {
+          "name": "freeroutingVersion"
+        },
+        {
+          "name": "jsonSchema"
+        },
+        {
+          "name": "kicadVersion"
+        },
+        {
+          "name": "optimizerScore"
+        },
+        {
+          "name": "qualityScore"
+        },
+        {
+          "name": "schematicParity"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "unconnectedItems"
+        },
+        {
+          "name": "violations"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadDrcViolation",
+      "fields": [
+        {
+          "name": "description"
+        },
+        {
+          "name": "items"
+        },
+        {
+          "name": "severity"
+        },
+        {
+          "name": "type"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadDrcViolationItem",
+      "fields": [
+        {
+          "name": "description"
+        },
+        {
+          "name": "pos"
+        },
+        {
+          "name": "uuid"
+        }
+      ]
     },
     {
       "type": "app.freerouting.datastructures.UndoableObjects",
