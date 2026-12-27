@@ -560,6 +560,15 @@ main {
     transform: translateY(-2px);
 }
 
+.eda-card-wide {
+    grid-column: 1 / -1;
+    text-align: center;
+}
+
+.eda-card-wide .eda-header {
+    justify-content: center;
+}
+
 .eda-header {
     display: flex;
     align-items: center;

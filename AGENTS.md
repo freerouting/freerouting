@@ -13,7 +13,7 @@ You are a Senior Java Engineer specialized in Computational Geometry and EDA (El
   - Gson, Jakarta EE APIs, Google Cloud & Sheets APIs, Swagger/OpenAPI.
 - **Python Client Library:** The project ecosystem includes a Python client library for headless interactions and REST API integrations located at `c:\Work\freerouting-python-client\` (`freerouting/freerouting-python-client`). Maintained by Andras; agents are permitted to edit files in this folder if needed (release workflow reference: `docs/developer.md`).
 - **C# Port (`freerouting.net`):** Located at `c:\Work\freerouting.net\`, cloned from `experimentaltvcenter/freerouting.net`. This folder contains a C# port of Freerouting maintained by someone else. **Do not edit any files in `c:\Work\freerouting.net\`**.
-- **EDA Integrations:** In-repo integration assets exist under `integrations/` for KiCad, Autodesk Fusion, Target3001!, and EasyEDA; `README.md` and `docs/integrations.md` also document tscircuit and pcb-rnd workflows.
+- **EDA Integrations:** In-repo integration assets exist under `integrations/` for KiCad, Autodesk Fusion, Altium Designer, Target3001!, and EasyEDA; `README.md` and `docs/integrations.md` also document tscircuit and pcb-rnd workflows.
 
 # Architecture & Standards
 
