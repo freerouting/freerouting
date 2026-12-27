@@ -110,11 +110,6 @@ namespace Freerouting.Altium.Extension.Commands
                 using var sw = new StringWriter();
                 new DsnStreamWriter().Write(model, sw);
                 var dsn = sw.ToString();
-                try
-                {
-                    File.WriteAllText(Path.Combine(Path.GetTempPath(), "freerouting_last_extracted.dsn"), dsn);
-                }
-                catch { }
                 return ($"{model.Name}.dsn", dsn);
             });
         }

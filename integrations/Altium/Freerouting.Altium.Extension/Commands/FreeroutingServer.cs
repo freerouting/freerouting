@@ -130,6 +130,10 @@ namespace Freerouting.Altium.Extension.Commands
                     return;
                 }
                 var uiSyncContext = SynchronizationContext.Current;
+                if (uiSyncContext == null)
+                {
+                    LogError("Command_AutoRoute captured a null SynchronizationContext; STA marshaling will fall back to the caller thread.");
+                }
                 _ = Task.Run(async () =>
                 {
                     try
