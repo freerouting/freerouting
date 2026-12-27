@@ -1,7 +1,9 @@
+#nullable enable
 using System;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading;
 using Freerouting.Altium.Core.Dsn;
 using Freerouting.Altium.Core.Ses;
 using Freerouting.Altium.Daemon;
@@ -18,51 +20,123 @@ namespace Freerouting.Altium.Extension.Commands
     {
         private readonly IPCB_ServerInterface _pcbServer;
         private readonly IPCB_Board _board;
+        private readonly SynchronizationContext? _uiSyncContext;
         private readonly PcbDocExtractor _extractor = new PcbDocExtractor();
         private readonly PcbDocBackAnnotator _backAnnotator = new PcbDocBackAnnotator();
+        private IPCB_Board? _lastExtractedBoard;
+        private string? _lastExtractedBoardFileName;
 
         public string HostVersion { get; }
 
-        public AltiumBoardBridge(IPCB_ServerInterface pcbServer, IPCB_Board board, string hostVersion = "AD")
+        public AltiumBoardBridge(
+            IPCB_ServerInterface pcbServer,
+            IPCB_Board board,
+            string hostVersion = "AD",
+            SynchronizationContext? uiSyncContext = null)
         {
             _pcbServer = pcbServer ?? throw new ArgumentNullException(nameof(pcbServer));
             _board = board ?? throw new ArgumentNullException(nameof(board));
+            _uiSyncContext = uiSyncContext;
             HostVersion = hostVersion;
+        }
+
+        private T RunOnUiThread<T>(Func<T> action)
+        {
+            if (_uiSyncContext == null || ReferenceEquals(SynchronizationContext.Current, _uiSyncContext))
+            {
+                return action();
+            }
+            T result = default!;
+            Exception? captured = null;
+            _uiSyncContext.Send(_ =>
+            {
+                try
+                {
+                    result = action();
+                }
+                catch (Exception ex)
+                {
+                    captured = ex;
+                }
+            }, null);
+            if (captured != null)
+            {
+                throw captured;
+            }
+            return result;
+        }
+
+        private void RunOnUiThread(Action action)
+        {
+            RunOnUiThread(() =>
+            {
+                action();
+                return true;
+            });
+        }
+
+        private IPCB_Board ResolveActiveBoard()
+        {
+            return _pcbServer.GetCurrentPCBBoard() ?? _board;
         }
 
         public JsonObject GetBoardContext()
         {
-            var model = _extractor.Extract(_board);
-            var layers = new JsonArray(model.Layers.Select(l => (JsonNode)new JsonObject
+            return RunOnUiThread(() =>
             {
-                ["name"] = l.Name,
-                ["type"] = l.Type.ToString().ToLowerInvariant(),
-            }).ToArray());
-            var nets = new JsonArray(model.Nets.Select(n => (JsonNode)JsonValue.Create(n.Name)!).ToArray());
-            var components = new JsonArray(model.Components.Select(p => (JsonNode)JsonValue.Create(p.Designator)!).ToArray());
-            return new JsonObject
-            {
-                ["name"] = model.Name,
-                ["layers"] = layers,
-                ["nets"] = nets,
-                ["components"] = components,
-                ["selected_nets"] = new JsonArray(),
-                ["selected_components"] = new JsonArray(),
-            };
+                var model = _extractor.Extract(ResolveActiveBoard());
+                var layers = new JsonArray(model.Layers.Select(l => (JsonNode)new JsonObject
+                {
+                    ["name"] = l.Name,
+                    ["type"] = l.Type.ToString().ToLowerInvariant(),
+                }).ToArray());
+                var nets = new JsonArray(model.Nets.Select(n => (JsonNode)JsonValue.Create(n.Name)!).ToArray());
+                var components = new JsonArray(model.Components.Select(p => (JsonNode)JsonValue.Create(p.Designator)!).ToArray());
+                return new JsonObject
+                {
+                    ["name"] = model.Name,
+                    ["layers"] = layers,
+                    ["nets"] = nets,
+                    ["components"] = components,
+                    ["selected_nets"] = new JsonArray(),
+                    ["selected_components"] = new JsonArray(),
+                };
+            });
         }
 
         public (string DesignName, string DsnContent) ExtractBoardDsn()
         {
-            var model = _extractor.Extract(_board);
-            using var sw = new StringWriter();
-            new DsnStreamWriter().Write(model, sw);
-            return ($"{model.Name}.dsn", sw.ToString());
+            return RunOnUiThread(() =>
+            {
+                var targetBoard = ResolveActiveBoard();
+                _lastExtractedBoard = targetBoard;
+                _lastExtractedBoardFileName = PcbDocExtractor.ResolveBoardFileName(targetBoard);
+                var model = _extractor.Extract(targetBoard);
+                using var sw = new StringWriter();
+                new DsnStreamWriter().Write(model, sw);
+                var dsn = sw.ToString();
+                return ($"{model.Name}.dsn", dsn);
+            });
         }
 
         public void ApplyRoutedSes(string sesContent)
         {
-            var result = new SesStreamParser().Parse(new StringReader(sesContent));
-            _backAnnotator.BackAnnotate(_pcbServer, _board, result);
+            RunOnUiThread(() =>
+            {
+                var result = new SesStreamParser().Parse(new StringReader(sesContent));
+                var targetBoard = _lastExtractedBoard ?? ResolveActiveBoard();
+                var activeBoard = _pcbServer.GetCurrentPCBBoard();
+                if (_lastExtractedBoard != null && activeBoard != null && !ReferenceEquals(activeBoard, _lastExtractedBoard))
+                {
+                    var activeName = PcbDocExtractor.ResolveBoardFileName(activeBoard);
+                    if (!string.Equals(activeName, _lastExtractedBoardFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        FreeroutingServerModule.LogTrace(
+                            $"Active tab changed from '{_lastExtractedBoardFileName}' to '{activeName}' during routing; applying SES to the original extracted board.");
+                    }
+                }
+                _backAnnotator.BackAnnotate(_pcbServer, targetBoard, result);
+            });
         }
     }
 }

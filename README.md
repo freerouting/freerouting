@@ -15,6 +15,8 @@
 
 [**Download installers for Windows, Linux, and macOS here.**](https://github.com/freerouting/freerouting/releases)
 
+To verify signatures, checksums, and build provenance on downloaded releases, see [Verifying Freerouting Releases](docs/verifying_releases.md).
+
 <br/>
 
 > [!IMPORTANT]

@@ -13,7 +13,16 @@ const httpModule = API_URL.startsWith('https') ? https : http;
 
 let detectedEnvHost = null;
 
-const LOG_FILE = path.join(os.homedir(), '.freerouting', 'mcp-debug.log');
+function resolveLogDir() {
+  if (process.platform === 'win32') {
+    const baseDir = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return path.join(baseDir, 'freerouting', 'logs', 'mcp');
+  }
+  const baseDir = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+  return path.join(baseDir, 'freerouting', 'logs', 'mcp');
+}
+
+const LOG_FILE = path.join(resolveLogDir(), 'mcp-debug.log');
 const IS_DEBUG_ENABLED = process.env.FREEROUTING_MCP_DEBUG === 'true' || process.env.FREEROUTING_MCP_DEBUG === '1';
 
 function logDebug(msg) {

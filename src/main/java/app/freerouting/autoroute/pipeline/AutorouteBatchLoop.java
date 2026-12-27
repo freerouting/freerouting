@@ -6,7 +6,6 @@ import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_INCOM
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_MAX_ATTEMPTS;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.LAST_MILE_STAGNATION_PASSES;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.MAXIMUM_TRIES_ON_THE_SAME_BOARD;
-import static app.freerouting.autoroute.pipeline.BatchAutorouter.NECK_STAGNATION_PASSES;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STAGNATION_SCORE_THRESHOLD;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STOP_AT_PASS_MINIMUM;
 import static app.freerouting.autoroute.pipeline.BatchAutorouter.STOP_AT_PASS_MODULO;
@@ -16,6 +15,9 @@ import app.freerouting.autoroute.PerformanceProfiler;
 import app.freerouting.autoroute.events.TaskStateChangedEvent;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.core.RouterCounters;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.core.RoutingJobState;
@@ -25,6 +27,7 @@ import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.settings.DecouplingLockMode;
 import app.freerouting.settings.RouterSettings;
 import java.time.Duration;
 import java.time.Instant;
@@ -308,6 +311,33 @@ final class AutorouteBatchLoop {
     }
     boolean continueAutorouting = isRouterEnabled;
     if (isRouterEnabled) {
+      if (router.settings.isDecouplingEnabled()) {
+        java.util.Set<Integer> decouplingNets = new java.util.LinkedHashSet<>();
+        for (Item it : router.board.getItems()) {
+          if (it.isDecouplingProtected()) {
+            for (int n = 0; n < it.netCount(); n++) {
+              decouplingNets.add(it.getNetNumber(n));
+            }
+          }
+        }
+        for (int netNo : decouplingNets) {
+          router.board.normalizeTraces(netNo);
+        }
+        DecouplingLockMode lockMode =
+            (router.settings.decoupling != null && router.settings.decoupling.lockMode != null)
+                ? router.settings.decoupling.lockMode
+                : DecouplingLockMode.SOFT;
+        if (lockMode == DecouplingLockMode.SOFT) {
+          for (Item it : router.board.getItems()) {
+            if ((it instanceof Trace || it instanceof Via)
+                && it.isDecouplingProtected()
+                && it.getFixedState() == FixedState.SYSTEM_FIXED) {
+              it.setFixedState(FixedState.UNFIXED);
+            }
+          }
+        }
+      }
+
       router.passLoopStartHash = router.board.getHash();
       if (router.repeatsEarlierPassLoop(router.passLoopStartHash)) {
         router.lastStopReason = BatchAutorouter.StopReason.REPEATED;
@@ -548,7 +578,7 @@ final class AutorouteBatchLoop {
           int incompleteNow = boardStatisticsAfter.connections.incompleteCount;
           if (!router.neckingUnlocked
               && incompleteNow > 0
-              && consecutiveNoImprovementPasses >= NECK_STAGNATION_PASSES
+              && consecutiveNoImprovementPasses >= router.settings.getNeckStagnationPasses()
               && router.settings.getNeckWidthUm() > 0) {
             router.neckingUnlocked = true;
             job.logInfo(

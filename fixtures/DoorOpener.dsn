@@ -1,4 +1,4 @@
-(pcb "C:\Users\oppyu\Downloads\Door Opener.dsn"
+(pcb "DoorOpener.dsn"
   (parser
     (string_quote ")
     (space_in_quoted_tokens on)

@@ -15,7 +15,6 @@ import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.Shape;
 import app.freerouting.logger.FRLogger;
-import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.settings.RouterSettings;
 import java.util.ArrayList;
@@ -384,11 +383,7 @@ public final class BgaFootprintDetector {
       PinDisposition disposition = PinDisposition.SIGNAL_ESCAPE;
       int planeTargetLayer = -1;
       int netNo = pin.netCount() > 0 ? pin.getNetNumber(0) : 0;
-      Net pinNet =
-          (netNo > 0 && board.rules != null && board.rules.nets != null)
-              ? board.rules.nets.get(netNo)
-              : null;
-      if (netNo <= 0 || pin.hasIgnoredNets() || pinNet == null || pinNet.getPins().size() < 2) {
+      if (netNo <= 0 || pin.hasIgnoredNets()) {
         disposition = PinDisposition.PASSIVE_OBSTACLE;
       } else {
         List<ConductionArea> netAreas = conductionAreasByNet.get(netNo);

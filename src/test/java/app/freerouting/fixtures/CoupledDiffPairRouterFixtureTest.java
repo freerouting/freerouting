@@ -279,7 +279,7 @@ class CoupledDiffPairRouterFixtureTest {
           (network
             (net USB_P (pins U1-1 U2-1))
             (net USB_N (pins U1-2 U2-2))
-            (pair (nets USB_P USB_N) (coupled_spacing 200) (max_skew 1000))
+            (pair (nets USB_P USB_N) (gap 200) (max_skew 1000))
             (class default "" (circuit (use_via ViaDefault)) (rule (width 200) (clearance 200))
               (nets USB_P USB_N))
           )

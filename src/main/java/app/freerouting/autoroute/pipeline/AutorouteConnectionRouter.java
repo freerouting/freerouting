@@ -12,12 +12,14 @@ import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.structure.Unit;
-import app.freerouting.datastructures.TimeLimit;
+import app.freerouting.datastructures.SearchLimit;
+import app.freerouting.datastructures.WorkLimit;
 import app.freerouting.drc.ClearanceBaseline;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.Net;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +28,15 @@ import java.util.TreeSet;
 
 /** Executes one autoroute connection, including necked retry and strict-DRC recovery. */
 final class AutorouteConnectionRouter {
+
+  /**
+   * The steps the search for one connection may take in ripup pass 1. The limit doubles with each
+   * further pass. A step is one check of the limit by the maze search (see {@link
+   * AutorouteEngine#isStopRequested()}). Counting steps instead of milliseconds stops a search at
+   * the same point on every machine and under any load. The routing test fixtures need at most
+   * about 250,000 steps for one connection.
+   */
+  static final long FIRST_PASS_MAX_SEARCH_STEPS = 10_000_000L;
 
   private final BatchAutorouter router;
 
@@ -103,6 +114,20 @@ final class AutorouteConnectionRouter {
   }
 
   /**
+   * Returns the steps the search for one connection may take in the given ripup pass: {@link
+   * #FIRST_PASS_MAX_SEARCH_STEPS} in pass 1, doubled with each further pass, at most {@link
+   * Long#MAX_VALUE}.
+   */
+  static long maxSearchSteps(int ripupPassNo) {
+    int doublings = Math.max(0, ripupPassNo - 1);
+    // A shift by fewer places than the leading zeros of the value keeps its sign bit clear.
+    if (doublings >= Long.numberOfLeadingZeros(FIRST_PASS_MAX_SEARCH_STEPS)) {
+      return Long.MAX_VALUE;
+    }
+    return FIRST_PASS_MAX_SEARCH_STEPS << doublings;
+  }
+
+  /**
    * Routes one connection of {@code item}. A pad of a plane net is first routed to its planes on
    * power layers only, so that it drops into the plane through a via of its own instead of reaching
    * a neighbouring pad of the same net on the outer layers (a short trace costs less than a via,
@@ -161,18 +186,29 @@ final class AutorouteConnectionRouter {
       if (router.isOptimizerAutorouter
           && router.settings != null
           && router.settings.isCoupledDiffPairRoutingEnabled()
+          && router.board != null
           && router.board.rules != null
           && router.board.rules.differentialPairs != null
           && !router.board.rules.differentialPairs.isEmpty()) {
-        Set<Integer> protectedNets = new TreeSet<>(autorouteControl.netsNotToRip);
+        Set<Integer> baseProtected =
+            autorouteControl.netsNotToRip != null
+                ? autorouteControl.netsNotToRip
+                : Collections.emptySet();
+        Set<Integer> protectedNets = new TreeSet<>(baseProtected);
         for (DifferentialPair pair : router.board.rules.differentialPairs.all()) {
-          if (pair == null || !pair.hasCoupledSpacing()) {
+          if (pair == null
+              || !pair.hasCoupledSpacing()
+              || !isPairCoupledOnSameSignalLayer(router.board, pair)) {
             continue;
           }
-          if (pair.positiveNet() != null && pair.positiveNet().netNumber != routeNetNo) {
+          if (pair.positiveNet() != null
+              && pair.positiveNet().netNumber != routeNetNo
+              && !router.coupledFallbackNets.contains(pair.positiveNet().netNumber)) {
             protectedNets.add(pair.positiveNet().netNumber);
           }
-          if (pair.negativeNet() != null && pair.negativeNet().netNumber != routeNetNo) {
+          if (pair.negativeNet() != null
+              && pair.negativeNet().netNumber != routeNetNo
+              && !router.coupledFallbackNets.contains(pair.negativeNet().netNumber)) {
             protectedNets.add(pair.negativeNet().netNumber);
           }
         }
@@ -217,9 +253,7 @@ final class AutorouteConnectionRouter {
       routeDestSet = withoutFracturedAreas(routeDestSet);
       router.setAirLine(AutorouteAirlineCalculator.calculateAirline(routeStartSet, routeDestSet));
 
-      double maxMilliseconds = 100000 * Math.pow(2, ripupPassNo - 1);
-      maxMilliseconds = Math.min(maxMilliseconds, Integer.MAX_VALUE);
-      TimeLimit timeLimit = new TimeLimit((int) maxMilliseconds);
+      SearchLimit searchLimit = new WorkLimit(maxSearchSteps(ripupPassNo));
 
       boolean strictDrc = router.settings.isStrictDrc();
       // The obstacles of a plane escape are set around the class-width search below only. A necked
@@ -249,7 +283,7 @@ final class AutorouteConnectionRouter {
                 rippedItemList,
                 ripupCosts,
                 ripupPassNo,
-                timeLimit,
+                searchLimit,
                 /* planned= */ true,
                 /* quiet= */ true);
         if (started != null) {
@@ -267,15 +301,9 @@ final class AutorouteConnectionRouter {
         }
       }
 
-      // The obstacles below hold for this search only: rooms and drill pages built with them must
-      // not be retained for the next connection of the net.
       AutorouteEngine autorouteEngine =
           router.board.initAutoroute(
-              routeNetNo,
-              autorouteControl.traceClearanceClassIndex,
-              router.thread,
-              timeLimit,
-              router.isRetainAutorouteDatabase() && !escaping);
+              routeNetNo, autorouteControl.traceClearanceClassIndex, router.thread, searchLimit);
       int maxItemIdBeforeRoute = router.board.communication.idGenerator.maxGeneratedId();
       // Strict DRC needs this snapshot to undo a rejected route together with the ripups it made,
       // so it is applied only when enabled explicitly: snapshotting every connection of every late
@@ -342,7 +370,7 @@ final class AutorouteConnectionRouter {
                 rippedItemList,
                 ripupCosts,
                 ripupPassNo,
-                timeLimit,
+                searchLimit,
                 /* planned= */ false,
                 /* quiet= */ false);
         if (neckedResult != null) {
@@ -404,7 +432,7 @@ final class AutorouteConnectionRouter {
       SortedSet<Item> rippedItemList,
       Map<Item, Integer> ripupCosts,
       int ripupPassNo,
-      TimeLimit timeLimit,
+      SearchLimit searchLimit,
       boolean planned,
       boolean quiet) {
     int neckHalfWidth = AutorouteControl.neckHalfWidth(router.board, router.settings);
@@ -439,11 +467,7 @@ final class AutorouteConnectionRouter {
 
     AutorouteEngine neckEngine =
         router.board.initAutoroute(
-            routeNetNo,
-            neckControl.traceClearanceClassIndex,
-            router.thread,
-            timeLimit,
-            router.isRetainAutorouteDatabase());
+            routeNetNo, neckControl.traceClearanceClassIndex, router.thread, searchLimit);
     long neckMazeSearchStart = BatchAutorouter.isBenchmarkProfileEnabled() ? System.nanoTime() : 0;
     AutorouteAttemptResult neckResult =
         neckEngine.autorouteConnection(
@@ -514,8 +538,13 @@ final class AutorouteConnectionRouter {
     if (base == null
         || router.settings == null
         || !router.settings.isCoupledDiffPairRoutingEnabled()
+        || router.coupledFallbackNets.contains(routeNetNo)
+        || router.board == null
         || router.board.rules == null
-        || router.board.rules.differentialPairs == null) {
+        || router.board.rules.nets == null
+        || router.board.rules.differentialPairs == null
+        || router.board.layerStructure == null
+        || router.board.layerStructure.layers == null) {
       return base;
     }
     DifferentialPair pair = router.board.rules.differentialPairs.findForNet(routeNetNo);
@@ -544,6 +573,7 @@ final class AutorouteConnectionRouter {
     AutorouteControl.ExpansionCostFactor[] biased = base.clone();
     for (int layer = 0; layer < biased.length; layer++) {
       if (layer < router.board.layerStructure.layers.length
+          && router.board.layerStructure.layers[layer] != null
           && router.board.layerStructure.layers[layer].isSignal
           && !partnerLayers[layer]
           && biased[layer] != null) {
@@ -553,5 +583,34 @@ final class AutorouteConnectionRouter {
       }
     }
     return biased;
+  }
+
+  /**
+   * Returns {@code true} only when both legs of a differential pair have traces on the board and
+   * share the exact same set of signal layers, preventing single-ended or split fallbacks from
+   * being permanently frozen in {@code netsNotToRip}.
+   */
+  static boolean isPairCoupledOnSameSignalLayer(RoutingBoard board, DifferentialPair pair) {
+    if (board == null || pair == null) {
+      return false;
+    }
+    Net posNet = pair.positiveNet();
+    Net negNet = pair.negativeNet();
+    if (posNet == null || negNet == null) {
+      return false;
+    }
+    Set<Integer> posLayers = collectTraceLayers(board, posNet.netNumber);
+    Set<Integer> negLayers = collectTraceLayers(board, negNet.netNumber);
+    return !posLayers.isEmpty() && posLayers.equals(negLayers);
+  }
+
+  private static Set<Integer> collectTraceLayers(RoutingBoard board, int netNo) {
+    Set<Integer> layers = new TreeSet<>();
+    for (Item item : board.getConnectableItems(netNo)) {
+      if (item instanceof Trace trace && trace.isOnTheBoard()) {
+        layers.add(trace.getLayer());
+      }
+    }
+    return layers;
   }
 }

@@ -67,16 +67,19 @@ public class PolylineTrace extends Trace implements Serializable {
     for (int i = 0; i < currentNetNumbers.length; i++) {
       currentNetNumbers[i] = getNetNumber(i);
     }
-    return new PolylineTrace(
-        lines,
-        getLayer(),
-        getHalfWidth(),
-        currentNetNumbers,
-        clearanceClassIndex(),
-        id,
-        getComponentId(),
-        getFixedState(),
-        board);
+    PolylineTrace copiedTrace =
+        new PolylineTrace(
+            lines,
+            getLayer(),
+            getHalfWidth(),
+            currentNetNumbers,
+            clearanceClassIndex(),
+            id,
+            getComponentId(),
+            getFixedState(),
+            board);
+    copiedTrace.setDecouplingFlags(this.getDecouplingFlags());
+    return copiedTrace;
   }
 
   /** Checks, if this trace is on layer layer. */
@@ -225,7 +228,6 @@ public class PolylineTrace extends Trace implements Serializable {
       if ((board.communication != null) && (board.communication.observers != null)) {
         board.communication.observers.notifyChanged(this);
       }
-      board.additionalUpdateAfterChange(this);
     }
     return somethingChanged;
   }
@@ -363,6 +365,11 @@ public class PolylineTrace extends Trace implements Serializable {
     if (this.lines.lines.length < 3) {
       board.removeItem(this);
     }
+    // Bitwise AND is intentional: if an unprotected general trace is merged with a decoupling
+    // strap (e.g. after soft-lock elevation is lifted), the combined trace must not elevate the
+    // entire general net segment into high-cost decoupling protection (verified by
+    // DecouplingItemFlagsTest).
+    this.setDecouplingFlags((byte) (this.getDecouplingFlags() & otherTrace.getDecouplingFlags()));
     board.removeItem(otherTrace);
     if (board instanceof RoutingBoard routingBoard) {
       routingBoard.joinChangedArea(startCorner.toFloat(), getLayer());
@@ -487,6 +494,11 @@ public class PolylineTrace extends Trace implements Serializable {
     if (this.lines.lines.length < 3) {
       board.removeItem(this);
     }
+    // Bitwise AND is intentional: if an unprotected general trace is merged with a decoupling
+    // strap (e.g. after soft-lock elevation is lifted), the combined trace must not elevate the
+    // entire general net segment into high-cost decoupling protection (verified by
+    // DecouplingItemFlagsTest).
+    this.setDecouplingFlags((byte) (this.getDecouplingFlags() & otherTrace.getDecouplingFlags()));
     board.removeItem(otherTrace);
     if (board instanceof RoutingBoard routingBoard) {
       routingBoard.joinChangedArea(endCorner.toFloat(), getLayer());
@@ -722,11 +734,6 @@ public class PolylineTrace extends Trace implements Serializable {
     if (!ownTraceSplit) {
       result.add(this);
     }
-    if (result.size() > 1) {
-      for (Item currentItem : result) {
-        board.additionalUpdateAfterChange(currentItem);
-      }
-    }
     return result;
   }
 
@@ -795,6 +802,12 @@ public class PolylineTrace extends Trace implements Serializable {
             netNumbers,
             clearanceClassIndex(),
             getFixedState());
+    if (result[0] != null) {
+      result[0].setDecouplingFlags(this.getDecouplingFlags());
+    }
+    if (result[1] != null) {
+      result[1].setDecouplingFlags(this.getDecouplingFlags());
+    }
     return result;
   }
 
@@ -993,8 +1006,6 @@ public class PolylineTrace extends Trace implements Serializable {
       lines = newPolyline;
       return;
     }
-
-    board.additionalUpdateAfterChange(this);
 
     // The precalculated tile shapes must not be cleared here because they are used
     // and

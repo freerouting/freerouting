@@ -213,7 +213,6 @@ public final class BoardItemRepository {
     if (board.communication != null && board.communication.observers != null) {
       board.communication.observers.notifyNew(item);
     }
-    board.additionalUpdateAfterChange(item);
     board.incrementRevision(item);
     board.routingLedger().noteInserted(item);
   }
@@ -255,7 +254,6 @@ public final class BoardItemRepository {
     if (item.isDeletionForbidden() && !(forMove && item.getComponentId() > 0)) {
       return;
     }
-    board.additionalUpdateAfterChange(item);
     board.searchTreeManager.remove(item);
     board.itemList.delete(item);
     if (board.communication != null && board.communication.observers != null) {

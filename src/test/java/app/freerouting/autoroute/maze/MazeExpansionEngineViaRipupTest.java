@@ -52,7 +52,7 @@ class MazeExpansionEngineViaRipupTest {
     ctrl.ripupAllowed = true;
     ctrl.netsNotToRip = Set.of(5);
 
-    AutorouteEngine autorouteEngine = new AutorouteEngine(board, 1, false);
+    AutorouteEngine autorouteEngine = new AutorouteEngine(board, 1);
     MazeSearchEngine search = new MazeSearchEngine(autorouteEngine, ctrl);
 
     MazeExpansionEngine engine = new MazeExpansionEngine(search);

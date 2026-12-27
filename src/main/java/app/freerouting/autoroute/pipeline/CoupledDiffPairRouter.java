@@ -83,8 +83,18 @@ final class CoupledDiffPairRouter {
     List<DifferentialPair> pairs = new ArrayList<>(router.board.rules.differentialPairs.all());
     pairs.sort(Comparator.comparing(DifferentialPair::baseName));
 
+    if (router == null
+        || router.board == null
+        || router.board.rules == null
+        || router.board.rules.differentialPairs == null
+        || router.settings == null) {
+      return 0;
+    }
     int routedConnections = 0;
     for (DifferentialPair pair : pairs) {
+      if (pair == null) {
+        continue;
+      }
       if (router.thread != null && router.thread.isStopAutoRouterRequested()) {
         break;
       }
@@ -97,16 +107,42 @@ final class CoupledDiffPairRouter {
       if (tryRoutePair(router, pair, passNo)) {
         routedConnections += 2;
         router.totalItemsRouted += 2;
-      } else if (passNo == 1) {
-        BatchFanout.fanoutFallbackPairPins(
-            router.board,
-            router.settings,
-            router.thread,
-            pair.positiveNet().netNumber,
-            pair.negativeNet().netNumber);
+        recordPairOutcome(router, pair, true);
+      } else {
+        recordPairOutcome(router, pair, false);
+        if (passNo == 1) {
+          BatchFanout.fanoutFallbackPairPins(
+              router.board,
+              router.settings,
+              router.thread,
+              pair.positiveNet().netNumber,
+              pair.negativeNet().netNumber);
+        }
       }
     }
     return routedConnections;
+  }
+
+  private static void recordPairOutcome(
+      BatchAutorouter router, DifferentialPair pair, boolean coupledSuccess) {
+    if (router == null || pair == null) {
+      return;
+    }
+    Net posNet = pair.positiveNet();
+    Net negNet = pair.negativeNet();
+    if (posNet == null || negNet == null) {
+      return;
+    }
+    if (coupledSuccess) {
+      router.coupledRoutedNets.add(posNet.netNumber);
+      router.coupledRoutedNets.add(negNet.netNumber);
+      router.coupledFallbackNets.remove(posNet.netNumber);
+      router.coupledFallbackNets.remove(negNet.netNumber);
+    } else if (!router.coupledRoutedNets.contains(posNet.netNumber)
+        && !router.coupledRoutedNets.contains(negNet.netNumber)) {
+      router.coupledFallbackNets.add(posNet.netNumber);
+      router.coupledFallbackNets.add(negNet.netNumber);
+    }
   }
 
   private static boolean hasReachedMaxItems(BatchAutorouter router) {
@@ -248,13 +284,14 @@ final class CoupledDiffPairRouter {
       double uncoupledStart = Math.max(startBreak.posLen, startBreak.negLen);
       double uncoupledEnd = Math.max(endBreak.posLen, endBreak.negLen);
       if (uncoupledStart + uncoupledEnd > pair.maxUncoupledLength()) {
-        FRLogger.debug(
+        FRLogger.warn(
             "CoupledDiffPairRouter["
                 + pair.baseName()
-                + "]: uncoupledLen exceeded "
+                + "]: uncoupled breakout length "
                 + (uncoupledStart + uncoupledEnd)
-                + " > "
-                + pair.maxUncoupledLength());
+                + " exceeds max_uncoupled_length "
+                + pair.maxUncoupledLength()
+                + "; clearing coupled protection on fallback.");
         return false;
       }
     }
@@ -373,8 +410,7 @@ final class CoupledDiffPairRouter {
 
     TimeLimit timeLimit = new TimeLimit(20_000);
     AutorouteEngine engine =
-        board.initAutoroute(
-            posNetNo, ctrl.traceClearanceClassIndex, router.thread, timeLimit, false);
+        board.initAutoroute(posNetNo, ctrl.traceClearanceClassIndex, router.thread, timeLimit);
     SortedSet<Item> rippedItems = new TreeSet<>();
     Map<Item, Integer> ripupCosts = new LinkedHashMap<>();
     return engine.findConnectionPlan(

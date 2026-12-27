@@ -274,7 +274,13 @@
           "name": "stage"
         },
         {
+          "name": "traceLengthMm"
+        },
+        {
           "name": "unrouted"
+        },
+        {
+          "name": "vias"
         }
       ]
     },
@@ -456,6 +462,41 @@
       ]
     },
     {
+      "type": "app.freerouting.core.results.RoutingResultManifest$DecouplingPhaseDetail",
+      "fields": [
+        {
+          "name": "alreadyConnected"
+        },
+        {
+          "name": "candidatesTotal"
+        },
+        {
+          "name": "coupledViaPairs"
+        },
+        {
+          "name": "cpuSeconds"
+        },
+        {
+          "name": "durationSeconds"
+        },
+        {
+          "name": "failed"
+        },
+        {
+          "name": "fallbackViaPairs"
+        },
+        {
+          "name": "strapsRouted"
+        },
+        {
+          "name": "totalStrapLengthMm"
+        },
+        {
+          "name": "viasPlaced"
+        }
+      ]
+    },
+    {
       "type": "app.freerouting.core.results.RoutingResultManifest$PhaseDetail",
       "fields": [
         {
@@ -486,6 +527,9 @@
       "fields": [
         {
           "name": "autorouter"
+        },
+        {
+          "name": "decoupling"
         },
         {
           "name": "fallback"
@@ -879,6 +923,86 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.io.kicad.KiCadDrcPosition",
+      "fields": [
+        {
+          "name": "coordX"
+        },
+        {
+          "name": "coordY"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadDrcReport",
+      "fields": [
+        {
+          "name": "coordinateUnits"
+        },
+        {
+          "name": "date"
+        },
+        {
+          "name": "freeroutingVersion"
+        },
+        {
+          "name": "jsonSchema"
+        },
+        {
+          "name": "kicadVersion"
+        },
+        {
+          "name": "optimizerScore"
+        },
+        {
+          "name": "qualityScore"
+        },
+        {
+          "name": "schematicParity"
+        },
+        {
+          "name": "source"
+        },
+        {
+          "name": "unconnectedItems"
+        },
+        {
+          "name": "violations"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadDrcViolation",
+      "fields": [
+        {
+          "name": "description"
+        },
+        {
+          "name": "items"
+        },
+        {
+          "name": "severity"
+        },
+        {
+          "name": "type"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadDrcViolationItem",
+      "fields": [
+        {
+          "name": "description"
+        },
+        {
+          "name": "pos"
+        },
+        {
+          "name": "uuid"
+        }
+      ]
+    },
+    {
       "type": "app.freerouting.datastructures.UndoableObjects",
       "serializable": true
     },
@@ -1137,6 +1261,10 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.rules.StackupProfile",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.rules.TrackPropagation",
       "serializable": true
     },
@@ -1150,6 +1278,10 @@
     },
     {
       "type": "app.freerouting.rules.TuningProfiles",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.TuningRuleAdvisor$FeasibilityStatus",
       "serializable": true
     },
     {
@@ -1341,6 +1473,60 @@
         },
         {
           "name": "includeWarnings"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.settings.DecouplingLockMode"
+    },
+    {
+      "type": "app.freerouting.settings.DecouplingSettings",
+      "fields": [
+        {
+          "name": "enabled"
+        },
+        {
+          "name": "includeReviewCandidates"
+        },
+        {
+          "name": "lockMode"
+        },
+        {
+          "name": "maxOwnerRadiusMm"
+        },
+        {
+          "name": "maxStrapLengthMm"
+        },
+        {
+          "name": "traceWidthScale"
+        },
+        {
+          "name": "ripupCostMultiplier"
+        },
+        {
+          "name": "maxDoorExpansions"
+        },
+        {
+          "name": "mutualInductanceBias"
+        },
+        {
+          "name": "mutualInductanceBiasWeight"
+        },
+        {
+          "name": "oppositeSideRouting"
+        },
+        {
+          "name": "powerNets"
+        },
+        {
+          "name": "groundNets"
         }
       ],
       "methods": [
@@ -1976,6 +2162,9 @@
         },
         {
           "name": "copperToEdgeClearanceUm"
+        },
+        {
+          "name": "decoupling"
         },
         {
           "name": "fanout"

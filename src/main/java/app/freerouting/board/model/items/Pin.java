@@ -152,6 +152,7 @@ public class Pin extends DrillItem implements Serializable {
             board);
     copiedPin.netTieClusterId = this.netTieClusterId;
     copiedPin.planeConnection = this.planeConnection;
+    copiedPin.setDecouplingFlags(this.getDecouplingFlags());
     return copiedPin;
   }
 

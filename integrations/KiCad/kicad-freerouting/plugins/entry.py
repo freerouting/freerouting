@@ -56,9 +56,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     import os
 
     log_dir = (
-        Path(os.environ.get("LOCALAPPDATA", Path.home())) / "freerouting" / "logs"
+        Path(os.environ.get("LOCALAPPDATA", Path.home())) / "freerouting" / "logs" / "kicad"
         if sys.platform == "win32"
-        else Path.home() / ".local" / "share" / "freerouting" / "logs"
+        else Path.home() / ".local" / "share" / "freerouting" / "logs" / "kicad"
     )
     log_dir.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
@@ -86,7 +86,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     from kicad_adapter import KiCadBoardAdapter
 
     ui_mode_hint = args.ui_mode or "app_window"
-    lock_file = log_dir.parent / "run" / "kicad_ui_instance.json"
+    lock_file = log_dir.parent.parent / "run" / "kicad_ui_instance.json"
     if try_focus_running_instance(lock_file, ui_mode=ui_mode_hint):
         logger.info("Existing Freerouting Web UI instance focused; exiting secondary launcher.")
         return 0

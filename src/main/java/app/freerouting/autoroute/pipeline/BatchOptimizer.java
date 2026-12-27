@@ -20,6 +20,7 @@ import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.datastructures.UndoableObjects;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.DifferentialPair;
 import app.freerouting.settings.OptimizerPatience;
 import app.freerouting.settings.OptimizerSettings;
 import java.util.ArrayDeque;
@@ -1127,7 +1128,11 @@ public final class BatchOptimizer extends NamedAlgorithm {
       return false;
     }
     for (int i = 0; i < item.netCount(); i++) {
-      if (board.rules.differentialPairs.isCoupledNet(item.getNetNumber(i))) {
+      int netNo = item.getNetNumber(i);
+      DifferentialPair pair = board.rules.differentialPairs.findForNet(netNo);
+      if (pair != null
+          && pair.hasCoupledSpacing()
+          && AutorouteConnectionRouter.isPairCoupledOnSameSignalLayer(board, pair)) {
         return true;
       }
     }

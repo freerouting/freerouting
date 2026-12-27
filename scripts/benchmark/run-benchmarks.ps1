@@ -18,7 +18,6 @@ param(
     [int]     $TimeoutGraceSeconds = 45,
     [int]     $DrcTimeoutSeconds = 300,
     [switch]  $Profile,
-    [switch]  $RetainAutorouteDatabase,
     [switch]  $Cm5FirstPass,
     [switch]  $Force,
     [switch]  $ReportOnly,
@@ -229,7 +228,6 @@ $settingsObj = [PSCustomObject]@{
     timeout_grace_period_seconds = $TimeoutGraceSeconds
     drc_timeout_seconds = $DrcTimeoutSeconds
     profile_enabled = $Profile.IsPresent
-    retain_autoroute_database = $RetainAutorouteDatabase.IsPresent
 }
 Write-Output "Git SHA: $gitSha"
 

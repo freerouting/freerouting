@@ -149,10 +149,9 @@ class DecouplingCorpusBenchmarkTest {
 
   @Test
   void testUserUploadedBoardsIfPresent() throws IOException {
-    File a64File =
-        new File(
-            "C:/Users/oppyu/.gemini/antigravity/brain/21fc1298-be63-4631-9c4f-d4667d57509b/.user_uploaded/media_1793642930162_ac15d14f.dsn");
-    if (a64File.exists()) {
+    String a64Path = System.getProperty("freerouting.decoupling.a64Dsn", "");
+    File a64File = a64Path.isBlank() ? null : new File(a64Path);
+    if (a64File != null && a64File.exists()) {
       RoutingBoard a64Board;
       try (FileInputStream in = new FileInputStream(a64File)) {
         BoardReadResult readResult = DsnReader.readBoard(in, null, null);
@@ -188,10 +187,9 @@ class DecouplingCorpusBenchmarkTest {
       }
     }
 
-    File doorFile =
-        new File(
-            "C:/Users/oppyu/.gemini/antigravity/brain/21fc1298-be63-4631-9c4f-d4667d57509b/.user_uploaded/media_1793641525430_224260a2.dsn");
-    if (doorFile.exists()) {
+    String doorPath = System.getProperty("freerouting.decoupling.doorOpenerDsn", "");
+    File doorFile = doorPath.isBlank() ? null : new File(doorPath);
+    if (doorFile != null && doorFile.exists()) {
       RoutingBoard doorBoard;
       try (FileInputStream in = new FileInputStream(doorFile)) {
         BoardReadResult readResult = DsnReader.readBoard(in, null, null);

@@ -1,9 +1,10 @@
 using System.Text;
+using RT_ClientServerInterface;
 
 namespace DXP
 {
-    public delegate void CommandCallback(IServerDocumentView argContext, StringBuilder argParameters);
-    public delegate void GetCommandStateCallback(
+    public delegate void CommandProc(IServerDocumentView argContext, StringBuilder argParameters);
+    public delegate void GetStateProc(
         IServerDocumentView argContext,
         StringBuilder argParameters,
         ref bool enabled,
@@ -12,18 +13,18 @@ namespace DXP
         StringBuilder caption,
         StringBuilder imageFile);
 
-    public class CommandLauncher
+    public class CommandLauncher : ICommandLauncher
     {
-        public void RegisterCommand(string name, CommandCallback exec, GetCommandStateCallback getState)
+        public void RegisterCommand(string name, CommandProc exec, GetStateProc getState)
         {
         }
     }
 
     public abstract class ServerModule
     {
-        protected object CommandLauncher { get; set; }
+        public ICommandLauncher CommandLauncher { get; }
 
-        protected ServerModule(string serverName)
+        public ServerModule(string serverName)
         {
         }
 

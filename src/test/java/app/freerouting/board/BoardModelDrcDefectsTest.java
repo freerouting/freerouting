@@ -479,7 +479,7 @@ public class BoardModelDrcDefectsTest {
     control.layerActive[1] = false; // bottom layer inactive
 
     app.freerouting.autoroute.maze.AutorouteEngine engine =
-        board.initAutoroute(1, control.traceClearanceClassIndex, null, null, false);
+        board.initAutoroute(1, control.traceClearanceClassIndex, null, null);
     app.freerouting.autoroute.maze.MazeSearchEngine search =
         app.freerouting.autoroute.maze.MazeSearchEngine.getInstance(
             java.util.Set.of(pins[0]), java.util.Set.of(pins[1]), engine, control);

@@ -17,4 +17,10 @@ public class BoardStatisticsNets implements Serializable {
 
   @SerializedName("diff_pair_skew_violations_count")
   public Integer diffPairSkewViolationsCount;
+
+  @SerializedName("diff_pair_coupling_violations_count")
+  public Integer diffPairCouplingViolationsCount;
+
+  @SerializedName("matched_group_violations_count")
+  public Integer matchedGroupViolationsCount;
 }
