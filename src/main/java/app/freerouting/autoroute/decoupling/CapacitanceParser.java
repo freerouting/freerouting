@@ -25,7 +25,7 @@ public final class CapacitanceParser {
    * n}, {@code uF}/{@code µF}/{@code u}, and {@code mF}/{@code m}.
    *
    * @param rawPartNumber component part number or value string (may be {@code null} or blank)
-   * @return capacitance in picofarads, or empty if absent or unparseable
+   * @return capacitance in picofarads, or empty if absent or unparsable
    */
   public static OptionalDouble parsePicofarads(String rawPartNumber) {
     if (rawPartNumber == null || rawPartNumber.isBlank()) {
