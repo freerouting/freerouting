@@ -84,7 +84,7 @@ namespace RT_PCB
 
     public struct TObjectSet
     {
-        public uint RawData;
+        public UInt32 RawData;
         public TObjectSet(TObjectId id) { RawData = 0; }
         public TObjectSet(TObjectId id1, TObjectId id2) { RawData = 0; }
         public TObjectSet(TObjectId id1, TObjectId id2, TObjectId id3) { RawData = 0; }
