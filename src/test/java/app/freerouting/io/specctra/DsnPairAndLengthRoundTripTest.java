@@ -173,23 +173,17 @@ class DsnPairAndLengthRoundTripTest {
     assertFalse(drc.getAllDiffPairSkewViolations().isEmpty());
     var summary = drc.generateSummary();
     assertTrue(summary.diffPairSkewViolationsCount > 0);
-    app.freerouting.settings.GlobalSettings globalSettings =
-        app.freerouting.settings.GlobalSettings.current();
-    boolean createdGlobal = globalSettings == null;
-    if (createdGlobal) {
-      globalSettings = new app.freerouting.settings.GlobalSettings();
-      app.freerouting.Freerouting.globalSettings = globalSettings;
-    }
-    boolean previousFlag = globalSettings.featureFlags.diffPairRouting;
-    globalSettings.featureFlags.diffPairRouting = true;
-    try {
-      var stats = new BoardStatistics(board);
-      assertTrue(stats.nets.diffPairSkewViolationsCount > 0);
-    } finally {
-      globalSettings.featureFlags.diffPairRouting = previousFlag;
-      if (createdGlobal) {
-        app.freerouting.Freerouting.globalSettings = null;
-      }
-    }
+    var stats = new BoardStatistics(board);
+    org.junit.jupiter.api.Assertions.assertNull(
+        stats.nets.lengthViolationsCount, "BoardStatistics snapshots must defer length DRC scans");
+    org.junit.jupiter.api.Assertions.assertNull(
+        stats.nets.diffPairSkewViolationsCount,
+        "BoardStatistics snapshots must defer diff-pair skew DRC scans");
+    org.junit.jupiter.api.Assertions.assertNull(
+        stats.nets.diffPairCouplingViolationsCount,
+        "BoardStatistics snapshots must defer diff-pair coupling DRC scans");
+    org.junit.jupiter.api.Assertions.assertNull(
+        stats.nets.matchedGroupViolationsCount,
+        "BoardStatistics snapshots must defer matched-group DRC scans");
   }
 }

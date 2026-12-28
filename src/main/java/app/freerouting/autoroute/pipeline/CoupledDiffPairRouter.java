@@ -189,28 +189,34 @@ final class CoupledDiffPairRouter {
     int posNetNo = posNet.netNumber;
     int negNetNo = negNet.netNumber;
 
-    EndpointMatch match = findEndpointMatch(board, posNetNo, negNetNo, pair);
-    if (match == null) {
+    List<EndpointMatch> matches = findEndpointMatches(board, posNetNo, negNetNo, pair, 4);
+    if (matches.isEmpty()) {
       FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: no endpoint match");
       return false;
     }
 
     boolean fortyFiveOnly = board.rules.getTraceAngleRestriction() != AngleRestriction.NONE;
-    List<Integer> startLayers = collectSharedLayers(match.startPos, match.startNeg, router);
-    List<Integer> targetLayers = collectSharedLayers(match.endPos, match.endNeg, router);
-    if (startLayers.isEmpty() || targetLayers.isEmpty()) {
-      FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: no shared layer");
-      return false;
-    }
-
-    for (int startLayer : startLayers) {
-      for (int targetLayer : targetLayers) {
-        if (tryRoutePairOnLayers(
-            router, pair, passNo, match, startLayer, targetLayer, fortyFiveOnly)) {
-          return true;
+    for (EndpointMatch match : matches) {
+      List<Integer> startLayers = collectSharedLayers(match.startPos, match.startNeg, router);
+      List<Integer> targetLayers = collectSharedLayers(match.endPos, match.endNeg, router);
+      if (startLayers.isEmpty() || targetLayers.isEmpty()) {
+        continue;
+      }
+      for (int startLayer : startLayers) {
+        for (int targetLayer : targetLayers) {
+          if (tryRoutePairOnLayers(
+              router, pair, passNo, match, startLayer, targetLayer, fortyFiveOnly)) {
+            return true;
+          }
         }
       }
     }
+    FRLogger.debug(
+        "CoupledDiffPairRouter["
+            + pair.baseName()
+            + "]: no routable trunk across "
+            + matches.size()
+            + " candidate endpoint match(es)");
     return false;
   }
 
@@ -1325,12 +1331,12 @@ final class CoupledDiffPairRouter {
     return layers;
   }
 
-  private static EndpointMatch findEndpointMatch(
-      RoutingBoard board, int posNetNo, int negNetNo, DifferentialPair pair) {
+  private static List<EndpointMatch> findEndpointMatches(
+      RoutingBoard board, int posNetNo, int negNetNo, DifferentialPair pair, int maxCandidates) {
     List<Item> posItems = collectTerminals(board, posNetNo);
     List<Item> negItems = collectTerminals(board, negNetNo);
     if (posItems.size() < 2 || negItems.size() < 2) {
-      return null;
+      return List.of();
     }
 
     double oneMm =
@@ -1339,8 +1345,13 @@ final class CoupledDiffPairRouter {
         2.0 * board.rules.getTraceHalfWidth(posNetNo, 0) + pair.coupledSpacing();
     double maxAnchorSpread = Math.max(5.0 * oneMm, 12.0 * centerPitchEstimate);
 
-    EndpointMatch best = null;
-    double bestScore = Double.MAX_VALUE;
+    Comparator<ScoredEndpointMatch> matchComparator =
+        Comparator.comparingDouble(ScoredEndpointMatch::score)
+            .thenComparingInt(c -> c.match().startPos().getId())
+            .thenComparingInt(c -> c.match().startNeg().getId())
+            .thenComparingInt(c -> c.match().endPos().getId())
+            .thenComparingInt(c -> c.match().endNeg().getId());
+    List<ScoredEndpointMatch> topCandidates = new ArrayList<>(Math.max(1, maxCandidates));
 
     for (int i = 0; i < posItems.size(); i++) {
       Item posA = posItems.get(i);
@@ -1372,15 +1383,25 @@ final class CoupledDiffPairRouter {
               continue;
             }
             double score = spreadA + spreadB;
-            if (score < bestScore) {
-              bestScore = score;
-              best = new EndpointMatch(posA, negA, posB, negB);
+            ScoredEndpointMatch candidate =
+                new ScoredEndpointMatch(new EndpointMatch(posA, negA, posB, negB), score);
+            if (topCandidates.size() < maxCandidates) {
+              topCandidates.add(candidate);
+              topCandidates.sort(matchComparator);
+            } else if (matchComparator.compare(candidate, topCandidates.get(maxCandidates - 1))
+                < 0) {
+              topCandidates.set(maxCandidates - 1, candidate);
+              topCandidates.sort(matchComparator);
             }
           }
         }
       }
     }
-    return best;
+    List<EndpointMatch> result = new ArrayList<>(topCandidates.size());
+    for (ScoredEndpointMatch entry : topCandidates) {
+      result.add(entry.match());
+    }
+    return result;
   }
 
   private static List<Item> collectTerminals(RoutingBoard board, int netNo) {
@@ -1436,6 +1457,8 @@ final class CoupledDiffPairRouter {
   }
 
   private record EndpointMatch(Item startPos, Item startNeg, Item endPos, Item endNeg) {}
+
+  private record ScoredEndpointMatch(EndpointMatch match, double score) {}
 
   private record BreakoutCandidate(
       int layer,

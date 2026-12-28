@@ -226,4 +226,63 @@ class MatchedGroupTunerTest {
     assertEquals(1, tuned.groupsMatched());
     assertTrue(tuned.totalMeandersInserted() >= 2);
   }
+
+  @Test
+  void skipsExplicitTimeDomainGroupWithoutApplicableDelayModel() {
+    RoutingBoard board = createTwoLayerBoard();
+    // Profile specifies delay only for In9.Cu (absent on this 2-layer board), so delay on F.Cu is
+    // unmeasurable and must return null instead of 0.0 ps.
+    TuningProfile unrelatedLayerProfile =
+        new TuningProfile(
+            "UNRELATED",
+            TuningProfileType.SINGLE,
+            50.0,
+            true,
+            List.of(new TrackPropagation("In9.Cu", "In10.Cu", null, 200.0, 65.0)),
+            0.0,
+            List.of());
+    board.rules.tuningProfiles.add(unrelatedLayerProfile);
+    NetClass cls = board.rules.appendNetClass("NO_DELAY_MODEL");
+    cls.setTuningProfileName("UNRELATED");
+
+    Net a = board.rules.nets.add("TD_A", 1, false);
+    Net b = board.rules.nets.add("TD_B", 1, false);
+    a.setClass(cls);
+    b.setClass(cls);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(250_000, 100_000)),
+        0,
+        1_000,
+        new int[] {a.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 200_000), new IntPoint(450_000, 200_000)),
+        0,
+        1_000,
+        new int[] {b.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    assertEquals(
+        null,
+        a.getLogicalEffectiveDelayPs(),
+        "Net with no matching layer velocity model must report null delay, not 0.0 ps");
+
+    board.rules.matchedLengthGroups.add(
+        new MatchedLengthGroup(
+            "TD_GROUP", List.of("TD_A", "TD_B"), 0L, 5.0, 0L, 3.0, 150.0, 5.0, 0.0));
+
+    MatchedGroupTuner.GroupTuningReport report = MatchedGroupTuner.tune(board);
+    assertEquals(
+        0,
+        report.totalMeandersInserted(),
+        "Explicit time-domain group lacking delay models must not fall back to physical tuning");
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    assertEquals(
+        0,
+        drc.getAllMatchedGroupViolations().size(),
+        "Explicit time-domain group lacking delay models must be skipped instead of checked in nm");
+  }
 }
