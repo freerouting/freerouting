@@ -187,19 +187,20 @@ final class AutorouteConnectionRouter {
               ? router.ripupMemory.netsNotToRip(routeNetNo)
               : router.netsNotToRipFor(routeNetNo);
       boolean protectedCoupledNeighbors = false;
+      Set<Integer> newlyProtectedCoupledNets = Collections.emptySet();
       if (router.isOptimizerAutorouter
           && router.settings != null
           && FeatureFlagsSettings.isDiffPairRoutingEnabled()
           && router.settings.isCoupledDiffPairRoutingEnabled()
           && router.board != null
           && router.board.rules != null
-          && router.board.rules.differentialPairs != null
           && !router.board.rules.differentialPairs.isEmpty()) {
         Set<Integer> baseProtected =
             autorouteControl.netsNotToRip != null
                 ? autorouteControl.netsNotToRip
                 : Collections.emptySet();
         Set<Integer> protectedNets = new TreeSet<>(baseProtected);
+        Set<Integer> addedCoupled = new TreeSet<>();
         for (DifferentialPair pair : router.board.rules.differentialPairs.all()) {
           if (pair == null
               || !pair.hasCoupledSpacing()
@@ -208,16 +209,19 @@ final class AutorouteConnectionRouter {
           }
           if (pair.positiveNet() != null
               && pair.positiveNet().netNumber != routeNetNo
-              && !router.coupledFallbackNets.contains(pair.positiveNet().netNumber)) {
-            protectedCoupledNeighbors |= protectedNets.add(pair.positiveNet().netNumber);
+              && !router.coupledFallbackNets.contains(pair.positiveNet().netNumber)
+              && protectedNets.add(pair.positiveNet().netNumber)) {
+            addedCoupled.add(pair.positiveNet().netNumber);
           }
           if (pair.negativeNet() != null
               && pair.negativeNet().netNumber != routeNetNo
-              && !router.coupledFallbackNets.contains(pair.negativeNet().netNumber)) {
-            protectedCoupledNeighbors |= protectedNets.add(pair.negativeNet().netNumber);
+              && !router.coupledFallbackNets.contains(pair.negativeNet().netNumber)
+              && protectedNets.add(pair.negativeNet().netNumber)) {
+            addedCoupled.add(pair.negativeNet().netNumber);
           }
         }
         autorouteControl.netsNotToRip = protectedNets;
+        newlyProtectedCoupledNets = addedCoupled;
       }
       boolean[] savedLayerActive = autorouteControl.layerActive.clone();
       boolean hardLayerRestricted =
@@ -262,6 +266,24 @@ final class AutorouteConnectionRouter {
       routeDestSet = withoutFracturedAreas(routeDestSet);
       router.setAirLine(AutorouteAirlineCalculator.calculateAirline(routeStartSet, routeDestSet));
 
+      if (!newlyProtectedCoupledNets.isEmpty()) {
+        IntBox routeRegion = unionItemBounds(routeStartSet, routeDestSet);
+        if (routeRegion != null) {
+          for (int protectedNetNo : newlyProtectedCoupledNets) {
+            for (Item protectedItem : router.board.getConnectableItems(protectedNetNo)) {
+              if (protectedItem instanceof Trace trace
+                  && trace.isOnTheBoard()
+                  && routeRegion.intersects(trace.boundingBox())) {
+                protectedCoupledNeighbors = true;
+                break;
+              }
+            }
+            if (protectedCoupledNeighbors) {
+              break;
+            }
+          }
+        }
+      }
       long effectiveSearchSteps = maxSearchSteps(ripupPassNo);
       if (protectedCoupledNeighbors) {
         effectiveSearchSteps = Math.min(effectiveSearchSteps, COUPLED_NEIGHBOR_MAX_SEARCH_STEPS);
@@ -349,8 +371,12 @@ final class AutorouteConnectionRouter {
                 + routeNetNo
                 + " could not route strictly on its coupled partner's signal layer(s); retrying"
                 + " without hard layer restriction.");
+        SearchLimit retryLimit = new WorkLimit(maxSearchSteps(ripupPassNo));
+        AutorouteEngine retryEngine =
+            router.board.initAutoroute(
+                routeNetNo, autorouteControl.traceClearanceClassIndex, router.thread, retryLimit);
         searchResult =
-            autorouteEngine.autorouteConnection(
+            retryEngine.autorouteConnection(
                 routeStartSet, routeDestSet, autorouteControl, rippedItemList, ripupCosts);
       }
       final AutorouteAttemptResult autorouteResult = searchResult;
@@ -559,6 +585,29 @@ final class AutorouteConnectionRouter {
     return rejection;
   }
 
+  private static IntBox unionItemBounds(Set<Item> first, Set<Item> second) {
+    IntBox union = null;
+    for (Item candidate : first) {
+      if (candidate == null) {
+        continue;
+      }
+      IntBox b = candidate.boundingBox();
+      if (b != null && !b.isEmpty()) {
+        union = union == null ? b : union.union(b);
+      }
+    }
+    for (Item candidate : second) {
+      if (candidate == null) {
+        continue;
+      }
+      IntBox b = candidate.boundingBox();
+      if (b != null && !b.isEmpty()) {
+        union = union == null ? b : union.union(b);
+      }
+    }
+    return union;
+  }
+
   /**
    * Restricts {@code autorouteControl.layerActive} to signal layers already occupied by the coupled
    * partner net when single-ended fallback routing handles the second leg of a declared pair.
@@ -570,11 +619,9 @@ final class AutorouteConnectionRouter {
         || router.settings == null
         || !FeatureFlagsSettings.isDiffPairRoutingEnabled()
         || !router.settings.isCoupledDiffPairRoutingEnabled()
-        || router.coupledFallbackNets.contains(routeNetNo)
         || router.board == null
         || router.board.rules == null
         || router.board.rules.nets == null
-        || router.board.rules.differentialPairs == null
         || router.board.layerStructure == null
         || router.board.layerStructure.layers == null) {
       return false;

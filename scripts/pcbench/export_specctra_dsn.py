@@ -20,19 +20,35 @@ def deduplicate_board_identifiers(board) -> int:
     ``TESTPOINT-30MIL-MASKONLY``) that cause ``pcbnew.ExportSpecctraDSN`` to return ``False``.
     """
     renamed = 0
+    footprints = list(board.GetFootprints())
+    occupied_refs: set[str] = {fp.GetReference() or "FP" for fp in footprints}
     seen_refs: Counter[str] = Counter()
-    for fp in board.GetFootprints():
+    for fp in footprints:
         ref = fp.GetReference() or "FP"
         seen_refs[ref] += 1
         if seen_refs[ref] > 1:
-            fp.SetReference(f"{ref}_DUP{seen_refs[ref]}")
+            suffix = seen_refs[ref]
+            candidate = f"{ref}_DUP{suffix}"
+            while candidate in occupied_refs:
+                suffix += 1
+                candidate = f"{ref}_DUP{suffix}"
+            fp.SetReference(candidate)
+            occupied_refs.add(candidate)
             renamed += 1
+        pads = list(fp.Pads())
+        occupied_pads: set[str] = {pad.GetNumber() for pad in pads if pad.GetNumber() != ""}
         seen_empty_pads = 0
-        for pad in fp.Pads():
+        for pad in pads:
             if pad.GetNumber() == "":
                 seen_empty_pads += 1
                 if seen_empty_pads > 1:
-                    pad.SetNumber(f"NP{seen_empty_pads}")
+                    suffix = seen_empty_pads
+                    pad_candidate = f"NP{suffix}"
+                    while pad_candidate in occupied_pads:
+                        suffix += 1
+                        pad_candidate = f"NP{suffix}"
+                    pad.SetNumber(pad_candidate)
+                    occupied_pads.add(pad_candidate)
                     renamed += 1
     return renamed
 

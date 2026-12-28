@@ -1345,7 +1345,13 @@ final class CoupledDiffPairRouter {
         2.0 * board.rules.getTraceHalfWidth(posNetNo, 0) + pair.coupledSpacing();
     double maxAnchorSpread = Math.max(5.0 * oneMm, 12.0 * centerPitchEstimate);
 
-    List<ScoredEndpointMatch> candidates = new ArrayList<>();
+    Comparator<ScoredEndpointMatch> matchComparator =
+        Comparator.comparingDouble(ScoredEndpointMatch::score)
+            .thenComparingInt(c -> c.match().startPos().getId())
+            .thenComparingInt(c -> c.match().startNeg().getId())
+            .thenComparingInt(c -> c.match().endPos().getId())
+            .thenComparingInt(c -> c.match().endNeg().getId());
+    List<ScoredEndpointMatch> topCandidates = new ArrayList<>(Math.max(1, maxCandidates));
 
     for (int i = 0; i < posItems.size(); i++) {
       Item posA = posItems.get(i);
@@ -1377,22 +1383,23 @@ final class CoupledDiffPairRouter {
               continue;
             }
             double score = spreadA + spreadB;
-            candidates.add(
-                new ScoredEndpointMatch(new EndpointMatch(posA, negA, posB, negB), score));
+            ScoredEndpointMatch candidate =
+                new ScoredEndpointMatch(new EndpointMatch(posA, negA, posB, negB), score);
+            if (topCandidates.size() < maxCandidates) {
+              topCandidates.add(candidate);
+              topCandidates.sort(matchComparator);
+            } else if (matchComparator.compare(candidate, topCandidates.get(maxCandidates - 1))
+                < 0) {
+              topCandidates.set(maxCandidates - 1, candidate);
+              topCandidates.sort(matchComparator);
+            }
           }
         }
       }
     }
-    candidates.sort(
-        Comparator.comparingDouble(ScoredEndpointMatch::score)
-            .thenComparingInt(c -> c.match().startPos().getId())
-            .thenComparingInt(c -> c.match().startNeg().getId())
-            .thenComparingInt(c -> c.match().endPos().getId())
-            .thenComparingInt(c -> c.match().endNeg().getId()));
-    int limit = Math.min(maxCandidates, candidates.size());
-    List<EndpointMatch> result = new ArrayList<>(limit);
-    for (int i = 0; i < limit; i++) {
-      result.add(candidates.get(i).match());
+    List<EndpointMatch> result = new ArrayList<>(topCandidates.size());
+    for (ScoredEndpointMatch entry : topCandidates) {
+      result.add(entry.match());
     }
     return result;
   }

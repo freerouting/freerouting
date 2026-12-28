@@ -215,8 +215,7 @@ public class BoardStatistics implements Serializable {
     // High-speed DRC scans (length, skew, coupling, matched-group) are intentionally deferred out
     // of BoardStatistics construction because coupling checks scale with routed trace pairs and
     // BoardStatistics is instantiated on every autoroute/optimizer progress snapshot. Call
-    // populateHighSpeedViolations(board) or DesignRulesChecker.generateSummary() explicitly when
-    // those counts are required.
+    // DesignRulesChecker.generateSummary() explicitly when those counts are required.
 
     // Traces
     this.traces.totalCount = board.getTraces().size();

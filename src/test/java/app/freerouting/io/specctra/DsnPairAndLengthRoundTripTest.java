@@ -175,7 +175,15 @@ class DsnPairAndLengthRoundTripTest {
     assertTrue(summary.diffPairSkewViolationsCount > 0);
     var stats = new BoardStatistics(board);
     org.junit.jupiter.api.Assertions.assertNull(
+        stats.nets.lengthViolationsCount, "BoardStatistics snapshots must defer length DRC scans");
+    org.junit.jupiter.api.Assertions.assertNull(
         stats.nets.diffPairSkewViolationsCount,
-        "BoardStatistics snapshots must defer high-speed DRC scans");
+        "BoardStatistics snapshots must defer diff-pair skew DRC scans");
+    org.junit.jupiter.api.Assertions.assertNull(
+        stats.nets.diffPairCouplingViolationsCount,
+        "BoardStatistics snapshots must defer diff-pair coupling DRC scans");
+    org.junit.jupiter.api.Assertions.assertNull(
+        stats.nets.matchedGroupViolationsCount,
+        "BoardStatistics snapshots must defer matched-group DRC scans");
   }
 }
