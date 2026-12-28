@@ -1,4 +1,24 @@
 {
+  "diff_pair_skew_violation_message": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthViolations"
+    ],
+    "english_hash": "c1e5451dce61bd4f4dae58fe1649086e3690f2d883a31f95f8b2d05933107da0",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthViolations",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{0}}",
+      "{{1}}",
+      "{{2}}"
+    ],
+    "related_keys": [],
+    "ui_role": "message"
+  },
   "length_violation_max_message": {
     "bundle_desc": "GUI (graphical user interface)",
     "code_references": [

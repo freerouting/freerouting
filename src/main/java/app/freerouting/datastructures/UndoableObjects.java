@@ -179,6 +179,17 @@ public class UndoableObjects implements Serializable {
     if (stackLevel == 0) {
       return false; // no more undo possible
     }
+    if (stackLevel - 1 < 0 || stackLevel - 1 >= deletedObjectsStack.size()) {
+      FRLogger.warn(
+          "UndoableObjects.undo: deletedObjectsStack out of sync with stackLevel=" + stackLevel);
+      return false;
+    }
+    Collection<UndoableObjectNode> currentDeleteList =
+        deletedObjectsStack.elementAt(stackLevel - 1);
+    if (currentDeleteList == null) {
+      FRLogger.warn("UndoableObjects.undo: null delete list entry at stackLevel=" + stackLevel);
+      return false;
+    }
     for (UndoableObjectNode currentNode : objects.values()) {
       if (currentNode.level == stackLevel) {
         if (currentNode.undoObject != null) {
@@ -195,8 +206,6 @@ public class UndoableObjects implements Serializable {
       }
     }
     // restore the deleted objects
-    Collection<UndoableObjectNode> currentDeleteList =
-        deletedObjectsStack.elementAt(stackLevel - 1);
     for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
       this.objects.put(currentDeletedNode.object, currentDeletedNode);
       if (restoredObjects != null) {
@@ -221,7 +230,18 @@ public class UndoableObjects implements Serializable {
     if (this.stackLevel >= deletedObjectsStack.size()) {
       return false; // already at the top level
     }
-    ++this.stackLevel;
+    int nextLevel = this.stackLevel + 1;
+    if (nextLevel - 1 < 0 || nextLevel - 1 >= deletedObjectsStack.size()) {
+      FRLogger.warn(
+          "UndoableObjects.redo: deletedObjectsStack out of sync with stackLevel=" + nextLevel);
+      return false;
+    }
+    Collection<UndoableObjectNode> currentDeleteList = deletedObjectsStack.elementAt(nextLevel - 1);
+    if (currentDeleteList == null) {
+      FRLogger.warn("UndoableObjects.redo: null delete list entry at stackLevel=" + nextLevel);
+      return false;
+    }
+    this.stackLevel = nextLevel;
     ++version;
     ++contentVersion;
     for (UndoableObjectNode currentNode : objects.values()) {
@@ -244,8 +264,6 @@ public class UndoableObjects implements Serializable {
       }
     }
     // Delete the objects, which were deleted on the current level, again.
-    Collection<UndoableObjectNode> currentDeleteList =
-        deletedObjectsStack.elementAt(stackLevel - 1);
     for (UndoableObjectNode currentDeletedNode : currentDeleteList) {
       while (currentDeletedNode.redoObject != null
           && currentDeletedNode.redoObject.level <= this.stackLevel) {
@@ -284,8 +302,13 @@ public class UndoableObjects implements Serializable {
         before.add(node.undoObject.object);
       }
     }
-    for (UndoableObjectNode deleted : deletedObjectsStack.get(stackLevel - 1)) {
-      before.add(deleted.object);
+    if (stackLevel - 1 >= 0 && stackLevel - 1 < deletedObjectsStack.size()) {
+      Collection<UndoableObjectNode> deletedNodes = deletedObjectsStack.get(stackLevel - 1);
+      if (deletedNodes != null) {
+        for (UndoableObjectNode deleted : deletedNodes) {
+          before.add(deleted.object);
+        }
+      }
     }
     return true;
   }

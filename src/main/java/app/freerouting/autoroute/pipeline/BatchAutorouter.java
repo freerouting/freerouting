@@ -133,6 +133,15 @@ public final class BatchAutorouter extends NamedAlgorithm {
   /** Nets whose open connections this router does not try to route. */
   Set<Integer> netsLeftUnrouted = Set.of();
 
+  /** Nets routed as a coupled differential pair during this autorouter session. */
+  final Set<Integer> coupledRoutedNets = new TreeSet<>();
+
+  /**
+   * Nets of declared coupled differential pairs whose coupled attempt failed and fell back to
+   * single-ended routing during this autorouter session.
+   */
+  final Set<Integer> coupledFallbackNets = new TreeSet<>();
+
   long profileItemSelectionNanos;
   long profileIntermediateStatisticsNanos;
   long profileBoardStatisticsNanos;

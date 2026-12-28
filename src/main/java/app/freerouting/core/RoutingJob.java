@@ -31,8 +31,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /** Represents a job that needs to be processed by the router. */
@@ -97,6 +100,12 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
   @SerializedName("user_id")
   @Schema(name = "user_id", description = "The user ID the job belongs to")
   public UUID userId;
+
+  /**
+   * Transient set of net numbers belonging to declared coupled differential pairs whose coupled
+   * routing attempt failed and fell back to single-ended routing during this job.
+   */
+  public transient Set<Integer> coupledFallbackNets = Collections.synchronizedSet(new TreeSet<>());
 
   /**
    * Hashed API key used for internal telemetry attribution. Marked transient to avoid exposing in

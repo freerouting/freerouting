@@ -22,6 +22,7 @@ import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.Net;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -77,6 +78,7 @@ final class AutoroutePassRunner {
         autorouteItemList.addAll(0, planeItems);
       }
       priorityItemsFirst(autorouteItemList);
+      groupCoupledDiffPairs(autorouteItemList);
 
       // freerouting.net: the balls of ball grid parts first in the first pass, ring by ring
       // (router.autorouter.ball_escape_order); a retry plan still goes ahead of them.
@@ -122,7 +124,7 @@ final class AutoroutePassRunner {
 
       int rippedItemCount = 0;
       int notRouted = 0;
-      int routed = 0;
+      int routed = CoupledDiffPairRouter.routeEligiblePairs(router, passNo, autorouteItemList);
       int skipped = 0;
       Map<Integer, IntBox> netCandidateBounds = buildPaddedNetBounds(autorouteItemList);
       Map<FailedConnectionPair, IntBox> zeroRipupFailedPairs = new LinkedHashMap<>();
@@ -507,6 +509,63 @@ final class AutoroutePassRunner {
       }
     }
     return false;
+  }
+
+  /**
+   * Moves items belonging to differential pairs with explicit coupled spacing ahead of generic
+   * signal nets (after plane and priority nets), grouping each pair's P and N items adjacent.
+   */
+  private void groupCoupledDiffPairs(List<Item> autorouteItemList) {
+    if (router.board == null
+        || router.board.rules == null
+        || router.board.rules.differentialPairs == null
+        || router.board.rules.differentialPairs.isEmpty()
+        || !FeatureFlagsSettings.isDiffPairRoutingEnabled()
+        || !router.settings.isCoupledDiffPairRoutingEnabled()) {
+      return;
+    }
+
+    boolean anyCoupled = false;
+    for (var pair : router.board.rules.differentialPairs.all()) {
+      if (pair != null && pair.hasCoupledSpacing()) {
+        anyCoupled = true;
+        break;
+      }
+    }
+    if (!anyCoupled) {
+      return;
+    }
+
+    List<Item> planeAndPriority = new ArrayList<>();
+    Map<String, List<Item>> pairBuckets = new LinkedHashMap<>();
+    List<Item> remaining = new ArrayList<>();
+
+    for (Item item : autorouteItemList) {
+      if (router.isPlaneItem(item, router.board) || isRoutedFirst(item)) {
+        planeAndPriority.add(item);
+        continue;
+      }
+      var pair =
+          item.netCount() == 1
+              ? router.board.rules.differentialPairs.findForNet(item.getNetNumber(0))
+              : null;
+      if (pair != null && pair.hasCoupledSpacing()) {
+        pairBuckets.computeIfAbsent(pair.baseName(), ignored -> new ArrayList<>()).add(item);
+      } else {
+        remaining.add(item);
+      }
+    }
+
+    if (pairBuckets.isEmpty()) {
+      return;
+    }
+
+    autorouteItemList.clear();
+    autorouteItemList.addAll(planeAndPriority);
+    for (List<Item> bucket : pairBuckets.values()) {
+      autorouteItemList.addAll(bucket);
+    }
+    autorouteItemList.addAll(remaining);
   }
 
   /**

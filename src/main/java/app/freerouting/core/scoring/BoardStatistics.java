@@ -22,6 +22,7 @@ import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.Net;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.OptimizerScoreSettings;
 import app.freerouting.settings.RouterScoreSettings;
 import app.freerouting.settings.RouterSettings;
@@ -212,6 +213,50 @@ public class BoardStatistics implements Serializable {
     // Nets
     this.nets.totalCount = board.rules.nets.maxNetNumber();
     this.nets.classCount = board.rules.netClasses.count();
+    boolean hasConstrainedLengths = false;
+    if (board.rules != null && board.rules.nets != null) {
+      for (int i = 1; i <= this.nets.totalCount; i++) {
+        Net n = board.rules.nets.get(i);
+        if (n != null
+            && n.getLengthConstraint() != null
+            && n.getLengthConstraint().isConstrained()) {
+          hasConstrainedLengths = true;
+          break;
+        }
+      }
+    }
+    boolean hasSkewConstraints =
+        board.rules != null
+            && board.rules.differentialPairs != null
+            && board.rules.differentialPairs.all().stream()
+                .anyMatch(pair -> pair != null && pair.hasMaxSkew());
+    boolean hasCouplingConstraints =
+        board.rules != null
+            && board.rules.differentialPairs != null
+            && board.rules.differentialPairs.all().stream()
+                .anyMatch(pair -> pair != null && pair.hasMaxUncoupledLength());
+    boolean hasMatchedGroups =
+        board.rules != null
+            && board.rules.matchedLengthGroups != null
+            && !board.rules.matchedLengthGroups.isEmpty();
+    if ((hasConstrainedLengths || hasSkewConstraints || hasCouplingConstraints || hasMatchedGroups)
+        && (FeatureFlagsSettings.isLengthTuningEnabled()
+            || FeatureFlagsSettings.isDiffPairRoutingEnabled())) {
+      var lengthDrc = new app.freerouting.drc.DesignRulesChecker(board, null);
+      this.nets.lengthViolationsCount =
+          hasConstrainedLengths ? lengthDrc.getAllLengthViolations().size() : 0;
+      this.nets.diffPairSkewViolationsCount =
+          hasSkewConstraints ? lengthDrc.getAllDiffPairSkewViolations().size() : 0;
+      this.nets.diffPairCouplingViolationsCount =
+          hasCouplingConstraints ? lengthDrc.getAllDiffPairCouplingViolations().size() : 0;
+      this.nets.matchedGroupViolationsCount =
+          hasMatchedGroups ? lengthDrc.getAllMatchedGroupViolations().size() : 0;
+    } else {
+      this.nets.lengthViolationsCount = 0;
+      this.nets.diffPairSkewViolationsCount = 0;
+      this.nets.diffPairCouplingViolationsCount = 0;
+      this.nets.matchedGroupViolationsCount = 0;
+    }
 
     // Traces
     this.traces.totalCount = board.getTraces().size();

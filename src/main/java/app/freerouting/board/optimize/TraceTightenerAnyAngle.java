@@ -788,7 +788,9 @@ class TraceTightenerAnyAngle extends TraceTightener {
 
     Collection<Item> contactList = trace.getStartContacts();
     for (Item currentContact : contactList) {
-      if (currentContact instanceof PolylineTrace contactTrace && !currentContact.isShoveFixed()) {
+      if (currentContact instanceof PolylineTrace contactTrace
+          && !currentContact.isShoveFixed()
+          && !ViaOptimizer.isCoupledDiffPairItem(this.board, contactTrace)) {
         Polyline contactTracePolyline = contactTrace.polyline();
         FloatPoint currentOtherTraceCornerApprox;
         Line currentOtherTraceLine;
@@ -917,7 +919,9 @@ class TraceTightenerAnyAngle extends TraceTightener {
 
     Collection<Item> contactList = trace.getEndContacts();
     for (Item currentContact : contactList) {
-      if (currentContact instanceof PolylineTrace contactTrace && !currentContact.isShoveFixed()) {
+      if (currentContact instanceof PolylineTrace contactTrace
+          && !currentContact.isShoveFixed()
+          && !ViaOptimizer.isCoupledDiffPairItem(this.board, contactTrace)) {
         Polyline contactTracePolyline = contactTrace.polyline();
         if (contactTracePolyline.cornerCount() > 2) {
           FloatPoint currentOtherTraceCornerApprox;

@@ -40,4 +40,36 @@ public class FeatureFlagsSettings implements Serializable {
    */
   @SerializedName("load_adjacent_files")
   public boolean loadAdjacentFiles;
+
+  /**
+   * Whether post-route trace length tuning is enabled. Default is false until real-board validation
+   * completes.
+   */
+  @SerializedName("length_tuning")
+  public boolean lengthTuning;
+
+  /**
+   * Whether coupled differential-pair routing and auto-detection are enabled. Default is false
+   * until real-board validation completes.
+   */
+  @SerializedName("diff_pair_routing")
+  public boolean diffPairRouting;
+
+  /**
+   * Returns whether the global {@code length_tuning} feature flag is enabled. Returns {@code false}
+   * when global settings are unavailable or the flag is off.
+   */
+  public static boolean isLengthTuningEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags != null && gs.featureFlags.lengthTuning;
+  }
+
+  /**
+   * Returns whether the global {@code diff_pair_routing} feature flag is enabled. Returns {@code
+   * false} when global settings are unavailable or the flag is off.
+   */
+  public static boolean isDiffPairRoutingEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags != null && gs.featureFlags.diffPairRouting;
+  }
 }

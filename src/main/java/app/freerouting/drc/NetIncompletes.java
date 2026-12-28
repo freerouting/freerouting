@@ -262,7 +262,7 @@ public class NetIncompletes {
       return false;
     }
     double newViolation = 0;
-    double traceLength = this.net.getTraceLength();
+    double traceLength = this.net.getEffectiveLengthBoardUnits();
     if (maxLength > 0 && traceLength > maxLength) {
       newViolation = traceLength - maxLength;
     }

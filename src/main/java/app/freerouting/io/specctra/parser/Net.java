@@ -52,7 +52,7 @@ public class Net {
     app.freerouting.rules.NetMeanderConstraint meanderConstraint =
         net.getExplicitMeanderConstraint();
     boolean hasLength = lengthConstraint != null && lengthConstraint.isConstrained();
-    boolean hasMeander = meanderConstraint != null && meanderConstraint.isConstrained();
+    boolean hasMeander = meanderConstraint != null && meanderConstraint.hasAnyConstraint();
     if (!hasLength && !hasMeander) {
       return;
     }

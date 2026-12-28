@@ -212,6 +212,60 @@ public class RouterSettings implements Serializable, Cloneable {
   public Boolean meanderSingleSided;
 
   /**
+   * Whether post-route trace length tuning and differential pair skew equalization are performed
+   * after the routing and optimization stages.
+   */
+  @SerializedName(
+      value = "length_tuning",
+      alternate = {"lengthTuning", "length_tuning_enabled", "lengthTuningEnabled"})
+  public Boolean lengthTuning;
+
+  /**
+   * Minimum self-coupling spacing multiplier relative to trace width for meander segments (e.g. 3.0
+   * = 3W per Specctra default).
+   */
+  @SerializedName(
+      value = "meander_self_spacing_factor",
+      alternate = {"meanderSelfSpacingFactor"})
+  public Double meanderSelfSpacingFactor;
+
+  /**
+   * Enables coupled virtual-trunk routing for registered differential pairs with explicit coupled
+   * spacing constraints.
+   */
+  @SerializedName(
+      value = "coupled_diff_pair_routing",
+      alternate = {"coupledDiffPairRouting"})
+  public Boolean coupledDiffPairRouting;
+
+  /**
+   * Automatically detects differential pairs from net names (honoring exclusions) and applies
+   * DRC-clamped coupled spacing and {@code 3W} meander defaults during board setup.
+   */
+  @SerializedName(
+      value = "auto_detect_diff_pairs",
+      alternate = {"autoDetectDiffPairs"})
+  public Boolean autoDetectDiffPairs;
+
+  /**
+   * Optional target differential impedance in ohms (e.g. 90 or 100) solved against {@link
+   * #stackupProfile} into dedicated differential-pair net classes and {@code 3W} meander spacing.
+   */
+  @SerializedName(
+      value = "diff_pair_target_impedance_ohms",
+      alternate = {"diffPairTargetImpedanceOhms"})
+  public Double diffPairTargetImpedanceOhms;
+
+  /**
+   * Stackup preset name ({@code auto}, {@code 2layer}, {@code 4layer}, or {@code 6layer}) used when
+   * solving {@link #diffPairTargetImpedanceOhms}.
+   */
+  @SerializedName(
+      value = "stackup_profile",
+      alternate = {"stackupProfile"})
+  public String stackupProfile;
+
+  /**
    * Optional path for a machine-readable routing result manifest (JSON). Used by benchmark and
    * autopilot harnesses; ignored when null or blank.
    */
@@ -808,6 +862,12 @@ public class RouterSettings implements Serializable, Cloneable {
     result.meanderCornerStyle = this.meanderCornerStyle;
     result.meanderRadiusPercentage = this.meanderRadiusPercentage;
     result.meanderSingleSided = this.meanderSingleSided;
+    result.lengthTuning = this.lengthTuning;
+    result.meanderSelfSpacingFactor = this.meanderSelfSpacingFactor;
+    result.coupledDiffPairRouting = this.coupledDiffPairRouting;
+    result.autoDetectDiffPairs = this.autoDetectDiffPairs;
+    result.diffPairTargetImpedanceOhms = this.diffPairTargetImpedanceOhms;
+    result.stackupProfile = this.stackupProfile;
     result.planeNets = this.planeNets != null ? this.planeNets.clone() : null;
     result.powerNets = this.powerNets != null ? this.powerNets.clone() : null;
     result.groundNets = this.groundNets != null ? this.groundNets.clone() : null;
@@ -1035,6 +1095,42 @@ public class RouterSettings implements Serializable, Cloneable {
       optimizer = new OptimizerSettings();
     }
     optimizer.enabled = value;
+  }
+
+  /** Returns whether post-route trace length tuning is enabled. */
+  public boolean isLengthTuningEnabled() {
+    return Boolean.TRUE.equals(this.lengthTuning);
+  }
+
+  /** Enables or disables post-route trace length tuning and fires a property change event. */
+  public void setLengthTuningEnabled(Boolean value) {
+    Boolean oldValue = this.lengthTuning;
+    this.lengthTuning = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("lengthTuning", oldValue, value);
+    }
+  }
+
+  /**
+   * Returns whether coupled differential-pair routing is enabled for pairs with explicit spacing
+   * rules (defaults to {@code false} when unspecified).
+   */
+  public boolean isCoupledDiffPairRoutingEnabled() {
+    return Boolean.TRUE.equals(this.coupledDiffPairRouting);
+  }
+
+  /** Enables or disables coupled differential-pair routing and fires a property change event. */
+  public void setCoupledDiffPairRoutingEnabled(Boolean value) {
+    Boolean oldValue = this.coupledDiffPairRouting;
+    this.coupledDiffPairRouting = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("coupledDiffPairRouting", oldValue, value);
+    }
+  }
+
+  /** Returns whether differential-pair auto-detection during board setup is enabled. */
+  public boolean isAutoDetectDiffPairsEnabled() {
+    return Boolean.TRUE.equals(this.autoDetectDiffPairs);
   }
 
   /** Returns the maximum number of optimizer passes, or null if not configured. */

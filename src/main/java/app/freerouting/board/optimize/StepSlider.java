@@ -122,7 +122,10 @@ public final class StepSlider {
           break;
         }
         PolylineTrace trace = traceById(traceId);
-        if (trace == null || trace.isShoveFixed() || trace.isUserFixed()) {
+        if (trace == null
+            || trace.isShoveFixed()
+            || trace.isUserFixed()
+            || ViaOptimizer.isCoupledDiffPairItem(board, trace)) {
           continue;
         }
         List<Point[]> moves = moves(trace);

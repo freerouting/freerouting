@@ -26,6 +26,25 @@ public class DrcSummaryResponse {
   @Schema(description = "Total number of unconnected nets or incomplete connections")
   public int unconnectedNetsCount;
 
+  @SerializedName("length_violations_count")
+  @Schema(description = "Total number of nets violating min/max effective length constraints")
+  public int lengthViolationsCount;
+
+  @SerializedName("diff_pair_skew_violations_count")
+  @Schema(description = "Total number of differential pairs exceeding max skew constraints")
+  public int diffPairSkewViolationsCount;
+
+  @SerializedName("diff_pair_coupling_violations_count")
+  @Schema(
+      description =
+          "Total number of differential pairs violating same-layer coupling or uncoupled-length"
+              + " limits")
+  public int diffPairCouplingViolationsCount;
+
+  @SerializedName("matched_group_violations_count")
+  @Schema(description = "Total number of matched-length groups exceeding skew/phase tolerance")
+  public int matchedGroupViolationsCount;
+
   @SerializedName("violations")
   @Schema(description = "Detailed list of diagnostic violation summaries")
   public List<DiagnosticViolation> violations = new ArrayList<>();
@@ -70,6 +89,11 @@ public class DrcSummaryResponse {
     @SerializedName("shortfall_mm")
     @Schema(description = "Clearance shortfall in mm, if applicable")
     public Double shortfallMm;
+
+    @SerializedName("skew_ps")
+    @Schema(
+        description = "Differential-pair propagation delay skew in ps, if tuning profile applies")
+    public Double skewPs;
 
     @SerializedName("items")
     @Schema(description = "Descriptions of the involved items")
