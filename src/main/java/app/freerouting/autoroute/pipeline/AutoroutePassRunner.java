@@ -22,6 +22,7 @@ import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.Net;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -519,6 +520,7 @@ final class AutoroutePassRunner {
         || router.board.rules == null
         || router.board.rules.differentialPairs == null
         || router.board.rules.differentialPairs.isEmpty()
+        || !FeatureFlagsSettings.isDiffPairRoutingEnabled()
         || !router.settings.isCoupledDiffPairRoutingEnabled()) {
       return;
     }

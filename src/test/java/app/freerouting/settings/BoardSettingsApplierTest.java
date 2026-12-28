@@ -103,7 +103,23 @@ class BoardSettingsApplierTest {
     RoutingJob job = new RoutingJob();
     job.routerSettings = merger.merge();
 
-    new BoardSettingsApplier().applyAll(board, job);
+    app.freerouting.settings.GlobalSettings globalSettings =
+        app.freerouting.settings.GlobalSettings.current();
+    boolean createdGlobal = globalSettings == null;
+    if (createdGlobal) {
+      globalSettings = new app.freerouting.settings.GlobalSettings();
+      app.freerouting.Freerouting.globalSettings = globalSettings;
+    }
+    boolean previousFlag = globalSettings.featureFlags.diffPairRouting;
+    globalSettings.featureFlags.diffPairRouting = true;
+    try {
+      new BoardSettingsApplier().applyAll(board, job);
+    } finally {
+      globalSettings.featureFlags.diffPairRouting = previousFlag;
+      if (createdGlobal) {
+        app.freerouting.Freerouting.globalSettings = null;
+      }
+    }
 
     DifferentialPair usb = board.rules.differentialPairs.get("USB");
     assertNotNull(usb);

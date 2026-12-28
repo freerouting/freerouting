@@ -303,8 +303,11 @@ public class UndoableObjects implements Serializable {
       }
     }
     if (stackLevel - 1 >= 0 && stackLevel - 1 < deletedObjectsStack.size()) {
-      for (UndoableObjectNode deleted : deletedObjectsStack.get(stackLevel - 1)) {
-        before.add(deleted.object);
+      Collection<UndoableObjectNode> deletedNodes = deletedObjectsStack.get(stackLevel - 1);
+      if (deletedNodes != null) {
+        for (UndoableObjectNode deleted : deletedNodes) {
+          before.add(deleted.object);
+        }
       }
     }
     return true;

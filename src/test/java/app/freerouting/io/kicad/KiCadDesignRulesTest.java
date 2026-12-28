@@ -841,7 +841,7 @@ class KiCadDesignRulesTest {
     assertEquals(2, rules.rules().size());
     KiCadDesignRules.Rule usb = rules.rules().get(0);
     assertEquals(List.of(), usb.otherConstraints());
-    assertEquals(100.0, usb.highSpeedConstraints().get("diff_pair_gap").minUm(), 1e-9);
+    assertEquals(100.0, usb.highSpeedConstraints().get("diff_pair_gap").minimumUm(), 1e-9);
     assertEquals(150.0, usb.highSpeedConstraints().get("diff_pair_gap").optUm(), 1e-9);
     assertEquals(200.0, usb.highSpeedConstraints().get("diff_pair_gap").maxUm(), 1e-9);
     assertEquals(2500.0, usb.highSpeedConstraints().get("diff_pair_uncoupled").maxUm(), 1e-9);
@@ -849,7 +849,7 @@ class KiCadDesignRulesTest {
 
     KiCadDesignRules.Rule ddr = rules.rules().get(1);
     assertEquals(List.of(), ddr.otherConstraints());
-    assertEquals(20000.0, ddr.highSpeedConstraints().get("length").minUm(), 1e-9);
+    assertEquals(20000.0, ddr.highSpeedConstraints().get("length").minimumUm(), 1e-9);
     assertEquals(40000.0, ddr.highSpeedConstraints().get("length").maxUm(), 1e-9);
   }
 

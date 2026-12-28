@@ -182,7 +182,7 @@ final class KiCadHighSpeedRulesTranslator {
 
   private static boolean applyDiffPairGap(
       BasicBoard board, List<Net> matchedNets, ConstraintBounds bounds) {
-    Double gapUm = firstNonNull(bounds.optUm(), bounds.minUm(), bounds.maxUm());
+    Double gapUm = firstNonNull(bounds.optUm(), bounds.minimumUm(), bounds.maxUm());
     if (gapUm == null || board.rules.differentialPairs == null) {
       return false;
     }
@@ -199,7 +199,7 @@ final class KiCadHighSpeedRulesTranslator {
 
   private static boolean applyDiffPairUncoupled(
       BasicBoard board, List<Net> matchedNets, ConstraintBounds bounds) {
-    Double uncoupledUm = firstNonNull(bounds.maxUm(), bounds.optUm(), bounds.minUm());
+    Double uncoupledUm = firstNonNull(bounds.maxUm(), bounds.optUm(), bounds.minimumUm());
     if (uncoupledUm == null || board.rules.differentialPairs == null) {
       return false;
     }
@@ -220,7 +220,7 @@ final class KiCadHighSpeedRulesTranslator {
       ConstraintBounds bounds,
       String prefix,
       List<String> warnings) {
-    if (bounds.minUm() == null && bounds.maxUm() == null) {
+    if (bounds.minimumUm() == null && bounds.maxUm() == null) {
       if (bounds.optUm() != null) {
         warnings.add(
             prefix
@@ -241,7 +241,7 @@ final class KiCadHighSpeedRulesTranslator {
           (existing != null && existing.hasMax())
               ? PhysicalLengthUnits.boardToNm(existing.maxLength(), board.communication)
               : 0L;
-      long minNm = bounds.minUm() != null ? umToNm(bounds.minUm()) : existingMinNm;
+      long minNm = bounds.minimumUm() != null ? umToNm(bounds.minimumUm()) : existingMinNm;
       long maxNm = bounds.maxUm() != null ? umToNm(bounds.maxUm()) : existingMaxNm;
       if (minNm > 0L && maxNm > 0L && maxNm < minNm) {
         if (!warnedMaxLessThanMin) {
@@ -270,7 +270,7 @@ final class KiCadHighSpeedRulesTranslator {
       ConstraintBounds bounds,
       String prefix,
       List<String> warnings) {
-    Double skewUm = firstNonNull(bounds.maxUm(), bounds.optUm(), bounds.minUm());
+    Double skewUm = firstNonNull(bounds.maxUm(), bounds.optUm(), bounds.minimumUm());
     if (skewUm == null) {
       return false;
     }

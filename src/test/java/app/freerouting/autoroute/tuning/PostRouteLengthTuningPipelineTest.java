@@ -14,6 +14,7 @@ import app.freerouting.fixtures.RoutingFixtureTest;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetLengthConstraint;
 import app.freerouting.settings.DesignRulesCheckerSettings;
+import app.freerouting.settings.GlobalSettings;
 import app.freerouting.settings.sources.TestingSettings;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -81,22 +82,33 @@ class PostRouteLengthTuningPipelineTest extends RoutingFixtureTest {
         };
 
     final int[] stageCallbacks = {0, 0};
-    RoutingPipeline pipeline = RoutingPipeline.create(job);
-    pipeline.addStageListener(
-        new RoutingPipeline.StageListener() {
-          @Override
-          public void beforeLengthTuning(app.freerouting.core.RoutingJob stageJob) {
-            stageCallbacks[0]++;
-            assertEquals(RoutingStage.LENGTH_TUNING, stageJob.stage);
-          }
+    GlobalSettings globalSettings = GlobalSettings.current();
+    boolean previousFlag = globalSettings != null && globalSettings.featureFlags.lengthTuning;
+    if (globalSettings != null) {
+      globalSettings.featureFlags.lengthTuning = true;
+    }
+    try {
+      RoutingPipeline pipeline = RoutingPipeline.create(job);
+      pipeline.addStageListener(
+          new RoutingPipeline.StageListener() {
+            @Override
+            public void beforeLengthTuning(app.freerouting.core.RoutingJob stageJob) {
+              stageCallbacks[0]++;
+              assertEquals(RoutingStage.LENGTH_TUNING, stageJob.stage);
+            }
 
-          @Override
-          public void afterLengthTuning(app.freerouting.core.RoutingJob stageJob) {
-            stageCallbacks[1]++;
-            assertEquals(RoutingStage.LENGTH_TUNING, stageJob.stage);
-          }
-        });
-    pipeline.run();
+            @Override
+            public void afterLengthTuning(app.freerouting.core.RoutingJob stageJob) {
+              stageCallbacks[1]++;
+              assertEquals(RoutingStage.LENGTH_TUNING, stageJob.stage);
+            }
+          });
+      pipeline.run();
+    } finally {
+      if (globalSettings != null) {
+        globalSettings.featureFlags.lengthTuning = previousFlag;
+      }
+    }
 
     assertEquals(RoutingStage.IDLE, job.stage);
     assertEquals(1, stageCallbacks[0], "beforeLengthTuning callback should run once");

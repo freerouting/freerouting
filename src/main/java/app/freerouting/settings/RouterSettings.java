@@ -1113,10 +1113,10 @@ public class RouterSettings implements Serializable, Cloneable {
 
   /**
    * Returns whether coupled differential-pair routing is enabled for pairs with explicit spacing
-   * rules (defaults to {@code true} when unspecified).
+   * rules (defaults to {@code false} when unspecified).
    */
   public boolean isCoupledDiffPairRoutingEnabled() {
-    return !Boolean.FALSE.equals(this.coupledDiffPairRouting);
+    return Boolean.TRUE.equals(this.coupledDiffPairRouting);
   }
 
   /** Enables or disables coupled differential-pair routing and fires a property change event. */

@@ -14,6 +14,7 @@ import app.freerouting.core.RoutingStage;
 import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.settings.DecouplingLockMode;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.RouterSettings;
 import java.time.Duration;
 import java.time.Instant;
@@ -361,6 +362,7 @@ public final class RoutingPipeline {
   private void runLengthTuningStage() {
     if (this.job == null
         || this.job.routerSettings == null
+        || !FeatureFlagsSettings.isLengthTuningEnabled()
         || !this.job.routerSettings.isLengthTuningEnabled()
         || this.job.thread.isStopRequested()) {
       return;

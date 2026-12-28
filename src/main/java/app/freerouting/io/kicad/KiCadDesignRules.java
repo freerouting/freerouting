@@ -34,15 +34,15 @@ public final class KiCadDesignRules {
   /**
    * Length bounds of a {@code (constraint ...)} clause in micrometres ({@code null} when omitted).
    *
-   * @param minUm minimum bound in micrometres, or null
+   * @param minimumUm minimum bound in micrometres, or null
    * @param optUm optimum/target bound in micrometres, or null
    * @param maxUm maximum bound in micrometres, or null
    */
-  public record ConstraintBounds(Double minUm, Double optUm, Double maxUm) {
+  public record ConstraintBounds(Double minimumUm, Double optUm, Double maxUm) {
 
     /** Returns true if no bound was parsed. */
     public boolean isEmpty() {
-      return minUm == null && optUm == null && maxUm == null;
+      return minimumUm == null && optUm == null && maxUm == null;
     }
 
     /** Merges another bounds specification, preferring non-null values from {@code next}. */
@@ -51,7 +51,7 @@ public final class KiCadDesignRules {
         return this;
       }
       return new ConstraintBounds(
-          next.minUm != null ? next.minUm : minUm,
+          next.minimumUm != null ? next.minimumUm : minimumUm,
           next.optUm != null ? next.optUm : optUm,
           next.maxUm != null ? next.maxUm : maxUm);
     }
@@ -201,10 +201,12 @@ public final class KiCadDesignRules {
           }
           int warningsBefore = warnings.size();
           ConstraintBounds bounds = parseBounds(type, clause, warnings);
-          if ("clearance".equals(type) && bounds.minUm() != null) {
-            clearance = clearance == null ? bounds.minUm() : Math.max(clearance, bounds.minUm());
-          } else if ("creepage".equals(type) && bounds.minUm() != null) {
-            creepage = creepage == null ? bounds.minUm() : Math.max(creepage, bounds.minUm());
+          if ("clearance".equals(type) && bounds.minimumUm() != null) {
+            clearance =
+                clearance == null ? bounds.minimumUm() : Math.max(clearance, bounds.minimumUm());
+          } else if ("creepage".equals(type) && bounds.minimumUm() != null) {
+            creepage =
+                creepage == null ? bounds.minimumUm() : Math.max(creepage, bounds.minimumUm());
           } else if (HIGH_SPEED_CONSTRAINT_TYPES.contains(type)) {
             if (!bounds.isEmpty()) {
               highSpeed.merge(type, bounds, ConstraintBounds::mergeWith);
@@ -212,7 +214,8 @@ public final class KiCadDesignRules {
               warnings.add("constraint " + type + " has no min, opt, or max length");
             }
           } else {
-            other.add(type + (bounds.minUm() != null ? " " + formatMm(bounds.minUm()) : ""));
+            other.add(
+                type + (bounds.minimumUm() != null ? " " + formatMm(bounds.minimumUm()) : ""));
           }
         }
         default -> warnings.add("clause '" + keyword + "' not read");

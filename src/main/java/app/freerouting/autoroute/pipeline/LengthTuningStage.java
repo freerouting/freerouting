@@ -6,6 +6,7 @@ import app.freerouting.autoroute.tuning.PostRouteLengthTuner;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.settings.DesignRulesCheckerSettings;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -32,6 +33,7 @@ public final class LengthTuningStage {
     if (job == null
         || job.board == null
         || job.routerSettings == null
+        || !FeatureFlagsSettings.isLengthTuningEnabled()
         || !job.routerSettings.isLengthTuningEnabled()) {
       return false;
     }

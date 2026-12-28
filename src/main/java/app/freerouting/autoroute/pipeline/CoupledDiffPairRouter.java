@@ -14,7 +14,6 @@ import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.library.Padstack;
-import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.Direction;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
@@ -26,6 +25,7 @@ import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -66,6 +66,8 @@ final class CoupledDiffPairRouter {
         || router.board.rules == null
         || router.board.rules.differentialPairs == null
         || router.board.rules.differentialPairs.isEmpty()
+        || router.settings == null
+        || !FeatureFlagsSettings.isDiffPairRoutingEnabled()
         || !router.settings.isCoupledDiffPairRoutingEnabled()) {
       return 0;
     }
@@ -83,13 +85,6 @@ final class CoupledDiffPairRouter {
     List<DifferentialPair> pairs = new ArrayList<>(router.board.rules.differentialPairs.all());
     pairs.sort(Comparator.comparing(DifferentialPair::baseName));
 
-    if (router == null
-        || router.board == null
-        || router.board.rules == null
-        || router.board.rules.differentialPairs == null
-        || router.settings == null) {
-      return 0;
-    }
     int routedConnections = 0;
     for (DifferentialPair pair : pairs) {
       if (pair == null) {
@@ -138,10 +133,18 @@ final class CoupledDiffPairRouter {
       router.coupledRoutedNets.add(negNet.netNumber);
       router.coupledFallbackNets.remove(posNet.netNumber);
       router.coupledFallbackNets.remove(negNet.netNumber);
+      if (router.job != null && router.job.coupledFallbackNets != null) {
+        router.job.coupledFallbackNets.remove(posNet.netNumber);
+        router.job.coupledFallbackNets.remove(negNet.netNumber);
+      }
     } else if (!router.coupledRoutedNets.contains(posNet.netNumber)
         && !router.coupledRoutedNets.contains(negNet.netNumber)) {
       router.coupledFallbackNets.add(posNet.netNumber);
       router.coupledFallbackNets.add(negNet.netNumber);
+      if (router.job != null && router.job.coupledFallbackNets != null) {
+        router.job.coupledFallbackNets.add(posNet.netNumber);
+        router.job.coupledFallbackNets.add(negNet.netNumber);
+      }
     }
   }
 
@@ -408,9 +411,8 @@ final class CoupledDiffPairRouter {
       }
     }
 
-    TimeLimit timeLimit = new TimeLimit(20_000);
     AutorouteEngine engine =
-        board.initAutoroute(posNetNo, ctrl.traceClearanceClassIndex, router.thread, timeLimit);
+        board.initAutoroute(posNetNo, ctrl.traceClearanceClassIndex, router.thread, null);
     SortedSet<Item> rippedItems = new TreeSet<>();
     Map<Item, Integer> ripupCosts = new LinkedHashMap<>();
     return engine.findConnectionPlan(

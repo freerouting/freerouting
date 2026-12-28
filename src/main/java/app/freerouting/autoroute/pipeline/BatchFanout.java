@@ -14,6 +14,7 @@ import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.RouterSettings;
 import java.util.Collection;
 import java.util.Collections;
@@ -144,6 +145,7 @@ public final class BatchFanout {
   private static boolean leftToCoupledDiffPairRouting(
       RoutingBoard board, RouterSettings settings, app.freerouting.board.model.items.Pin pin) {
     return settings != null
+        && FeatureFlagsSettings.isDiffPairRoutingEnabled()
         && settings.isCoupledDiffPairRoutingEnabled()
         && board != null
         && board.rules != null

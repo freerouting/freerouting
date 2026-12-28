@@ -17,6 +17,7 @@ import app.freerouting.rules.NetMeanderConstraint;
 import app.freerouting.rules.StackupProfile;
 import app.freerouting.rules.TuningRuleAdvisor;
 import app.freerouting.settings.AutorouterSettings;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.sources.DefaultSettings;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -594,7 +595,8 @@ public final class BoardSettingsApplier {
     var settings = routingJob.routerSettings;
     StackupProfile stackup = resolveStackupProfile(settings.stackupProfile, board);
 
-    if (settings.isAutoDetectDiffPairsEnabled()) {
+    if (FeatureFlagsSettings.isDiffPairRoutingEnabled()
+        && settings.isAutoDetectDiffPairsEnabled()) {
       TuningRuleAdvisor.detectAndApplyMissingPairs(board.rules, board.communication, stackup);
     }
 

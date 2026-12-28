@@ -47,15 +47,15 @@ class DifferentialPairRouteOrderTest {
         emptySource.coupledDiffPairRouting,
         "RouterSettings.coupledDiffPairRouting must remain nullable with no inline initializer");
 
-    CliSettings cliDisable =
-        new CliSettings(new String[] {"--router.coupled_diff_pair_routing=false"});
+    CliSettings cliEnable =
+        new CliSettings(new String[] {"--router.coupled_diff_pair_routing=true"});
 
-    SettingsMerger merger = new SettingsMerger(new DefaultSettings(), cliDisable);
+    SettingsMerger merger = new SettingsMerger(new DefaultSettings(), cliEnable);
     RouterSettings merged = merger.merge();
-    assertFalse(merged.isCoupledDiffPairRoutingEnabled());
+    assertTrue(merged.isCoupledDiffPairRoutingEnabled());
 
     RouterSettings defaults = new DefaultSettings().getSettings();
-    assertTrue(defaults.isCoupledDiffPairRoutingEnabled());
+    assertFalse(defaults.isCoupledDiffPairRoutingEnabled());
   }
 
   @Test

@@ -21,6 +21,7 @@ import app.freerouting.datastructures.UndoableObjects;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.DifferentialPair;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.OptimizerPatience;
 import app.freerouting.settings.OptimizerSettings;
 import java.util.ArrayDeque;
@@ -853,8 +854,9 @@ public final class BatchOptimizer extends NamedAlgorithm {
       PriorityQueue<ItemRouteResult> pq = new PriorityQueue<>();
 
       for (Item item = sortedRouteItems.next(); item != null; item = sortedRouteItems.next()) {
-        if (this.settings.isCoupledDiffPairRoutingEnabled()
-            && isCoupledDiffPairItem(this.board, item)) {
+        if (FeatureFlagsSettings.isDiffPairRoutingEnabled()
+            && this.settings.isCoupledDiffPairRoutingEnabled()
+            && isCoupledDiffPairItem(this.job, this.board, item)) {
           continue;
         }
         ItemRouteResult r = resultMap.get(item.getId());
@@ -871,8 +873,9 @@ public final class BatchOptimizer extends NamedAlgorithm {
       itemIds.addAll(nonPrioritized);
     } else {
       for (Item item = sortedRouteItems.next(); item != null; item = sortedRouteItems.next()) {
-        if (this.settings.isCoupledDiffPairRoutingEnabled()
-            && isCoupledDiffPairItem(this.board, item)) {
+        if (FeatureFlagsSettings.isDiffPairRoutingEnabled()
+            && this.settings.isCoupledDiffPairRoutingEnabled()
+            && isCoupledDiffPairItem(this.job, this.board, item)) {
           continue;
         }
         itemIds.add(item.getId());
@@ -1120,7 +1123,7 @@ public final class BatchOptimizer extends NamedAlgorithm {
     return routeImproved;
   }
 
-  private static boolean isCoupledDiffPairItem(RoutingBoard board, Item item) {
+  private static boolean isCoupledDiffPairItem(RoutingJob job, RoutingBoard board, Item item) {
     if (board == null
         || board.rules == null
         || board.rules.differentialPairs == null
@@ -1129,6 +1132,11 @@ public final class BatchOptimizer extends NamedAlgorithm {
     }
     for (int i = 0; i < item.netCount(); i++) {
       int netNo = item.getNetNumber(i);
+      if (job != null
+          && job.coupledFallbackNets != null
+          && job.coupledFallbackNets.contains(netNo)) {
+        continue;
+      }
       DifferentialPair pair = board.rules.differentialPairs.findForNet(netNo);
       if (pair != null
           && pair.hasCoupledSpacing()
@@ -1208,8 +1216,9 @@ public final class BatchOptimizer extends NamedAlgorithm {
     if (item.hasIgnoredNets()
         || (job != null
             && job.routerSettings != null
+            && FeatureFlagsSettings.isDiffPairRoutingEnabled()
             && job.routerSettings.isCoupledDiffPairRoutingEnabled()
-            && isCoupledDiffPairItem(routingBoard, item))) {
+            && isCoupledDiffPairItem(job, routingBoard, item))) {
       return new ItemRouteResult(item.getId());
     }
     routerCountersBefore.incompleteCount = calculateIncompleteCount(routingBoard);

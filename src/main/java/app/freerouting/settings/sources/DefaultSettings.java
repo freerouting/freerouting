@@ -137,7 +137,7 @@ public class DefaultSettings implements SettingsSource {
   public static final double DEFAULT_MEANDER_SELF_SPACING_FACTOR = 3.0;
 
   /** Default coupled differential-pair routing enabled flag. */
-  public static final boolean DEFAULT_COUPLED_DIFF_PAIR_ROUTING = true;
+  public static final boolean DEFAULT_COUPLED_DIFF_PAIR_ROUTING = false;
 
   /** Default differential-pair auto-detection flag (opt-in via CLI/settings). */
   public static final boolean DEFAULT_AUTO_DETECT_DIFF_PAIRS = false;

@@ -19,6 +19,7 @@ import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.Net;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -185,6 +186,7 @@ final class AutorouteConnectionRouter {
               : router.netsNotToRipFor(routeNetNo);
       if (router.isOptimizerAutorouter
           && router.settings != null
+          && FeatureFlagsSettings.isDiffPairRoutingEnabled()
           && router.settings.isCoupledDiffPairRoutingEnabled()
           && router.board != null
           && router.board.rules != null
@@ -537,6 +539,7 @@ final class AutorouteConnectionRouter {
     AutorouteControl.ExpansionCostFactor[] base = router.getTraceCosts();
     if (base == null
         || router.settings == null
+        || !FeatureFlagsSettings.isDiffPairRoutingEnabled()
         || !router.settings.isCoupledDiffPairRoutingEnabled()
         || router.coupledFallbackNets.contains(routeNetNo)
         || router.board == null

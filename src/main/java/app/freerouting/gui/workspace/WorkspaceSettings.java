@@ -469,9 +469,9 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     pcs.firePropertyChange(PROP_AUTOMATIC_NECKDOWN, old, value);
   }
 
-  /** Returns whether coupled differential-pair routing is enabled (defaults to true). */
+  /** Returns whether coupled differential-pair routing is enabled (defaults to false). */
   public boolean getCoupledDiffPairRouting() {
-    return coupledDiffPairRouting == null || coupledDiffPairRouting;
+    return Boolean.TRUE.equals(coupledDiffPairRouting);
   }
 
   /**

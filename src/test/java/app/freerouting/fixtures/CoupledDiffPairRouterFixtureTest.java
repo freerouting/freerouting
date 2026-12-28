@@ -77,6 +77,8 @@ class CoupledDiffPairRouterFixtureTest {
     }
     job.routerSettings.lengthTuning = enableLengthTuning;
     job.routerSettings.coupledDiffPairRouting = enableCoupledRouting;
+    Freerouting.globalSettings.featureFlags.lengthTuning = enableLengthTuning;
+    Freerouting.globalSettings.featureFlags.diffPairRouting = enableCoupledRouting;
 
     scheduler.enqueueJob(job);
     job.state = RoutingJobState.READY_TO_START;
