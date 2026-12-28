@@ -59,6 +59,11 @@ class KiCadBoardStackupTest {
     LayerStructure enriched = raw.withLayerZPositions(stackup.layerZPositionsMm());
     assertEquals(1.570, enriched.viaLengthMm(0, 3), 1e-6);
     assertEquals(0.235, enriched.viaLengthMm(0, 1), 1e-6);
+
+    int applied = raw.applyLayerZPositions(stackup.layerZPositionsMm());
+    assertEquals(4, applied);
+    assertEquals(1.570, raw.viaLengthMm(0, 3), 1e-6);
+    assertEquals(0, raw.applyLayerZPositions(stackup.layerZPositionsMm()));
   }
 
   @Test

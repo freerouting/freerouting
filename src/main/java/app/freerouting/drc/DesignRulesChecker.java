@@ -1936,11 +1936,16 @@ public class DesignRulesChecker {
         }
       }
     }
-    List<DrcSummaryResponse.HighSpeedNetReport> reports = new ArrayList<>();
+    java.util.Map<String, DrcSummaryResponse.HighSpeedNetReport> byLogicalNet =
+        new java.util.LinkedHashMap<>();
     int maxNetNo = board.rules.nets.maxNetNumber();
     for (int netNo = 1; netNo <= maxNetNo; netNo++) {
       Net net = board.rules.nets.get(netNo);
-      if (net == null) {
+      if (net == null || net.name == null) {
+        continue;
+      }
+      String logicalKey = net.name.toLowerCase(Locale.ROOT);
+      if (byLogicalNet.containsKey(logicalKey)) {
         continue;
       }
       boolean hasLength =
@@ -1949,40 +1954,48 @@ public class DesignRulesChecker {
           board.rules.differentialPairs != null
               ? board.rules.differentialPairs.findForNet(netNo)
               : null;
-      boolean inMatchedGroup =
-          net.name != null && matchedNetNames.contains(net.name.toLowerCase(Locale.ROOT));
+      boolean inMatchedGroup = matchedNetNames.contains(logicalKey);
       if (!hasLength && pair == null && !inMatchedGroup) {
         continue;
       }
-      double traceMm = PhysicalLengthUnits.boardToMm(net.getTraceLength(), board.communication);
+      double traceBoard = 0.0;
+      for (int subNo = 1; subNo <= maxNetNo; subNo++) {
+        Net sub = board.rules.nets.get(subNo);
+        if (sub != null && net.name.equalsIgnoreCase(sub.name)) {
+          traceBoard += sub.getTraceLength();
+        }
+      }
+      double traceMm = PhysicalLengthUnits.boardToMm(traceBoard, board.communication);
       double effectiveMm =
-          PhysicalLengthUnits.boardToMm(net.getEffectiveLengthBoardUnits(), board.communication);
+          PhysicalLengthUnits.boardToMm(
+              net.getLogicalEffectiveLengthBoardUnits(), board.communication);
       double viaMm = Math.max(0.0, effectiveMm - traceMm);
-      Double delayPs = net.getEffectiveDelayPs();
+      Double delayPs = net.getLogicalEffectiveDelayPs();
       String pairName = pair != null ? pair.baseName() : null;
       Double skewMm = null;
       Double skewPs = null;
       if (pair != null && pair.positiveNet() != null && pair.negativeNet() != null) {
         double posMm =
             PhysicalLengthUnits.boardToMm(
-                pair.positiveNet().getEffectiveLengthBoardUnits(), board.communication);
+                pair.positiveNet().getLogicalEffectiveLengthBoardUnits(), board.communication);
         double negMm =
             PhysicalLengthUnits.boardToMm(
-                pair.negativeNet().getEffectiveLengthBoardUnits(), board.communication);
+                pair.negativeNet().getLogicalEffectiveLengthBoardUnits(), board.communication);
         if (posMm > 0.0 && negMm > 0.0) {
           skewMm = Math.abs(posMm - negMm);
         }
-        Double posPs = pair.positiveNet().getEffectiveDelayPs();
-        Double negPs = pair.negativeNet().getEffectiveDelayPs();
+        Double posPs = pair.positiveNet().getLogicalEffectiveDelayPs();
+        Double negPs = pair.negativeNet().getLogicalEffectiveDelayPs();
         if (posPs != null && negPs != null) {
           skewPs = Math.abs(posPs - negPs);
         }
       }
-      reports.add(
+      byLogicalNet.put(
+          logicalKey,
           new DrcSummaryResponse.HighSpeedNetReport(
               net.name, effectiveMm, traceMm, viaMm, delayPs, pairName, skewMm, skewPs));
     }
-    return reports;
+    return new ArrayList<>(byLogicalNet.values());
   }
 
   private String formatItemWithContext(Item item) {

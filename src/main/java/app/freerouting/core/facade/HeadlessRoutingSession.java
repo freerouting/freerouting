@@ -22,6 +22,7 @@ import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.FileFormat;
 import app.freerouting.io.kicad.KiCadBoardDrawings;
+import app.freerouting.io.kicad.KiCadBoardStackup;
 import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
@@ -528,6 +529,7 @@ public final class HeadlessRoutingSession {
         String sourceName = kicadBoardName != null ? kicadBoardName : "design.kicad_pcb";
         try {
           String text = new String(kicadBoardBytes, StandardCharsets.UTF_8);
+          job.kicadBoardStackup = KiCadBoardStackup.parse(text, sourceName);
           job.kicadBoardZones = KiCadBoardZones.parse(text, sourceName);
           job.kicadBoardDrawings = KiCadBoardDrawings.parse(text, sourceName);
           job.kicadCourtyards = KiCadCourtyards.parse(text, sourceName);
@@ -590,6 +592,19 @@ public final class HeadlessRoutingSession {
             "KiCad project: no automatic narrowing below the minimum track or connection width of "
                 + job.kicadProject.narrowestTraceWidthUm()
                 + " um.");
+      }
+    }
+
+    if (job.kicadBoardStackup != null && job.kicadBoardStackup.isPresent()) {
+      int applied =
+          board.layerStructure.applyLayerZPositions(job.kicadBoardStackup.layerZPositionsMm());
+      if (applied > 0) {
+        job.logInfo(
+            "KiCad board '"
+                + job.kicadBoardStackup.sourceName()
+                + "': applied stackup Z positions to "
+                + applied
+                + " layer(s).");
       }
     }
 

@@ -179,7 +179,7 @@ public final class KiCadBoardStackup {
     for (int i = 0; i < len - 8; i++) {
       char c = text.charAt(i);
       if (inString) {
-        if (c == '\\' && i + 1 < len) {
+        if (c == '\\') {
           i++;
         } else if (c == '"') {
           inString = false;

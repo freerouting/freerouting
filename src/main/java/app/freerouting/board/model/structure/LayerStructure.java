@@ -136,4 +136,26 @@ public class LayerStructure implements Serializable {
     }
     return changed ? new LayerStructure(updated) : this;
   }
+
+  /**
+   * Fills missing layer Z positions in place from {@code zMmByLayerName} without overwriting
+   * already-known Z positions. Returns the number of layers updated.
+   */
+  public int applyLayerZPositions(java.util.Map<String, Double> zMmByLayerName) {
+    if (zMmByLayerName == null || zMmByLayerName.isEmpty()) {
+      return 0;
+    }
+    int updated = 0;
+    for (int i = 0; i < layers.length; i++) {
+      Layer layer = layers[i];
+      if (layer != null && layer.zMm == null) {
+        Double z = zMmByLayerName.get(layer.name);
+        if (z != null && Double.isFinite(z)) {
+          layers[i] = new Layer(layer.name, layer.isSignal, z);
+          updated++;
+        }
+      }
+    }
+    return updated;
+  }
 }
