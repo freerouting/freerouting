@@ -39,6 +39,8 @@ final class AutorouteConnectionRouter {
    */
   static final long FIRST_PASS_MAX_SEARCH_STEPS = 10_000_000L;
 
+  private static final long COUPLED_NEIGHBOR_MAX_SEARCH_STEPS = 25_000L;
+
   private final BatchAutorouter router;
 
   AutorouteConnectionRouter(BatchAutorouter router) {
@@ -184,6 +186,7 @@ final class AutorouteConnectionRouter {
           routedFirst
               ? router.ripupMemory.netsNotToRip(routeNetNo)
               : router.netsNotToRipFor(routeNetNo);
+      boolean protectedCoupledNeighbors = false;
       if (router.isOptimizerAutorouter
           && router.settings != null
           && FeatureFlagsSettings.isDiffPairRoutingEnabled()
@@ -206,16 +209,20 @@ final class AutorouteConnectionRouter {
           if (pair.positiveNet() != null
               && pair.positiveNet().netNumber != routeNetNo
               && !router.coupledFallbackNets.contains(pair.positiveNet().netNumber)) {
-            protectedNets.add(pair.positiveNet().netNumber);
+            protectedCoupledNeighbors |= protectedNets.add(pair.positiveNet().netNumber);
           }
           if (pair.negativeNet() != null
               && pair.negativeNet().netNumber != routeNetNo
               && !router.coupledFallbackNets.contains(pair.negativeNet().netNumber)) {
-            protectedNets.add(pair.negativeNet().netNumber);
+            protectedCoupledNeighbors |= protectedNets.add(pair.negativeNet().netNumber);
           }
         }
         autorouteControl.netsNotToRip = protectedNets;
       }
+      boolean[] savedLayerActive = autorouteControl.layerActive.clone();
+      boolean hardLayerRestricted =
+          !router.isOptimizerAutorouter
+              && applyHardPartnerLayerRestriction(autorouteControl, routeNetNo);
       autorouteControl.removeUnconnectedVias = router.isRemoveUnconnectedVias();
 
       Set<Item> unconnectedSet = item.getUnconnectedSet(routeNetNo);
@@ -255,7 +262,11 @@ final class AutorouteConnectionRouter {
       routeDestSet = withoutFracturedAreas(routeDestSet);
       router.setAirLine(AutorouteAirlineCalculator.calculateAirline(routeStartSet, routeDestSet));
 
-      SearchLimit searchLimit = new WorkLimit(maxSearchSteps(ripupPassNo));
+      long effectiveSearchSteps = maxSearchSteps(ripupPassNo);
+      if (protectedCoupledNeighbors) {
+        effectiveSearchSteps = Math.min(effectiveSearchSteps, COUPLED_NEIGHBOR_MAX_SEARCH_STEPS);
+      }
+      SearchLimit searchLimit = new WorkLimit(effectiveSearchSteps);
 
       boolean strictDrc = router.settings.isStrictDrc();
       // The obstacles of a plane escape are set around the class-width search below only. A necked
@@ -324,6 +335,23 @@ final class AutorouteConnectionRouter {
         if (escaping) {
           router.board.finishAutoroute();
         }
+      }
+      if (hardLayerRestricted
+          && !escaping
+          && (searchResult.state == AutorouteAttemptState.FAILED
+              || searchResult.state == AutorouteAttemptState.INSERT_ERROR)) {
+        // Restore unrestricted signal layers and retry once so we never leave an avoidable
+        // unrouted connection when the partner's layer is completely blocked.
+        System.arraycopy(
+            savedLayerActive, 0, autorouteControl.layerActive, 0, savedLayerActive.length);
+        FRLogger.warn(
+            "AutorouteConnectionRouter: net "
+                + routeNetNo
+                + " could not route strictly on its coupled partner's signal layer(s); retrying"
+                + " without hard layer restriction.");
+        searchResult =
+            autorouteEngine.autorouteConnection(
+                routeStartSet, routeDestSet, autorouteControl, rippedItemList, ripupCosts);
       }
       final AutorouteAttemptResult autorouteResult = searchResult;
       if (BatchAutorouter.isBenchmarkProfileEnabled()) {
@@ -529,6 +557,53 @@ final class AutorouteConnectionRouter {
       router.board.clearanceBaseline = baseline;
     }
     return rejection;
+  }
+
+  /**
+   * Restricts {@code autorouteControl.layerActive} to signal layers already occupied by the coupled
+   * partner net when single-ended fallback routing handles the second leg of a declared pair.
+   * Returns {@code true} if at least one active signal layer was disabled.
+   */
+  private boolean applyHardPartnerLayerRestriction(
+      AutorouteControl autorouteControl, int routeNetNo) {
+    if (autorouteControl == null
+        || router.settings == null
+        || !FeatureFlagsSettings.isDiffPairRoutingEnabled()
+        || !router.settings.isCoupledDiffPairRoutingEnabled()
+        || router.coupledFallbackNets.contains(routeNetNo)
+        || router.board == null
+        || router.board.rules == null
+        || router.board.rules.nets == null
+        || router.board.rules.differentialPairs == null
+        || router.board.layerStructure == null
+        || router.board.layerStructure.layers == null) {
+      return false;
+    }
+    DifferentialPair pair = router.board.rules.differentialPairs.findForNet(routeNetNo);
+    if (pair == null || !pair.hasCoupledSpacing()) {
+      return false;
+    }
+    Net routeNet = router.board.rules.nets.get(routeNetNo);
+    Net partnerNet = routeNet != null ? pair.getPartner(routeNet) : null;
+    if (partnerNet == null) {
+      return false;
+    }
+    Set<Integer> partnerLayers = collectTraceLayers(router.board, partnerNet.netNumber);
+    if (partnerLayers.isEmpty()) {
+      return false;
+    }
+    boolean restrictedAny = false;
+    for (int layer = 0; layer < autorouteControl.layerActive.length; layer++) {
+      if (layer < router.board.layerStructure.layers.length
+          && router.board.layerStructure.layers[layer] != null
+          && router.board.layerStructure.layers[layer].isSignal
+          && autorouteControl.layerActive[layer]
+          && !partnerLayers.contains(layer)) {
+        autorouteControl.layerActive[layer] = false;
+        restrictedAny = true;
+      }
+    }
+    return restrictedAny;
   }
 
   /**

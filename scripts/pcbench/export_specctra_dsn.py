@@ -7,8 +7,44 @@ Must be run with KiCad's bundled Python, e.g.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import sys
 from pathlib import Path
+
+
+def deduplicate_board_identifiers(board) -> int:
+    """Make duplicate footprint references and empty pad numbers unique in memory.
+
+    Specctra DSN requires unique component reference designators. Open-hardware KiCad boards
+    often contain duplicate silkscreen/logo or testpoint references (e.g. ``kibuzzard-*`` or
+    ``TESTPOINT-30MIL-MASKONLY``) that cause ``pcbnew.ExportSpecctraDSN`` to return ``False``.
+    """
+    renamed = 0
+    seen_refs: Counter[str] = Counter()
+    for fp in board.GetFootprints():
+        ref = fp.GetReference() or "FP"
+        seen_refs[ref] += 1
+        if seen_refs[ref] > 1:
+            fp.SetReference(f"{ref}_DUP{seen_refs[ref]}")
+            renamed += 1
+        seen_empty_pads = 0
+        for pad in fp.Pads():
+            if pad.GetNumber() == "":
+                seen_empty_pads += 1
+                if seen_empty_pads > 1:
+                    pad.SetNumber(f"NP{seen_empty_pads}")
+                    renamed += 1
+    return renamed
+
+
+def _export_with_dedup_retry(pcbnew, board, output: Path) -> bool:
+    ok = pcbnew.ExportSpecctraDSN(board, str(output))
+    if ok and output.exists() and output.stat().st_size > 0:
+        return True
+    if deduplicate_board_identifiers(board) > 0:
+        ok = pcbnew.ExportSpecctraDSN(board, str(output))
+        return bool(ok and output.exists() and output.stat().st_size > 0)
+    return False
 
 
 def main() -> int:
@@ -33,10 +69,10 @@ def main() -> int:
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     board = pcbnew.LoadBoard(str(args.input))
-    ok = pcbnew.ExportSpecctraDSN(board, str(args.output))
+    ok = _export_with_dedup_retry(pcbnew, board, args.output)
     if (not ok or not args.output.exists()) and args.fallback and args.fallback.exists():
         board = pcbnew.LoadBoard(str(args.fallback))
-        ok = pcbnew.ExportSpecctraDSN(board, str(args.output))
+        ok = _export_with_dedup_retry(pcbnew, board, args.output)
 
     if not ok and not args.output.exists():
         print(f"ExportSpecctraDSN failed for {args.input}", file=sys.stderr)

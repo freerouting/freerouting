@@ -37,6 +37,28 @@ public final class DifferentialPairSkewTuner {
 
   private static final int MAX_PASSES_PER_PAIR = 10;
 
+  /** Failure counters recorded when a pair cannot fit any skew bumps. */
+  private static final class SkewFailureStats {
+    int noCorridor;
+    int noOutwardNormal;
+    int ampTooSmall;
+    int corridorTooShort;
+    int partnerCross;
+    int clearanceReject;
+
+    String formatSummary() {
+      return String.format(
+          "noCorridor=%d, noOutwardNormal=%d, ampTooSmall=%d, corridorTooShort=%d,"
+              + " partnerCross=%d, clearanceReject=%d",
+          noCorridor,
+          noOutwardNormal,
+          ampTooSmall,
+          corridorTooShort,
+          partnerCross,
+          clearanceReject);
+    }
+  }
+
   /** Result summary of differential pair skew tuning operations. */
   public record SkewTuningReport(
       int pairsAttempted, int pairsEqualized, int bumpsInserted, double totalSkewCompensatedMm) {}
@@ -148,6 +170,7 @@ public final class DifferentialPairSkewTuner {
       Net partnerNet = (posLen < negLen) ? negNet : posNet;
       recordPreExistingUnfixedIds(board, shorterNet.netNumber, preExistingUnfixedTraceIds);
 
+      SkewFailureStats failureStats = new SkewFailureStats();
       int bumpsForPair =
           tunePairSkew(
               board,
@@ -157,6 +180,7 @@ public final class DifferentialPairSkewTuner {
               fortyFiveDegreeOnly,
               oneMm,
               reusableBends,
+              failureStats,
               stopRequested);
       if (bumpsForPair > 0) {
         tunedNetNumbers.add(shorterNet.netNumber);
@@ -183,8 +207,11 @@ public final class DifferentialPairSkewTuner {
         FRLogger.info(
             String.format(
                 "DifferentialPairSkewTuner: could not reduce skew on pair '%s' "
-                    + "(current: %.3f mm, allowed: %.3f mm, 0 bumps fit)",
-                pair.baseName(), toMm(board, skew), toMm(board, allowedSkew)));
+                    + "(current: %.3f mm, allowed: %.3f mm, 0 bumps fit [%s])",
+                pair.baseName(),
+                toMm(board, skew),
+                toMm(board, allowedSkew),
+                failureStats.formatSummary()));
       }
     }
 
@@ -202,6 +229,7 @@ public final class DifferentialPairSkewTuner {
       boolean fortyFiveDegreeOnly,
       double oneMm,
       List<Point> reusableBends,
+      SkewFailureStats failureStats,
       BooleanSupplier stopRequested) {
     NetMeanderConstraint constraint =
         board.rules.getMeanderConstraint(shorterNet, MeanderPatternType.DIFF_PAIR_SKEW);
@@ -256,8 +284,14 @@ public final class DifferentialPairSkewTuner {
                   board, shorterNet, minLength, scanMinAmp, maxAmpBound, primaryBend)
               : TraceCorridorScanner.scanCorridors(
                   board, shorterNet, minLength, scanMinAmp, maxAmpBound);
+      if (corridors.isEmpty() && primaryBend != null) {
+        corridors =
+            TraceCorridorScanner.scanCorridors(
+                board, shorterNet, minLength, scanMinAmp, maxAmpBound);
+      }
 
       if (corridors.isEmpty()) {
+        failureStats.noCorridor++;
         break;
       }
 
@@ -276,6 +310,7 @@ public final class DifferentialPairSkewTuner {
           normalDir = corridor.preferredNormal();
         }
         if (normalDir == null) {
+          failureStats.noOutwardNormal++;
           continue;
         }
 
@@ -286,6 +321,7 @@ public final class DifferentialPairSkewTuner {
         double startAmp = Math.min(maxClear, maxAmpBound);
         double minAmp = scanMinAmp;
         if (startAmp < minAmp || startAmp <= 0.0) {
+          failureStats.ampTooSmall++;
           continue;
         }
 
@@ -302,6 +338,7 @@ public final class DifferentialPairSkewTuner {
             Math.max(corridorWidth * selfSpacingFactor, corridorWidth + traceClearance);
         double passSpacing = Math.max(effSpacing, corridorMinSpacing);
         if (corridor.length() < 3.0 * passSpacing) {
+          failureStats.corridorTooShort++;
           continue;
         }
 
@@ -333,6 +370,7 @@ public final class DifferentialPairSkewTuner {
           }
           if (doesBumpCrossPartnerXy(
               board, partnerNet, bumpPoints, traceHalfWidth + traceClearance)) {
+            failureStats.partnerCross++;
             continue;
           }
 
@@ -357,6 +395,8 @@ public final class DifferentialPairSkewTuner {
             bumpsAdded++;
             insertedInPass = true;
             break;
+          } else {
+            failureStats.clearanceReject++;
           }
         }
 
