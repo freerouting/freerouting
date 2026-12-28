@@ -1936,9 +1936,17 @@ public class DesignRulesChecker {
         }
       }
     }
+    int maxNetNo = board.rules.nets.maxNetNumber();
+    java.util.Map<String, Double> traceLengthByLogicalNet = new java.util.HashMap<>();
+    for (int subNo = 1; subNo <= maxNetNo; subNo++) {
+      Net sub = board.rules.nets.get(subNo);
+      if (sub != null && sub.name != null) {
+        traceLengthByLogicalNet.merge(
+            sub.name.toLowerCase(Locale.ROOT), sub.getTraceLength(), Double::sum);
+      }
+    }
     java.util.Map<String, DrcSummaryResponse.HighSpeedNetReport> byLogicalNet =
         new java.util.LinkedHashMap<>();
-    int maxNetNo = board.rules.nets.maxNetNumber();
     for (int netNo = 1; netNo <= maxNetNo; netNo++) {
       Net net = board.rules.nets.get(netNo);
       if (net == null || net.name == null) {
@@ -1958,13 +1966,7 @@ public class DesignRulesChecker {
       if (!hasLength && pair == null && !inMatchedGroup) {
         continue;
       }
-      double traceBoard = 0.0;
-      for (int subNo = 1; subNo <= maxNetNo; subNo++) {
-        Net sub = board.rules.nets.get(subNo);
-        if (sub != null && net.name.equalsIgnoreCase(sub.name)) {
-          traceBoard += sub.getTraceLength();
-        }
-      }
+      double traceBoard = traceLengthByLogicalNet.getOrDefault(logicalKey, 0.0);
       double traceMm = PhysicalLengthUnits.boardToMm(traceBoard, board.communication);
       double effectiveMm =
           PhysicalLengthUnits.boardToMm(

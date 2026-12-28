@@ -586,9 +586,11 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         this.kicadProjectGiven = true;
         logInfo("Using the KiCad project '" + name + "'.");
       } else {
+        KiCadBoardStackup stackup = KiCadBoardStackup.parse(text, name);
         KiCadBoardZones zones = KiCadBoardZones.parse(text, name);
         KiCadBoardDrawings drawings = KiCadBoardDrawings.parse(text, name);
         KiCadCourtyards courtyards = KiCadCourtyards.parse(text, name);
+        this.kicadBoardStackup = stackup;
         this.kicadBoardZones = zones;
         this.kicadBoardDrawings = drawings;
         this.kicadCourtyards = courtyards;
