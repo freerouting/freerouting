@@ -45,6 +45,24 @@ public class DrcSummaryResponse {
   @Schema(description = "Total number of matched-length groups exceeding skew/phase tolerance")
   public int matchedGroupViolationsCount;
 
+  @SerializedName("unevaluable_high_speed_rules_count")
+  @Schema(
+      description =
+          "Total number of explicit time-domain high-speed rules that could not be evaluated"
+              + " because an applicable propagation delay model was missing")
+  public int unevaluableHighSpeedRulesCount;
+
+  @SerializedName("unevaluable_high_speed_rules")
+  @Schema(description = "Human-readable descriptions of unevaluable high-speed rules")
+  public List<String> unevaluableHighSpeedRules = new ArrayList<>();
+
+  @SerializedName("high_speed_nets")
+  @Schema(
+      description =
+          "Per-net length, via Z-length, delay, and differential-pair skew summary for nets"
+              + " participating in high-speed constraints")
+  public List<HighSpeedNetReport> highSpeedNets = new ArrayList<>();
+
   @SerializedName("violations")
   @Schema(description = "Detailed list of diagnostic violation summaries")
   public List<DiagnosticViolation> violations = new ArrayList<>();
@@ -57,6 +75,58 @@ public class DrcSummaryResponse {
   @SerializedName("hints")
   @Schema(description = "Actionable suggestions for router settings or layout auto-corrections")
   public List<String> hints = new ArrayList<>();
+
+  /** Per-net high-speed electrical/physical length summary entry. */
+  @Schema(
+      name = "HighSpeedNetReport",
+      description = "Per-net high-speed length, via Z-length, delay, and skew summary")
+  public static class HighSpeedNetReport {
+
+    @SerializedName("net_name")
+    public String netName;
+
+    @SerializedName("effective_length_mm")
+    public double effectiveLengthMm;
+
+    @SerializedName("trace_length_mm")
+    public double traceLengthMm;
+
+    @SerializedName("via_length_mm")
+    public double viaLengthMm;
+
+    @SerializedName("effective_delay_ps")
+    public Double effectiveDelayPs;
+
+    @SerializedName("diff_pair_name")
+    public String diffPairName;
+
+    @SerializedName("intra_pair_skew_mm")
+    public Double intraPairSkewMm;
+
+    @SerializedName("intra_pair_skew_ps")
+    public Double intraPairSkewPs;
+
+    public HighSpeedNetReport() {}
+
+    public HighSpeedNetReport(
+        String netName,
+        double effectiveLengthMm,
+        double traceLengthMm,
+        double viaLengthMm,
+        Double effectiveDelayPs,
+        String diffPairName,
+        Double intraPairSkewMm,
+        Double intraPairSkewPs) {
+      this.netName = netName;
+      this.effectiveLengthMm = effectiveLengthMm;
+      this.traceLengthMm = traceLengthMm;
+      this.viaLengthMm = viaLengthMm;
+      this.effectiveDelayPs = effectiveDelayPs;
+      this.diffPairName = diffPairName;
+      this.intraPairSkewMm = intraPairSkewMm;
+      this.intraPairSkewPs = intraPairSkewPs;
+    }
+  }
 
   /** Represents an individual violation with human/LLM readable context. */
   @Schema(name = "DiagnosticViolation", description = "Diagnostic details for a specific violation")

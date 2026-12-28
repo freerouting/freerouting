@@ -284,5 +284,19 @@ class MatchedGroupTunerTest {
         0,
         drc.getAllMatchedGroupViolations().size(),
         "Explicit time-domain group lacking delay models must be skipped instead of checked in nm");
+    var summary = drc.generateSummary();
+    assertEquals(
+        1,
+        summary.unevaluableHighSpeedRulesCount,
+        "Summary must explicitly report unevaluable time-domain rules instead of silent 0");
+    assertEquals(1, summary.unevaluableHighSpeedRules.size());
+    assertTrue(
+        summary.violations.stream()
+            .anyMatch(
+                v -> "unevaluable_high_speed_rule".equals(v.type) && "warning".equals(v.severity)));
+    assertEquals(
+        2,
+        summary.highSpeedNets.size(),
+        "Summary highSpeedNets should include TD_A and TD_B participating in the matched group");
   }
 }

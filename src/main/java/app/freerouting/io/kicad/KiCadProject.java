@@ -1,5 +1,6 @@
 package app.freerouting.io.kicad;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -8,6 +9,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The board settings of a KiCad project, read from its {@code .kicad_pro} file.
@@ -34,11 +37,22 @@ public final class KiCadProject {
 
   private static final double MICROMETRES_PER_MILLIMETRE = 1000.0;
 
+  /** Differential-pair geometry rule defined on a KiCad net class in {@code .kicad_pro}. */
+  public record NetClassDiffPairRule(
+      String name, Double diffPairWidthUm, Double diffPairGapUm, Double diffPairViaGapUm) {
+
+    /** Returns {@code true} when at least one differential-pair dimension is specified. */
+    public boolean hasAnyDimension() {
+      return diffPairWidthUm != null || diffPairGapUm != null || diffPairViaGapUm != null;
+    }
+  }
+
   private final String sourceName;
   private final Double minTrackWidthUm;
   private final Double minConnectionWidthUm;
   private final Double copperEdgeClearanceUm;
   private final Double holeClearanceUm;
+  private final List<NetClassDiffPairRule> diffPairRules;
 
   private KiCadProject(
       String sourceName,
@@ -46,11 +60,28 @@ public final class KiCadProject {
       Double minConnectionWidthUm,
       Double copperEdgeClearanceUm,
       Double holeClearanceUm) {
+    this(
+        sourceName,
+        minTrackWidthUm,
+        minConnectionWidthUm,
+        copperEdgeClearanceUm,
+        holeClearanceUm,
+        List.of());
+  }
+
+  private KiCadProject(
+      String sourceName,
+      Double minTrackWidthUm,
+      Double minConnectionWidthUm,
+      Double copperEdgeClearanceUm,
+      Double holeClearanceUm,
+      List<NetClassDiffPairRule> diffPairRules) {
     this.sourceName = sourceName;
     this.minTrackWidthUm = minTrackWidthUm;
     this.minConnectionWidthUm = minConnectionWidthUm;
     this.copperEdgeClearanceUm = copperEdgeClearanceUm;
     this.holeClearanceUm = holeClearanceUm;
+    this.diffPairRules = List.copyOf(diffPairRules);
   }
 
   /** The file name, for messages. */
@@ -121,6 +152,29 @@ public final class KiCadProject {
     return holeClearanceUm != null ? holeClearanceUm : DEFAULT_HOLE_CLEARANCE_UM;
   }
 
+  /**
+   * Differential-pair rules defined in {@code net_settings.classes[]} of the KiCad project file.
+   */
+  public List<NetClassDiffPairRule> diffPairRules() {
+    return diffPairRules;
+  }
+
+  /**
+   * Returns the differential-pair rule for {@code className} (case-insensitive), or {@code null}
+   * when the project defines no matching net class with differential-pair dimensions.
+   */
+  public NetClassDiffPairRule diffPairRuleForClass(String className) {
+    if (className == null || className.isEmpty()) {
+      return null;
+    }
+    for (NetClassDiffPairRule rule : diffPairRules) {
+      if (className.equalsIgnoreCase(rule.name())) {
+        return rule;
+      }
+    }
+    return null;
+  }
+
   /** Reads a {@code .kicad_pro} file. */
   public static KiCadProject read(Path path) throws IOException {
     return parse(Files.readString(path, StandardCharsets.UTF_8), path.getFileName().toString());
@@ -143,12 +197,44 @@ public final class KiCadProject {
     }
     JsonElement rules =
         member(member(member(root.getAsJsonObject(), "board"), "design_settings"), "rules");
+    List<NetClassDiffPairRule> diffPairRules = parseNetClassDiffPairRules(root.getAsJsonObject());
     return new KiCadProject(
         sourceName,
         positiveUm(member(rules, "min_track_width")),
         positiveUm(member(rules, "min_connection")),
         nonNegativeUm(member(rules, "min_copper_edge_clearance")),
-        nonNegativeUm(member(rules, "min_hole_clearance")));
+        nonNegativeUm(member(rules, "min_hole_clearance")),
+        diffPairRules);
+  }
+
+  private static List<NetClassDiffPairRule> parseNetClassDiffPairRules(JsonObject root) {
+    JsonElement classesEl = member(member(root, "net_settings"), "classes");
+    if (classesEl == null || !classesEl.isJsonArray()) {
+      return List.of();
+    }
+    JsonArray classes = classesEl.getAsJsonArray();
+    List<NetClassDiffPairRule> result = new ArrayList<>();
+    for (JsonElement entry : classes) {
+      if (!entry.isJsonObject()) {
+        continue;
+      }
+      JsonObject obj = entry.getAsJsonObject();
+      JsonElement nameEl = obj.get("name");
+      if (nameEl == null || !nameEl.isJsonPrimitive() || !nameEl.getAsJsonPrimitive().isString()) {
+        continue;
+      }
+      String name = nameEl.getAsString();
+      NetClassDiffPairRule rule =
+          new NetClassDiffPairRule(
+              name,
+              positiveUm(obj.get("diff_pair_width")),
+              positiveUm(obj.get("diff_pair_gap")),
+              positiveUm(obj.get("diff_pair_via_gap")));
+      if (rule.hasAnyDimension()) {
+        result.add(rule);
+      }
+    }
+    return result;
   }
 
   /** A length in millimetres as micrometres, or null if it is not a number of at least 0. */

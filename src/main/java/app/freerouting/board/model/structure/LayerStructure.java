@@ -113,4 +113,27 @@ public class LayerStructure implements Serializable {
     }
     return Math.abs(zLast - zFirst);
   }
+
+  /**
+   * Returns a new {@link LayerStructure} with Z positions filled in from {@code zMmByLayerName} for
+   * layers whose name matches (preserving any already-known Z position when absent from the map).
+   */
+  public LayerStructure withLayerZPositions(java.util.Map<String, Double> zMmByLayerName) {
+    if (zMmByLayerName == null || zMmByLayerName.isEmpty()) {
+      return this;
+    }
+    Layer[] updated = new Layer[layers.length];
+    boolean changed = false;
+    for (int i = 0; i < layers.length; i++) {
+      Layer layer = layers[i];
+      Double z = zMmByLayerName.get(layer.name);
+      if (z != null && Double.isFinite(z) && !z.equals(layer.zMm)) {
+        updated[i] = new Layer(layer.name, layer.isSignal, z);
+        changed = true;
+      } else {
+        updated[i] = layer;
+      }
+    }
+    return changed ? new LayerStructure(updated) : this;
+  }
 }
