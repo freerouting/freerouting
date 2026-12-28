@@ -107,7 +107,16 @@ public final class MatchedGroupTuner {
       }
 
       groupsAttempted++;
-      boolean useTimeDomain = shouldUseTimeDomain(board, group, members);
+      Boolean useTimeDomainFlag = shouldUseTimeDomain(board, group, members);
+      if (useTimeDomainFlag == null) {
+        FRLogger.warn(
+            "MatchedGroupTuner["
+                + group.name()
+                + "]: explicit time-domain rule cannot be evaluated because at least one member"
+                + " lacks an applicable propagation delay model; skipping group.");
+        continue;
+      }
+      boolean useTimeDomain = useTimeDomainFlag;
       double effSpacingFactor =
           Math.max(
               board.rules.getMeanderSelfSpacingFactor(),
@@ -365,17 +374,17 @@ public final class MatchedGroupTuner {
     return result;
   }
 
-  private static boolean shouldUseTimeDomain(
+  private static Boolean shouldUseTimeDomain(
       RoutingBoard board, MatchedLengthGroup group, List<List<Net>> members) {
     boolean explicitTime =
         group.targetDelayPs() > 0.0 || group.tolerancePs() > 0.0 || group.phaseFrequencyHz() > 0.0;
     for (List<Net> member : members) {
       if (member.get(0).getLogicalEffectiveDelayPs() == null) {
-        return false;
+        return explicitTime ? null : Boolean.FALSE;
       }
     }
     if (explicitTime) {
-      return true;
+      return Boolean.TRUE;
     }
     // Also honor TuningProfile.enableTimeDomainTuning() if set on members.
     for (List<Net> member : members) {
@@ -383,11 +392,11 @@ public final class MatchedGroupTuner {
       if (primary.getNetClass() != null) {
         TuningProfile tp = primary.getNetClass().getTuningProfile(board.rules);
         if (tp != null && tp.enableTimeDomainTuning()) {
-          return true;
+          return Boolean.TRUE;
         }
       }
     }
-    return false;
+    return Boolean.FALSE;
   }
 
   private static double measureMemberValue(Net primary, boolean useTimeDomain) {

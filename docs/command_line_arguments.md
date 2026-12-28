@@ -324,7 +324,7 @@ FREEROUTING__ROUTER__LAYERS__PREFERRED_DIRECTION_HORIZONTAL=true,false
 ### Meander & Length-Tuning Parameters
 
 - **`--router.length_tuning=[true|false]`**: Enables post-route length tuning when supported by the pipeline. Default is `false`.
-- **`--router.coupled_diff_pair_routing=[true|false]`**: Enables coupled virtual-trunk differential-pair routing for registered pairs with explicit coupled spacing constraints (`gap > 0`). Default is `true`.
+- **`--router.coupled_diff_pair_routing=[true|false]`**: Enables coupled virtual-trunk differential-pair routing for registered pairs with explicit coupled spacing constraints (`gap > 0`). Default is `false` (also requires `feature_flags.diff_pair_routing=true`).
 - **`--router.auto_detect_diff_pairs=[true|false]`**: Automatically detects differential pairs from net names (honoring exclusions) and applies DRC-clamped coupled spacing and `3W` meander defaults during board setup. Default is `false`.
 - **`--router.diff_pair_target_impedance_ohms=[ohms]`**: Optional target differential impedance in ohms (e.g., `90` or `100`) solved against `--router.stackup_profile` into dedicated differential-pair net classes and `3W` meander spacing. Default is unset (`null`).
 - **`--router.stackup_profile=[auto|2layer|4layer|6layer]`**: Stackup preset used when solving `--router.diff_pair_target_impedance_ohms`. Default is `auto`.

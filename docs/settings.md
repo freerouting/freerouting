@@ -59,7 +59,7 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "meander_single_sided": false,
     "length_tuning": false,
     "meander_self_spacing_factor": 3.0,
-    "coupled_diff_pair_routing": true,
+    "coupled_diff_pair_routing": false,
     "auto_detect_diff_pairs": false,
     "diff_pair_target_impedance_ohms": null,
     "stackup_profile": "auto"
@@ -73,6 +73,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "multi_threading": false,
     "select_mode": false,
     "macros": false,
+    "length_tuning": false,
+    "diff_pair_routing": false,
     "other_menu": false,
     "snapshots": false,
     "file_load_dialog_at_startup": false,

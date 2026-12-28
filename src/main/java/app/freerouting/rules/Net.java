@@ -401,13 +401,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
     }
 
     double totalPs = 0.0;
-    boolean hasVelocityModel =
-        fallbackRate > 0.0
-            || (profile != null
-                && (profile.globalViaUnitDelay() > 0.0
-                    || profile.trackPropagations().stream()
-                        .anyMatch(tp -> tp.timeLengthFactor() > 0.0)
-                    || !profile.viaDelayOverrides().isEmpty()));
+    boolean hasVelocityModel = fallbackRate > 0.0;
     double fallbackViaBoardUnits = board.rules.getEffectiveViaLength();
     Collection<Item> netItems = board.getConnectableItems(this.netNumber);
     for (Item currentItem : netItems) {

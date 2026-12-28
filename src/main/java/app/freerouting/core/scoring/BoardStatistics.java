@@ -22,6 +22,7 @@ import app.freerouting.io.FileFormat;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.Net;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.OptimizerScoreSettings;
 import app.freerouting.settings.RouterScoreSettings;
 import app.freerouting.settings.RouterSettings;
@@ -238,7 +239,9 @@ public class BoardStatistics implements Serializable {
         board.rules != null
             && board.rules.matchedLengthGroups != null
             && !board.rules.matchedLengthGroups.isEmpty();
-    if (hasConstrainedLengths || hasSkewConstraints || hasCouplingConstraints || hasMatchedGroups) {
+    if ((hasConstrainedLengths || hasSkewConstraints || hasCouplingConstraints || hasMatchedGroups)
+        && (FeatureFlagsSettings.isLengthTuningEnabled()
+            || FeatureFlagsSettings.isDiffPairRoutingEnabled())) {
       var lengthDrc = new app.freerouting.drc.DesignRulesChecker(board, null);
       this.nets.lengthViolationsCount =
           hasConstrainedLengths ? lengthDrc.getAllLengthViolations().size() : 0;

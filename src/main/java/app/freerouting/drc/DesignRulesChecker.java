@@ -1171,6 +1171,7 @@ public class DesignRulesChecker {
       double uncoupledBoard = 0.0;
       double maxGapDeviationBoard = 0.0;
       boolean layerMismatch = false;
+      boolean missingSameLayerPartner = false;
 
       boolean posClassShoveFixed =
           pair.positiveNet().getNetClass() != null
@@ -1209,6 +1210,8 @@ public class DesignRulesChecker {
         if (!foundSameLayer) {
           if (foundOtherLayer) {
             layerMismatch = true;
+          } else {
+            missingSameLayerPartner = true;
           }
           uncoupledBoard += pt.getLength();
         } else {
@@ -1244,6 +1247,8 @@ public class DesignRulesChecker {
         if (!foundSameLayer) {
           if (foundOtherLayer) {
             layerMismatch = true;
+          } else if (!touchesPinOrVia(nt)) {
+            missingSameLayerPartner = true;
           }
           if (!touchesPinOrVia(nt)) {
             uncoupledBoard += nt.getLength();
@@ -1254,7 +1259,8 @@ public class DesignRulesChecker {
       boolean exceededUncoupled =
           pair.hasMaxUncoupledLength()
               ? uncoupledBoard > pair.maxUncoupledLength()
-              : uncoupledBoard > targetGap * 8.0 && maxGapDeviationBoard > gapTol;
+              : (missingSameLayerPartner
+                  || (uncoupledBoard > targetGap * 8.0 && maxGapDeviationBoard > gapTol));
       if (layerMismatch || exceededUncoupled) {
         violations.add(
             new DiffPairCouplingViolation(
@@ -1380,10 +1386,11 @@ public class DesignRulesChecker {
         continue;
       }
 
-      boolean checkPs =
+      boolean explicitTimeDomain =
           group.targetDelayPs() > 0.0
               || group.tolerancePs() > 0.0
               || group.phaseFrequencyHz() > 0.0;
+      boolean checkPs = explicitTimeDomain;
       if (!checkPs) {
         for (Net m : routedMembers) {
           var netClass = m.getNetClass();
@@ -1396,15 +1403,27 @@ public class DesignRulesChecker {
       }
 
       double[] cachedPs = new double[routedMembers.size()];
+      boolean missingDelayModel = false;
       if (checkPs) {
         for (int i = 0; i < routedMembers.size(); i++) {
           Double ps = routedMembers.get(i).getLogicalEffectiveDelayPs();
           if (ps == null) {
-            checkPs = false;
+            missingDelayModel = true;
             break;
           }
           cachedPs[i] = ps;
         }
+      }
+      if (missingDelayModel) {
+        if (explicitTimeDomain) {
+          app.freerouting.logger.FRLogger.warn(
+              "Matched-length group '"
+                  + group.name()
+                  + "' specifies time-domain constraints, but at least one member lacks an"
+                  + " applicable propagation delay model; skipping physical-length fallback.");
+          continue;
+        }
+        checkPs = false;
       }
 
       long[] cachedNm = new long[routedMembers.size()];
