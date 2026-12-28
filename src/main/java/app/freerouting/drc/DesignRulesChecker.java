@@ -1331,6 +1331,14 @@ public class DesignRulesChecker {
 
   /** Returns all matched-length group skew/phase violations across routed group members. */
   public List<MatchedGroupViolation> getAllMatchedGroupViolations() {
+    return getAllMatchedGroupViolations(null);
+  }
+
+  /**
+   * Returns all matched-length group violations, optionally collecting explicit time-domain groups
+   * that cannot be evaluated because at least one routed member lacks a propagation delay model.
+   */
+  public List<MatchedGroupViolation> getAllMatchedGroupViolations(List<String> unevaluableOut) {
     if (board == null
         || board.rules == null
         || board.rules.matchedLengthGroups == null
@@ -1416,11 +1424,15 @@ public class DesignRulesChecker {
       }
       if (missingDelayModel) {
         if (explicitTimeDomain) {
-          app.freerouting.logger.FRLogger.warn(
+          String msg =
               "Matched-length group '"
                   + group.name()
                   + "' specifies time-domain constraints, but at least one member lacks an"
-                  + " applicable propagation delay model; skipping physical-length fallback.");
+                  + " applicable propagation delay model; skipping physical-length fallback.";
+          app.freerouting.logger.FRLogger.warn(msg);
+          if (unevaluableOut != null) {
+            unevaluableOut.add(msg);
+          }
           continue;
         }
         checkPs = false;
@@ -1870,7 +1882,8 @@ public class DesignRulesChecker {
                   "Net " + cv.pair().positiveNet().name, "Net " + cv.pair().negativeNet().name)));
     }
 
-    List<MatchedGroupViolation> groupViolations = getAllMatchedGroupViolations();
+    List<String> unevaluableRules = new ArrayList<>();
+    List<MatchedGroupViolation> groupViolations = getAllMatchedGroupViolations(unevaluableRules);
     summary.matchedGroupViolationsCount = groupViolations.size();
     for (MatchedGroupViolation gv : groupViolations) {
       String explanation =
@@ -1891,6 +1904,14 @@ public class DesignRulesChecker {
               null,
               gv.group().netNames()));
     }
+    summary.unevaluableHighSpeedRules = unevaluableRules;
+    summary.unevaluableHighSpeedRulesCount = unevaluableRules.size();
+    for (String msg : unevaluableRules) {
+      summary.violations.add(
+          new DrcSummaryResponse.DiagnosticViolation(
+              "unevaluable_high_speed_rule", "warning", "all", msg, null, null, null, List.of()));
+    }
+    summary.highSpeedNets = buildHighSpeedNetReports();
 
     // 4. Detect spatial congestion zones
     summary.congestionZones = detectCongestionZones(violations);
@@ -1899,6 +1920,84 @@ public class DesignRulesChecker {
     summary.hints = generateActionableHints(violations, unconnecteds, summary.congestionZones);
 
     return summary;
+  }
+
+  private List<DrcSummaryResponse.HighSpeedNetReport> buildHighSpeedNetReports() {
+    if (board == null || board.rules == null || board.rules.nets == null) {
+      return List.of();
+    }
+    Set<String> matchedNetNames = new java.util.HashSet<>();
+    if (board.rules.matchedLengthGroups != null) {
+      for (MatchedLengthGroup group : board.rules.matchedLengthGroups.all()) {
+        if (group != null) {
+          for (String n : group.netNames()) {
+            matchedNetNames.add(n.toLowerCase(Locale.ROOT));
+          }
+        }
+      }
+    }
+    int maxNetNo = board.rules.nets.maxNetNumber();
+    java.util.Map<String, Double> traceLengthByLogicalNet = new java.util.HashMap<>();
+    for (int subNo = 1; subNo <= maxNetNo; subNo++) {
+      Net sub = board.rules.nets.get(subNo);
+      if (sub != null && sub.name != null) {
+        traceLengthByLogicalNet.merge(
+            sub.name.toLowerCase(Locale.ROOT), sub.getTraceLength(), Double::sum);
+      }
+    }
+    java.util.Map<String, DrcSummaryResponse.HighSpeedNetReport> byLogicalNet =
+        new java.util.LinkedHashMap<>();
+    for (int netNo = 1; netNo <= maxNetNo; netNo++) {
+      Net net = board.rules.nets.get(netNo);
+      if (net == null || net.name == null) {
+        continue;
+      }
+      String logicalKey = net.name.toLowerCase(Locale.ROOT);
+      if (byLogicalNet.containsKey(logicalKey)) {
+        continue;
+      }
+      boolean hasLength =
+          net.getLengthConstraint() != null && net.getLengthConstraint().isConstrained();
+      DifferentialPair pair =
+          board.rules.differentialPairs != null
+              ? board.rules.differentialPairs.findForNet(netNo)
+              : null;
+      boolean inMatchedGroup = matchedNetNames.contains(logicalKey);
+      if (!hasLength && pair == null && !inMatchedGroup) {
+        continue;
+      }
+      double traceBoard = traceLengthByLogicalNet.getOrDefault(logicalKey, 0.0);
+      double traceMm = PhysicalLengthUnits.boardToMm(traceBoard, board.communication);
+      double effectiveMm =
+          PhysicalLengthUnits.boardToMm(
+              net.getLogicalEffectiveLengthBoardUnits(), board.communication);
+      double viaMm = Math.max(0.0, effectiveMm - traceMm);
+      Double delayPs = net.getLogicalEffectiveDelayPs();
+      String pairName = pair != null ? pair.baseName() : null;
+      Double skewMm = null;
+      Double skewPs = null;
+      if (pair != null && pair.positiveNet() != null && pair.negativeNet() != null) {
+        double posMm =
+            PhysicalLengthUnits.boardToMm(
+                pair.positiveNet().getLogicalEffectiveLengthBoardUnits(), board.communication);
+        double negMm =
+            PhysicalLengthUnits.boardToMm(
+                pair.negativeNet().getLogicalEffectiveLengthBoardUnits(), board.communication);
+        if (posMm > 0.0 && negMm > 0.0) {
+          skewMm = Math.abs(posMm - negMm);
+        }
+        Double posPs = pair.positiveNet().getLogicalEffectiveDelayPs();
+        Double negPs = pair.negativeNet().getLogicalEffectiveDelayPs();
+        if (posPs != null && negPs != null) {
+          skewPs = Math.abs(posPs - negPs);
+        }
+      }
+      byLogicalNet.put(
+          logicalKey,
+          new DrcSummaryResponse.HighSpeedNetReport(
+              net.name, effectiveMm, traceMm, viaMm, delayPs, pairName, skewMm, skewPs));
+    }
+    return new ArrayList<>(byLogicalNet.values());
   }
 
   private String formatItemWithContext(Item item) {

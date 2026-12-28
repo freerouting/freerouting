@@ -8,6 +8,7 @@ import app.freerouting.core.events.RoutingJobUpdatedEventListener;
 import app.freerouting.core.results.RoutingResultManifest;
 import app.freerouting.io.FileFormat;
 import app.freerouting.io.kicad.KiCadBoardDrawings;
+import app.freerouting.io.kicad.KiCadBoardStackup;
 import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
@@ -136,6 +137,12 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    * width becomes the default neck width of the router. Null if there is none.
    */
   public transient KiCadProject kicadProject;
+
+  /**
+   * The physical stackup of the KiCad board (.kicad_pcb) given with the design, used to supply
+   * exact copper-layer Z positions for via barrel lengths. Null if there is none.
+   */
+  public transient KiCadBoardStackup kicadBoardStackup;
 
   /**
    * The zones of the KiCad board (.kicad_pcb) given with the design, whose clearance and minimum
@@ -417,6 +424,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
   public void clearKiCadFiles() {
     this.kicadDesignRules = null;
     this.kicadProject = null;
+    this.kicadBoardStackup = null;
     this.kicadBoardZones = null;
     this.kicadBoardDrawings = null;
     this.kicadCourtyards = null;
@@ -495,6 +503,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     }
     Path path = Path.of(explicitFile);
     try {
+      this.kicadBoardStackup = KiCadBoardStackup.read(path);
       this.kicadBoardZones = KiCadBoardZones.read(path);
       this.kicadBoardDrawings = KiCadBoardDrawings.read(path);
       this.kicadCourtyards = KiCadCourtyards.read(path);
@@ -577,9 +586,11 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         this.kicadProjectGiven = true;
         logInfo("Using the KiCad project '" + name + "'.");
       } else {
+        KiCadBoardStackup stackup = KiCadBoardStackup.parse(text, name);
         KiCadBoardZones zones = KiCadBoardZones.parse(text, name);
         KiCadBoardDrawings drawings = KiCadBoardDrawings.parse(text, name);
         KiCadCourtyards courtyards = KiCadCourtyards.parse(text, name);
+        this.kicadBoardStackup = stackup;
         this.kicadBoardZones = zones;
         this.kicadBoardDrawings = drawings;
         this.kicadCourtyards = courtyards;

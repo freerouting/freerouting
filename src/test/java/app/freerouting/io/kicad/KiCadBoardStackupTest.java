@@ -1,0 +1,82 @@
+package app.freerouting.io.kicad;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import app.freerouting.board.model.structure.Layer;
+import app.freerouting.board.model.structure.LayerStructure;
+import org.junit.jupiter.api.Test;
+
+class KiCadBoardStackupTest {
+
+  @Test
+  void parsesFourLayerStackupAndAppliesZPositionsToLayerStructure() {
+    String pcb =
+        """
+        (kicad_pcb (version 20240108)
+          (setup
+            (stackup
+              (layer "F.SilkS" (type "Top Silk Screen"))
+              (layer "F.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 1" (type "prepreg") (thickness 0.2) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+              (layer "In1.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 2" (type "core") (thickness 1.065) (material "FR4") (epsilon_r 4.6) (loss_tangent 0.02))
+              (layer "In2.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 3" (type "prepreg") (thickness 0.2) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+              (layer "B.Cu" (type "copper") (thickness 0.035))
+              (copper_finish "None")
+            )
+          )
+        )
+        """;
+
+    KiCadBoardStackup stackup = KiCadBoardStackup.parse(pcb, "four_layer.kicad_pcb");
+    assertTrue(stackup.isPresent());
+    assertEquals(4, stackup.copperLayers().size());
+    assertEquals(3, stackup.dielectricLayers().size());
+    assertEquals(0.0, stackup.zMmForLayer("F.Cu"), 1e-6);
+    assertEquals(0.235, stackup.zMmForLayer("In1.Cu"), 1e-6);
+    assertEquals(1.335, stackup.zMmForLayer("In2.Cu"), 1e-6);
+    assertEquals(1.570, stackup.zMmForLayer("B.Cu"), 1e-6);
+    assertEquals(1.605, stackup.totalThicknessMm(), 1e-6);
+    assertEquals(4.5, stackup.dielectricLayers().get(0).epsilonR(), 1e-6);
+    assertEquals(0.02, stackup.dielectricLayers().get(0).lossTangent(), 1e-6);
+    assertNull(stackup.zMmForLayer("In9.Cu"));
+
+    LayerStructure raw =
+        new LayerStructure(
+            new Layer[] {
+              new Layer("F.Cu", true),
+              new Layer("In1.Cu", false),
+              new Layer("In2.Cu", false),
+              new Layer("B.Cu", true),
+            });
+    assertEquals(0.0, raw.viaLengthMm(0, 3), 1e-6);
+
+    LayerStructure enriched = raw.withLayerZPositions(stackup.layerZPositionsMm());
+    assertEquals(1.570, enriched.viaLengthMm(0, 3), 1e-6);
+    assertEquals(0.235, enriched.viaLengthMm(0, 1), 1e-6);
+
+    int applied = raw.applyLayerZPositions(stackup.layerZPositionsMm());
+    assertEquals(4, applied);
+    assertEquals(1.570, raw.viaLengthMm(0, 3), 1e-6);
+    assertEquals(0, raw.applyLayerZPositions(stackup.layerZPositionsMm()));
+  }
+
+  @Test
+  void returnsEmptyStackupWhenMissingOrMalformed() {
+    KiCadBoardStackup missing =
+        KiCadBoardStackup.parse("(kicad_pcb (setup (pad_to_mask_clearance 0)))", "none.kicad_pcb");
+    assertFalse(missing.isPresent());
+    assertTrue(missing.copperLayers().isEmpty());
+    assertTrue(missing.dielectricLayers().isEmpty());
+    assertEquals(0.0, missing.totalThicknessMm(), 1e-9);
+
+    KiCadBoardStackup empty = KiCadBoardStackup.parse("", "empty.kicad_pcb");
+    assertNotNull(empty);
+    assertFalse(empty.isPresent());
+  }
+}
