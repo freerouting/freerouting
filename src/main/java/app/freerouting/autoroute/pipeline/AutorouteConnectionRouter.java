@@ -194,6 +194,7 @@ final class AutorouteConnectionRouter {
           && router.settings.isCoupledDiffPairRoutingEnabled()
           && router.board != null
           && router.board.rules != null
+          && router.board.rules.differentialPairs != null
           && !router.board.rules.differentialPairs.isEmpty()) {
         Set<Integer> baseProtected =
             autorouteControl.netsNotToRip != null
@@ -622,6 +623,7 @@ final class AutorouteConnectionRouter {
         || router.board == null
         || router.board.rules == null
         || router.board.rules.nets == null
+        || router.board.rules.differentialPairs == null
         || router.board.layerStructure == null
         || router.board.layerStructure.layers == null) {
       return false;
