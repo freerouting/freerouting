@@ -107,5 +107,148 @@ class RoutingResultManifestTest {
     assertNotNull(roundTrip.boardStatistics.bounds.minTraceLengthMm);
     assertNotNull(roundTrip.boardStatistics.clearanceViolations.totalViolationUm);
     assertEquals(board.getLayerCount(), roundTrip.boardStatistics.layers.totalCount);
+    assertFalse(root.has("rf_nets"));
+  }
+
+  @Test
+  void rfNetsAreWrittenOnlyWhenTheBoardHasRfValues() {
+    RoutingBoard board = loadRfBoard();
+    board.rules.setPhysicalStackup(
+        new app.freerouting.rules.BoardPhysicalStackup(
+            java.util.List.of(
+                new app.freerouting.rules.BoardPhysicalStackup.CopperLayer("F.Cu", 35.0),
+                new app.freerouting.rules.BoardPhysicalStackup.CopperLayer("B.Cu", 35.0)),
+            java.util.List.of(
+                new app.freerouting.rules.BoardPhysicalStackup.DielectricLayer(
+                    "dielectric 1",
+                    "core",
+                    java.util.List.of(
+                        new app.freerouting.rules.BoardPhysicalStackup.DielectricSublayer(
+                            1600.0, "FR4", 4.4, 0.02))))));
+    app.freerouting.rules.RfBoardSetup.apply(board, false, 20.0, null, false);
+    app.freerouting.rules.Net rf = board.rules.nets.get("ANT", 1);
+    app.freerouting.rules.Net other = board.rules.nets.get("GND", 1);
+    insert(board, rf, 2000, 4000, 8000, 4000, 125);
+    insert(board, other, 2000, 5000, 8000, 5000, 125);
+
+    RoutingJob job = new RoutingJob(java.util.UUID.randomUUID());
+    job.board = board;
+    job.routerSettings = new DefaultSettings().getSettings();
+    job.state = RoutingJobState.COMPLETED;
+    RoutingResultManifest manifest = RoutingResultManifest.fromJob(job, null, true, 0);
+    assertNotNull(manifest.rfNets);
+    assertEquals(1, manifest.rfNets.size());
+    assertEquals("ANT", manifest.rfNets.get(0).netName);
+    assertEquals(250.0, manifest.rfNets.get(0).narrowestRoutedWidthUm, 5.0);
+    assertTrue(manifest.rfNets.get(0).layersUsed.contains("F.Cu"));
+    assertEquals(0, manifest.rfNets.get(0).viaCount);
+    assertNotNull(manifest.rfNets.get(0).smallestDistanceToOtherNetsMm);
+    assertTrue(manifest.rfNets.get(0).smallestDistanceToOtherNetsMm > 0.0);
+    assertTrue(manifest.rfNets.get(0).smallestDistanceToOtherNetsMm < 1.0);
+
+    JsonObject compact = job.toCompactJsonObject();
+    assertTrue(compact.has("rf_nets"));
+    assertEquals("ANT", compact.getAsJsonArray("rf_nets").get(0).getAsJsonObject().get("net_name").getAsString());
+  }
+
+  private static RoutingBoard loadRfBoard() {
+    String dsn =
+        """
+        (pcb rf.dsn
+          (parser
+            (string_quote ")
+            (space_in_quoted_tokens on)
+          )
+          (resolution um 10)
+          (unit um)
+          (structure
+            (layer F.Cu
+              (type signal)
+              (property
+                (index 0)
+              )
+            )
+            (boundary
+              (path pcb 0  0 0  10000 0  10000 10000  0 10000  0 0)
+            )
+            (rule
+              (width 250)
+              (clearance 200)
+            )
+          )
+          (placement
+            (component PAD
+              (place U1 2000 4000 front 0)
+              (place U2 8000 4000 front 0)
+              (place U3 2000 5000 front 0)
+              (place U4 8000 5000 front 0)
+            )
+          )
+          (library
+            (image PAD
+              (pin CirclePad_F_800_um 1 0 0)
+            )
+            (padstack CirclePad_F_800_um
+              (shape (circle F.Cu 800))
+              (attach off)
+            )
+          )
+          (network
+            (net ANT (pins U1-1 U2-1))
+            (net GND (pins U3-1 U4-1))
+            (class RF_50R ANT)
+            (class SIG GND)
+          )
+        )
+        """;
+    BoardReadResult result =
+        DsnReader.readBoard(
+            new java.io.ByteArrayInputStream(dsn.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+            null,
+            null);
+    assertTrue(result instanceof BoardReadResult.Success);
+    return (RoutingBoard) ((BoardReadResult.Success) result).board();
+  }
+
+  private static void insert(
+      RoutingBoard board,
+      app.freerouting.rules.Net net,
+      double x1,
+      double y1,
+      double x2,
+      double y2,
+      double halfWidthUm) {
+    int half =
+        Math.max(
+            1,
+            (int)
+                Math.round(
+                    board.communication.physicalToBoard(
+                        halfWidthUm, app.freerouting.board.model.structure.Unit.UM)));
+    board.insertTraceWithoutCleaning(
+        new app.freerouting.geometry.planar.Polyline(
+            new app.freerouting.geometry.planar.IntPoint[] {
+              point(board, x1, y1), point(board, x2, y2)
+            }),
+        0,
+        half,
+        new int[] {net.netNumber},
+        net.getNetClass().getTraceClearanceClass(),
+        app.freerouting.board.model.structure.FixedState.UNFIXED);
+  }
+
+  private static app.freerouting.geometry.planar.IntPoint point(
+      RoutingBoard board, double xUm, double yUm) {
+    int x =
+        (int)
+            Math.round(
+                board.communication.physicalToBoard(
+                    xUm, app.freerouting.board.model.structure.Unit.UM));
+    int y =
+        (int)
+            Math.round(
+                board.communication.physicalToBoard(
+                    yUm, app.freerouting.board.model.structure.Unit.UM));
+    return new app.freerouting.geometry.planar.IntPoint(x, y);
   }
 }

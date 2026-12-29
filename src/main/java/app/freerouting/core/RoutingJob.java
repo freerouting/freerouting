@@ -952,6 +952,30 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         }
         json.add("statistics", statsObj);
       }
+      java.util.List<app.freerouting.rules.RfRoutedSummary.NetSummary> rf =
+          app.freerouting.rules.RfRoutedSummary.of(board);
+      if (!rf.isEmpty()) {
+        com.google.gson.JsonArray rfNets = new com.google.gson.JsonArray();
+        for (app.freerouting.rules.RfRoutedSummary.NetSummary summary : rf) {
+          com.google.gson.JsonObject entry = new com.google.gson.JsonObject();
+          entry.addProperty("net_name", summary.netName());
+          if (summary.narrowestRoutedWidthUm() != null) {
+            entry.addProperty("narrowest_routed_width_um", summary.narrowestRoutedWidthUm());
+          }
+          com.google.gson.JsonArray layers = new com.google.gson.JsonArray();
+          for (String layer : summary.layersUsed()) {
+            layers.add(layer);
+          }
+          entry.add("layers_used", layers);
+          entry.addProperty("via_count", summary.viaCount());
+          if (summary.smallestDistanceToOtherNetsMm() != null) {
+            entry.addProperty(
+                "smallest_distance_to_other_nets_mm", summary.smallestDistanceToOtherNetsMm());
+          }
+          rfNets.add(entry);
+        }
+        json.add("rf_nets", rfNets);
+      }
     }
 
     if (resourceUsage != null) {

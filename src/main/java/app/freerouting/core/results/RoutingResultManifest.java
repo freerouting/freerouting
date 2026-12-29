@@ -74,6 +74,28 @@ public final class RoutingResultManifest {
   @SerializedName("cpu_score")
   public Integer cpuScore;
 
+  /** Post-route RF measurements. Absent when the board has no nets with RF values. */
+  @SerializedName("rf_nets")
+  public java.util.List<RfNetManifest> rfNets;
+
+  /** One RF net in the result manifest. */
+  public static class RfNetManifest {
+    @SerializedName("net_name")
+    public String netName;
+
+    @SerializedName("narrowest_routed_width_um")
+    public Double narrowestRoutedWidthUm;
+
+    @SerializedName("layers_used")
+    public java.util.List<String> layersUsed;
+
+    @SerializedName("via_count")
+    public int viaCount;
+
+    @SerializedName("smallest_distance_to_other_nets_mm")
+    public Double smallestDistanceToOtherNetsMm;
+  }
+
   /** Input fixture identity for the run. */
   public static class FixtureInfo {
     @SerializedName("filename")
@@ -265,6 +287,20 @@ public final class RoutingResultManifest {
     manifest.cpuScore = cpuScore;
 
     if (job.board != null) {
+      java.util.List<app.freerouting.rules.RfRoutedSummary.NetSummary> rf =
+          app.freerouting.rules.RfRoutedSummary.of(job.board);
+      if (!rf.isEmpty()) {
+        manifest.rfNets = new java.util.ArrayList<>();
+        for (app.freerouting.rules.RfRoutedSummary.NetSummary summary : rf) {
+          RfNetManifest entry = new RfNetManifest();
+          entry.netName = summary.netName();
+          entry.narrowestRoutedWidthUm = summary.narrowestRoutedWidthUm();
+          entry.layersUsed = summary.layersUsed();
+          entry.viaCount = summary.viaCount();
+          entry.smallestDistanceToOtherNetsMm = summary.smallestDistanceToOtherNetsMm();
+          manifest.rfNets.add(entry);
+        }
+      }
       manifest.boardStatistics = new BoardStatistics(job.board);
       manifest.bounds = manifest.boardStatistics.bounds;
       if (job.routerSettings != null && job.routerSettings.scoring != null) {
