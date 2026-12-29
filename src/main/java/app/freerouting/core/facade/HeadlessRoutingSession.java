@@ -445,6 +445,14 @@ public final class HeadlessRoutingSession {
       }
 
       RoutingBoard board = extractBoard(readResult);
+      String duplicateLayers = board.layerStructure.duplicateSignalLayerError();
+      if (duplicateLayers != null) {
+        throw new SessionSetupException(duplicateLayers);
+      }
+      String duplicatePlanes = board.layerStructure.duplicatePlaneLayerWarning();
+      if (duplicatePlanes != null) {
+        FRLogger.warn(duplicatePlanes);
+      }
       job.board = board;
 
       // 4. Apply board-level rules, KiCad sidecars, and settings overrides

@@ -763,8 +763,7 @@ public class HeadlessBoardManager implements BoardManager {
       BoardReadResult dsnResult =
           DsnReader.readBoard(inputStream, boardObservers, idGenerator, inputFilename, options);
 
-      applyParsedBoardResult(dsnResult, inputFilename, "DSN");
-      return dsnResult;
+      return applyParsedBoardResult(dsnResult, inputFilename, "DSN");
 
     } catch (Exception e) {
       routingJob.logError("There was an error while reading DSN file.", e);
@@ -796,6 +795,23 @@ public class HeadlessBoardManager implements BoardManager {
         }
       }
       return dsnResult;
+    }
+
+    if (this.board != null) {
+      String duplicateLayers = this.board.layerStructure.duplicateSignalLayerError();
+      if (duplicateLayers != null) {
+        if (routingJob != null) {
+          routingJob.logError(duplicateLayers, null);
+        } else {
+          FRLogger.error(duplicateLayers, null);
+        }
+        this.board = null;
+        return new BoardReadResult.ParseError("layer names", duplicateLayers);
+      }
+      String duplicatePlanes = this.board.layerStructure.duplicatePlaneLayerWarning();
+      if (duplicatePlanes != null) {
+        FRLogger.warn(duplicatePlanes);
+      }
     }
 
     applyRouterSettingsForLoadedBoard();
@@ -943,8 +959,7 @@ public class HeadlessBoardManager implements BoardManager {
     try (java.io.Reader reader =
         new java.io.InputStreamReader(inputStream, java.nio.charset.StandardCharsets.UTF_8)) {
       BoardReadResult dsnResult = KiCadJsonReader.readBoard(reader, boardObservers, idGenerator);
-      applyParsedBoardResult(dsnResult, inputFilename, "KICAD_JSON");
-      return dsnResult;
+      return applyParsedBoardResult(dsnResult, inputFilename, "KICAD_JSON");
 
     } catch (Exception e) {
       routingJob.logError("There was an error while reading KiCad JSON file.", e);

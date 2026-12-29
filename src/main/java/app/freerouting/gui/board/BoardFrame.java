@@ -578,9 +578,15 @@ public class BoardFrame extends WindowBase {
 
     String inputFilename = routingJob.input != null ? routingJob.input.getFilename() : null;
     String analyticsFormat = format == FileFormat.KICAD_DESIGN_JSON ? "KICAD_JSON" : "DSN";
-    boardPanel.boardHandling.applyParsedBoardResult(readResult, inputFilename, analyticsFormat);
+    BoardReadResult appliedResult =
+        boardPanel.boardHandling.applyParsedBoardResult(readResult, inputFilename, analyticsFormat);
+    if (!(appliedResult instanceof BoardReadResult.Success)
+        && !(appliedResult instanceof BoardReadResult.OutlineMissing)) {
+      showBoardLoadError(appliedResult);
+      return false;
+    }
 
-    if (readResult instanceof BoardReadResult.Success) {
+    if (appliedResult instanceof BoardReadResult.Success) {
       RoutingBoard board = boardPanel.boardHandling.getRoutingBoard();
       if (this.settingsMerger != null) {
         if (format == FileFormat.DSN && inputFilename != null) {
@@ -606,7 +612,7 @@ public class BoardFrame extends WindowBase {
       return true;
     }
 
-    return readResult instanceof BoardReadResult.OutlineMissing;
+    return appliedResult instanceof BoardReadResult.OutlineMissing;
   }
 
   private void showBoardLoadError(BoardReadResult readResult) {
