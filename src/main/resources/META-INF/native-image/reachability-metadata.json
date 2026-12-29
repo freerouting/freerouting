@@ -1209,6 +1209,34 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.rules.BoardPhysicalStackup",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.BoardPhysicalStackup$CopperLayer",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.BoardPhysicalStackup$DielectricLayer",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.BoardPhysicalStackup$DielectricSublayer",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.BoardPhysicalStackup$EquivalentDielectric",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.BoardPhysicalStackup$LayerProfile",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.BoardPhysicalStackup$LineKind",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.rules.DifferentialPair",
       "serializable": true
     },

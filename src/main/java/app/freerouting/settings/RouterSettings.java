@@ -258,7 +258,7 @@ public class RouterSettings implements Serializable, Cloneable {
 
   /**
    * Stackup preset name ({@code auto}, {@code 2layer}, {@code 4layer}, or {@code 6layer}) used when
-   * solving {@link #diffPairTargetImpedanceOhms}.
+   * solving {@link #diffPairTargetImpedanceOhms}. An explicit preset wins over board stackup data.
    */
   @SerializedName(
       value = "stackup_profile",

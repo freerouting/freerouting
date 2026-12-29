@@ -140,7 +140,8 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
 
   /**
    * The physical stackup of the KiCad board (.kicad_pcb) given with the design, used to supply
-   * exact copper-layer Z positions for via barrel lengths. Null if there is none.
+   * exact copper-layer Z positions for via barrel lengths and dielectric data for impedance
+   * solving. Null if there is none.
    */
   public transient KiCadBoardStackup kicadBoardStackup;
 

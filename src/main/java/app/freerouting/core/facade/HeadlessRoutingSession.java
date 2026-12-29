@@ -606,6 +606,9 @@ public final class HeadlessRoutingSession {
                 + applied
                 + " layer(s).");
       }
+      if (board.rules != null) {
+        board.rules.setPhysicalStackup(job.kicadBoardStackup.toPhysicalStackup());
+      }
     }
 
     if (job.kicadBoardZones != null) {

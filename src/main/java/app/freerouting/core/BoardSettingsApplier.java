@@ -8,6 +8,8 @@ import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.geometry.planar.Circle;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.BoardPhysicalStackup;
+import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.CornerStyle;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import app.freerouting.rules.DifferentialPair;
@@ -63,7 +65,44 @@ public final class BoardSettingsApplier {
     applyPlaneAsObstacleOverride(board, routingJob);
     applyClearanceToleranceOverride(board, routingJob);
     applyMeanderSettingsOverride(board, routingJob);
+    applyPhysicalStackup(board, routingJob);
     applyDiffPairAdvisorSettings(board, routingJob);
+  }
+
+  /**
+   * Copies KiCad physical stackup onto the board and fills missing copper Z positions. Must run
+   * before impedance settings, which read {@link BoardRules#getPhysicalStackup()}.
+   */
+  public void applyPhysicalStackup(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null || board.rules == null || routingJob == null) {
+      return;
+    }
+    if (routingJob.kicadBoardStackup == null || !routingJob.kicadBoardStackup.isPresent()) {
+      return;
+    }
+    try {
+      int applied =
+          board.layerStructure.applyLayerZPositions(
+              routingJob.kicadBoardStackup.layerZPositionsMm());
+      if (applied > 0) {
+        FRLogger.info(
+            "KiCad board '"
+                + routingJob.kicadBoardStackup.sourceName()
+                + "': applied stackup Z positions to "
+                + applied
+                + " layer(s).");
+      }
+      BoardPhysicalStackup physical = routingJob.kicadBoardStackup.toPhysicalStackup();
+      if (physical != null) {
+        board.rules.setPhysicalStackup(physical);
+      }
+    } catch (RuntimeException e) {
+      FRLogger.warn(
+          "Ignoring incomplete KiCad stackup '"
+              + routingJob.kicadBoardStackup.sourceName()
+              + "': "
+              + e.getMessage());
+    }
   }
 
   /** Applies {@code router.hole_to_hole_um} to board rules. */
@@ -593,14 +632,23 @@ public final class BoardSettingsApplier {
       return;
     }
     var settings = routingJob.routerSettings;
+    boolean solvingImpedance =
+        FeatureFlagsSettings.isDiffPairRoutingEnabled() && settings.isAutoDetectDiffPairsEnabled();
+    Double targetZdiff = settings.diffPairTargetImpedanceOhms;
+    if (targetZdiff != null) {
+      solvingImpedance = true;
+    }
+    if (!solvingImpedance) {
+      return;
+    }
     StackupProfile stackup = resolveStackupProfile(settings.stackupProfile, board);
+    logUnsupportedInnerLayers(board);
 
     if (FeatureFlagsSettings.isDiffPairRoutingEnabled()
         && settings.isAutoDetectDiffPairsEnabled()) {
       TuningRuleAdvisor.detectAndApplyMissingPairs(board.rules, board.communication, stackup);
     }
 
-    Double targetZdiff = settings.diffPairTargetImpedanceOhms;
     if (targetZdiff != null) {
       if (!Double.isFinite(targetZdiff) || targetZdiff <= 0.0) {
         FRLogger.warn(
@@ -625,26 +673,72 @@ public final class BoardSettingsApplier {
     }
   }
 
-  private static StackupProfile resolveStackupProfile(String profileName, RoutingBoard board) {
+  static StackupProfile resolveStackupProfile(String profileName, RoutingBoard board) {
     if (profileName != null) {
       String normalized = profileName.trim().toLowerCase(java.util.Locale.ROOT);
       if (normalized.equals("2layer") || normalized.equals("2-layer")) {
-        return StackupProfile.TWO_LAYER_FR4;
+        return logAssumedPreset(StackupProfile.TWO_LAYER_FR4, "router.stackup_profile=2layer");
       }
       if (normalized.equals("4layer") || normalized.equals("4-layer")) {
-        return StackupProfile.FOUR_LAYER_FR4;
+        return logAssumedPreset(StackupProfile.FOUR_LAYER_FR4, "router.stackup_profile=4layer");
       }
       if (normalized.equals("6layer") || normalized.equals("6-layer")) {
-        return StackupProfile.SIX_LAYER_HIGH_SPEED;
+        return logAssumedPreset(
+            StackupProfile.SIX_LAYER_HIGH_SPEED, "router.stackup_profile=6layer");
       }
       if (!normalized.equals("auto")) {
         FRLogger.warn(
             "Unrecognized router.stackup_profile '"
                 + profileName
-                + "'; falling back to inferred default stackup.");
+                + "'; falling back to board stackup or inferred default.");
       }
     }
-    return StackupProfile.inferDefault(
-        board.rules != null ? board.rules.getLayerStructure() : null);
+    BoardPhysicalStackup physical =
+        board != null && board.rules != null ? board.rules.getPhysicalStackup() : null;
+    if (physical != null && physical.isPresent()) {
+      BoardPhysicalStackup.LayerProfile layerProfile = physical.preferredMicrostripProfile();
+      if (layerProfile.kind() == BoardPhysicalStackup.LineKind.MICROSTRIP
+          && layerProfile.profile() != null) {
+        if (layerProfile.assumedEr()) {
+          FRLogger.info(
+              "Impedance stackup uses board dielectric thickness with assumed values: "
+                  + layerProfile.profile().assumedValuesSummary()
+                  + ".");
+        }
+        return layerProfile.profile();
+      }
+      FRLogger.warn(
+          "Board stackup cannot supply a microstrip profile ("
+              + layerProfile.detail()
+              + "); falling back to inferred default.");
+    }
+    StackupProfile inferred =
+        StackupProfile.inferDefault(
+            board != null && board.rules != null ? board.rules.getLayerStructure() : null);
+    return logAssumedPreset(inferred, "no explicit stackup_profile and no usable board stackup");
+  }
+
+  private static StackupProfile logAssumedPreset(StackupProfile profile, String reason) {
+    FRLogger.info(
+        "Impedance calculation assumes "
+            + profile.assumedValuesSummary()
+            + " ("
+            + reason
+            + ", preset "
+            + profile.name()
+            + ").");
+    return profile;
+  }
+
+  private static void logUnsupportedInnerLayers(RoutingBoard board) {
+    if (board == null || board.rules == null || board.rules.getPhysicalStackup() == null) {
+      return;
+    }
+    for (BoardPhysicalStackup.LayerProfile profile :
+        board.rules.getPhysicalStackup().layerProfiles()) {
+      if (profile.kind() == BoardPhysicalStackup.LineKind.STRIPLINE) {
+        FRLogger.info("Impedance solver: " + profile.detail() + ".");
+      }
+    }
   }
 }

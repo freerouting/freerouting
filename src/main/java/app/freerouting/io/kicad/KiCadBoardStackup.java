@@ -1,5 +1,6 @@
 package app.freerouting.io.kicad;
 
+import app.freerouting.rules.BoardPhysicalStackup;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,14 +25,29 @@ public final class KiCadBoardStackup {
   /** Copper layer entry with its thickness and computed center Z coordinate from top of board. */
   public record CopperLayerEntry(String name, double thicknessMm, double zMm) {}
 
-  /** Dielectric layer entry between copper layers. */
+  /** One dielectric sheet inside a KiCad dielectric layer. */
+  public record DielectricSublayer(
+      double thicknessMm, String material, Double epsilonR, Double lossTangent) {}
+
+  /**
+   * Dielectric layer between copper layers. KiCad may write several sheets in one layer, separated
+   * by the atom {@code addsublayer}. {@code thicknessMm} is the sum of those sheets. {@code
+   * epsilonR} and {@code lossTangent} are the first sheet's values, kept for callers that still
+   * read a single dielectric; {@code sublayers} holds every sheet.
+   */
   public record DielectricLayerEntry(
       String name,
       String type,
       double thicknessMm,
       String material,
       Double epsilonR,
-      Double lossTangent) {}
+      Double lossTangent,
+      List<DielectricSublayer> sublayers) {
+    /** Copies the sublayer list so the entry stays immutable. */
+    public DielectricLayerEntry {
+      sublayers = sublayers == null ? List.of() : List.copyOf(sublayers);
+    }
+  }
 
   private final String sourceName;
   private final List<CopperLayerEntry> copperLayers;
@@ -129,14 +145,22 @@ public final class KiCadBoardStackup {
         copper.add(new CopperLayerEntry(layerName, thicknessMm, centerZ));
         cursorZ += thicknessMm;
       } else if ("core".equalsIgnoreCase(layerType) || "prepreg".equalsIgnoreCase(layerType)) {
-        SexprNode materialNode = layerNode.child("material");
-        String material = materialNode != null ? materialNode.atom(0) : "";
-        Double epsilonR = optionalPositiveNumber(layerNode.child("epsilon_r"));
-        Double lossTangent = optionalNonNegativeNumber(layerNode.child("loss_tangent"));
+        List<DielectricSublayer> sublayers = parseDielectricSublayers(layerNode);
+        double totalThicknessMm = 0.0;
+        for (DielectricSublayer sublayer : sublayers) {
+          totalThicknessMm += sublayer.thicknessMm();
+        }
+        DielectricSublayer first = sublayers.isEmpty() ? null : sublayers.get(0);
         dielectric.add(
             new DielectricLayerEntry(
-                layerName, layerType, thicknessMm, material, epsilonR, lossTangent));
-        cursorZ += thicknessMm;
+                layerName,
+                layerType,
+                totalThicknessMm,
+                first != null ? first.material() : "",
+                first != null ? first.epsilonR() : null,
+                first != null ? first.lossTangent() : null,
+                sublayers));
+        cursorZ += totalThicknessMm;
       }
     }
 
@@ -154,6 +178,96 @@ public final class KiCadBoardStackup {
     }
 
     return new KiCadBoardStackup(sourceName, copper, dielectric, totalCopperToCopper);
+  }
+
+  /**
+   * Converts this KiCad stackup into the rules-layer physical model used by impedance solving.
+   * Returns {@code null} when no copper layer was parsed.
+   */
+  public BoardPhysicalStackup toPhysicalStackup() {
+    if (!isPresent()) {
+      return null;
+    }
+    List<BoardPhysicalStackup.CopperLayer> copper = new ArrayList<>();
+    for (CopperLayerEntry entry : copperLayers) {
+      copper.add(new BoardPhysicalStackup.CopperLayer(entry.name(), entry.thicknessMm() * 1000.0));
+    }
+    List<BoardPhysicalStackup.DielectricLayer> dielectrics = new ArrayList<>();
+    for (DielectricLayerEntry entry : dielectricLayers) {
+      List<BoardPhysicalStackup.DielectricSublayer> sublayers = new ArrayList<>();
+      for (DielectricSublayer sublayer : entry.sublayers()) {
+        sublayers.add(
+            new BoardPhysicalStackup.DielectricSublayer(
+                sublayer.thicknessMm() * 1000.0,
+                sublayer.material(),
+                sublayer.epsilonR(),
+                sublayer.lossTangent()));
+      }
+      dielectrics.add(
+          new BoardPhysicalStackup.DielectricLayer(entry.name(), entry.type(), sublayers));
+    }
+    return new BoardPhysicalStackup(copper, dielectrics);
+  }
+
+  /**
+   * Reads every dielectric sheet of one {@code (layer ...)} node. A further sheet starts at the
+   * atom {@code addsublayer} and repeats thickness, material, epsilon_r and loss_tangent.
+   */
+  private static List<DielectricSublayer> parseDielectricSublayers(SexprNode layerNode) {
+    List<DielectricSublayer> sublayers = new ArrayList<>();
+    SublayerDraft draft = new SublayerDraft();
+    boolean sawField = false;
+    for (Object child : layerNode.children()) {
+      if (child instanceof String atom) {
+        if ("addsublayer".equals(atom)) {
+          if (sawField) {
+            sublayers.add(draft.toSublayer());
+          }
+          draft = new SublayerDraft();
+          sawField = false;
+        }
+        continue;
+      }
+      if (!(child instanceof SexprNode node)) {
+        continue;
+      }
+      switch (node.keyword()) {
+        case "thickness" -> {
+          draft.thicknessMm = Math.max(0.0, node.number(0, 0.0));
+          sawField = true;
+        }
+        case "material" -> {
+          draft.material = node.atom(0);
+          sawField = true;
+        }
+        case "epsilon_r" -> {
+          draft.epsilonR = optionalPositiveNumber(node);
+          sawField = true;
+        }
+        case "loss_tangent" -> {
+          draft.lossTangent = optionalNonNegativeNumber(node);
+          sawField = true;
+        }
+        default -> {
+          // type, color and unknown fields belong to the layer, not to a sheet
+        }
+      }
+    }
+    if (sawField || sublayers.isEmpty()) {
+      sublayers.add(draft.toSublayer());
+    }
+    return sublayers;
+  }
+
+  private static final class SublayerDraft {
+    private double thicknessMm;
+    private String material = "";
+    private Double epsilonR;
+    private Double lossTangent;
+
+    private DielectricSublayer toSublayer() {
+      return new DielectricSublayer(thicknessMm, material, epsilonR, lossTangent);
+    }
   }
 
   private static Double optionalPositiveNumber(SexprNode node) {

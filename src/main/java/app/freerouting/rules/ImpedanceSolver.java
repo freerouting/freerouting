@@ -3,13 +3,25 @@ package app.freerouting.rules;
 import java.util.Objects;
 
 /**
- * Closed-form IPC-2141 / Hammerstad-Jensen microstrip and edge-coupled differential-pair impedance
- * solver. Operates purely on physical micrometers and ohms with zero board or GUI dependencies.
+ * Closed-form Hammerstad-Jensen microstrip and edge-coupled differential-pair impedance solver.
+ * Operates purely on physical micrometers and ohms with zero board or GUI dependencies.
+ *
+ * <p>The microstrip formulas used here follow Hammerstad-Jensen with a finite-copper thickness
+ * correction. They are treated as valid for {@code 0.05 <= W/h <= 20}, {@code T/h <= 0.2} and
+ * {@code 1 <= er <= 20}. The search width is limited to that {@code W/h} range rather than a fixed
+ * 5 mm cap, so thick substrates and low impedances can still be solved. Outside the range the
+ * solver returns the impedance achieved at the nearest valid width and reports that the target is
+ * not reachable. Inner-layer stripline is not modelled.
  */
 public final class ImpedanceSolver {
 
   private static final double MIN_PHYSICAL_WIDTH_UM = 25.0;
-  private static final double MAX_PHYSICAL_WIDTH_UM = 5000.0;
+
+  /** Lower end of the documented {@code W/h} validity range. */
+  public static final double MIN_WIDTH_OVER_HEIGHT = 0.05;
+
+  /** Upper end of the documented {@code W/h} validity range. */
+  public static final double MAX_WIDTH_OVER_HEIGHT = 20.0;
 
   private ImpedanceSolver() {}
 
@@ -18,15 +30,27 @@ public final class ImpedanceSolver {
    *
    * @param traceWidthUm trace width in micrometers
    * @param coupledGapUm edge-to-edge gap between differential legs in micrometers (0 for single)
-   * @param achievedOhms resulting impedance at the solved (possibly DRC-clamped) geometry
+   * @param achievedOhms resulting impedance at the solved (possibly limited) geometry
    * @param clampedToDrc true if the board's minimum trace width or clearance forced clamping
+   * @param targetReachable false when the target cannot be reached at the narrow or wide limit
    */
   public record SolvedGeometry(
-      double traceWidthUm, double coupledGapUm, double achievedOhms, boolean clampedToDrc) {}
+      double traceWidthUm,
+      double coupledGapUm,
+      double achievedOhms,
+      boolean clampedToDrc,
+      boolean targetReachable) {
+
+    /** Compatibility constructor: a solution is reachable unless it was clamped to DRC. */
+    public SolvedGeometry(
+        double traceWidthUm, double coupledGapUm, double achievedOhms, boolean clampedToDrc) {
+      this(traceWidthUm, coupledGapUm, achievedOhms, clampedToDrc, !clampedToDrc);
+    }
+  }
 
   /**
    * Computes single-ended microstrip characteristic impedance {@code Z0} in ohms using
-   * Hammerstad-Jensen / IPC-2141 with finite copper thickness {@code T}.
+   * Hammerstad-Jensen with finite copper thickness {@code T}.
    */
   public static double computeMicrostripZ0(double widthUm, StackupProfile stackup) {
     Objects.requireNonNull(stackup, "stackup cannot be null");
@@ -74,12 +98,19 @@ public final class ImpedanceSolver {
       throw new IllegalArgumentException("targetZ0Ohms must be positive: " + targetZ0Ohms);
     }
     double floorW = Math.max(MIN_PHYSICAL_WIDTH_UM, minWidthUm);
-    double lo = floorW;
-    double hi = MAX_PHYSICAL_WIDTH_UM;
+    double hi = maxSearchWidthUm(stackup, floorW);
+    double lo = Math.min(floorW, hi);
 
-    if (computeMicrostripZ0(lo, stackup) < targetZ0Ohms) {
-      // Even at minimum allowed width, impedance is already below target.
-      return new SolvedGeometry(lo, 0.0, computeMicrostripZ0(lo, stackup), true);
+    double floorOhms = computeMicrostripZ0(lo, stackup);
+    if (floorOhms < targetZ0Ohms) {
+      // Narrowest allowed width is already below the target impedance.
+      boolean drcFloor = minWidthUm > MIN_PHYSICAL_WIDTH_UM;
+      return new SolvedGeometry(lo, 0.0, floorOhms, drcFloor, false);
+    }
+    double wideOhms = computeMicrostripZ0(hi, stackup);
+    if (wideOhms > targetZ0Ohms) {
+      // Even the widest valid trace is still above the target impedance.
+      return new SolvedGeometry(hi, 0.0, wideOhms, false, false);
     }
     for (int iter = 0; iter < 48; iter++) {
       double mid = 0.5 * (lo + hi);
@@ -91,11 +122,11 @@ public final class ImpedanceSolver {
       }
     }
     double solvedW = Math.round(0.5 * (lo + hi) * 10.0) / 10.0;
+    double achieved = computeMicrostripZ0(solvedW, stackup);
+    boolean reachable = Math.abs(achieved - targetZ0Ohms) <= 1.0;
     boolean clamped =
-        solvedW < floorW + 1e-6
-            && minWidthUm > 0.0
-            && Math.abs(computeMicrostripZ0(solvedW, stackup) - targetZ0Ohms) > 1.0;
-    return new SolvedGeometry(solvedW, 0.0, computeMicrostripZ0(solvedW, stackup), clamped);
+        solvedW < floorW + 1e-6 && minWidthUm > 0.0 && Math.abs(achieved - targetZ0Ohms) > 1.0;
+    return new SolvedGeometry(solvedW, 0.0, achieved, clamped, reachable && !clamped);
   }
 
   /**
@@ -119,8 +150,8 @@ public final class ImpedanceSolver {
     double gap = Math.max(floorGap, Math.min(250.0, 0.8 * stackup.dielectricHeightUm()));
     gap = Math.round(gap * 10.0) / 10.0;
 
-    double lo = floorW;
-    double hi = MAX_PHYSICAL_WIDTH_UM;
+    double hi = maxSearchWidthUm(stackup, floorW);
+    double lo = Math.min(floorW, hi);
     double floorOhms = computeDiffImpedanceOhms(lo, gap, stackup);
     if (floorOhms < targetZdiffOhms) {
       // Widening gap slightly reduces coupling and raises Zdiff toward target if possible.
@@ -129,8 +160,13 @@ public final class ImpedanceSolver {
         gap = Math.round(widerGap * 10.0) / 10.0;
       } else {
         double achieved = computeDiffImpedanceOhms(lo, widerGap, stackup);
-        return new SolvedGeometry(lo, Math.round(widerGap * 10.0) / 10.0, achieved, true);
+        return new SolvedGeometry(lo, Math.round(widerGap * 10.0) / 10.0, achieved, true, false);
       }
+    }
+
+    double wideOhms = computeDiffImpedanceOhms(hi, gap, stackup);
+    if (wideOhms > targetZdiffOhms) {
+      return new SolvedGeometry(hi, gap, wideOhms, false, false);
     }
 
     for (int iter = 0; iter < 48; iter++) {
@@ -144,7 +180,17 @@ public final class ImpedanceSolver {
     }
     double solvedW = Math.round(0.5 * (lo + hi) * 10.0) / 10.0;
     double achieved = computeDiffImpedanceOhms(solvedW, gap, stackup);
-    boolean clamped = Math.abs(achieved - targetZdiffOhms) > 2.0;
-    return new SolvedGeometry(solvedW, gap, achieved, clamped);
+    boolean reachable = Math.abs(achieved - targetZdiffOhms) <= 2.0;
+    boolean clamped = !reachable;
+    return new SolvedGeometry(solvedW, gap, achieved, clamped && minTraceWidthUm > 0.0, reachable);
+  }
+
+  /**
+   * Widest trace the solver will consider: the documented {@code W/h} limit, and never below the
+   * DRC floor.
+   */
+  static double maxSearchWidthUm(StackupProfile stackup, double floorW) {
+    double validityMax = MAX_WIDTH_OVER_HEIGHT * stackup.dielectricHeightUm();
+    return Math.max(floorW, validityMax);
   }
 }

@@ -65,6 +65,12 @@ public class BoardRules implements Serializable {
   public transient double clearanceToleranceUm = 1.0;
   public transient java.util.Map<Integer, PinClearanceSource> pinClearanceSources;
 
+  /**
+   * Physical copper and dielectric stack used for impedance calculations. Null when the board
+   * carries no stackup data. Transient so binary board files stay compatible.
+   */
+  private transient BoardPhysicalStackup physicalStackup;
+
   /** Creates a new instance of this class. */
   public BoardRules(LayerStructure layerStructure, ClearanceMatrix clearanceMatrix) {
     this.layerStructure = layerStructure;
@@ -81,6 +87,16 @@ public class BoardRules implements Serializable {
   /** Returns the board layer structure used for clearance and stackup calculations. */
   public LayerStructure getLayerStructure() {
     return this.layerStructure;
+  }
+
+  /** Physical stackup used for impedance calculations, or {@code null} when none is known. */
+  public BoardPhysicalStackup getPhysicalStackup() {
+    return physicalStackup;
+  }
+
+  /** Stores the physical stackup used for impedance calculations. */
+  public void setPhysicalStackup(BoardPhysicalStackup physicalStackup) {
+    this.physicalStackup = physicalStackup;
   }
 
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =
