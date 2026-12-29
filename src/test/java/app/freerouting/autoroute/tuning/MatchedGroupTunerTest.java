@@ -449,4 +449,58 @@ class MatchedGroupTunerTest {
     assertEquals(1, couplingViolations.size());
     assertTrue(couplingViolations.get(0).layerMismatch());
   }
+
+  @Test
+  void doesNotDoubleCountSharedTraceAcrossSplitSubnets() {
+    RoutingBoard board = createTwoLayerBoard();
+    TuningProfile profile =
+        new TuningProfile(
+            "SHARED_65",
+            TuningProfileType.SINGLE,
+            50.0,
+            true,
+            List.of(new TrackPropagation("F.Cu", "B.Cu", null, 200.0, 65.0)),
+            50.0,
+            List.of());
+    board.rules.tuningProfiles.add(profile);
+    NetClass cls = board.rules.appendNetClass("SHARED_CLASS");
+    cls.setTuningProfileName("SHARED_65");
+
+    Net posSub1 = board.rules.nets.add("SHARED_P", 1, false);
+    Net posSub2 = board.rules.nets.add("SHARED_P", 2, false);
+    Net negNet = board.rules.nets.add("SHARED_N", 1, false);
+    posSub1.setClass(cls);
+    posSub2.setClass(cls);
+    negNet.setClass(cls);
+
+    // Single 20 mm trace shared by both posSub1 and posSub2 must be counted once (20 mm / 130 ps)
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(250_000, 100_000)),
+        0,
+        1_000,
+        new int[] {posSub1.netNumber, posSub2.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 200_000), new IntPoint(250_000, 200_000)),
+        0,
+        1_000,
+        new int[] {negNet.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    board.rules.differentialPairs.add(
+        DifferentialPair.fromNanometers(
+            posSub1, negNet, "SHARED_DP", 150_000L, 100_000L, 1_000_000L, board.communication));
+
+    assertEquals(200_000.0, posSub1.getLogicalEffectiveLengthBoardUnits(), 0.5);
+    assertEquals(130.0, posSub1.getLogicalEffectiveDelayPs(), 0.5);
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    assertEquals(
+        0,
+        drc.getAllDiffPairSkewViolations().size(),
+        "Shared trace across subnets must not be double-counted into a false skew violation");
+  }
 }

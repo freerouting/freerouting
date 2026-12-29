@@ -12,10 +12,13 @@ import app.freerouting.datastructures.UndoableObjects;
 import app.freerouting.util.TextManager;
 import java.io.Serializable;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /** Describes properties for an individual electrical net. */
 public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializable {
@@ -319,6 +322,74 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    * layer Z positions are present and falling back to {@link BoardRules#getEffectiveViaLength()}
    * otherwise.
    */
+  private static double viaVerticalLengthBoardUnits(
+      Via via, BasicBoard board, double fallbackBoardUnits) {
+    double spanMm =
+        (board.layerStructure != null)
+            ? board.layerStructure.viaLengthMm(via.firstLayer(), via.lastLayer())
+            : 0.0;
+    if (spanMm > 0.0) {
+      return PhysicalLengthUnits.mmToBoard(spanMm, board.communication);
+    }
+    return Math.max(0.0, fallbackBoardUnits);
+  }
+
+  private static Double itemDelayPs(
+      Item currentItem,
+      BasicBoard board,
+      TuningProfile profile,
+      double fallbackRate,
+      double fallbackViaBoardUnits) {
+    if (currentItem instanceof Trace trace) {
+      int layerIdx = trace.getLayer();
+      double ratePsPerCm = fallbackRate;
+      if (profile != null
+          && board.layerStructure != null
+          && layerIdx >= 0
+          && layerIdx < board.layerStructure.layers.length) {
+        TrackPropagation tp =
+            profile.getTrackPropagation(board.layerStructure.layers[layerIdx].name);
+        if (tp != null && tp.timeLengthFactor() > 0.0) {
+          ratePsPerCm = tp.timeLengthFactor();
+        }
+      }
+      if (ratePsPerCm > 0.0) {
+        double traceMm = PhysicalLengthUnits.boardToMm(trace.getLength(), board.communication);
+        return PhysicalLengthUnits.mmToPs(traceMm, ratePsPerCm);
+      }
+    } else if (currentItem instanceof Via via && profile != null) {
+      int fromLayer = via.firstLayer();
+      int toLayer = via.lastLayer();
+      ViaDelayOverride override = null;
+      if (!profile.viaDelayOverrides().isEmpty()
+          && board.layerStructure != null
+          && fromLayer >= 0
+          && toLayer >= 0
+          && fromLayer < board.layerStructure.layers.length
+          && toLayer < board.layerStructure.layers.length) {
+        override =
+            profile.getViaDelayOverride(
+                board.layerStructure.layers[fromLayer].name,
+                board.layerStructure.layers[toLayer].name);
+      }
+      if (override != null) {
+        return override.delayPs();
+      } else if (profile.globalViaUnitDelay() > 0.0) {
+        double spanMm =
+            (board.layerStructure != null)
+                ? board.layerStructure.viaLengthMm(fromLayer, toLayer)
+                : 0.0;
+        if (spanMm <= 0.0 && fallbackViaBoardUnits > 0.0) {
+          spanMm = PhysicalLengthUnits.boardToMm(fallbackViaBoardUnits, board.communication);
+        }
+        if (spanMm > 0.0) {
+          return PhysicalLengthUnits.mmToPs(spanMm, profile.globalViaUnitDelay());
+        }
+      }
+    }
+    return null;
+  }
+
   public double getViaVerticalLengthBoardUnits() {
     BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
     if (board == null) {
@@ -329,15 +400,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
     Collection<Item> netItems = board.getConnectableItems(this.netNumber);
     for (Item currentItem : netItems) {
       if (currentItem instanceof Via via) {
-        double spanMm =
-            (board.layerStructure != null)
-                ? board.layerStructure.viaLengthMm(via.firstLayer(), via.lastLayer())
-                : 0.0;
-        if (spanMm > 0.0) {
-          viaLengthBoardUnits += PhysicalLengthUnits.mmToBoard(spanMm, board.communication);
-        } else if (fallbackBoardUnits > 0.0) {
-          viaLengthBoardUnits += fallbackBoardUnits;
-        }
+        viaLengthBoardUnits += viaVerticalLengthBoardUnits(via, board, fallbackBoardUnits);
       }
     }
     return viaLengthBoardUnits;
@@ -405,55 +468,10 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
     double fallbackViaBoardUnits = board.rules.getEffectiveViaLength();
     Collection<Item> netItems = board.getConnectableItems(this.netNumber);
     for (Item currentItem : netItems) {
-      if (currentItem instanceof Trace trace) {
-        int layerIdx = trace.getLayer();
-        double ratePsPerCm = fallbackRate;
-        if (profile != null
-            && board.layerStructure != null
-            && layerIdx >= 0
-            && layerIdx < board.layerStructure.layers.length) {
-          TrackPropagation tp =
-              profile.getTrackPropagation(board.layerStructure.layers[layerIdx].name);
-          if (tp != null && tp.timeLengthFactor() > 0.0) {
-            ratePsPerCm = tp.timeLengthFactor();
-          }
-        }
-        if (ratePsPerCm > 0.0) {
-          hasVelocityModel = true;
-          double traceMm = PhysicalLengthUnits.boardToMm(trace.getLength(), board.communication);
-          totalPs += PhysicalLengthUnits.mmToPs(traceMm, ratePsPerCm);
-        }
-      } else if (currentItem instanceof Via via && profile != null) {
-        int fromLayer = via.firstLayer();
-        int toLayer = via.lastLayer();
-        ViaDelayOverride override = null;
-        if (!profile.viaDelayOverrides().isEmpty()
-            && board.layerStructure != null
-            && fromLayer >= 0
-            && toLayer >= 0
-            && fromLayer < board.layerStructure.layers.length
-            && toLayer < board.layerStructure.layers.length) {
-          override =
-              profile.getViaDelayOverride(
-                  board.layerStructure.layers[fromLayer].name,
-                  board.layerStructure.layers[toLayer].name);
-        }
-        if (override != null) {
-          hasVelocityModel = true;
-          totalPs += override.delayPs();
-        } else if (profile.globalViaUnitDelay() > 0.0) {
-          double spanMm =
-              (board.layerStructure != null)
-                  ? board.layerStructure.viaLengthMm(fromLayer, toLayer)
-                  : 0.0;
-          if (spanMm <= 0.0 && fallbackViaBoardUnits > 0.0) {
-            spanMm = PhysicalLengthUnits.boardToMm(fallbackViaBoardUnits, board.communication);
-          }
-          if (spanMm > 0.0) {
-            hasVelocityModel = true;
-            totalPs += PhysicalLengthUnits.mmToPs(spanMm, profile.globalViaUnitDelay());
-          }
-        }
+      Double delay = itemDelayPs(currentItem, board, profile, fallbackRate, fallbackViaBoardUnits);
+      if (delay != null) {
+        hasVelocityModel = true;
+        totalPs += delay;
       }
     }
     return hasVelocityModel ? totalPs : null;
@@ -461,7 +479,8 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
 
   /**
    * Returns the effective length across all subnets sharing {@link #name} in internal board units,
-   * useful for multi-subnet ({@code fromto}/{@code order}) logical net totals.
+   * useful for multi-subnet ({@code fromto}/{@code order}) logical net totals. Shared physical
+   * items carrying multiple subnet numbers are counted only once.
    */
   public double getLogicalEffectiveLengthBoardUnits() {
     if (this.netList == null) {
@@ -471,9 +490,24 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
     if (subnets.size() <= 1) {
       return getEffectiveLengthBoardUnits();
     }
+    BasicBoard board = this.netList.getBoard();
+    if (board == null) {
+      return 0.0;
+    }
+    double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
+    Set<Item> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     double total = 0.0;
     for (Net subnet : subnets) {
-      total += subnet.getEffectiveLengthBoardUnits();
+      for (Item currentItem : board.getConnectableItems(subnet.netNumber)) {
+        if (!seen.add(currentItem)) {
+          continue;
+        }
+        if (currentItem instanceof Trace trace) {
+          total += trace.getLength();
+        } else if (currentItem instanceof Via via) {
+          total += viaVerticalLengthBoardUnits(via, board, fallbackBoardUnits);
+        }
+      }
     }
     return total;
   }
@@ -490,6 +524,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
   /**
    * Returns the effective propagation delay across all subnets sharing {@link #name} in
    * picoseconds, or {@code null} if any subnet lacks a tuning profile / propagation velocity.
+   * Shared physical items carrying multiple subnet numbers are counted only once.
    */
   public Double getLogicalEffectiveDelayPs() {
     if (this.netList == null) {
@@ -499,13 +534,32 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
     if (subnets.size() <= 1) {
       return getEffectiveDelayPs();
     }
+    BasicBoard board = this.netList.getBoard();
+    if (board == null || board.rules == null) {
+      return null;
+    }
+    double fallbackViaBoardUnits = board.rules.getEffectiveViaLength();
+    Set<Item> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     double total = 0.0;
     for (Net subnet : subnets) {
-      Double subDelay = subnet.getEffectiveDelayPs();
-      if (subDelay == null) {
+      TuningProfile profile =
+          (subnet.netClass != null) ? subnet.netClass.getTuningProfile(board.rules) : null;
+      if (profile == null) {
         return null;
       }
-      total += subDelay;
+      boolean subnetHasVelocityModel = false;
+      for (Item currentItem : board.getConnectableItems(subnet.netNumber)) {
+        Double delay = itemDelayPs(currentItem, board, profile, 0.0, fallbackViaBoardUnits);
+        if (delay != null) {
+          subnetHasVelocityModel = true;
+          if (seen.add(currentItem)) {
+            total += delay;
+          }
+        }
+      }
+      if (!subnetHasVelocityModel) {
+        return null;
+      }
     }
     return total;
   }
