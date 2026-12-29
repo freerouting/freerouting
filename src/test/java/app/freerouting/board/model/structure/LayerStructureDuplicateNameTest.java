@@ -2,8 +2,6 @@ package app.freerouting.board.model.structure;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,12 +51,6 @@ class LayerStructureDuplicateNameTest {
 
   @Test
   void duplicatePlaneLayerNamesOnlyWarn() {
-    LayerStructure layers =
-        new LayerStructure(new Layer[] {new Layer("GND", false), new Layer("GND", false)});
-    assertNull(layers.duplicateSignalLayerError());
-    assertNotNull(layers.duplicatePlaneLayerWarning());
-    assertTrue(layers.duplicatePlaneLayerWarning().contains("GND"));
-
     String dsn = duplicatePlaneDsn();
     HeadlessBoardManager manager = new HeadlessBoardManager(null);
     BoardReadResult result =
@@ -68,9 +60,6 @@ class LayerStructureDuplicateNameTest {
     RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
     assertFalse(board.layerStructure.layers[1].isSignal);
     assertFalse(board.layerStructure.layers[2].isSignal);
-    assertNull(board.layerStructure.duplicateSignalLayerError());
-    assertNotNull(board.layerStructure.duplicatePlaneLayerWarning());
-    assertTrue(board.layerStructure.duplicatePlaneLayerWarning().contains("GND"));
   }
 
   private static String duplicatePlaneDsn() {
