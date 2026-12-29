@@ -292,14 +292,6 @@ public final class MatchedGroupTuner {
 
         boolean insertedInIter = false;
         for (Net sub : memberSubnets) {
-          double deficitBoard =
-              useTimeDomain
-                  ? deficitPsToBoard(board, sub, deficit)
-                  : PhysicalLengthUnits.nmToBoard(Math.round(deficit), board.communication);
-          if (deficitBoard <= 0.0) {
-            continue;
-          }
-
           NetLengthConstraint lc = sub.getLengthConstraint();
           double maxExtra =
               (lc != null && lc.maxLength() > 0.0)
@@ -310,15 +302,25 @@ public final class MatchedGroupTuner {
           }
 
           int count =
-              PostRouteLengthTuner.tuneNetExtraLength(
-                  board,
-                  sub,
-                  deficitBoard,
-                  maxExtra,
-                  effSpacingFactor,
-                  fortyFiveOnly,
-                  oneMm,
-                  stopRequested);
+              useTimeDomain
+                  ? PostRouteLengthTuner.tuneNetExtraLength(
+                      board,
+                      sub,
+                      layer -> deficitPsToBoard(board, sub, layer, deficit),
+                      maxExtra,
+                      effSpacingFactor,
+                      fortyFiveOnly,
+                      oneMm,
+                      stopRequested)
+                  : PostRouteLengthTuner.tuneNetExtraLength(
+                      board,
+                      sub,
+                      PhysicalLengthUnits.nmToBoard(Math.round(deficit), board.communication),
+                      maxExtra,
+                      effSpacingFactor,
+                      fortyFiveOnly,
+                      oneMm,
+                      stopRequested);
           if (count > 0) {
             inserted += count;
             insertedInIter = true;
@@ -535,14 +537,6 @@ public final class MatchedGroupTuner {
       double oneMm,
       BooleanSupplier stopRequested) {
     for (Net sub : memberSubnets) {
-      double deficitBoard =
-          useTimeDomain
-              ? deficitPsToBoard(board, sub, deficit)
-              : PhysicalLengthUnits.nmToBoard(Math.round(deficit), board.communication);
-      if (deficitBoard <= 0.0) {
-        continue;
-      }
-
       NetLengthConstraint lc = sub.getLengthConstraint();
       double maxExtra =
           (lc != null && lc.maxLength() > 0.0)
@@ -553,15 +547,25 @@ public final class MatchedGroupTuner {
       }
 
       int count =
-          PostRouteLengthTuner.tuneNetExtraLength(
-              board,
-              sub,
-              deficitBoard,
-              maxExtra,
-              effSpacingFactor,
-              fortyFiveOnly,
-              oneMm,
-              stopRequested);
+          useTimeDomain
+              ? PostRouteLengthTuner.tuneNetExtraLength(
+                  board,
+                  sub,
+                  layer -> deficitPsToBoard(board, sub, layer, deficit),
+                  maxExtra,
+                  effSpacingFactor,
+                  fortyFiveOnly,
+                  oneMm,
+                  stopRequested)
+              : PostRouteLengthTuner.tuneNetExtraLength(
+                  board,
+                  sub,
+                  PhysicalLengthUnits.nmToBoard(Math.round(deficit), board.communication),
+                  maxExtra,
+                  effSpacingFactor,
+                  fortyFiveOnly,
+                  oneMm,
+                  stopRequested);
       if (count > 0) {
         return count;
       }
