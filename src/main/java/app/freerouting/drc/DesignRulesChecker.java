@@ -1083,23 +1083,19 @@ public class DesignRulesChecker {
           || pair.negativeNet() == null) {
         continue;
       }
-      double positiveBoard = pair.positiveNet().getEffectiveLengthBoardUnits();
-      double negativeBoard = pair.negativeNet().getEffectiveLengthBoardUnits();
+      double positiveBoard = pair.positiveNet().getLogicalEffectiveLengthBoardUnits();
+      double negativeBoard = pair.negativeNet().getLogicalEffectiveLengthBoardUnits();
       if (positiveBoard <= 0.0 || negativeBoard <= 0.0) {
         continue;
       }
-      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
-      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
-      if (positiveInc == null
-          || negativeInc == null
-          || !positiveInc.incompletes.isEmpty()
-          || !negativeInc.incompletes.isEmpty()) {
+      if (!isLogicalNetFullyRouted(pair.positiveNet())
+          || !isLogicalNetFullyRouted(pair.negativeNet())) {
         continue;
       }
       double skewBoard = Math.abs(positiveBoard - negativeBoard);
       if (skewBoard > pair.maxSkew()) {
-        Double posPs = pair.positiveNet().getEffectiveDelayPs();
-        Double negPs = pair.negativeNet().getEffectiveDelayPs();
+        Double posPs = pair.positiveNet().getLogicalEffectiveDelayPs();
+        Double negPs = pair.negativeNet().getLogicalEffectiveDelayPs();
         Double skewPs = (posPs != null && negPs != null) ? Math.abs(posPs - negPs) : null;
         violations.add(
             new DiffPairSkewViolation(
@@ -1112,6 +1108,38 @@ public class DesignRulesChecker {
       }
     }
     return violations;
+  }
+
+  private List<Net> getLogicalSubnets(Net logicalNet) {
+    if (logicalNet == null || board == null || board.rules == null || board.rules.nets == null) {
+      return Collections.emptyList();
+    }
+    if (logicalNet.name == null) {
+      return List.of(logicalNet);
+    }
+    List<Net> subnets = new ArrayList<>();
+    int maxNetNo = board.rules.nets.maxNetNumber();
+    for (int netNo = 1; netNo <= maxNetNo; netNo++) {
+      Net sub = board.rules.nets.get(netNo);
+      if (sub != null && logicalNet.name.equals(sub.name)) {
+        subnets.add(sub);
+      }
+    }
+    return subnets;
+  }
+
+  private boolean isLogicalNetFullyRouted(Net logicalNet) {
+    List<Net> subnets = getLogicalSubnets(logicalNet);
+    if (subnets.isEmpty()) {
+      return false;
+    }
+    for (Net sub : subnets) {
+      NetIncompletes inc = getNetIncompletes(sub.netNumber);
+      if (inc == null || !inc.incompletes.isEmpty()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -1129,6 +1157,10 @@ public class DesignRulesChecker {
     List<DiffPairCouplingViolation> violations = new ArrayList<>();
     List<app.freerouting.board.trace.PolylineTrace> posTraces = new ArrayList<>();
     List<app.freerouting.board.trace.PolylineTrace> negTraces = new ArrayList<>();
+    java.util.Set<app.freerouting.board.trace.PolylineTrace> seenPos =
+        Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    java.util.Set<app.freerouting.board.trace.PolylineTrace> seenNeg =
+        Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     for (DifferentialPair pair : board.rules.differentialPairs.all()) {
       if (pair == null
@@ -1137,25 +1169,39 @@ public class DesignRulesChecker {
           || pair.negativeNet() == null) {
         continue;
       }
-      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
-      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
-      if (positiveInc == null
-          || negativeInc == null
-          || !positiveInc.incompletes.isEmpty()
-          || !negativeInc.incompletes.isEmpty()) {
+      if (!isLogicalNetFullyRouted(pair.positiveNet())
+          || !isLogicalNetFullyRouted(pair.negativeNet())) {
         continue;
       }
 
       posTraces.clear();
       negTraces.clear();
-      for (Item item : board.getConnectableItems(pair.positiveNet().netNumber)) {
-        if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
-          posTraces.add(pt);
+      seenPos.clear();
+      seenNeg.clear();
+      boolean posClassShoveFixed = false;
+      for (Net sub : getLogicalSubnets(pair.positiveNet())) {
+        if (sub.getNetClass() != null && sub.getNetClass().isShoveFixed()) {
+          posClassShoveFixed = true;
+        }
+        for (Item item : board.getConnectableItems(sub.netNumber)) {
+          if (item instanceof app.freerouting.board.trace.PolylineTrace pt
+              && pt.isOnTheBoard()
+              && seenPos.add(pt)) {
+            posTraces.add(pt);
+          }
         }
       }
-      for (Item item : board.getConnectableItems(pair.negativeNet().netNumber)) {
-        if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
-          negTraces.add(pt);
+      boolean negClassShoveFixed = false;
+      for (Net sub : getLogicalSubnets(pair.negativeNet())) {
+        if (sub.getNetClass() != null && sub.getNetClass().isShoveFixed()) {
+          negClassShoveFixed = true;
+        }
+        for (Item item : board.getConnectableItems(sub.netNumber)) {
+          if (item instanceof app.freerouting.board.trace.PolylineTrace pt
+              && pt.isOnTheBoard()
+              && seenNeg.add(pt)) {
+            negTraces.add(pt);
+          }
         }
       }
       if (posTraces.isEmpty() || negTraces.isEmpty()) {
@@ -1172,13 +1218,6 @@ public class DesignRulesChecker {
       double maxGapDeviationBoard = 0.0;
       boolean layerMismatch = false;
       boolean missingSameLayerPartner = false;
-
-      boolean posClassShoveFixed =
-          pair.positiveNet().getNetClass() != null
-              && pair.positiveNet().getNetClass().isShoveFixed();
-      boolean negClassShoveFixed =
-          pair.negativeNet().getNetClass() != null
-              && pair.negativeNet().getNetClass().isShoveFixed();
 
       for (app.freerouting.board.trace.PolylineTrace pt : posTraces) {
         if (pt.isShoveFixed() && !posClassShoveFixed) {

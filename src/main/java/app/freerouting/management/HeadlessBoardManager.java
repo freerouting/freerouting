@@ -374,6 +374,31 @@ public class HeadlessBoardManager implements BoardManager {
   }
 
   /**
+   * Fills missing copper-layer Z positions from the KiCad board's physical stackup so via barrel
+   * lengths are exact across CLI, GUI, and headless board-manager load paths.
+   */
+  public void applyKiCadBoardStackup() {
+    if (this.routingJob == null
+        || this.routingJob.kicadBoardStackup == null
+        || !this.routingJob.kicadBoardStackup.isPresent()
+        || this.board == null
+        || this.board.layerStructure == null) {
+      return;
+    }
+    int applied =
+        this.board.layerStructure.applyLayerZPositions(
+            this.routingJob.kicadBoardStackup.layerZPositionsMm());
+    if (applied > 0) {
+      FRLogger.info(
+          "KiCad board '"
+              + this.routingJob.kicadBoardStackup.sourceName()
+              + "': applied stackup Z positions to "
+              + applied
+              + " layer(s).");
+    }
+  }
+
+  /**
    * Translates the KiCad custom design rules of the job into clearance classes. Runs before the
    * other clearance overrides, so that they also reach the classes it adds, and after the net class
    * exclusions, which the split net classes inherit.
@@ -812,6 +837,7 @@ public class HeadlessBoardManager implements BoardManager {
       }
       this.routingJob.routerSettings.applyBoardSpecificOptimizations(this.board);
       this.routingJob.routerSettings.applyNetClassExclusions(this.board);
+      applyKiCadBoardStackup();
       applyKiCadDesignRules();
       applyKiCadProjectMinTrackWidth();
       applyKiCadZoneFillRules();
