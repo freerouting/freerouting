@@ -102,6 +102,6 @@ Between an RF net and an ordinary net, the RF peak voltage is used. The ordinary
 
 Pads of one component can be closer than the required spacing. Freerouting reports the component, the pads, the available distance and the required distance. It does not lower the clearance to get the net routed. If that leaves a connection unrouted, the report says why. Copper that is already on the board and too close is reported, not moved.
 
-KiCad refills copper zones with its own clearance. The log gives the clearance to set in KiCad for that net class, and a `.kicad_dru` rule that can be copied. Freerouting does not write the user's files.
+KiCad refills copper zones with its own clearance. The log prints separate `.kicad_dru` rules: one for an RF net to anything, and a later, stricter rule for an RF net to another RF net. Later rules take precedence. Save the text as `<project>.kicad_dru` and refill the zones. `hasNetclass` needs KiCad 9.0 or later. The rule was checked on KiCad 10.0.9. Freerouting does not write the user's files.
 
 The impedance formula ignores ground copper beside the trace. When the final clearance is less than twice the dielectric height, the log warns that nearby ground copper on the same layer lowers the impedance.

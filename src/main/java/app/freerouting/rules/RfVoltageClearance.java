@@ -554,34 +554,110 @@ public final class RfVoltageClearance {
       }
       classClearance.merge(className, max, Math::max);
     }
-    for (Map.Entry<String, Double> entry : classClearance.entrySet()) {
-      String rule =
-          "(version 1)\n"
-              + "(rule \"RF_"
-              + entry.getKey()
-              + "\"\n"
-              + "    (condition \"A.hasNetclass('"
-              + entry.getKey()
-              + "')\")\n"
-              + "    (constraint clearance (min "
-              + format(entry.getValue())
-              + "mm)))";
+    for (String className : classClearance.keySet()) {
+      String rule = kiCadRuleText(board, className, rfClassByNet);
       String message =
-          "KiCad refills copper zones with its own clearance. Set net class '"
-              + entry.getKey()
-              + "' and its copper-zone clearance to at least "
-              + format(entry.getValue())
-              + " mm. Copyable .kicad_dru rule:\n"
+          "KiCad refills copper zones with its own clearance. Save the rules below as"
+              + " <project>.kicad_dru beside the project and refill the zones. The file name must"
+              + " match the project. Later rules take precedence, so the rule between two RF nets"
+              + " is last. A.hasNetclass and B.hasNetclass need KiCad 9.0 or later. This rule was"
+              + " checked on KiCad 10.0.9: the zone fill changes only after the zones are refilled"
+              + " with the rule file in place. A clearance check without that refill still measures"
+              + " the old fill. A zone clearance smaller than the rule does not override it."
+              + " Copyable .kicad_dru rule:\n"
               + rule;
       FRLogger.info(message);
       for (Map.Entry<Integer, Integer> netEntry : rfClassByNet.entrySet()) {
         Net net = board.rules.nets.get(netEntry.getKey());
-        String className = net.getNetClass() != null ? net.getNetClass().getExportName() : "";
-        if (entry.getKey().equals(className)) {
+        String exportName = net.getNetClass() != null ? net.getNetClass().getExportName() : "";
+        if (className.equals(exportName)) {
           warnings.computeIfAbsent(netEntry.getKey(), key -> new ArrayList<>()).add(message);
         }
       }
     }
+  }
+
+  /** KiCad rule text for one original RF class. The stricter RF-to-RF rule is last. */
+  static String kiCadRuleText(
+      RoutingBoard board, String className, Map<Integer, Integer> rfClassByNet) {
+    double anyOuter = 0.0;
+    double anyInner = 0.0;
+    double rfOuter = 0.0;
+    double rfInner = 0.0;
+    boolean sawInner = false;
+    boolean sawRfPair = false;
+    for (int layer = 0; layer < board.getLayerCount(); layer++) {
+      boolean outer = isOuterSignalLayer(board, layer);
+      if (!outer) {
+        sawInner = true;
+      }
+      for (Map.Entry<Integer, Integer> left : rfClassByNet.entrySet()) {
+        Net net = board.rules.nets.get(left.getKey());
+        String exportName = net.getNetClass() != null ? net.getNetClass().getExportName() : "";
+        if (!className.equals(exportName)) {
+          continue;
+        }
+        int rfClass = left.getValue();
+        for (int other = 1; other < board.rules.clearanceMatrix.getClassCount(); other++) {
+          double clearance =
+              PhysicalLengthUnits.boardToMm(
+                  board.rules.clearanceMatrix.getValue(rfClass, other, layer, false),
+                  board.communication);
+          boolean otherIsRf = rfClassByNet.containsValue(other) && other != rfClass;
+          if (otherIsRf) {
+            sawRfPair = true;
+            if (outer) {
+              rfOuter = Math.max(rfOuter, clearance);
+            } else {
+              rfInner = Math.max(rfInner, clearance);
+            }
+          } else if (!rfClassByNet.containsValue(other)) {
+            if (outer) {
+              anyOuter = Math.max(anyOuter, clearance);
+            } else {
+              anyInner = Math.max(anyInner, clearance);
+            }
+          }
+        }
+      }
+    }
+    StringBuilder rule = new StringBuilder("(version 1)\n");
+    appendClearanceRule(rule, className, "to_any", false, anyOuter, anyInner, sawInner);
+    if (sawRfPair) {
+      appendClearanceRule(rule, className, "to_rf", true, rfOuter, rfInner, sawInner);
+    }
+    return rule.toString();
+  }
+
+  private static void appendClearanceRule(
+      StringBuilder rule,
+      String className,
+      String suffix,
+      boolean rfToRf,
+      double outerMm,
+      double innerMm,
+      boolean sawInner) {
+    String condition =
+        rfToRf
+            ? "A.hasNetclass('" + className + "') && B.hasNetclass('" + className + "')"
+            : "A.hasNetclass('" + className + "') || B.hasNetclass('" + className + "')";
+    boolean split = sawInner && Math.abs(outerMm - innerMm) > 1.0e-6;
+    if (!split) {
+      appendOneRule(rule, "RF_" + className + "_" + suffix, null, condition, Math.max(outerMm, innerMm));
+      return;
+    }
+    appendOneRule(rule, "RF_" + className + "_" + suffix + "_outer", "outer", condition, outerMm);
+    appendOneRule(rule, "RF_" + className + "_" + suffix + "_inner", "inner", condition, innerMm);
+  }
+
+  private static void appendOneRule(
+      StringBuilder rule, String name, String layer, String condition, double clearanceMm) {
+    rule.append("(rule \"").append(name).append("\"\n");
+    if (layer != null) {
+      rule.append("    (layer ").append(layer).append(")\n");
+    }
+    rule.append("    (condition \"").append(condition).append("\")\n");
+    rule.append("    (constraint clearance (min ").append(format(clearanceMm)).append("mm)))\n");
   }
 
   private static void reportGroundCopper(

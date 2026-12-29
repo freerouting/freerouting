@@ -52,6 +52,26 @@ class RfVoltageClearanceTest {
   }
 
   @Test
+  void printedKiCadRuleSeparatesRfPairsAndPutsTheStricterRuleLast() {
+    RoutingBoard board = load(twoRfDsn());
+    RfBoardSetup.apply(board, false, 20.0, null, false, true, "none", 1.0);
+    String text = null;
+    for (RfNetResult result : board.rules.getRfNetResults()) {
+      for (String warning : result.warnings()) {
+        if (warning.contains(".kicad_dru")) {
+          text = warning;
+        }
+      }
+    }
+    assertTrue(text != null && text.contains("A.hasNetclass("));
+    assertTrue(text.contains("B.hasNetclass("));
+    assertTrue(text.contains("KiCad 9.0"));
+    int any = text.indexOf("_to_any");
+    int rf = text.indexOf("_to_rf");
+    assertTrue(any >= 0 && rf > any);
+  }
+
+  @Test
   void twoRfNetsUseTheSumOfThePeakVoltages() {
     RoutingBoard board = load(twoRfDsn());
     RfBoardSetup.apply(board, false, 20.0, null, false, true, "none", 1.0);
