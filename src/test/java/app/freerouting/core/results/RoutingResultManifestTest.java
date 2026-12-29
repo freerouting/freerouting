@@ -130,6 +130,25 @@ class RoutingResultManifestTest {
     app.freerouting.rules.Net other = board.rules.nets.get("GND", 1);
     insert(board, rf, 2000, 4000, 8000, 4000, 125);
     insert(board, other, 2000, 5000, 8000, 5000, 125);
+    board.insertItem(
+        new app.freerouting.board.model.items.ConductionArea(
+            new app.freerouting.geometry.planar.IntBox(
+                point(board, 0, 0).x,
+                point(board, 0, 0).y,
+                point(board, 10000, 10000).x,
+                point(board, 10000, 10000).y),
+            0,
+            new app.freerouting.geometry.planar.IntVector(0, 0),
+            0,
+            false,
+            new int[] {other.netNumber},
+            other.getNetClass().getTraceClearanceClass(),
+            board.communication.idGenerator.newId(),
+            0,
+            "GND",
+            false,
+            app.freerouting.board.model.structure.FixedState.USER_FIXED,
+            board));
 
     RoutingJob job = new RoutingJob(java.util.UUID.randomUUID());
     job.board = board;

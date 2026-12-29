@@ -1,6 +1,7 @@
 package app.freerouting.rules;
 
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.DrillItem;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Trace;
@@ -92,7 +93,10 @@ public final class RfRoutedSummary {
     double smallest = Double.POSITIVE_INFINITY;
     for (Item item : own) {
       for (Item other : board.getItems()) {
-        if (other == item || sharesNet(other, netNumber) || other.netCount() == 0) {
+        if (other == item
+            || other instanceof ConductionArea
+            || sharesNet(other, netNumber)
+            || other.netCount() == 0) {
           continue;
         }
         Double gap = gapMm(board, item, other);
