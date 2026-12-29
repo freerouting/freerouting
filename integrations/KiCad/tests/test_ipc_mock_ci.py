@@ -153,6 +153,17 @@ class MockBoard:
     def get_nets(self):
         return self.nets
 
+    def get_netclass_for_nets(self, nets):
+        default = type("NetClass", (), {
+            "name": "Default",
+            "constituents": None,
+            "clearance": 200000,
+            "track_width": 200000,
+            "via_diameter": 600000,
+            "via_drill": 300000,
+        })()
+        return {net.name: default for net in nets}
+
     def get_tracks(self):
         return list(self.tracks)
 
@@ -287,6 +298,110 @@ class TestMockIpcCi(unittest.TestCase):
             self.assertEqual(board_data["components"][0]["pads"][0]["offset"], {"x": 1.0, "y": 0.0})
             self.assertEqual(board_data["outline"]["clearance"], 0.5)
             self.assertEqual(len(board_data["outline"]["corners"]), 4)
+
+    def test_mock_ipc_reads_net_class_of_each_net(self):
+        """Constituents name composite classes, so membership must come from the board."""
+        mock_board = MockBoard()
+        mock_board.shapes.append(BoardRectangle((0, 0), (100000000, 80000000), layer=44))
+
+        class NetClass:
+            def __init__(self, name, constituents=None, clearance=200000, track_width=200000):
+                self.name = name
+                self.constituents = constituents
+                self.clearance = clearance
+                self.track_width = track_width
+                self.via_diameter = 600000
+                self.via_drill = 300000
+
+        default = NetClass("Default")
+        power = NetClass("Power", clearance=300000, track_width=400000)
+        composite = NetClass("Power,Default", constituents=["Power", "Default"], clearance=300000)
+        mock_board.project.get_net_classes = lambda: [default, power]
+        mock_board.nets = [MockNet("", 0), MockNet("GND", 1), MockNet("+3V3", 2), MockNet("MIXED", 3)]
+
+        def mapping(nets):
+            assigned = {"GND": default, "+3V3": power, "MIXED": composite}
+            return {net.name: assigned[net.name] for net in nets}
+
+        mock_board.get_netclass_for_nets = mapping
+
+        mock_kipy = MagicMock()
+        mock_kipy.KiCad.return_value.get_board.return_value = mock_board
+        mock_kipy.KiCad.return_value.get_version.return_value = "10.0.0"
+        mock_kipy.KiCad.return_value.get_api_version.return_value = "1.0.0"
+        mock_board_types = MagicMock(spec=["BoardLayer", "Pad"])
+        mock_util_board_layer = MagicMock()
+        mock_util_board_layer.iter_copper_layers = MagicMock(return_value=[0, 31])
+        mock_proto_board = MagicMock()
+        mock_proto_board.board_types_pb2.BL_Edge_Cuts = 44
+
+        with patch.dict(
+            sys.modules,
+            {
+                "kipy": mock_kipy,
+                "kipy.board_types": mock_board_types,
+                "kipy.geometry": MagicMock(),
+                "kipy.proto": MagicMock(),
+                "kipy.proto.board": mock_proto_board,
+                "kipy.proto.board.board_types_pb2": mock_proto_board.board_types_pb2,
+                "kipy.util": MagicMock(),
+                "kipy.util.board_layer": mock_util_board_layer,
+            },
+        ):
+            from ipc_board_reader import KiCadIpcBoardReader
+
+            reader = KiCadIpcBoardReader(socket_path="mock://test")
+            board_data = reader.read_board_data()
+
+        by_name = {net["name"]: net["className"] for net in board_data["nets"]}
+        self.assertEqual(by_name["GND"], "Default")
+        self.assertEqual(by_name["+3V3"], "Power")
+        self.assertEqual(by_name["MIXED"], "Power,Default")
+        composite_class = next(nc for nc in board_data["netClasses"] if nc["name"] == "Power,Default")
+        self.assertEqual(composite_class["clearance"], 0.3)
+
+    def test_mock_ipc_falls_back_when_netclass_lookup_fails(self):
+        mock_board = MockBoard()
+        mock_board.shapes.append(BoardRectangle((0, 0), (100000000, 80000000), layer=44))
+
+        def boom(_nets):
+            raise RuntimeError("IPC netclass lookup failed")
+
+        mock_board.get_netclass_for_nets = boom
+
+        mock_kipy = MagicMock()
+        mock_kipy.KiCad.return_value.get_board.return_value = mock_board
+        mock_kipy.KiCad.return_value.get_version.return_value = "10.0.0"
+        mock_kipy.KiCad.return_value.get_api_version.return_value = "1.0.0"
+        mock_board_types = MagicMock(spec=["BoardLayer", "Pad"])
+        mock_util_board_layer = MagicMock()
+        mock_util_board_layer.iter_copper_layers = MagicMock(return_value=[0, 31])
+        mock_proto_board = MagicMock()
+        mock_proto_board.board_types_pb2.BL_Edge_Cuts = 44
+
+        with patch.dict(
+            sys.modules,
+            {
+                "kipy": mock_kipy,
+                "kipy.board_types": mock_board_types,
+                "kipy.geometry": MagicMock(),
+                "kipy.proto": MagicMock(),
+                "kipy.proto.board": mock_proto_board,
+                "kipy.proto.board.board_types_pb2": mock_proto_board.board_types_pb2,
+                "kipy.util": MagicMock(),
+                "kipy.util.board_layer": mock_util_board_layer,
+            },
+        ):
+            from ipc_board_reader import KiCadIpcBoardReader
+
+            reader = KiCadIpcBoardReader(socket_path="mock://test")
+            with self.assertLogs("freerouting.ipc", level="WARNING") as captured:
+                board_data = reader.read_board_data()
+
+        self.assertTrue(all(net["className"] == "Default" for net in board_data["nets"]))
+        self.assertTrue(
+            any("falling back to project net-class constituents" in line for line in captured.output)
+        )
 
     def test_mock_ipc_board_writer_transaction(self):
         mock_board = MockBoard()
