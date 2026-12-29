@@ -4,16 +4,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Layer;
 import app.freerouting.board.model.structure.LayerStructure;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.state.Communication;
+import app.freerouting.core.library.Package;
+import app.freerouting.core.library.Padstack;
 import app.freerouting.drc.DesignRulesChecker;
+import app.freerouting.geometry.planar.Circle;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.PolylineShape;
+import app.freerouting.geometry.planar.Vector;
 import app.freerouting.io.CoordinateTransform;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.ClearanceMatrix;
@@ -298,5 +303,99 @@ class MatchedGroupTunerTest {
         2,
         summary.highSpeedNets.size(),
         "Summary highSpeedNets should include TD_A and TD_B participating in the matched group");
+  }
+
+  @Test
+  void evaluatesDiffPairSkewAcrossSplitFromToSubnetsAndSuppressesWhenIncomplete() {
+    RoutingBoard board = createTwoLayerBoard();
+    TuningProfile profile =
+        new TuningProfile(
+            "DP_SPLIT_65",
+            TuningProfileType.SINGLE,
+            50.0,
+            true,
+            List.of(new TrackPropagation("F.Cu", "B.Cu", null, 200.0, 65.0)),
+            50.0,
+            List.of());
+    board.rules.tuningProfiles.add(profile);
+    NetClass cls = board.rules.appendNetClass("DP_SPLIT_CLASS");
+    cls.setTuningProfileName("DP_SPLIT_65");
+
+    Net posSub1 = board.rules.nets.add("DP_SPLIT_P", 1, false);
+    Net posSub2 = board.rules.nets.add("DP_SPLIT_P", 2, false);
+    Net negSub1 = board.rules.nets.add("DP_SPLIT_N", 1, false);
+    Net negSub2 = board.rules.nets.add("DP_SPLIT_N", 2, false);
+    posSub1.setClass(cls);
+    posSub2.setClass(cls);
+    negSub1.setClass(cls);
+    negSub2.setClass(cls);
+
+    // Positive logical net: subnet 1 = 20 mm, subnet 2 = 10 mm (total 30 mm = 195 ps)
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(250_000, 100_000)),
+        0,
+        1_000,
+        new int[] {posSub1.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    // Two pins on posSub2 with no connecting trace -> incomplete sibling must suppress skew
+    board.library.packages = new app.freerouting.core.library.Packages(board.library.padstacks);
+    Padstack padstack = board.library.padstacks.add(new Circle(IntPoint.ZERO, 2_000), 0, 0);
+    Package pkg =
+        board.library.packages.add(
+            new Package.Pin[] {new Package.Pin("1", padstack.id, Vector.ZERO, 0)});
+    Component p1 = board.components.add(new IntPoint(50_000, 200_000), 0, true, pkg);
+    Component p2 = board.components.add(new IntPoint(150_000, 200_000), 0, true, pkg);
+    board.insertPin(p1.id, 0, new int[] {posSub2.netNumber}, 0, FixedState.UNFIXED);
+    board.insertPin(p2.id, 0, new int[] {posSub2.netNumber}, 0, FixedState.UNFIXED);
+
+    // Negative logical net: subnet 1 = 15 mm, subnet 2 = 5 mm (total 20 mm = 130 ps)
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 300_000), new IntPoint(200_000, 300_000)),
+        0,
+        1_000,
+        new int[] {negSub1.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 400_000), new IntPoint(100_000, 400_000)),
+        0,
+        1_000,
+        new int[] {negSub2.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    board.rules.differentialPairs.add(
+        DifferentialPair.fromNanometers(
+            posSub1, negSub1, "DP_SPLIT", 150_000L, 100_000L, 1_000_000L, board.communication));
+
+    DesignRulesChecker incompleteDrc =
+        new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    incompleteDrc.calculateAllIncompletes();
+    assertEquals(
+        0,
+        incompleteDrc.getAllDiffPairSkewViolations().size(),
+        "Incomplete sibling subnet must suppress diff-pair skew violation");
+
+    // Route the 10 mm trace connecting posSub2 pins so all subnets are complete
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 200_000), new IntPoint(150_000, 200_000)),
+        0,
+        1_000,
+        new int[] {posSub2.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    DesignRulesChecker completeDrc =
+        new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    completeDrc.calculateAllIncompletes();
+    var violations = completeDrc.getAllDiffPairSkewViolations();
+    assertEquals(1, violations.size());
+    var v = violations.get(0);
+    assertEquals(30.0, v.positiveLengthMm(), 0.05);
+    assertEquals(20.0, v.negativeLengthMm(), 0.05);
+    assertEquals(10.0, v.skewMm(), 0.05);
+    assertEquals(65.0, v.skewPs(), 0.5);
   }
 }
