@@ -687,8 +687,12 @@ public final class TraceCorridorScanner {
   }
 
   private static void appendOpenGaps(List<double[]> intervals, List<double[]> outGaps) {
+    // Stay strictly inside the [0.02, 0.98] range where projected obstacle intervals are clamped
+    // by evaluateCorridorClearance so endpoint obstacles omitted by clamping cannot produce a gap.
+    final double gapMin = 0.02;
+    final double gapMax = 0.98;
     if (intervals == null || intervals.isEmpty()) {
-      outGaps.add(new double[] {0.0, 1.0});
+      outGaps.add(new double[] {gapMin, gapMax});
       return;
     }
     intervals.sort(Comparator.comparingDouble(iv -> iv[0]));
@@ -700,15 +704,18 @@ public final class TraceCorridorScanner {
         merged.getLast()[1] = Math.max(merged.getLast()[1], iv[1]);
       }
     }
-    double cursor = 0.0;
+    double cursor = gapMin;
     for (double[] iv : merged) {
       if (iv[0] > cursor) {
-        outGaps.add(new double[] {cursor, iv[0]});
+        outGaps.add(new double[] {cursor, Math.min(iv[0], gapMax)});
       }
       cursor = Math.max(cursor, iv[1]);
+      if (cursor >= gapMax) {
+        return;
+      }
     }
-    if (cursor < 1.0) {
-      outGaps.add(new double[] {cursor, 1.0});
+    if (cursor < gapMax) {
+      outGaps.add(new double[] {cursor, gapMax});
     }
   }
 
