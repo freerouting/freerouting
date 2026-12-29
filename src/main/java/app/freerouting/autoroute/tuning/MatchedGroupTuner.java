@@ -570,6 +570,11 @@ public final class MatchedGroupTuner {
   }
 
   static double deficitPsToBoard(RoutingBoard board, Net net, double deficitPs) {
+    return deficitPsToBoard(board, net, -1, deficitPs);
+  }
+
+  static double deficitPsToBoard(
+      RoutingBoard board, Net net, int preferredLayer, double deficitPs) {
     if (deficitPs <= 0.0 || board.rules == null || net.getNetClass() == null) {
       return 0.0;
     }
@@ -578,15 +583,26 @@ public final class MatchedGroupTuner {
       return 0.0;
     }
     double rate = 0.0;
-    for (Item item : board.getConnectableItems(net.netNumber)) {
-      if (item instanceof PolylineTrace trace && board.layerStructure != null) {
-        int layer = trace.getLayer();
-        if (layer >= 0 && layer < board.layerStructure.layers.length) {
-          TrackPropagation tp =
-              profile.getTrackPropagation(board.layerStructure.layers[layer].name);
-          if (tp != null && tp.timeLengthFactor() > 0.0) {
-            rate = tp.timeLengthFactor();
-            break;
+    if (preferredLayer >= 0
+        && board.layerStructure != null
+        && preferredLayer < board.layerStructure.layers.length) {
+      TrackPropagation tp =
+          profile.getTrackPropagation(board.layerStructure.layers[preferredLayer].name);
+      if (tp != null && tp.timeLengthFactor() > 0.0) {
+        rate = tp.timeLengthFactor();
+      }
+    }
+    if (rate <= 0.0) {
+      for (Item item : board.getConnectableItems(net.netNumber)) {
+        if (item instanceof PolylineTrace trace && board.layerStructure != null) {
+          int layer = trace.getLayer();
+          if (layer >= 0 && layer < board.layerStructure.layers.length) {
+            TrackPropagation tp =
+                profile.getTrackPropagation(board.layerStructure.layers[layer].name);
+            if (tp != null && tp.timeLengthFactor() > 0.0) {
+              rate = tp.timeLengthFactor();
+              break;
+            }
           }
         }
       }

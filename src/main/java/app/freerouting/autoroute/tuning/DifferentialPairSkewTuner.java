@@ -148,7 +148,6 @@ public final class DifferentialPairSkewTuner {
       if (pair == null) {
         continue;
       }
-      boolean timeDomainOnly = !pair.hasMaxSkew() && pair.hasMaxSkewPs();
       Net posNet = pair.positiveNet();
       Net negNet = pair.negativeNet();
       if (posNet == null || negNet == null) {
@@ -161,35 +160,41 @@ public final class DifferentialPairSkewTuner {
         continue;
       }
 
+      double physicalSkew = Math.abs(posLen - negLen);
+      double physicalAllowed = pair.hasMaxSkew() ? pair.maxSkew() : 0.10 * oneMm;
+      boolean physicalViolated =
+          (pair.hasMaxSkew() || !pair.hasMaxSkewPs())
+              && physicalSkew > Math.max(physicalAllowed, defaultToleranceFloor);
+
+      Double posDelayPs = pair.hasMaxSkewPs() ? posNet.getEffectiveDelayPs() : null;
+      Double negDelayPs = pair.hasMaxSkewPs() ? negNet.getEffectiveDelayPs() : null;
+      boolean timeDomainViolated = false;
+      double skewPs = 0.0;
+      if (pair.hasMaxSkewPs() && posDelayPs != null && negDelayPs != null) {
+        skewPs = Math.abs(posDelayPs - negDelayPs);
+        timeDomainViolated = skewPs > pair.maxSkewPs();
+      }
+
+      if (!physicalViolated && !timeDomainViolated) {
+        continue;
+      }
+
+      boolean useTimeDomain = timeDomainViolated && !physicalViolated;
       double skew;
       double allowedSkew;
       Net shorterNet;
       Net partnerNet;
-      if (timeDomainOnly) {
-        Double posDelayPs = posNet.getEffectiveDelayPs();
-        Double negDelayPs = negNet.getEffectiveDelayPs();
-        if (posDelayPs == null || negDelayPs == null) {
-          continue;
-        }
-        double skewPs = Math.abs(posDelayPs - negDelayPs);
-        double allowedSkewPs = pair.maxSkewPs();
-        if (skewPs <= allowedSkewPs) {
-          continue;
-        }
+      if (useTimeDomain) {
         shorterNet = (posDelayPs < negDelayPs) ? posNet : negNet;
         partnerNet = (posDelayPs < negDelayPs) ? negNet : posNet;
         skew = MatchedGroupTuner.deficitPsToBoard(board, shorterNet, skewPs);
-        allowedSkew = MatchedGroupTuner.deficitPsToBoard(board, shorterNet, allowedSkewPs);
+        allowedSkew = MatchedGroupTuner.deficitPsToBoard(board, shorterNet, pair.maxSkewPs());
         if (skew <= 0.0 || skew <= allowedSkew) {
           continue;
         }
       } else {
-        skew = Math.abs(posLen - negLen);
-        allowedSkew = pair.hasMaxSkew() ? pair.maxSkew() : 0.10 * oneMm;
-        double effectiveAllowed = Math.max(allowedSkew, defaultToleranceFloor);
-        if (skew <= effectiveAllowed) {
-          continue;
-        }
+        skew = physicalSkew;
+        allowedSkew = physicalAllowed;
         shorterNet = (posLen < negLen) ? posNet : negNet;
         partnerNet = (posLen < negLen) ? negNet : posNet;
       }
@@ -205,7 +210,7 @@ public final class DifferentialPairSkewTuner {
               shorterNet,
               partnerNet,
               allowedSkew,
-              timeDomainOnly,
+              useTimeDomain,
               pair.maxSkewPs(),
               fortyFiveDegreeOnly,
               oneMm,
@@ -297,13 +302,14 @@ public final class DifferentialPairSkewTuner {
       }
 
       double currentSkew;
+      double currentSkewPs = 0.0;
       if (timeDomainOnly) {
         Double shorterDelayPs = shorterNet.getEffectiveDelayPs();
         Double partnerDelayPs = partnerNet.getEffectiveDelayPs();
         if (shorterDelayPs == null || partnerDelayPs == null) {
           break;
         }
-        double currentSkewPs = partnerDelayPs - shorterDelayPs;
+        currentSkewPs = partnerDelayPs - shorterDelayPs;
         if (currentSkewPs <= allowedSkewPs) {
           break;
         }
@@ -385,12 +391,22 @@ public final class DifferentialPairSkewTuner {
         CornerStyle bumpStyle =
             (constraint.cornerStyle() != null) ? constraint.cornerStyle() : CornerStyle.CHAMFER;
 
+        // When time-domain tuning on a mixed-layer net, convert the picosecond deficit using the
+        // candidate corridor's own layer propagation factor rather than the net's first trace.
+        double corridorSkew =
+            timeDomainOnly
+                ? MatchedGroupTuner.deficitPsToBoard(board, shorterNet, traceLayer, currentSkewPs)
+                : currentSkew;
+        if (corridorSkew <= 0.0) {
+          continue;
+        }
+
         // When multiple corridors exist, also allow a split target so large skew can be
         // distributed across shorter corridors rather than failing on a single tall bump.
         double[] skewTargets =
-            (corridors.size() > 1 && currentSkew * 0.5 >= minFeatureFloor)
-                ? new double[] {currentSkew, currentSkew * 0.5}
-                : new double[] {currentSkew};
+            (corridors.size() > 1 && corridorSkew * 0.5 >= minFeatureFloor)
+                ? new double[] {corridorSkew, corridorSkew * 0.5}
+                : new double[] {corridorSkew};
 
         double step = Math.max(minStep, (startAmp - minAmp) / 4.0);
         for (double skewTarget : skewTargets) {

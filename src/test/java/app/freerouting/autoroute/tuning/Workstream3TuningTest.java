@@ -318,4 +318,75 @@ class Workstream3TuningTest {
     assertEquals(0, drc.getAllMatchedGroupViolations().size());
     assertEquals(0, drc.getAllDiffPairSkewViolations().size());
   }
+
+  @Test
+  @DisplayName(
+      "Tunes maxSkewPs when physical maxSkew is also set and uses corridor layer delay factor")
+  void tunesMaxSkewPsWithCombinedLimitAndLayerSpecificFactor() {
+    RoutingBoard board = createBoard();
+    board.rules.setDefaultMeanderConstraint(
+        MeanderPatternType.DIFF_PAIR_SKEW,
+        new NetMeanderConstraint(2_000.0, 40_000.0, 6_000.0, CornerStyle.FILLET, 80.0, true));
+
+    // Different propagation delays on F.Cu (65 ps/cm) vs B.Cu (100 ps/cm)
+    TuningProfile mixedProfile =
+        new TuningProfile(
+            "MIXED_65_100",
+            TuningProfileType.SINGLE,
+            100.0,
+            true,
+            List.of(
+                new TrackPropagation("F.Cu", "F.Cu", null, 200.0, 65.0),
+                new TrackPropagation("B.Cu", "B.Cu", null, 200.0, 100.0)),
+            50.0,
+            List.of());
+    board.rules.tuningProfiles.add(mixedProfile);
+    NetClass mixedClass = board.rules.appendNetClass("MIXED_CLASS");
+    mixedClass.setTuningProfileName("MIXED_65_100");
+
+    Net posNet = board.rules.nets.add("MIX_P", 1, false);
+    Net negNet = board.rules.nets.add("MIX_N", 1, false);
+    posNet.setClass(mixedClass);
+    negNet.setClass(mixedClass);
+
+    // Verify layer-specific conversion: 100 ps on F.Cu (65 ps/cm) vs B.Cu (100 ps/cm)
+    double fCuBoard = MatchedGroupTuner.deficitPsToBoard(board, negNet, 0, 100.0);
+    double bCuBoard = MatchedGroupTuner.deficitPsToBoard(board, negNet, 1, 100.0);
+    assertTrue(
+        fCuBoard > bCuBoard * 1.4,
+        "F.Cu (65 ps/cm) must require more length than B.Cu (100 ps/cm) for the same ps deficit");
+
+    // Equal physical length (25 mm each), but posNet is on B.Cu (250 ps) and negNet is on F.Cu
+    // (162.5 ps) -> physical skew = 0 mm, time-domain skew = 87.5 ps!
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 150_000), new IntPoint(300_000, 150_000)),
+        1,
+        1_000,
+        new int[] {posNet.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 300_000), new IntPoint(300_000, 300_000)),
+        0,
+        1_000,
+        new int[] {negNet.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    // Both maxSkew (100 mm, already satisfied!) and maxSkewPs (10 ps, violated!) are configured.
+    board.rules.differentialPairs.add(
+        new DifferentialPair(posNet, negNet, "MIX_PAIR", 2_000.0, 1_000_000.0, 0.0, 10.0));
+
+    DifferentialPairSkewTuner.SkewTuningReport report = DifferentialPairSkewTuner.tune(board);
+
+    assertEquals(1, report.pairsAttempted());
+    assertTrue(report.bumpsInserted() > 0);
+    double skewAfterPs = Math.abs(posNet.getEffectiveDelayPs() - negNet.getEffectiveDelayPs());
+    assertTrue(skewAfterPs <= 10.0, "Expected time-domain skew <= 10.0 ps, got " + skewAfterPs);
+    assertTrue(
+        new DesignRulesChecker(board, new DesignRulesCheckerSettings())
+            .getAllClearanceViolations()
+            .isEmpty(),
+        "Clearance violations must remain 0");
+  }
 }
