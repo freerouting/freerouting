@@ -62,7 +62,11 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "coupled_diff_pair_routing": false,
     "auto_detect_diff_pairs": false,
     "diff_pair_target_impedance_ohms": null,
-    "stackup_profile": "auto"
+    "stackup_profile": "auto",
+    "rf": {
+      "derive_widths_from_stackup": false,
+      "max_temperature_rise_c": 20
+    }
   },
   "usage_and_diagnostic_data": {
     "basic_telemetry": true,
@@ -202,6 +206,9 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 - **`auto_detect_diff_pairs`**: Automatically detects differential pairs from net names (honoring exclusions) and applies DRC-clamped coupled spacing and `3W` meander defaults during board setup. Default is `false`. CLI: `--router.auto_detect_diff_pairs=true`.
 - **`diff_pair_target_impedance_ohms`**: Optional target differential impedance in ohms (for example `90` or `100`) solved against `stackup_profile` into dedicated differential-pair net classes and `3W` meander spacing. Default is `null`. CLI: `--router.diff_pair_target_impedance_ohms=90`.
 - **`stackup_profile`**: Stackup preset (`auto`, `2layer`, `4layer`, or `6layer`) used when solving `diff_pair_target_impedance_ohms`. Default is `auto`. An explicit preset wins over the board. With `auto`, Freerouting uses the KiCad board dielectric height, permittivity, loss tangent and copper thickness when a `.kicad_pcb` stackup is available, and otherwise the built-in presets. Inner stripline layers are reported as unsupported because the solver is microstrip only. CLI: `--router.stackup_profile=4layer`.
+- **`rf.derive_widths_from_stackup`**: When `true`, sets the trace width of a net with an RF impedance from the stackup of each supported signal layer. Default is `false`. KiCad always writes a class width, so that width is not treated as a deliberate override; the calculated width wins and the old and new widths are logged. The router never widens a trace to meet a current estimate, because that would change the impedance. CLI: `--router.rf.derive_widths_from_stackup=true`.
+- **`rf.max_temperature_rise_c`**: Temperature rise in degrees Celsius used by the RF current estimate. Default is `20`. CLI: `--router.rf.max_temperature_rise_c=20`.
+- RF impedance, frequency and current can be given in a net-class name or in the last part of a net label. The name format is documented in [RF net classes](rf-net-classes.md).
 - **`layers`**: An array of layer-specific settings (transient, typically set via CLI or loaded from board files). Each element contains:
     - **`routable`**: Boolean indicating if the layer is active/routable by the autorouter.
     - **`preferred_direction_horizontal`**: Boolean indicating if the preferred direction on this layer is horizontal.

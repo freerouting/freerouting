@@ -26,14 +26,16 @@ public final class BoardPhysicalStackup implements Serializable {
   public static final double DEFAULT_COPPER_THICKNESS_UM = 35.0;
 
   /** One copper foil. Thickness is in micrometers. */
-  public record CopperLayer(String name, double thicknessUm) {}
+  public record CopperLayer(String name, double thicknessUm) implements Serializable {}
 
   /** One dielectric sheet. Thickness is in micrometers. */
   public record DielectricSublayer(
-      double thicknessUm, String material, Double epsilonR, Double lossTangent) {}
+      double thicknessUm, String material, Double epsilonR, Double lossTangent)
+      implements Serializable {}
 
   /** One dielectric layer, possibly made of several stacked sheets. */
-  public record DielectricLayer(String name, String type, List<DielectricSublayer> sublayers) {
+  public record DielectricLayer(String name, String type, List<DielectricSublayer> sublayers)
+      implements Serializable {
     /** Copies the sheet list so the layer stays immutable. */
     public DielectricLayer {
       sublayers = sublayers == null ? List.of() : List.copyOf(sublayers);
@@ -52,7 +54,7 @@ public final class BoardPhysicalStackup implements Serializable {
   }
 
   /** Transmission-line class of one copper layer for the current solver. */
-  public enum LineKind {
+  public enum LineKind implements Serializable {
     MICROSTRIP,
     STRIPLINE,
     UNSUPPORTED
@@ -68,7 +70,8 @@ public final class BoardPhysicalStackup implements Serializable {
    * @param detail human-readable reason or assumption
    */
   public record LayerProfile(
-      String layerName, LineKind kind, StackupProfile profile, boolean assumedEr, String detail) {}
+      String layerName, LineKind kind, StackupProfile profile, boolean assumedEr, String detail)
+      implements Serializable {}
 
   private final List<CopperLayer> copperLayers;
   private final List<DielectricLayer> dielectricLayers;

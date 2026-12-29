@@ -861,6 +861,9 @@ public class HeadlessBoardManager implements BoardManager {
                 && this.routingJob.routerSettings.groundNets != null
             ? Arrays.asList(this.routingJob.routerSettings.groundNets)
             : null);
+    // Pair detection runs after the first settings apply, so RF widths are applied again now
+    // that registered differential pairs are known.
+    this.settingsApplier.applyRfNetSettings(this.board, this.routingJob);
     // NOTE: The full-board DRC (getAllClearanceViolations) is O(n²) and is deferred to the
     // background thread in scheduleDeferredPostLoadProcessing() to avoid blocking every board
     // load (including GUI loads) on large designs.

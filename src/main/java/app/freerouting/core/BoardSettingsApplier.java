@@ -16,6 +16,7 @@ import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetMeanderConstraint;
+import app.freerouting.rules.RfBoardSetup;
 import app.freerouting.rules.StackupProfile;
 import app.freerouting.rules.TuningRuleAdvisor;
 import app.freerouting.settings.AutorouterSettings;
@@ -67,6 +68,34 @@ public final class BoardSettingsApplier {
     applyMeanderSettingsOverride(board, routingJob);
     applyPhysicalStackup(board, routingJob);
     applyDiffPairAdvisorSettings(board, routingJob);
+    applyRfNetSettings(board, routingJob);
+  }
+
+  /**
+   * Parses RF net-class names and labels, and optionally sets impedance widths. Runs after the
+   * physical stackup is on the board.
+   */
+  public void applyRfNetSettings(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null || board.rules == null || routingJob == null) {
+      return;
+    }
+    boolean derive = false;
+    double rise = 20.0;
+    if (routingJob.routerSettings != null && routingJob.routerSettings.rf != null) {
+      derive = Boolean.TRUE.equals(routingJob.routerSettings.rf.deriveWidthsFromStackup);
+      if (routingJob.routerSettings.rf.maxTemperatureRiseC != null
+          && Double.isFinite(routingJob.routerSettings.rf.maxTemperatureRiseC)
+          && routingJob.routerSettings.rf.maxTemperatureRiseC > 0.0) {
+        rise = routingJob.routerSettings.rf.maxTemperatureRiseC;
+      }
+    }
+    StackupProfile fallback = null;
+    if (derive && routingJob.routerSettings != null) {
+      fallback = resolveStackupProfile(routingJob.routerSettings.stackupProfile, board);
+    }
+    boolean neckdown =
+        routingJob.routerSettings != null && routingJob.routerSettings.getAutomaticNeckdown();
+    RfBoardSetup.apply(board, derive, rise, fallback, neckdown);
   }
 
   /**

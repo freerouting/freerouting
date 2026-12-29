@@ -6,6 +6,7 @@ import app.freerouting.settings.DecouplingLockMode;
 import app.freerouting.settings.DecouplingSettings;
 import app.freerouting.settings.OptimizerPatience;
 import app.freerouting.settings.OptimizerScoringVersion;
+import app.freerouting.settings.RfSettings;
 import app.freerouting.settings.RouterScoringVersion;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsSource;
@@ -282,6 +283,9 @@ public class DefaultSettings implements SettingsSource {
     settings.autoDetectDiffPairs = DEFAULT_AUTO_DETECT_DIFF_PAIRS;
     settings.diffPairTargetImpedanceOhms = DEFAULT_DIFF_PAIR_TARGET_IMPEDANCE_OHMS;
     settings.stackupProfile = DEFAULT_STACKUP_PROFILE;
+    settings.rf = new RfSettings();
+    settings.rf.deriveWidthsFromStackup = false;
+    settings.rf.maxTemperatureRiseC = 20.0;
     settings.planeNets = new String[0];
     settings.powerNets = new String[0];
     settings.groundNets = new String[0];

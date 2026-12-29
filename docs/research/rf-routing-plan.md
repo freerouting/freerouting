@@ -54,7 +54,7 @@ Running mitred/arc bends in **Stage 3 (`Optimize`)** ensures any trace-length re
 - **Implementation (`app.freerouting.rules.rf` + `app.freerouting.io.kicad`):**
   - Parse stackup dielectric height and $\varepsilon_r$ from `.kicad_pcb` / `.kicad_pro` (and KiCad tuning profiles when present).
   - Implement closed-form analytical microstrip (Hammerstad-Jensen) and GCPW (Wadell / Ghione-Naldi) impedance-to-width solvers in `ImpedanceWidthCalculator` (pure, deterministic math in `app.freerouting.rules.rf`, zero external dependencies).
-  - Populate per-layer trace half-widths on the net class (`NetClass.setTraceHalfWidth(layer, halfWidth)`) before `Autoroute` starts, with explicit DSN/CLI rule widths taking precedence over calculated defaults.
+  - Populate per-layer trace half-widths on the net class (`NetClass.setTraceHalfWidth(layer, halfWidth)`) before `Autoroute` starts. KiCad always exports a width for every class, so that class width is not a deliberate override. When `router.rf.derive_widths_from_stackup` is true, the width calculated from the stackup and the named impedance wins, and the old and new widths are logged. With the setting off, the class width is left unchanged.
 - **Acceptance:** Unit tests comparing calculated microstrip and GCPW widths against standard analytical reference values within $\le 2\%$ tolerance across 4-layer FR-4 and Rogers 4350B stackups.
 
 ### 3.3 Deliverable C: Per-Net-Class Via Limits & Forbidden Layer Changes (`#1252`)

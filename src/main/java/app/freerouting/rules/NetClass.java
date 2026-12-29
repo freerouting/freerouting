@@ -54,6 +54,15 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
   private NetMeanderConstraint meanderConstraint = NetMeanderConstraint.UNCONSTRAINED;
   private String tuningProfileName;
 
+  /** RF quantities parsed from this class name, or {@code null} when the name has none. */
+  private RfNetSpec rfSpec;
+
+  /**
+   * Original class name written back to DSN, SES and KiCad. Null means {@link #name} is the export
+   * name. Derived RF classes keep the original name here.
+   */
+  private String exportName;
+
   /** Creates a new instance of {@code NetClass}. */
   public NetClass(
       String name,
@@ -119,8 +128,8 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
 
   /**
    * Copies every setting of {@code other} into this class, except its name: trace widths, routing
-   * layers, clearance classes, via rule (and whether vias are forbidden), autorouter flags and
-   * length and meander constraints.
+   * layers, clearance classes, via rule (and whether vias are forbidden), autorouter flags, length
+   * and meander constraints, and stored RF quantities.
    */
   public void copySettingsFrom(NetClass other) {
     System.arraycopy(
@@ -149,6 +158,33 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
     this.maximumTraceLength = other.maximumTraceLength;
     this.meanderConstraint = other.meanderConstraint;
     this.tuningProfileName = other.tuningProfileName;
+    this.rfSpec = other.rfSpec;
+    this.exportName = other.exportName;
+  }
+
+  /** RF quantities stored on this class, or {@code null}. */
+  public RfNetSpec getRfSpec() {
+    return rfSpec;
+  }
+
+  /** Stores RF quantities parsed for this class. */
+  public void setRfSpec(RfNetSpec rfSpec) {
+    this.rfSpec = rfSpec;
+  }
+
+  /** Name written to DSN, SES and KiCad output. */
+  public String getExportName() {
+    return exportName != null ? exportName : name;
+  }
+
+  /** Sets the name written to DSN, SES and KiCad output. */
+  public void setExportName(String exportName) {
+    this.exportName = exportName;
+  }
+
+  /** Returns {@code true} when this class is an internal RF width class. */
+  public boolean isInternalDerivedClass() {
+    return exportName != null && !exportName.equals(name);
   }
 
   /** Gets the clearance class used for routing traces with this net class. */

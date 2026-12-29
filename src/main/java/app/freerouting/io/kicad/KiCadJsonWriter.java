@@ -76,7 +76,7 @@ public final class KiCadJsonWriter {
       KiCadBoardJson.NetJson netJson = new KiCadBoardJson.NetJson();
       netJson.id = net.netNumber;
       netJson.name = net.name;
-      netJson.className = net.getNetClass() != null ? net.getNetClass().getName() : "default";
+      netJson.className = net.getNetClass() != null ? net.getNetClass().getExportName() : "default";
       netJson.containsPlane = net.containsPlane();
       boardJson.nets.add(netJson);
     }
@@ -84,11 +84,11 @@ public final class KiCadJsonWriter {
     // 3. Net Classes
     for (int i = 0; i < board.rules.netClasses.count(); i++) {
       NetClass netClass = board.rules.netClasses.get(i);
-      if (netClass == null) {
+      if (netClass == null || netClass.isInternalDerivedClass()) {
         continue;
       }
       KiCadBoardJson.NetClassJson ncJson = new KiCadBoardJson.NetClassJson();
-      ncJson.name = netClass.getName();
+      ncJson.name = netClass.getExportName();
       int clearanceClassIndex = netClass.getTraceClearanceClass();
       ncJson.clearance =
           board.rules.clearanceMatrix.getValue(clearanceClassIndex, clearanceClassIndex, 0, false)
@@ -112,7 +112,9 @@ public final class KiCadJsonWriter {
 
       for (int n = 1; n <= board.rules.nets.maxNetNumber(); n++) {
         Net net = board.rules.nets.get(n);
-        if (net != null && net.getNetClass() == netClass) {
+        if (net != null
+            && net.getNetClass() != null
+            && netClass.getExportName().equals(net.getNetClass().getExportName())) {
           ncJson.netNames.add(net.name);
         }
       }

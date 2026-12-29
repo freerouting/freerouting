@@ -172,8 +172,15 @@ public class Network extends ScopeKeyword {
   }
 
   public static void writeNetClasses(WriteScopeParameter scopeParameter) throws IOException {
+    java.util.Set<String> writtenExportNames = new java.util.LinkedHashSet<>();
     for (int i = 0; i < scopeParameter.board.rules.netClasses.count(); i++) {
-      writeNetClass(scopeParameter.board.rules.netClasses.get(i), scopeParameter);
+      app.freerouting.rules.NetClass netClass = scopeParameter.board.rules.netClasses.get(i);
+      if (netClass == null
+          || netClass.isInternalDerivedClass()
+          || !writtenExportNames.add(netClass.getExportName())) {
+        continue;
+      }
+      writeNetClass(netClass, scopeParameter);
     }
   }
 
@@ -182,13 +189,17 @@ public class Network extends ScopeKeyword {
       throws IOException {
     scopeParameter.file.startScope();
     scopeParameter.file.write("class ");
-    scopeParameter.identifierType.write(netClass.getName(), scopeParameter.file);
+    scopeParameter.identifierType.write(netClass.getExportName(), scopeParameter.file);
     final int netsPerRow = 8;
     int netCounter = 0;
     Set<String> writtenNetNames = new LinkedHashSet<>();
+    String exportName = netClass.getExportName();
     for (int i = 1; i <= scopeParameter.board.rules.nets.maxNetNumber(); i++) {
       app.freerouting.rules.Net net = scopeParameter.board.rules.nets.get(i);
-      if (net != null && net.getNetClass() == netClass && writtenNetNames.add(net.name)) {
+      if (net != null
+          && net.getNetClass() != null
+          && exportName.equals(net.getNetClass().getExportName())
+          && writtenNetNames.add(net.name)) {
         if (netCounter % netsPerRow == 0) {
           scopeParameter.file.newLine();
         } else {

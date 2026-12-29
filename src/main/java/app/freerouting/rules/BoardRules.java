@@ -11,6 +11,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.Collection;
+import java.util.List;
 import java.util.Vector;
 
 /** Contains the rules and constraints required for items to be inserted into a routing board. */
@@ -67,9 +68,21 @@ public class BoardRules implements Serializable {
 
   /**
    * Physical copper and dielectric stack used for impedance calculations. Null when the board
-   * carries no stackup data. Transient so binary board files stay compatible.
+   * carries no stackup data. Serialized so board copies and undo keep the stackup. Older boards
+   * that lack the field read it as {@code null}.
    */
-  private transient BoardPhysicalStackup physicalStackup;
+  private BoardPhysicalStackup physicalStackup;
+
+  /** RF setup results from the last load. Not part of the routing geometry. */
+  private transient List<RfNetResult> rfNetResults = List.of();
+
+  /**
+   * Original class widths and routing layers captured before RF width derivation. Used to undo a
+   * previous derivation when settings are applied again.
+   */
+  private transient java.util.Map<String, int[]> rfOriginalHalfWidths;
+
+  private transient java.util.Map<String, boolean[]> rfOriginalActiveLayers;
 
   /** Creates a new instance of this class. */
   public BoardRules(LayerStructure layerStructure, ClearanceMatrix clearanceMatrix) {
@@ -97,6 +110,36 @@ public class BoardRules implements Serializable {
   /** Stores the physical stackup used for impedance calculations. */
   public void setPhysicalStackup(BoardPhysicalStackup physicalStackup) {
     this.physicalStackup = physicalStackup;
+  }
+
+  /** RF results from the last board setup, never {@code null}. */
+  public List<RfNetResult> getRfNetResults() {
+    return rfNetResults == null ? List.of() : rfNetResults;
+  }
+
+  /** Stores RF results from board setup. */
+  public void setRfNetResults(List<RfNetResult> rfNetResults) {
+    this.rfNetResults = rfNetResults == null ? List.of() : List.copyOf(rfNetResults);
+  }
+
+  /** Original half-widths captured before RF derivation, or {@code null}. */
+  public java.util.Map<String, int[]> getRfOriginalHalfWidths() {
+    return rfOriginalHalfWidths;
+  }
+
+  /** Stores original half-widths captured before RF derivation. */
+  public void setRfOriginalHalfWidths(java.util.Map<String, int[]> rfOriginalHalfWidths) {
+    this.rfOriginalHalfWidths = rfOriginalHalfWidths;
+  }
+
+  /** Original active routing layers captured before RF derivation, or {@code null}. */
+  public java.util.Map<String, boolean[]> getRfOriginalActiveLayers() {
+    return rfOriginalActiveLayers;
+  }
+
+  /** Stores original active routing layers captured before RF derivation. */
+  public void setRfOriginalActiveLayers(java.util.Map<String, boolean[]> rfOriginalActiveLayers) {
+    this.rfOriginalActiveLayers = rfOriginalActiveLayers;
   }
 
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =
@@ -705,5 +748,6 @@ public class BoardRules implements Serializable {
     if (this.matchedLengthGroups == null) {
       this.matchedLengthGroups = new MatchedLengthGroups();
     }
+    this.rfNetResults = List.of();
   }
 }

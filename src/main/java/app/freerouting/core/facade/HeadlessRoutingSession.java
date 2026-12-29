@@ -466,8 +466,11 @@ public final class HeadlessRoutingSession {
       routerSettings.applyBoardSpecificOptimizations(board);
       routerSettings.applyNetClassExclusions(board);
       applyKiCadSidecarsToBoard(job, board);
-      new BoardSettingsApplier().applyAll(board, job);
+      BoardSettingsApplier settingsApplier = new BoardSettingsApplier();
+      settingsApplier.applyAll(board, job);
       prepareBoardConnectivity(board, routerSettings, isJsonDesign);
+      // Pair detection runs after the first settings apply.
+      settingsApplier.applyRfNetSettings(board, job);
 
       // 5. Optional initial session (SES or KiCad JSON) import
       if (sessionBytes != null && sessionBytes.length > 0) {

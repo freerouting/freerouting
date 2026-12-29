@@ -1285,6 +1285,14 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.rules.RfNetSpec",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.RfNameParser$Kind",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.rules.NetMeanderConstraint",
       "serializable": true
     },

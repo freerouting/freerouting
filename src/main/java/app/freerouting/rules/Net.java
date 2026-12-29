@@ -56,6 +56,9 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    */
   private NetMeanderConstraint meanderConstraint;
 
+  /** RF quantities parsed from this net label, or {@code null} when the label has none. */
+  private RfNetSpec labelRfSpec;
+
   /** Creates a new net. */
   public Net(String name, int subnetNumber, int number, Nets netList, boolean containsPlane) {
     this.name = name;
@@ -113,6 +116,26 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
   /** Sets the class of this net. */
   public void setClass(NetClass netClass) {
     this.netClass = netClass;
+  }
+
+  /** RF quantities parsed from this net label, or {@code null}. */
+  public RfNetSpec getLabelRfSpec() {
+    return labelRfSpec;
+  }
+
+  /** Stores RF quantities parsed from this net label. */
+  public void setLabelRfSpec(RfNetSpec labelRfSpec) {
+    this.labelRfSpec = labelRfSpec;
+  }
+
+  /**
+   * Effective RF quantities: each value comes from the net label when the label has it, otherwise
+   * from the net class. Returns {@code null} when neither source has any RF quantity.
+   */
+  public RfNetSpec getEffectiveRfSpec() {
+    RfNetSpec classSpec = netClass != null ? netClass.getRfSpec() : null;
+    RfNetSpec effective = RfNetSpec.prefer(labelRfSpec, classSpec);
+    return effective.hasAnyValue() ? effective : null;
   }
 
   /**
