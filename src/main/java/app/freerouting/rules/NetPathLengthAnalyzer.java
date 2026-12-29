@@ -61,7 +61,9 @@ public final class NetPathLengthAnalyzer {
     }
   }
 
-  private record NodeKey(int x, int y, int layer) implements Comparable<NodeKey> {
+  private record CoordNetKey(int x, int y, int netNo) {}
+
+  private record NodeKey(int x, int y, int layer, int netNo) implements Comparable<NodeKey> {
     @Override
     public int compareTo(NodeKey other) {
       int cx = Integer.compare(this.x, other.x);
@@ -69,7 +71,11 @@ public final class NetPathLengthAnalyzer {
         return cx;
       }
       int cy = Integer.compare(this.y, other.y);
-      return (cy != 0) ? cy : Integer.compare(this.layer, other.layer);
+      if (cy != 0) {
+        return cy;
+      }
+      int cl = Integer.compare(this.layer, other.layer);
+      return (cl != 0) ? cl : Integer.compare(this.netNo, other.netNo);
     }
   }
 
@@ -227,15 +233,22 @@ public final class NetPathLengthAnalyzer {
   }
 
   private static CopperGraph buildGraph(Net net, BasicBoard board) {
-    Set<Item> netItems = collectLogicalNetItems(net, board);
+    Collection<Net> subnets = logicalSubnets(net);
+    List<Integer> logicalNetNos = new ArrayList<>();
+    for (Net subnet : subnets) {
+      if (subnet != null) {
+        logicalNetNos.add(subnet.netNumber);
+      }
+    }
+    Set<Item> netItems = collectLogicalNetItems(subnets, board);
     boolean containsConductionArea = false;
     Map<NodeKey, List<Edge>> adj = new HashMap<>();
     List<Pin> pins = new ArrayList<>();
     Map<Pin, List<NodeKey>> pinNodes = new IdentityHashMap<>();
     List<Via> vias = new ArrayList<>();
-    Map<Long, Set<Integer>> layersByCoord = new HashMap<>();
+    Map<CoordNetKey, Set<Integer>> layersByCoordNet = new HashMap<>();
 
-    // 1. Add trace edges split at every interior contact point (pins, vias, other trace ends).
+    // 1. Add per-subnet trace edges split at every same-subnet interior contact point.
     for (Item item : netItems) {
       if (item instanceof ConductionArea) {
         containsConductionArea = true;
@@ -245,22 +258,27 @@ public final class NetPathLengthAnalyzer {
         int px = (int) Math.round(c.x);
         int py = (int) Math.round(c.y);
         List<NodeKey> nodes = new ArrayList<>();
-        for (int layer = pin.firstLayer(); layer <= pin.lastLayer(); layer++) {
-          NodeKey key = new NodeKey(px, py, layer);
-          nodes.add(key);
-          adj.computeIfAbsent(key, k -> new ArrayList<>());
-          layersByCoord.computeIfAbsent(coordKey(px, py), k -> new HashSet<>()).add(layer);
+        for (int netNo : itemLogicalNets(pin, logicalNetNos)) {
+          for (int layer = pin.firstLayer(); layer <= pin.lastLayer(); layer++) {
+            NodeKey key = new NodeKey(px, py, layer, netNo);
+            nodes.add(key);
+            adj.computeIfAbsent(key, k -> new ArrayList<>());
+            layersByCoordNet
+                .computeIfAbsent(new CoordNetKey(px, py, netNo), k -> new HashSet<>())
+                .add(layer);
+          }
         }
         pinNodes.put(pin, nodes);
       } else if (item instanceof Via via) {
         vias.add(via);
       } else if (item instanceof PolylineTrace trace) {
-        addSplitTraceEdges(trace, netItems, adj, layersByCoord);
+        for (int netNo : itemLogicalNets(trace, logicalNetNos)) {
+          addSplitTraceEdges(trace, netNo, netItems, adj, layersByCoordNet);
+        }
       }
     }
 
-    // 1b. Add zero-cost edges for direct overlapping-copper contacts between pins/vias whose
-    //     centers differ.
+    // 1b. Add zero-cost edges for direct overlapping-copper contacts sharing the same subnet.
     for (Pin pin : pins) {
       Collection<Item> contacts = pin.getNormalContacts();
       if (contacts == null || contacts.isEmpty()) {
@@ -269,6 +287,7 @@ public final class NetPathLengthAnalyzer {
       FloatPoint pc = pin.getCenter().toFloat();
       int px = (int) Math.round(pc.x);
       int py = (int) Math.round(pc.y);
+      List<Integer> pinNets = itemLogicalNets(pin, logicalNetNos);
       for (Item neighbor : contacts) {
         if (!netItems.contains(neighbor)) {
           continue;
@@ -279,8 +298,14 @@ public final class NetPathLengthAnalyzer {
           int oy = (int) Math.round(oc.y);
           int lo = Math.max(pin.firstLayer(), otherPin.firstLayer());
           int hi = Math.min(pin.lastLayer(), otherPin.lastLayer());
-          for (int layer = lo; layer <= hi; layer++) {
-            addUndirectedEdge(adj, new NodeKey(px, py, layer), new NodeKey(ox, oy, layer), 0.0);
+          for (int netNo : pinNets) {
+            if (!otherPin.containsNet(netNo)) {
+              continue;
+            }
+            for (int layer = lo; layer <= hi; layer++) {
+              addUndirectedEdge(
+                  adj, new NodeKey(px, py, layer, netNo), new NodeKey(ox, oy, layer, netNo), 0.0);
+            }
           }
         } else if (neighbor instanceof Via via) {
           FloatPoint vc = via.getCenter().toFloat();
@@ -291,16 +316,24 @@ public final class NetPathLengthAnalyzer {
           }
           int lo = Math.max(pin.firstLayer(), via.firstLayer());
           int hi = Math.min(pin.lastLayer(), via.lastLayer());
-          for (int layer = lo; layer <= hi; layer++) {
-            layersByCoord.computeIfAbsent(coordKey(vx, vy), k -> new HashSet<>()).add(layer);
-            addUndirectedEdge(adj, new NodeKey(px, py, layer), new NodeKey(vx, vy, layer), 0.0);
+          for (int netNo : pinNets) {
+            if (!via.containsNet(netNo)) {
+              continue;
+            }
+            for (int layer = lo; layer <= hi; layer++) {
+              layersByCoordNet
+                  .computeIfAbsent(new CoordNetKey(vx, vy, netNo), k -> new HashSet<>())
+                  .add(layer);
+              addUndirectedEdge(
+                  adj, new NodeKey(px, py, layer, netNo), new NodeKey(vx, vy, layer, netNo), 0.0);
+            }
           }
         }
       }
     }
 
-    // 2. Connect multi-layer pins across their spanned layers so through-hole pins act as valid
-    //    layer transitions, and connect vias across distinct layers with barrel Z-span.
+    // 2. Connect multi-layer pins across their spanned layers (per subnet) and connect vias across
+    //    distinct layers with barrel Z-span (per subnet).
     double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
     for (Pin pin : pins) {
       if (pin.firstLayer() < pin.lastLayer()) {
@@ -311,35 +344,50 @@ public final class NetPathLengthAnalyzer {
         for (int layer = pin.firstLayer(); layer <= pin.lastLayer(); layer++) {
           spanLayers.add(layer);
         }
-        addLayerSpanEdges(adj, px, py, spanLayers, board, fallbackBoardUnits);
+        for (int netNo : itemLogicalNets(pin, logicalNetNos)) {
+          addLayerSpanEdges(adj, px, py, netNo, spanLayers, board, fallbackBoardUnits);
+        }
       }
     }
     for (Via via : vias) {
       FloatPoint c = via.getCenter().toFloat();
       int vx = (int) Math.round(c.x);
       int vy = (int) Math.round(c.y);
-      Set<Integer> layers = layersByCoord.get(coordKey(vx, vy));
-      if (layers == null || layers.size() < 2) {
-        continue;
-      }
-      List<Integer> spanLayers = new ArrayList<>();
-      for (int layer : layers) {
-        if (layer >= via.firstLayer() && layer <= via.lastLayer()) {
-          spanLayers.add(layer);
+      for (int netNo : itemLogicalNets(via, logicalNetNos)) {
+        Set<Integer> layers = layersByCoordNet.get(new CoordNetKey(vx, vy, netNo));
+        if (layers == null || layers.size() < 2) {
+          continue;
         }
+        List<Integer> spanLayers = new ArrayList<>();
+        for (int layer : layers) {
+          if (layer >= via.firstLayer() && layer <= via.lastLayer()) {
+            spanLayers.add(layer);
+          }
+        }
+        Collections.sort(spanLayers);
+        addLayerSpanEdges(adj, vx, vy, netNo, spanLayers, board, fallbackBoardUnits);
       }
-      Collections.sort(spanLayers);
-      addLayerSpanEdges(adj, vx, vy, spanLayers, board, fallbackBoardUnits);
     }
 
     pins.sort(Comparator.comparingInt(Item::getId));
     return new CopperGraph(adj, pins, pinNodes, containsConductionArea);
   }
 
+  private static List<Integer> itemLogicalNets(Item item, List<Integer> logicalNetNos) {
+    List<Integer> result = new ArrayList<>(1);
+    for (int netNo : logicalNetNos) {
+      if (item.containsNet(netNo)) {
+        result.add(netNo);
+      }
+    }
+    return result;
+  }
+
   private static void addLayerSpanEdges(
       Map<NodeKey, List<Edge>> adj,
       int x,
       int y,
+      int netNo,
       List<Integer> sortedLayers,
       BasicBoard board,
       double fallbackBoardUnits) {
@@ -353,16 +401,17 @@ public final class NetPathLengthAnalyzer {
             (spanMm > 0.0)
                 ? PhysicalLengthUnits.mmToBoard(spanMm, board.communication)
                 : Math.max(0.0, fallbackBoardUnits);
-        addUndirectedEdge(adj, new NodeKey(x, y, l1), new NodeKey(x, y, l2), weight);
+        addUndirectedEdge(adj, new NodeKey(x, y, l1, netNo), new NodeKey(x, y, l2, netNo), weight);
       }
     }
   }
 
   private static void addSplitTraceEdges(
       PolylineTrace trace,
+      int netNo,
       Set<Item> netItems,
       Map<NodeKey, List<Edge>> adj,
-      Map<Long, Set<Integer>> layersByCoord) {
+      Map<CoordNetKey, Set<Integer>> layersByCoordNet) {
     Polyline poly = trace.polyline();
     if (poly == null || poly.cornerCount() < 2) {
       return;
@@ -378,33 +427,38 @@ public final class NetPathLengthAnalyzer {
     List<ContactStop> stops = new ArrayList<>();
     FloatPoint first = poly.cornerApprox(0);
     FloatPoint last = poly.cornerApprox(poly.cornerCount() - 1);
-    stops.add(new ContactStop(0.0, nodeAt(first, layer, layersByCoord)));
-    stops.add(new ContactStop(cumLen[poly.cornerCount() - 1], nodeAt(last, layer, layersByCoord)));
+    stops.add(new ContactStop(0.0, nodeAt(first, layer, netNo, layersByCoordNet)));
+    stops.add(
+        new ContactStop(
+            cumLen[poly.cornerCount() - 1], nodeAt(last, layer, netNo, layersByCoordNet)));
 
     double snapTol = Math.max(trace.getHalfWidth() * 2.0 + 5.0, 20.0);
     Collection<Item> contacts = trace.getNormalContacts();
     if (contacts != null) {
       for (Item neighbor : contacts) {
-        if (!netItems.contains(neighbor)) {
+        if (!netItems.contains(neighbor) || !neighbor.containsNet(netNo)) {
           continue;
         }
         if (neighbor instanceof Pin pin) {
-          addProjectedStop(poly, cumLen, pin.getCenter().toFloat(), layer, stops, layersByCoord);
+          addProjectedStop(
+              poly, cumLen, pin.getCenter().toFloat(), layer, netNo, stops, layersByCoordNet);
         } else if (neighbor instanceof Via via) {
-          addProjectedStop(poly, cumLen, via.getCenter().toFloat(), layer, stops, layersByCoord);
+          addProjectedStop(
+              poly, cumLen, via.getCenter().toFloat(), layer, netNo, stops, layersByCoordNet);
         } else if (neighbor instanceof PolylineTrace other && other.polyline() != null) {
           Polyline op = other.polyline();
           if (op.cornerCount() >= 2) {
             addProjectedStopIfNear(
-                poly, cumLen, op.cornerApprox(0), layer, snapTol, stops, layersByCoord);
+                poly, cumLen, op.cornerApprox(0), layer, netNo, snapTol, stops, layersByCoordNet);
             addProjectedStopIfNear(
                 poly,
                 cumLen,
                 op.cornerApprox(op.cornerCount() - 1),
                 layer,
+                netNo,
                 snapTol,
                 stops,
-                layersByCoord);
+                layersByCoordNet);
           }
         }
       }
@@ -427,10 +481,11 @@ public final class NetPathLengthAnalyzer {
       double[] cumLen,
       FloatPoint pt,
       int layer,
+      int netNo,
       List<ContactStop> stops,
-      Map<Long, Set<Integer>> layersByCoord) {
+      Map<CoordNetKey, Set<Integer>> layersByCoordNet) {
     double arcLen = projectOntoPolyline(poly, cumLen, pt);
-    stops.add(new ContactStop(arcLen, nodeAt(pt, layer, layersByCoord)));
+    stops.add(new ContactStop(arcLen, nodeAt(pt, layer, netNo, layersByCoordNet)));
   }
 
   private static void addProjectedStopIfNear(
@@ -438,12 +493,13 @@ public final class NetPathLengthAnalyzer {
       double[] cumLen,
       FloatPoint pt,
       int layer,
+      int netNo,
       double tol,
       List<ContactStop> stops,
-      Map<Long, Set<Integer>> layersByCoord) {
+      Map<CoordNetKey, Set<Integer>> layersByCoordNet) {
     double[] res = projectOntoPolylineWithDistance(poly, cumLen, pt);
     if (res[1] <= tol) {
-      stops.add(new ContactStop(res[0], nodeAt(pt, layer, layersByCoord)));
+      stops.add(new ContactStop(res[0], nodeAt(pt, layer, netNo, layersByCoordNet)));
     }
   }
 
@@ -476,15 +532,12 @@ public final class NetPathLengthAnalyzer {
     return new double[] {bestArc, bestDist};
   }
 
-  private static NodeKey nodeAt(FloatPoint p, int layer, Map<Long, Set<Integer>> layersByCoord) {
+  private static NodeKey nodeAt(
+      FloatPoint p, int layer, int netNo, Map<CoordNetKey, Set<Integer>> layersByCoordNet) {
     int x = (int) Math.round(p.x);
     int y = (int) Math.round(p.y);
-    layersByCoord.computeIfAbsent(coordKey(x, y), k -> new HashSet<>()).add(layer);
-    return new NodeKey(x, y, layer);
-  }
-
-  private static long coordKey(int x, int y) {
-    return (((long) x) << 32) | (y & 0xffffffffL);
+    layersByCoordNet.computeIfAbsent(new CoordNetKey(x, y, netNo), k -> new HashSet<>()).add(layer);
+    return new NodeKey(x, y, layer, netNo);
   }
 
   private static void addUndirectedEdge(
@@ -493,13 +546,14 @@ public final class NetPathLengthAnalyzer {
     adj.computeIfAbsent(b, k -> new ArrayList<>()).add(new Edge(a, weight));
   }
 
-  private static Set<Item> collectLogicalNetItems(Net net, BasicBoard board) {
-    Set<Item> items = Collections.newSetFromMap(new IdentityHashMap<>());
+  private static Collection<Net> logicalSubnets(Net net) {
     Collection<Net> subnets =
         (net.name != null && net.netList != null) ? net.netList.get(net.name) : List.of(net);
-    if (subnets == null || subnets.isEmpty()) {
-      subnets = List.of(net);
-    }
+    return (subnets == null || subnets.isEmpty()) ? List.of(net) : subnets;
+  }
+
+  private static Set<Item> collectLogicalNetItems(Collection<Net> subnets, BasicBoard board) {
+    Set<Item> items = Collections.newSetFromMap(new IdentityHashMap<>());
     for (Net subnet : subnets) {
       if (subnet == null) {
         continue;

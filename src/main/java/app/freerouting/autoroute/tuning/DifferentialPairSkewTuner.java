@@ -146,6 +146,11 @@ public final class DifferentialPairSkewTuner {
       if (pair == null) {
         continue;
       }
+      if (!pair.hasMaxSkew() && pair.hasMaxSkewPs()) {
+        // Explicit time-domain-only pair; avoid physical-length meandering without a delay-domain
+        // tuner.
+        continue;
+      }
       Net posNet = pair.positiveNet();
       Net negNet = pair.negativeNet();
       if (posNet == null || negNet == null) {
