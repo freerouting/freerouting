@@ -156,6 +156,8 @@ public final class TraceCorridorScanner {
         board.searchTreeManager != null ? board.searchTreeManager.getDefaultTree() : null;
     List<TreeEntry> reusableEntries = new ArrayList<>();
     List<double[]> obstacleIntervals = new ArrayList<>();
+    List<double[]> leftObstacleIntervals = new ArrayList<>();
+    List<double[]> rightObstacleIntervals = new ArrayList<>();
 
     for (Item item : connectables) {
       if (!(item instanceof PolylineTrace trace)) {
@@ -254,7 +256,9 @@ public final class TraceCorridorScanner {
                 probeDist,
                 oneMm,
                 reusableEntries,
-                obstacleIntervals);
+                obstacleIntervals,
+                leftObstacleIntervals,
+                rightObstacleIntervals);
 
         double leftClear = clearDepths[0];
         double rightClear = clearDepths[1];
@@ -286,7 +290,8 @@ public final class TraceCorridorScanner {
                   probeDist,
                   oneMm,
                   reusableEntries,
-                  obstacleIntervals);
+                  leftObstacleIntervals,
+                  rightObstacleIntervals);
           if (sub != null) {
             candidates.add(sub);
           }
@@ -355,7 +360,9 @@ public final class TraceCorridorScanner {
       double probeDist,
       double oneMm,
       List<TreeEntry> reusableEntries,
-      List<double[]> obstacleIntervals) {
+      List<double[]> obstacleIntervals,
+      List<double[]> leftObstacleIntervals,
+      List<double[]> rightObstacleIntervals) {
     FloatPoint s = effStart.toFloat();
     FloatPoint e = effEnd.toFloat();
     double dx = e.x - s.x;
@@ -363,6 +370,12 @@ public final class TraceCorridorScanner {
     double lenSq = dx * dx + dy * dy;
 
     obstacleIntervals.clear();
+    if (leftObstacleIntervals != null) {
+      leftObstacleIntervals.clear();
+    }
+    if (rightObstacleIntervals != null) {
+      rightObstacleIntervals.clear();
+    }
     if (searchTree != null && lenSq > 0.0) {
       int pad = (int) Math.ceil(probeDist + halfWidth + Math.max(0, selfClearance));
       int minX = (int) Math.floor(Math.min(s.x, e.x)) - pad;
@@ -376,7 +389,12 @@ public final class TraceCorridorScanner {
           corridorBox, layer, netNoArr, clearanceClass, reusableEntries);
 
       int netNo = netNoArr[0];
-      double marginT = (halfWidth + Math.max(0, selfClearance)) / Math.sqrt(lenSq);
+      double segLen = Math.sqrt(lenSq);
+      double marginT = (halfWidth + Math.max(0, selfClearance)) / segLen;
+      double sideMargin = halfWidth + Math.max(0, selfClearance);
+      // Unit left normal (+90° from segment direction)
+      double lnx = -dy / segLen;
+      double lny = dx / segLen;
 
       for (TreeEntry entry : reusableEntries) {
         if (!(entry.object instanceof Item obstacle) || obstacle == trace) {
@@ -398,23 +416,41 @@ public final class TraceCorridorScanner {
         IntBox obsBox = obsShape.boundingBox();
         double minProjT = 1.0;
         double maxProjT = 0.0;
+        double minSide = Double.POSITIVE_INFINITY;
+        double maxSide = Double.NEGATIVE_INFINITY;
         double[] cornerX = {obsBox.ll.x, obsBox.ur.x};
         double[] cornerY = {obsBox.ll.y, obsBox.ur.y};
         for (double cx : cornerX) {
           for (double cy : cornerY) {
-            double t = ((cx - s.x) * dx + (cy - s.y) * dy) / lenSq;
+            double rx = cx - s.x;
+            double ry = cy - s.y;
+            double t = (rx * dx + ry * dy) / lenSq;
             if (t < minProjT) {
               minProjT = t;
             }
             if (t > maxProjT) {
               maxProjT = t;
             }
+            double side = rx * lnx + ry * lny;
+            if (side < minSide) {
+              minSide = side;
+            }
+            if (side > maxSide) {
+              maxSide = side;
+            }
           }
         }
         double clampedMin = Math.max(0.02, minProjT - marginT);
         double clampedMax = Math.min(0.98, maxProjT + marginT);
         if (clampedMax >= clampedMin) {
-          obstacleIntervals.add(new double[] {clampedMin, clampedMax});
+          double[] iv = new double[] {clampedMin, clampedMax};
+          obstacleIntervals.add(iv);
+          if (leftObstacleIntervals != null && maxSide >= -sideMargin) {
+            leftObstacleIntervals.add(iv);
+          }
+          if (rightObstacleIntervals != null && minSide <= sideMargin) {
+            rightObstacleIntervals.add(iv);
+          }
         }
       }
 
@@ -428,10 +464,24 @@ public final class TraceCorridorScanner {
         return new double[] {probeDist, probeDist};
       }
       if (outOfBounds) {
-        obstacleIntervals.add(new double[] {0.05, 0.95});
+        double[] oob = new double[] {0.05, 0.95};
+        obstacleIntervals.add(oob);
+        if (leftObstacleIntervals != null) {
+          leftObstacleIntervals.add(oob);
+        }
+        if (rightObstacleIntervals != null) {
+          rightObstacleIntervals.add(oob);
+        }
       }
     } else {
-      obstacleIntervals.add(new double[] {0.05, 0.95});
+      double[] fallback = new double[] {0.05, 0.95};
+      obstacleIntervals.add(fallback);
+      if (leftObstacleIntervals != null) {
+        leftObstacleIntervals.add(fallback);
+      }
+      if (rightObstacleIntervals != null) {
+        rightObstacleIntervals.add(fallback);
+      }
     }
 
     // Merge overlapping intervals and sample at pitch <= halfWidth + clearance so thin vias/pads
@@ -560,9 +610,10 @@ public final class TraceCorridorScanner {
       double probeDist,
       double oneMm,
       List<TreeEntry> reusableEntries,
-      List<double[]> obstacleIntervals) {
+      List<double[]> leftObstacleIntervals,
+      List<double[]> rightObstacleIntervals) {
     if (effLength < minLength
-        || obstacleIntervals.isEmpty()
+        || (leftObstacleIntervals.isEmpty() && rightObstacleIntervals.isEmpty())
         || !(effStart instanceof IntPoint intStart)
         || !(effEnd instanceof IntPoint intEnd)) {
       return null;
@@ -576,29 +627,11 @@ public final class TraceCorridorScanner {
     int stepX = Integer.signum(dxInt);
     int stepY = Integer.signum(dyInt);
 
-    // Merge overlapping projected obstacle intervals (already sorted or sort deterministically).
-    obstacleIntervals.sort(Comparator.comparingDouble(iv -> iv[0]));
-    List<double[]> merged = new ArrayList<>(obstacleIntervals.size());
-    for (double[] iv : obstacleIntervals) {
-      if (merged.isEmpty() || iv[0] > merged.getLast()[1]) {
-        merged.add(new double[] {iv[0], iv[1]});
-      } else {
-        merged.getLast()[1] = Math.max(merged.getLast()[1], iv[1]);
-      }
-    }
-
-    // Collect every open gap strictly outside all projected obstacle intervals.
-    List<double[]> openGaps = new ArrayList<>(merged.size() + 1);
-    double cursor = 0.0;
-    for (double[] iv : merged) {
-      if (iv[0] > cursor) {
-        openGaps.add(new double[] {cursor, iv[0]});
-      }
-      cursor = Math.max(cursor, iv[1]);
-    }
-    if (cursor < 1.0) {
-      openGaps.add(new double[] {cursor, 1.0});
-    }
+    // Build side-specific open gaps so a left-only obstacle does not split a clear right-side
+    // corridor (and vice versa).
+    List<double[]> openGaps = new ArrayList<>();
+    appendOpenGaps(leftObstacleIntervals, openGaps);
+    appendOpenGaps(rightObstacleIntervals, openGaps);
 
     // Prefer longest gaps first and verify exact clearance via evaluateCorridorClearance.
     openGaps.sort(
@@ -639,13 +672,41 @@ public final class TraceCorridorScanner {
               probeDist,
               oneMm,
               reusableEntries,
-              subIntervals);
+              subIntervals,
+              null,
+              null);
       if (Math.max(clear[0], clear[1]) >= minAmplitude) {
         return new CandidateCorridor(
             trace, segmentIndex, subStart, subEnd, subLen, clear[0], clear[1]);
       }
     }
     return null;
+  }
+
+  private static void appendOpenGaps(List<double[]> intervals, List<double[]> outGaps) {
+    if (intervals == null || intervals.isEmpty()) {
+      outGaps.add(new double[] {0.0, 1.0});
+      return;
+    }
+    intervals.sort(Comparator.comparingDouble(iv -> iv[0]));
+    List<double[]> merged = new ArrayList<>(intervals.size());
+    for (double[] iv : intervals) {
+      if (merged.isEmpty() || iv[0] > merged.getLast()[1]) {
+        merged.add(new double[] {iv[0], iv[1]});
+      } else {
+        merged.getLast()[1] = Math.max(merged.getLast()[1], iv[1]);
+      }
+    }
+    double cursor = 0.0;
+    for (double[] iv : merged) {
+      if (iv[0] > cursor) {
+        outGaps.add(new double[] {cursor, iv[0]});
+      }
+      cursor = Math.max(cursor, iv[1]);
+    }
+    if (cursor < 1.0) {
+      outGaps.add(new double[] {cursor, 1.0});
+    }
   }
 
   private static double getOneMm(RoutingBoard board) {
