@@ -214,7 +214,11 @@ class TraceCorridorScannerTest extends RoutingFixtureTest {
         corridors.isEmpty(),
         "Expected scanner to recover an open sub-corridor instead of rejecting the entire segment");
     TraceCorridorScanner.CandidateCorridor recovered = corridors.get(0);
-    assertTrue(recovered.length() >= 100_000.0);
+    // Obstacles occupy x=60k..90k (left) and x=410k..440k (right), so either side stays clear for
+    // at least 300,000 units (far longer than the 100,000-unit minimum).
+    assertTrue(
+        recovered.length() >= 300_000.0,
+        "Expected longest open sub-corridor (>= 300,000), got " + recovered.length());
     assertTrue(recovered.maxClearDepth() >= 20_000.0);
     assertTrue(
         new Polyline(recovered.startPoint(), recovered.endPoint()).isMultipleOf45Degree(),

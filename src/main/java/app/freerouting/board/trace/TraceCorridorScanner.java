@@ -30,6 +30,7 @@ import java.util.Set;
 public final class TraceCorridorScanner {
 
   private static final int MAX_PROBES_PER_CORRIDOR = 256;
+  private static final int MAX_SUB_CORRIDOR_CANDIDATES = 8;
 
   private TraceCorridorScanner() {
     // Utility class
@@ -640,10 +641,12 @@ public final class TraceCorridorScanner {
             .thenComparingDouble(g -> g[0]));
 
     List<double[]> subIntervals = new ArrayList<>();
+    int checked = 0;
     for (double[] gap : openGaps) {
-      if ((gap[1] - gap[0]) * effLength < minLength) {
+      if (checked >= MAX_SUB_CORRIDOR_CANDIDATES || (gap[1] - gap[0]) * effLength < minLength) {
         break;
       }
+      checked++;
       int k0 = (int) Math.ceil(gap[0] * totalSteps);
       int k1 = (int) Math.floor(gap[1] * totalSteps);
       if (k1 <= k0) {
