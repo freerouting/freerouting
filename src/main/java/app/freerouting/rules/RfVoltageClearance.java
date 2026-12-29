@@ -566,7 +566,7 @@ public final class RfVoltageClearance {
               + " 9.0 or later. This rule was checked on KiCad 10.0.9: the zone fill"
               + " changes only after the zones are refilled with the rule file in place."
               + " A clearance check without that refill still measures the old fill. A"
-              + " zone clearance smaller than the rule does not override it. Copyable"
+              + " zone clearance smaller than the rule does not override it. Copiable"
               + " .kicad_dru rule:\n"
               + rule;
       logInfo(board, message);
