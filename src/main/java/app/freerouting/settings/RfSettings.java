@@ -39,6 +39,40 @@ public class RfSettings implements Serializable, Cloneable {
   @SerializedName("ground_beside_trace")
   public String groundBesideTrace;
 
+  /**
+   * Path of a versioned RF surrogate model file. {@code null} means the network is not used and the
+   * routing is unchanged.
+   */
+  @SerializedName("surrogate_model")
+  public String surrogateModel;
+
+  /** When {@code true}, try neural RF routing after optimization. Default is {@code false}. */
+  @SerializedName("neural_routing")
+  public Boolean neuralRouting;
+
+  /** When {@code true}, try neural RF placement before fanout. Default is {@code false}. */
+  @SerializedName("neural_placement")
+  public Boolean neuralPlacement;
+
+  /** Maximum alternatives tried for one RF chain or one placement round. Default is 8. */
+  @SerializedName("neural_candidates")
+  public Integer neuralCandidates;
+
+  /** Maximum placement move in millimetres. Default is 2.0. */
+  @SerializedName("placement_max_move_mm")
+  public Double placementMaxMoveMm;
+
+  /** Component references that neural placement must not move. */
+  @SerializedName("placement_exclude")
+  public String[] placementExclude;
+
+  /**
+   * When {@code true}, also try a layout-model placement suggestion. Default is {@code false}. The
+   * suggestion is one more candidate and is never used for traces or copper.
+   */
+  @SerializedName("layout_suggestion")
+  public Boolean layoutSuggestion;
+
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}
 

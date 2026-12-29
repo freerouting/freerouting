@@ -2143,6 +2143,57 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.settings.RfSettings",
+      "fields": [
+        {
+          "name": "applyVoltageClearance"
+        },
+        {
+          "name": "deriveWidthsFromStackup"
+        },
+        {
+          "name": "groundBesideTrace"
+        },
+        {
+          "name": "layoutSuggestion"
+        },
+        {
+          "name": "maxTemperatureRiseC"
+        },
+        {
+          "name": "neuralCandidates"
+        },
+        {
+          "name": "neuralPlacement"
+        },
+        {
+          "name": "neuralRouting"
+        },
+        {
+          "name": "outerLayerCoating"
+        },
+        {
+          "name": "placementExclude"
+        },
+        {
+          "name": "placementMaxMoveMm"
+        },
+        {
+          "name": "surrogateModel"
+        },
+        {
+          "name": "voltageClearanceFactor"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ],
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.settings.RouterScoreSettings",
       "fields": [
         {
@@ -2242,6 +2293,9 @@
         },
         {
           "name": "resultJsonPath"
+        },
+        {
+          "name": "rf"
         },
         {
           "name": "routerScoring"

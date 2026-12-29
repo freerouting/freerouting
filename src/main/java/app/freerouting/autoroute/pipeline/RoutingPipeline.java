@@ -131,9 +131,14 @@ public final class RoutingPipeline {
         this.job.logInfo(stubs);
       }
     }
+    app.freerouting.autoroute.RfNeuralPlacement.run(this.job);
+    if (this.job != null && this.job.board != null && this.autorouter != null) {
+      this.autorouter.useBoard(this.job.board);
+    }
     runDecouplingStage();
     runRoutingStage();
     runOptimizationStage();
+    app.freerouting.autoroute.RfNeuralRouting.run(this.job);
     runViaDemotionStage();
     runLengthTuningStage();
     runSignalIntegrityStage();

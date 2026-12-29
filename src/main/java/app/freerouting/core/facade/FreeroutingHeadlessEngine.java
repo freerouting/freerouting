@@ -531,6 +531,10 @@ public final class FreeroutingHeadlessEngine {
     }
     RfRoutedCurrentCheck.report(job.board, rise, null);
     app.freerouting.rules.RfRoutedSummary.report(job.board);
+    app.freerouting.rules.RfSurrogateModel surrogate = job.loadSurrogateModel();
+    if (surrogate != null) {
+      app.freerouting.rules.RfSurrogateScorer.report(job.board, surrogate);
+    }
   }
 
   private static Long parseDeadlineMillis(long startTimeMillis, String timeoutString) {

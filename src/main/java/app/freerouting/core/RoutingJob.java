@@ -12,6 +12,7 @@ import app.freerouting.io.kicad.KiCadBoardStackup;
 import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
+import app.freerouting.io.kicad.KiCadFootprintLocks;
 import app.freerouting.io.kicad.KiCadProject;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.logger.LogEntry;
@@ -166,6 +167,11 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    * none.
    */
   public transient KiCadCourtyards kicadCourtyards;
+
+  /**
+   * Footprint lock state from the same {@code .kicad_pcb}. Null means the lock state is unknown.
+   */
+  public transient KiCadFootprintLocks kicadFootprintLocks;
 
   @SerializedName("initial_session")
   @Schema(description = "Details of the initial session (.ses or .json) file to import")
@@ -429,6 +435,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     this.kicadBoardZones = null;
     this.kicadBoardDrawings = null;
     this.kicadCourtyards = null;
+    this.kicadFootprintLocks = null;
   }
 
   /**
@@ -508,6 +515,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
       this.kicadBoardZones = KiCadBoardZones.read(path);
       this.kicadBoardDrawings = KiCadBoardDrawings.read(path);
       this.kicadCourtyards = KiCadCourtyards.read(path);
+      this.kicadFootprintLocks = KiCadFootprintLocks.read(path);
       FRLogger.info(
           "Using the "
               + this.kicadBoardZones.zones().size()
@@ -590,11 +598,11 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         KiCadBoardStackup stackup = KiCadBoardStackup.parse(text, name);
         KiCadBoardZones zones = KiCadBoardZones.parse(text, name);
         KiCadBoardDrawings drawings = KiCadBoardDrawings.parse(text, name);
-        KiCadCourtyards courtyards = KiCadCourtyards.parse(text, name);
         this.kicadBoardStackup = stackup;
         this.kicadBoardZones = zones;
         this.kicadBoardDrawings = drawings;
-        this.kicadCourtyards = courtyards;
+        this.kicadCourtyards = KiCadCourtyards.parse(text, name);
+        this.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
         logInfo(
             "Using the "
                 + zones.zones().size()
@@ -953,7 +961,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         json.add("statistics", statsObj);
       }
       java.util.List<app.freerouting.rules.RfRoutedSummary.NetSummary> rf =
-          app.freerouting.rules.RfRoutedSummary.of(board);
+          app.freerouting.rules.RfRoutedSummary.of(board, loadSurrogateModel());
       if (!rf.isEmpty()) {
         com.google.gson.JsonArray rfNets = new com.google.gson.JsonArray();
         for (app.freerouting.rules.RfRoutedSummary.NetSummary summary : rf) {
@@ -985,6 +993,15 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
             narrow.add(item);
           }
           entry.add("narrow_segments", narrow);
+          if (summary.surrogateScore() != null) {
+            entry.addProperty("surrogate_score", summary.surrogateScore());
+          }
+          if (summary.surrogateFrequencyMhz() != null) {
+            entry.addProperty("surrogate_frequency_mhz", summary.surrogateFrequencyMhz());
+          }
+          if (summary.surrogateRefusal() != null) {
+            entry.addProperty("surrogate_refusal", summary.surrogateRefusal());
+          }
           rfNets.add(entry);
         }
         json.add("rf_nets", rfNets);
@@ -1000,4 +1017,31 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
 
     return json;
   }
+
+  /**
+   * Loads the RF surrogate model named by {@code router.rf.surrogate_model}. Returns {@code null}
+   * when the setting is absent. A damaged or unsupported file throws a clear error.
+   */
+  public app.freerouting.rules.RfSurrogateModel loadSurrogateModel() {
+    if (routerSettings == null
+        || routerSettings.rf == null
+        || routerSettings.rf.surrogateModel == null
+        || routerSettings.rf.surrogateModel.isBlank()) {
+      return null;
+    }
+    if (surrogateModel == null) {
+      surrogateModel =
+          RfSurrogateModelLoader.load(java.nio.file.Path.of(routerSettings.rf.surrogateModel));
+      app.freerouting.logger.FRLogger.info(
+          "Loaded RF surrogate model "
+              + surrogateModel.modelId()
+              + " ("
+              + surrogateModel.licence()
+              + "). The score is an estimate for 100 MHz to 1.5 GHz and does not replace simulation"
+              + " or measurement.");
+    }
+    return surrogateModel;
+  }
+
+  private transient app.freerouting.rules.RfSurrogateModel surrogateModel;
 }

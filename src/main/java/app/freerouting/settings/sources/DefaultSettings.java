@@ -290,6 +290,12 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.outerLayerCoating = "none";
     settings.rf.voltageClearanceFactor = 1.0;
     settings.rf.groundBesideTrace = "auto";
+    settings.rf.neuralRouting = false;
+    settings.rf.neuralPlacement = false;
+    settings.rf.neuralCandidates = 8;
+    settings.rf.placementMaxMoveMm = 2.0;
+    settings.rf.placementExclude = new String[0];
+    settings.rf.layoutSuggestion = false;
     settings.planeNets = new String[0];
     settings.powerNets = new String[0];
     settings.groundNets = new String[0];

@@ -97,6 +97,15 @@ public final class RoutingResultManifest {
 
     @SerializedName("narrow_segments")
     public java.util.List<NarrowSegmentManifest> narrowSegments;
+
+    @SerializedName("surrogate_score")
+    public Double surrogateScore;
+
+    @SerializedName("surrogate_frequency_mhz")
+    public Double surrogateFrequencyMhz;
+
+    @SerializedName("surrogate_refusal")
+    public String surrogateRefusal;
   }
 
   /** Routed RF copper narrower than the calculated width. */
@@ -306,7 +315,7 @@ public final class RoutingResultManifest {
 
     if (job.board != null) {
       java.util.List<app.freerouting.rules.RfRoutedSummary.NetSummary> rf =
-          app.freerouting.rules.RfRoutedSummary.of(job.board);
+          app.freerouting.rules.RfRoutedSummary.of(job.board, job.loadSurrogateModel());
       if (!rf.isEmpty()) {
         manifest.rfNets = new java.util.ArrayList<>();
         for (app.freerouting.rules.RfRoutedSummary.NetSummary summary : rf) {
@@ -326,6 +335,9 @@ public final class RoutingResultManifest {
             narrow.impedanceOhm = segment.impedanceOhm();
             entry.narrowSegments.add(narrow);
           }
+          entry.surrogateScore = summary.surrogateScore();
+          entry.surrogateFrequencyMhz = summary.surrogateFrequencyMhz();
+          entry.surrogateRefusal = summary.surrogateRefusal();
           manifest.rfNets.add(entry);
         }
       }

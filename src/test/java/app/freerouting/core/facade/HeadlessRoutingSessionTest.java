@@ -106,6 +106,7 @@ class HeadlessRoutingSessionTest {
             .prepare();
 
     assertNotNull(session.routingJob().kicadCourtyards);
+    assertNotNull(session.routingJob().kicadFootprintLocks);
     String logs = FRLogger.getLogEntries().getAsString();
     assertTrue(logs.contains("rule 'near_u7': the courtyards are tested for the pins"), logs);
   }

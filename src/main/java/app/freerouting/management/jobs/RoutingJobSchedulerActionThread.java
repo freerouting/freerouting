@@ -349,6 +349,10 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
     }
     RfRoutedCurrentCheck.report(job.board, rise, null);
     app.freerouting.rules.RfRoutedSummary.report(job.board);
+    app.freerouting.rules.RfSurrogateModel surrogate = job.loadSurrogateModel();
+    if (surrogate != null) {
+      app.freerouting.rules.RfSurrogateScorer.report(job.board, surrogate);
+    }
   }
 
   private boolean jobClockExpired() {

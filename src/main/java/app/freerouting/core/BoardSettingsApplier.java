@@ -129,6 +129,12 @@ public final class BoardSettingsApplier {
     RfBoardSetup.apply(
         board, derive, rise, fallback, neckdown, applyVoltage, coating, factor, groundBeside);
     board.rules.setRfSetupLogging(true);
+    if (routingJob.routerSettings != null
+        && routingJob.routerSettings.rf != null
+        && routingJob.routerSettings.rf.surrogateModel != null
+        && !routingJob.routerSettings.rf.surrogateModel.isBlank()) {
+      routingJob.loadSurrogateModel();
+    }
   }
 
   /**

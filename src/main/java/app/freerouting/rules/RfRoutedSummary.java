@@ -31,12 +31,35 @@ public final class RfRoutedSummary {
       List<String> layersUsed,
       int viaCount,
       Double smallestDistanceToOtherNetsMm,
-      List<NarrowSegment> narrowSegments) {
+      List<NarrowSegment> narrowSegments,
+      Double surrogateScore,
+      Double surrogateFrequencyMhz,
+      String surrogateRefusal) {
 
     /** Copies the layer list and the narrow-segment list. */
     public NetSummary {
       layersUsed = layersUsed == null ? List.of() : List.copyOf(layersUsed);
       narrowSegments = narrowSegments == null ? List.of() : List.copyOf(narrowSegments);
+    }
+
+    /** Summary without a surrogate score. */
+    public NetSummary(
+        String netName,
+        Double narrowestRoutedWidthUm,
+        List<String> layersUsed,
+        int viaCount,
+        Double smallestDistanceToOtherNetsMm,
+        List<NarrowSegment> narrowSegments) {
+      this(
+          netName,
+          narrowestRoutedWidthUm,
+          layersUsed,
+          viaCount,
+          smallestDistanceToOtherNetsMm,
+          narrowSegments,
+          null,
+          null,
+          null);
     }
   }
 
@@ -48,12 +71,46 @@ public final class RfRoutedSummary {
 
   /** Summaries for nets that have RF values. Empty when the board has none. */
   public static List<NetSummary> of(RoutingBoard board) {
+    return of(board, null);
+  }
+
+  /**
+   * Summaries for nets that have RF values. When {@code model} is present, each summary also
+   * carries the surrogate score, the scored frequency, or the refusal reason. Routing is not
+   * changed.
+   */
+  public static List<NetSummary> of(RoutingBoard board, RfSurrogateModel model) {
     if (board == null || board.rules == null || board.rules.getRfNetResults().isEmpty()) {
       return List.of();
     }
+    Map<String, RfSurrogateScorer.ChainScore> scores = new LinkedHashMap<>();
+    if (model != null) {
+      for (RfSurrogateScorer.ChainScore score : RfSurrogateScorer.scoreBoard(board, model)) {
+        scores.put(score.netName(), score);
+      }
+    }
     List<NetSummary> summaries = new ArrayList<>();
     for (RfNetResult result : board.rules.getRfNetResults()) {
-      summaries.add(summarize(board, result.netName()));
+      NetSummary summary = summarize(board, result.netName());
+      RfSurrogateScorer.ChainScore score = scores.get(result.netName());
+      if (score != null) {
+        summary =
+            new NetSummary(
+                summary.netName(),
+                summary.narrowestRoutedWidthUm(),
+                summary.layersUsed(),
+                summary.viaCount(),
+                summary.smallestDistanceToOtherNetsMm(),
+                summary.narrowSegments(),
+                score.score(),
+                score.frequencyMhz(),
+                score.refusal() != null
+                    ? score.refusal()
+                    : score.outsideTrainingRange() == null
+                        ? null
+                        : "outside training range: " + score.outsideTrainingRange());
+      }
+      summaries.add(summary);
     }
     return summaries;
   }

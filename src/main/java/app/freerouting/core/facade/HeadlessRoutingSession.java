@@ -27,6 +27,7 @@ import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
+import app.freerouting.io.kicad.KiCadFootprintLocks;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
@@ -544,6 +545,7 @@ public final class HeadlessRoutingSession {
           job.kicadBoardZones = KiCadBoardZones.parse(text, sourceName);
           job.kicadBoardDrawings = KiCadBoardDrawings.parse(text, sourceName);
           job.kicadCourtyards = KiCadCourtyards.parse(text, sourceName);
+          job.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
           FRLogger.info(
               "Using the "
                   + job.kicadBoardZones.zones().size()
