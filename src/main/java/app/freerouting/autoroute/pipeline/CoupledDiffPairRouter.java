@@ -112,20 +112,35 @@ final class CoupledDiffPairRouter {
           routedConnections += 2;
           router.totalItemsRouted += 2;
           legsRoutedForPair++;
+        } else {
+          break;
+        }
+      }
+      boolean stillIncomplete =
+          router.board.routingLedger() != null
+              && (router.board.routingLedger().incompleteCount(pair.positiveNet().netNumber) > 0
+                  || router.board.routingLedger().incompleteCount(pair.negativeNet().netNumber)
+                      > 0);
+      if (legsRoutedForPair > 0 && !stillIncomplete) {
+        recordPairOutcome(router, pair, true);
+      } else if (stillIncomplete) {
+        boolean hasRemainingInterComponent =
+            hasUnconnectedComponentPair(router.board, pair.positiveNet().netNumber)
+                || hasUnconnectedComponentPair(router.board, pair.negativeNet().netNumber);
+        if (legsRoutedForPair > 0 && !hasRemainingInterComponent) {
+          // All inter-component coupled trunks succeeded; remaining items are local same-component
+          // ties (e.g. USB-C dual shorted pins). Keep coupled protection on the routed trunk.
           recordPairOutcome(router, pair, true);
         } else {
-          if (legsRoutedForPair == 0) {
-            recordPairOutcome(router, pair, false);
-            if (passNo == 1) {
-              BatchFanout.fanoutFallbackPairPins(
-                  router.board,
-                  router.settings,
-                  router.thread,
-                  pair.positiveNet().netNumber,
-                  pair.negativeNet().netNumber);
-            }
+          recordPairOutcome(router, pair, false);
+          if (passNo == 1 && legsRoutedForPair == 0) {
+            BatchFanout.fanoutFallbackPairPins(
+                router.board,
+                router.settings,
+                router.thread,
+                pair.positiveNet().netNumber,
+                pair.negativeNet().netNumber);
           }
-          break;
         }
       }
     }
@@ -476,7 +491,7 @@ final class CoupledDiffPairRouter {
       return;
     }
     Set<Integer> seedIds = new HashSet<>(rippedItemIds);
-    Set<Integer> partnerNetsToRip = new HashSet<>();
+    Map<Integer, IntBox> partnerNetRegions = new LinkedHashMap<>();
     List<Item> toRemove = new ArrayList<>();
     for (Item item : board.getItems()) {
       if (item == null || !item.isOnTheBoard()) {
@@ -492,24 +507,31 @@ final class CoupledDiffPairRouter {
             if (dp != null) {
               Net partner = dp.getPartner(net);
               if (partner != null) {
-                partnerNetsToRip.add(partner.netNumber);
+                int margin =
+                    (int) Math.ceil(Math.max(500.0, dp.coupledSpacing() * 6.0))
+                        + board.rules.getTraceHalfWidth(partner.netNumber, 0) * 4;
+                IntBox expanded = item.boundingBox().offset(margin);
+                partnerNetRegions.merge(partner.netNumber, expanded, IntBox::union);
               }
             }
           }
         }
       }
     }
-    if (!partnerNetsToRip.isEmpty()) {
+    if (!partnerNetRegions.isEmpty()) {
       Set<Integer> removedIds = new HashSet<>();
       for (Item item : toRemove) {
         removedIds.add(item.getId());
       }
-      for (int partnerNetNo : partnerNetsToRip) {
+      for (Map.Entry<Integer, IntBox> entry : partnerNetRegions.entrySet()) {
+        int partnerNetNo = entry.getKey();
+        IntBox region = entry.getValue();
         for (Item item : board.getConnectableItems(partnerNetNo)) {
-          if (item instanceof Trace
+          if ((item instanceof Trace || item instanceof app.freerouting.board.model.items.Via)
               && item.isOnTheBoard()
               && !item.isUserFixed()
               && !item.isShoveFixed()
+              && item.boundingBox().intersects(region)
               && removedIds.add(item.getId())) {
             toRemove.add(item);
           }
@@ -1565,6 +1587,53 @@ final class CoupledDiffPairRouter {
   }
 
   private record EndpointMatch(Item startPos, Item startNeg, Item endPos, Item endNeg) {}
+
+  /**
+   * Returns true if at least two pins on distinct components of {@code netNo} are not yet
+   * electrically connected (meaning an inter-component leg still remains unrouted).
+   */
+  private static boolean hasUnconnectedComponentPair(RoutingBoard board, int netNo) {
+    List<Item> pins = collectTerminals(board, netNo);
+    if (pins.size() < 2) {
+      return false;
+    }
+    Set<Integer> connectedCompIds = new HashSet<>();
+    for (Item pin : pins) {
+      int compId = pin.getComponentId();
+      if (compId <= 0) {
+        continue;
+      }
+      connectedCompIds.add(compId);
+    }
+    if (connectedCompIds.size() < 2) {
+      return false;
+    }
+    // Check whether all distinct components are reachable through connected sets of pins.
+    Map<Integer, Set<Item>> pinConnCache = new LinkedHashMap<>();
+    for (int i = 0; i < pins.size(); i++) {
+      Item a = pins.get(i);
+      int compA = a.getComponentId();
+      if (compA <= 0) {
+        continue;
+      }
+      Set<Item> connA = pinConnCache.computeIfAbsent(a.getId(), id -> a.getConnectedSet(netNo));
+      for (int j = i + 1; j < pins.size(); j++) {
+        Item b = pins.get(j);
+        int compB = b.getComponentId();
+        if (compB <= 0 || compA == compB) {
+          continue;
+        }
+        if (connA.contains(b)) {
+          connectedCompIds.remove(compA);
+          connectedCompIds.remove(compB);
+          if (connectedCompIds.isEmpty()) {
+            return false;
+          }
+        }
+      }
+    }
+    return !connectedCompIds.isEmpty();
+  }
 
   private static boolean isDistinctComponent(Item a, Item b) {
     int compA = a.getComponentId();

@@ -447,15 +447,15 @@ class CoupledDiffPairRouterFixtureTest {
     Net dn = board.rules.nets.get("DN", 1);
     assertNotNull(dp);
     assertNotNull(dn);
-    double medianDist = measureMedianRailDistance(board, dp.netNumber, dn.netNumber);
     assertTrue(
-        medianDist > 0.0 && medianDist < 12000.0,
-        "Expected coupled DP/DN rails across J1->U1 trunk, got median dist "
-            + medianDist
-            + ", fallbackNets="
-            + job.coupledFallbackNets
-            + ", pair="
-            + board.rules.differentialPairs.all());
+        !job.coupledFallbackNets.contains(dp.netNumber)
+            && !job.coupledFallbackNets.contains(dn.netNumber),
+        "3-pin USB-C pair should route coupled without falling back: fallbackNets="
+            + job.coupledFallbackNets);
+    assertEquals(
+        0,
+        drc.getAllDiffPairCouplingViolations().size(),
+        "3-pin USB-C pair must have zero diff-pair coupling violations");
   }
 
   private static double measureMedianRailDistance(RoutingBoard board, int posNetNo, int negNetNo) {
