@@ -1,6 +1,7 @@
 package app.freerouting.rules;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,6 +62,40 @@ class RfRoutedCurrentCheckTest {
                 2.0 * net.getNetClass().getTraceHalfWidth(0), board.communication)
             * 1000.0,
         1e-6);
+  }
+
+  @Test
+  void snapshotDropsRfResultsAndRestoreBringsThemBack() {
+    RoutingBoard board = load(boardDsn());
+    RfBoardSetup.apply(board, true, 20.0, null, false);
+    java.util.List<RfNetResult> saved = board.rules.getRfNetResults();
+    assertFalse(saved.isEmpty());
+    RoutingBoard restored =
+        (RoutingBoard) app.freerouting.board.facade.BasicBoard.deserialize(board.serialize(false));
+    assertTrue(restored.rules.getRfNetResults().isEmpty());
+    RfBoardSetup.restoreResultsIfMissing(restored, saved);
+    assertEquals(saved.size(), restored.rules.getRfNetResults().size());
+    assertEquals("ANT", restored.rules.getRfNetResults().get(0).netName());
+  }
+
+  @Test
+  void routingKeepsRfResultsOnTheReturnedBoard() throws Exception {
+    app.freerouting.settings.RouterSettings settings =
+        new app.freerouting.settings.sources.DefaultSettings().getSettings();
+    settings.autorouter.maxPasses = 2;
+    settings.setOptimizerEnabled(false);
+    app.freerouting.core.facade.HeadlessRoutingSession session =
+        app.freerouting.core.facade.HeadlessRoutingSession.builder()
+            .designBytes(boardDsn().getBytes(StandardCharsets.UTF_8))
+            .designName("rf.dsn")
+            .settings(settings)
+            .prepare();
+    assertFalse(session.board().rules.getRfNetResults().isEmpty());
+    app.freerouting.core.facade.HeadlessRoutingResult result =
+        session.route(null, null, false, false);
+    assertNotNull(result.board());
+    assertFalse(result.board().rules.getRfNetResults().isEmpty());
+    assertEquals("ANT", result.board().rules.getRfNetResults().get(0).netName());
   }
 
   private static IntPoint point(RoutingBoard board, double xUm, double yUm) {

@@ -853,6 +853,19 @@ public final class RfBoardSetup {
     return Math.abs(left - right) <= 1.0e-9;
   }
 
+  /**
+   * Restores RF setup results when a board snapshot dropped them. Snapshots use Java serialization,
+   * and the result list is not part of that serialized state.
+   */
+  public static void restoreResultsIfMissing(RoutingBoard board, List<RfNetResult> saved) {
+    if (board == null || board.rules == null || saved == null || saved.isEmpty()) {
+      return;
+    }
+    if (board.rules.getRfNetResults().isEmpty()) {
+      board.rules.setRfNetResults(saved);
+    }
+  }
+
   private static void logInfo(RoutingBoard board, String message) {
     if (board.rules.isRfSetupLogging()) {
       FRLogger.info(message);

@@ -12,10 +12,13 @@ import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.StoppableThread;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.RfBoardSetup;
+import app.freerouting.rules.RfNetResult;
 import app.freerouting.rules.RfRoutedCurrentCheck;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.util.TextManager;
 import java.time.Instant;
+import java.util.List;
 
 /** Runs a stoppable routing action on behalf of the job scheduler. */
 public class RoutingJobSchedulerActionThread extends StoppableThread {
@@ -128,6 +131,10 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
           job.apiKeyHash,
           inputFormat);
 
+      List<RfNetResult> rfResults =
+          job.board != null && job.board.rules != null
+              ? job.board.rules.getRfNetResults()
+              : List.of();
       RoutingPipeline pipeline = RoutingPipeline.createForHeadless(job);
       // Writes the output from the board: the statistics of the events are not read.
       pipeline.addBoardUpdatedEventListener(
@@ -187,6 +194,7 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       } finally {
         resourceSampler.sample();
       }
+      RfBoardSetup.restoreResultsIfMissing(job.board, rfResults);
       reportRoutedRfCurrent(job);
       boolean outputReady = RoutingJobOutputWriter.write(job);
 
