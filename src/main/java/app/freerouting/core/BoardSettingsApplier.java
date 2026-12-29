@@ -16,7 +16,12 @@ import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetMeanderConstraint;
+import app.freerouting.io.kicad.KiCadBoardStackup;
+import app.freerouting.io.kicad.KiCadBoardZones;
+import app.freerouting.io.kicad.KiCadDesignRules;
+import app.freerouting.io.kicad.KiCadRuleCondition;
 import app.freerouting.rules.RfBoardSetup;
+import app.freerouting.rules.RfKiCadFillClearance;
 import app.freerouting.rules.StackupProfile;
 import app.freerouting.rules.TuningRuleAdvisor;
 import app.freerouting.settings.AutorouterSettings;
@@ -94,6 +99,7 @@ public final class BoardSettingsApplier {
     if (derive && routingJob.routerSettings != null) {
       fallback = resolveStackupProfile(routingJob.routerSettings.stackupProfile, board);
     }
+    copyKiCadFillClearance(board, routingJob);
     boolean neckdown =
         routingJob.routerSettings != null && routingJob.routerSettings.getAutomaticNeckdown();
     boolean applyVoltage = false;
@@ -157,6 +163,86 @@ public final class BoardSettingsApplier {
       names[i] = board.layerStructure.layers[i] != null ? board.layerStructure.layers[i].name : "";
     }
     return names;
+  }
+
+  /**
+   * Copies KiCad zone clearance and custom rules onto the board for the RF ground-copper warning.
+   * {@code rules} does not read KiCad files.
+   */
+  private static void copyKiCadFillClearance(RoutingBoard board, RoutingJob routingJob) {
+    boolean zonesRead = routingJob.kicadBoardZones != null;
+    List<RfKiCadFillClearance.Zone> zones = new ArrayList<>();
+    if (zonesRead) {
+      for (KiCadBoardZones.Zone zone : routingJob.kicadBoardZones.zones()) {
+        zones.add(
+            new RfKiCadFillClearance.Zone(zone.netName(), zone.layers(), zone.clearanceUm()));
+      }
+    }
+    boolean rulesRead = routingJob.kicadDesignRules != null;
+    List<RfKiCadFillClearance.Rule> rules = new ArrayList<>();
+    if (rulesRead) {
+      for (KiCadDesignRules.Rule rule : routingJob.kicadDesignRules.rules()) {
+        if (rule.ignored() || rule.clearanceUm() == null) {
+          continue;
+        }
+        KiCadRuleCondition condition = rule.condition();
+        boolean unsupported =
+            condition != null && !condition.unsupportedParts().isEmpty();
+        RfKiCadFillClearance.PairCondition matcher =
+            condition == null
+                ? (firstNet, firstClass, secondNet, secondClass) -> Boolean.TRUE
+                : (firstNet, firstClass, secondNet, secondClass) ->
+                    evaluateClearanceCondition(
+                        condition, firstNet, firstClass, secondNet, secondClass);
+        rules.add(
+            new RfKiCadFillClearance.Rule(
+                rule.layer(), matcher, rule.clearanceUm() / 1000.0, unsupported));
+      }
+    }
+    Map<String, String> canonical = new LinkedHashMap<>();
+    KiCadBoardStackup stackup = routingJob.kicadBoardStackup;
+    if (stackup != null) {
+      for (KiCadBoardStackup.CopperLayerName layerName : stackup.copperLayerNames()) {
+        canonical.put(layerName.boardName(), layerName.canonicalName());
+      }
+    }
+    board.rules.setRfKiCadFillClearance(
+        new RfKiCadFillClearance.Inputs(zonesRead, zones, rulesRead, rules, canonical));
+  }
+
+  private static Boolean evaluateClearanceCondition(
+      KiCadRuleCondition condition,
+      String firstNet,
+      String firstClass,
+      String secondNet,
+      String secondClass) {
+    KiCadRuleCondition.Item first =
+        new KiCadRuleCondition.Item(
+            KiCadRuleCondition.ItemType.TRACK,
+            firstNet,
+            firstClass,
+            null,
+            null,
+            false,
+            null,
+            null,
+            false);
+    KiCadRuleCondition.Item second =
+        new KiCadRuleCondition.Item(
+            KiCadRuleCondition.ItemType.ZONE,
+            secondNet,
+            secondClass,
+            null,
+            null,
+            false,
+            null,
+            null,
+            false);
+    return switch (condition.evaluate(first, second)) {
+      case TRUE -> Boolean.TRUE;
+      case FALSE -> Boolean.FALSE;
+      case UNKNOWN -> null;
+    };
   }
 
   /** Applies {@code router.hole_to_hole_um} to board rules. */

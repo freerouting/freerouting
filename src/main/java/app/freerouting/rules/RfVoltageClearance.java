@@ -157,7 +157,6 @@ public final class RfVoltageClearance {
     reportClosePads(board, peakVoltageByNet, rfClassByNet, extraWarnings);
     reportExistingCopper(board, peakVoltageByNet, extraWarnings);
     reportKiCadClearance(board, peakVoltageByNet, rfClassByNet, extraWarnings);
-    reportGroundCopper(board, peakVoltageByNet, rfClassByNet, fallbackProfile, extraWarnings);
 
     for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
       int layerCount = board.getLayerCount();
@@ -658,59 +657,6 @@ public final class RfVoltageClearance {
     }
     rule.append("    (condition \"").append(condition).append("\")\n");
     rule.append("    (constraint clearance (min ").append(format(clearanceMm)).append("mm)))\n");
-  }
-
-  private static void reportGroundCopper(
-      RoutingBoard board,
-      Map<Integer, Double> peakVoltageByNet,
-      Map<Integer, Integer> rfClassByNet,
-      StackupProfile fallbackProfile,
-      Map<Integer, List<String>> warnings) {
-    for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
-      Net net = board.rules.nets.get(entry.getKey());
-      for (int layer = 0; layer < board.getLayerCount(); layer++) {
-        if (board.layerStructure.layers[layer] == null
-            || !board.layerStructure.layers[layer].isSignal) {
-          continue;
-        }
-        Double heightMm = dielectricHeightMm(board, layer, fallbackProfile);
-        if (heightMm == null) {
-          continue;
-        }
-        double used = usedClearanceMm(board, entry.getValue(), layer);
-        if (used + 1.0e-9 < 2.0 * heightMm) {
-          String message =
-              "RF net '"
-                  + net.name
-                  + "' layer "
-                  + board.layerStructure.layers[layer].name
-                  + ": clearance "
-                  + format(used)
-                  + " mm is less than twice the dielectric height "
-                  + format(heightMm)
-                  + " mm. Nearby ground copper on the same layer then lowers the impedance. The"
-                  + " impedance formula ignores that copper.";
-          warnings.computeIfAbsent(entry.getKey(), key -> new ArrayList<>()).add(message);
-          FRLogger.warn(message);
-        }
-      }
-    }
-  }
-
-  private static Double dielectricHeightMm(
-      RoutingBoard board, int layer, StackupProfile fallbackProfile) {
-    BoardPhysicalStackup physical = board.rules.getPhysicalStackup();
-    if (physical != null && physical.isPresent()) {
-      BoardPhysicalStackup.LayerProfile profile =
-          physical.profileForLayer(board.layerStructure.layers[layer].name);
-      if (profile.profile() != null) {
-        return profile.profile().dielectricHeightUm() / 1000.0;
-      }
-    }
-    if (fallbackProfile != null && isOuterSignalLayer(board, layer)) {
-      return fallbackProfile.dielectricHeightUm() / 1000.0;
-    }
-    return null;
   }
 
   private static double usedClearanceMm(RoutingBoard board, int rfClass, int layer) {

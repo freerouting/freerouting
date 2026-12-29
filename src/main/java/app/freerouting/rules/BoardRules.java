@@ -130,9 +130,22 @@ public class BoardRules implements Serializable {
     this.physicalStackup = physicalStackup;
   }
 
+  /** KiCad zone and custom-rule inputs for the RF ground-copper warning. */
+  private transient RfKiCadFillClearance.Inputs rfKiCadFillClearance;
+
   /** RF results from the last board setup, never {@code null}. */
   public List<RfNetResult> getRfNetResults() {
     return rfNetResults == null ? List.of() : rfNetResults;
+  }
+
+  /** KiCad fill-clearance inputs, or {@code null} when none were copied. */
+  public RfKiCadFillClearance.Inputs getRfKiCadFillClearance() {
+    return rfKiCadFillClearance;
+  }
+
+  /** Stores KiCad fill-clearance inputs used by the RF ground-copper warning. */
+  public void setRfKiCadFillClearance(RfKiCadFillClearance.Inputs rfKiCadFillClearance) {
+    this.rfKiCadFillClearance = rfKiCadFillClearance;
   }
 
   /** Stores RF results from board setup. */

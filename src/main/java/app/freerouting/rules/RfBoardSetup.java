@@ -120,6 +120,20 @@ public final class RfBoardSetup {
                 + "': automatic neckdown is enabled and can narrow traces near pads.");
       }
     }
+    Map<Integer, List<String>> groundWarnings = new LinkedHashMap<>();
+    for (RfNetResult result : results) {
+      if (!widthWasCalculated(result)) {
+        continue;
+      }
+      Net net = board.rules.nets.get(result.netName(), 1);
+      if (net != null) {
+        groundWarnings.put(net.netNumber, new ArrayList<>(result.warnings()));
+      }
+    }
+    if (!groundWarnings.isEmpty()) {
+      RfGroundCopperWarning.report(board, groundWarnings, fallbackProfile, true);
+      results = withGroundWarnings(results, board, groundWarnings);
+    }
     if (applyVoltageClearance && !peakVoltageByNet.isEmpty()) {
       Ipc2221Spacing.OuterCoating coating = coatingOf(outerLayerCoating);
       double factor =
@@ -137,6 +151,38 @@ public final class RfBoardSetup {
     }
     board.rules.setRfNetResults(results);
     return results;
+  }
+
+  private static boolean widthWasCalculated(RfNetResult result) {
+    if (result.achievedOhmByLayer() == null) {
+      return false;
+    }
+    for (Double achieved : result.achievedOhmByLayer()) {
+      if (achieved != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static List<RfNetResult> withGroundWarnings(
+      List<RfNetResult> results, RoutingBoard board, Map<Integer, List<String>> groundWarnings) {
+    List<RfNetResult> updated = new ArrayList<>();
+    for (RfNetResult result : results) {
+      Net net = board.rules.nets.get(result.netName(), 1);
+      List<String> warnings = net != null ? groundWarnings.get(net.netNumber) : null;
+      if (warnings == null) {
+        updated.add(result);
+      } else {
+        updated.add(
+            copyResult(
+                result,
+                result.requiredSpacingMmByLayer(),
+                result.clearanceUsedMmByLayer(),
+                warnings));
+      }
+    }
+    return updated;
   }
 
   private static Ipc2221Spacing.OuterCoating coatingOf(String outerLayerCoating) {

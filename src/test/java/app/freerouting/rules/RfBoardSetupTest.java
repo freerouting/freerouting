@@ -11,6 +11,7 @@ import app.freerouting.io.specctra.DsnReader;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class RfBoardSetupTest {
@@ -61,6 +62,44 @@ class RfBoardSetupTest {
     assertEquals(100.0, net.getEffectiveRfSpec().impedanceOhm(), 1e-9);
     assertEquals(145.0e6, net.getNetClass().getRfSpec().frequencyHz(), 1e-6);
     assertEquals(3.7, net.getNetClass().getRfSpec().currentAmpere(), 1e-9);
+  }
+
+  @Test
+  void groundCopperWarningUsesKiCadClearanceWhenVoltageIsOff() {
+    RoutingBoard board = load(boardDsn("ANT", "RF_145MHz_100R"));
+    board.rules.setPhysicalStackup(fr4Stackup(210.4, 4.4, 35.0));
+    board.rules.setRfKiCadFillClearance(
+        new RfKiCadFillClearance.Inputs(
+            true,
+            List.of(new RfKiCadFillClearance.Zone("GND", List.of("F.Cu"), 200.0)),
+            false,
+            List.of(),
+            Map.of("F.Cu", "F.Cu")));
+    RfBoardSetup.apply(board, true, 20.0, null, false, false, "none", 1.0);
+    RfNetResult result = board.rules.getRfNetResults().get(0);
+    assertTrue(
+        result.warnings().stream()
+            .anyMatch(
+                text ->
+                    text.contains("KiCad fill clearance")
+                        && text.contains("0.200")
+                        && text.contains("Custom rules were not read")));
+  }
+
+  @Test
+  void groundCopperWarningIsAbsentWhenNoWidthWasCalculated() {
+    RoutingBoard board = load(boardDsn("ANT", "RF_145MHz_100R"));
+    board.rules.setPhysicalStackup(fr4Stackup(210.4, 4.4, 35.0));
+    board.rules.setRfKiCadFillClearance(
+        new RfKiCadFillClearance.Inputs(
+            true,
+            List.of(new RfKiCadFillClearance.Zone("GND", List.of("F.Cu"), 200.0)),
+            false,
+            List.of(),
+            Map.of()));
+    RfBoardSetup.apply(board, false, 20.0, null, false, false, "none", 1.0);
+    RfNetResult result = board.rules.getRfNetResults().get(0);
+    assertFalse(result.warnings().stream().anyMatch(text -> text.contains("KiCad fill clearance")));
   }
 
   @Test
