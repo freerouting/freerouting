@@ -1121,7 +1121,7 @@ public class DesignRulesChecker {
     int maxNetNo = board.rules.nets.maxNetNumber();
     for (int netNo = 1; netNo <= maxNetNo; netNo++) {
       Net sub = board.rules.nets.get(netNo);
-      if (sub != null && logicalNet.name.equalsIgnoreCase(sub.name)) {
+      if (sub != null && logicalNet.name.equals(sub.name)) {
         subnets.add(sub);
       }
     }
@@ -1157,6 +1157,10 @@ public class DesignRulesChecker {
     List<DiffPairCouplingViolation> violations = new ArrayList<>();
     List<app.freerouting.board.trace.PolylineTrace> posTraces = new ArrayList<>();
     List<app.freerouting.board.trace.PolylineTrace> negTraces = new ArrayList<>();
+    java.util.Set<app.freerouting.board.trace.PolylineTrace> seenPos =
+        Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    java.util.Set<app.freerouting.board.trace.PolylineTrace> seenNeg =
+        Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     for (DifferentialPair pair : board.rules.differentialPairs.all()) {
       if (pair == null
@@ -1172,13 +1176,17 @@ public class DesignRulesChecker {
 
       posTraces.clear();
       negTraces.clear();
+      seenPos.clear();
+      seenNeg.clear();
       boolean posClassShoveFixed = false;
       for (Net sub : getLogicalSubnets(pair.positiveNet())) {
         if (sub.getNetClass() != null && sub.getNetClass().isShoveFixed()) {
           posClassShoveFixed = true;
         }
         for (Item item : board.getConnectableItems(sub.netNumber)) {
-          if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
+          if (item instanceof app.freerouting.board.trace.PolylineTrace pt
+              && pt.isOnTheBoard()
+              && seenPos.add(pt)) {
             posTraces.add(pt);
           }
         }
@@ -1189,7 +1197,9 @@ public class DesignRulesChecker {
           negClassShoveFixed = true;
         }
         for (Item item : board.getConnectableItems(sub.netNumber)) {
-          if (item instanceof app.freerouting.board.trace.PolylineTrace pt && pt.isOnTheBoard()) {
+          if (item instanceof app.freerouting.board.trace.PolylineTrace pt
+              && pt.isOnTheBoard()
+              && seenNeg.add(pt)) {
             negTraces.add(pt);
           }
         }
