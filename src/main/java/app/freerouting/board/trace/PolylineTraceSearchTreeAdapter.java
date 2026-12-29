@@ -20,9 +20,8 @@ final class PolylineTraceSearchTreeAdapter {
   }
 
   static boolean hasDefaultEntries(PolylineTrace first, PolylineTrace second) {
-    ShapeSearchTree defaultTree = first.board.searchTreeManager.getDefaultTree();
-    return first.getSearchTreeEntries(defaultTree) != null
-        && second.getSearchTreeEntries(defaultTree) != null;
+    return first.board.searchTreeManager.hasEntriesInAllTrees(first)
+        && second.board.searchTreeManager.hasEntriesInAllTrees(second);
   }
 
   /**

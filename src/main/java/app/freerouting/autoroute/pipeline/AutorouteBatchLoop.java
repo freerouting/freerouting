@@ -111,6 +111,7 @@ final class AutorouteBatchLoop {
       fanoutStageCpuStart = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
       fanoutBeforeStats = new BoardStatistics(router.board);
     }
+    java.util.Set<Integer> bgaEscapeItemIds = new java.util.LinkedHashSet<>();
     // Run SMD fanout pre-pass when the board has SMD pins and fanout is enabled
     if (router.settings.isFanoutEnabled()) {
       if (router.board.getSmdPins().isEmpty()) {
@@ -207,6 +208,9 @@ final class AutorouteBatchLoop {
                 },
                 job::logInfo);
         router.fanoutTimedOut = fanoutSummary.isTimedOut();
+        if (fanoutSummary.bgaCommittedItemIds() != null) {
+          bgaEscapeItemIds.addAll(fanoutSummary.bgaCommittedItemIds());
+        }
 
         float fanoutCpuSecondsEnd = AutorouteRuntimeMetrics.currentThreadCpuSeconds();
         float fanoutAllocatedMbEnd = AutorouteRuntimeMetrics.currentThreadAllocatedMb();
@@ -676,6 +680,21 @@ final class AutorouteBatchLoop {
         lastBestScore = boardScoreAfter;
       }
 
+      // Release BGA escape stubs after pass 1 so later rip-up passes can clear unused stubs that
+      // block other nets and the optimizer / dangling-copper pass can trim unused tails.
+      if (currentPass == 1 && !bgaEscapeItemIds.isEmpty()) {
+        String released =
+            ExitStubs.release(
+                router.board,
+                bgaEscapeItemIds,
+                app.freerouting.autoroute.fanout.BgaEscapeCommitter.PLACED_STATE,
+                "BGA escape stubs",
+                true);
+        if (released != null) {
+          job.logInfo(released);
+        }
+      }
+
       // check if there are still unrouted items
       if (continueAutorouting && !router.thread.isStopAutoRouterRequested()) {
         currentPass++;
@@ -709,6 +728,21 @@ final class AutorouteBatchLoop {
     }
 
     job.board = router.board;
+
+    // Ensure any BGA escape stubs still locked (e.g. maxPasses == 0, early exit, or a pass-1
+    // snapshot restored from history) are released before optimization and dangling-copper cleanup.
+    if (!bgaEscapeItemIds.isEmpty()) {
+      String released =
+          ExitStubs.release(
+              router.board,
+              bgaEscapeItemIds,
+              app.freerouting.autoroute.fanout.BgaEscapeCommitter.PLACED_STATE,
+              "BGA escape stubs",
+              true);
+      if (released != null) {
+        job.logInfo(released);
+      }
+    }
 
     if (router.lastStopReason == null) {
       if (job.state == RoutingJobState.TIMED_OUT) {

@@ -248,6 +248,7 @@ public final class BatchFanout {
                 || Boolean.TRUE.equals(settings.fanout.bgaEscapeEnabled));
 
     Set<Pin> bgaCommittedPins = new HashSet<>();
+    Set<Integer> bgaCommittedItemIds = new HashSet<>();
     if (bgaEscapeEnabled
         && board != null
         && board.components != null
@@ -264,6 +265,9 @@ public final class BatchFanout {
             var commitResult = BgaEscapeCommitter.commit(board, bga, proposals);
             if (commitResult.committedPins() != null) {
               bgaCommittedPins.addAll(commitResult.committedPins());
+            }
+            if (commitResult.committedItemIds() != null) {
+              bgaCommittedItemIds.addAll(commitResult.committedItemIds());
             }
             String committedMsg =
                 "BGA escape committer: committed "
@@ -417,7 +421,11 @@ public final class BatchFanout {
     EscapeStatistics finalEscape = EscapeStatistics.fromBoardStatistics(stats);
     long totalDurationMillis = Math.max(0, System.currentTimeMillis() - fanoutStart);
     return new FanoutRunSummary(
-        completedPasses, totalDurationMillis, finalEscape, fanoutInstance.isTimedOut);
+        completedPasses,
+        totalDurationMillis,
+        finalEscape,
+        fanoutInstance.isTimedOut,
+        bgaCommittedItemIds);
   }
 
   /** Routes a fanout pass and returns the routed pin count and resulting escape statistics. */
@@ -1027,7 +1035,22 @@ public final class BatchFanout {
       int completedPassCount,
       long totalDurationMillis,
       EscapeStatistics escapeStatistics,
-      boolean isTimedOut) {}
+      boolean isTimedOut,
+      Set<Integer> bgaCommittedItemIds) {
+
+    public FanoutRunSummary(
+        int completedPassCount,
+        long totalDurationMillis,
+        EscapeStatistics escapeStatistics,
+        boolean isTimedOut) {
+      this(
+          completedPassCount,
+          totalDurationMillis,
+          escapeStatistics,
+          isTimedOut,
+          Collections.emptySet());
+    }
+  }
 
   private static class Component implements Comparable<Component> {
 
