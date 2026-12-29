@@ -125,9 +125,10 @@ public final class BoardSettingsApplier {
       return;
     }
     try {
+      String[] boardLayerNames = boardLayerNames(board);
       int applied =
           board.layerStructure.applyLayerZPositions(
-              routingJob.kicadBoardStackup.layerZPositionsMm());
+              routingJob.kicadBoardStackup.layerZPositionsForBoard(boardLayerNames));
       if (applied > 0) {
         FRLogger.info(
             "KiCad board '"
@@ -136,7 +137,8 @@ public final class BoardSettingsApplier {
                 + applied
                 + " layer(s).");
       }
-      BoardPhysicalStackup physical = routingJob.kicadBoardStackup.toPhysicalStackup();
+      BoardPhysicalStackup physical =
+          routingJob.kicadBoardStackup.toPhysicalStackupForBoard(boardLayerNames);
       if (physical != null) {
         board.rules.setPhysicalStackup(physical);
       }
@@ -147,6 +149,14 @@ public final class BoardSettingsApplier {
               + "': "
               + e.getMessage());
     }
+  }
+
+  private static String[] boardLayerNames(RoutingBoard board) {
+    String[] names = new String[board.getLayerCount()];
+    for (int i = 0; i < names.length; i++) {
+      names[i] = board.layerStructure.layers[i] != null ? board.layerStructure.layers[i].name : "";
+    }
+    return names;
   }
 
   /** Applies {@code router.hole_to_hole_um} to board rules. */

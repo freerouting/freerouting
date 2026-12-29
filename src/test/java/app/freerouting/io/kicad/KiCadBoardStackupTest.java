@@ -67,6 +67,44 @@ class KiCadBoardStackupTest {
   }
 
   @Test
+  void matchesStackupThroughKiCadUserLayerNames() {
+    String pcb =
+        """
+        (kicad_pcb (version 20240108)
+          (layers
+            (0 "F.Cu" signal "Top")
+            (4 "In1.Cu" signal "GND plane")
+            (6 "In2.Cu" signal "Power plane")
+            (2 "B.Cu" signal "Bottom")
+          )
+          (setup
+            (stackup
+              (layer "F.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 1" (type "prepreg") (thickness 0.2104) (material "FR4") (epsilon_r 4.3))
+              (layer "In1.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 2" (type "core") (thickness 1.065) (material "FR4") (epsilon_r 4.3))
+              (layer "In2.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 3" (type "prepreg") (thickness 0.2104) (material "FR4") (epsilon_r 4.3))
+              (layer "B.Cu" (type "copper") (thickness 0.035))
+            )
+          )
+        )
+        """;
+    KiCadBoardStackup stackup = KiCadBoardStackup.parse(pcb, "renamed.kicad_pcb");
+    String[] boardNames = {"Top", "GND plane", "Power plane", "Bottom"};
+    assertEquals(
+        stackup.zMmForLayer("F.Cu"), stackup.layerZPositionsForBoard(boardNames).get("Top"), 1e-6);
+    assertEquals(
+        stackup.zMmForLayer("B.Cu"),
+        stackup.layerZPositionsForBoard(boardNames).get("Bottom"),
+        1e-6);
+    assertEquals("Top", stackup.toPhysicalStackupForBoard(boardNames).copperLayers().get(0).name());
+    assertEquals(
+        "Bottom", stackup.toPhysicalStackupForBoard(boardNames).copperLayers().get(3).name());
+    assertNotNull(stackup.toPhysicalStackupForBoard(boardNames).profileForLayer("Top").profile());
+  }
+
+  @Test
   void parsesDielectricSublayersAndUsesTheirTotalThicknessForZ() {
     String pcb =
         """

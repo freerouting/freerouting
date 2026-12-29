@@ -49,21 +49,39 @@ public final class KiCadBoardStackup {
     }
   }
 
+  /**
+   * One copper layer of the KiCad {@code (layers ...)} table. {@code canonicalName} is the fixed
+   * name ({@code F.Cu}, {@code In1.Cu}). {@code boardName} is the user name when the board sets
+   * one, otherwise the canonical name. The Specctra export uses {@code boardName}.
+   */
+  public record CopperLayerName(String canonicalName, String boardName) {}
+
   private final String sourceName;
   private final List<CopperLayerEntry> copperLayers;
   private final List<DielectricLayerEntry> dielectricLayers;
   private final double totalThicknessMm;
   private final Map<String, Double> zMmByCopperLayer;
+  private final List<CopperLayerName> copperLayerNames;
 
   private KiCadBoardStackup(
       String sourceName,
       List<CopperLayerEntry> copperLayers,
       List<DielectricLayerEntry> dielectricLayers,
       double totalThicknessMm) {
+    this(sourceName, copperLayers, dielectricLayers, totalThicknessMm, List.of());
+  }
+
+  private KiCadBoardStackup(
+      String sourceName,
+      List<CopperLayerEntry> copperLayers,
+      List<DielectricLayerEntry> dielectricLayers,
+      double totalThicknessMm,
+      List<CopperLayerName> copperLayerNames) {
     this.sourceName = sourceName;
     this.copperLayers = List.copyOf(copperLayers);
     this.dielectricLayers = List.copyOf(dielectricLayers);
     this.totalThicknessMm = totalThicknessMm;
+    this.copperLayerNames = copperLayerNames == null ? List.of() : List.copyOf(copperLayerNames);
     Map<String, Double> map = new LinkedHashMap<>();
     for (CopperLayerEntry entry : copperLayers) {
       map.put(entry.name(), entry.zMm());
@@ -106,6 +124,96 @@ public final class KiCadBoardStackup {
     return layerName != null ? zMmByCopperLayer.get(layerName) : null;
   }
 
+  /** Copper names from the {@code (layers ...)} table, front to back. Empty when the table is absent. */
+  public List<CopperLayerName> copperLayerNames() {
+    return copperLayerNames;
+  }
+
+  /**
+   * Z positions keyed by the names the board and the Specctra design use. A user name such as
+   * {@code Top} is matched to the stackup layer {@code F.Cu} through the {@code (layers ...)}
+   * table. Canonical stackup names stay in the map as well.
+   */
+  public Map<String, Double> layerZPositionsForBoard(String[] boardLayerNames) {
+    Map<String, Double> result = new LinkedHashMap<>(zMmByCopperLayer);
+    for (CopperLayerName layerName : copperLayerNames) {
+      Double z = zMmByCopperLayer.get(layerName.canonicalName());
+      if (z != null && layerName.boardName() != null && !layerName.boardName().isBlank()) {
+        result.put(layerName.boardName(), z);
+      }
+    }
+    if (boardLayerNames != null && boardLayerNames.length == copperLayers.size()) {
+      for (int i = 0; i < boardLayerNames.length; i++) {
+        String boardName = boardLayerNames[i];
+        if (boardName != null && !result.containsKey(boardName)) {
+          result.put(boardName, copperLayers.get(i).zMm());
+        }
+      }
+    }
+    return Collections.unmodifiableMap(result);
+  }
+
+  /**
+   * Physical stackup whose copper names are the names of {@code boardLayerNames}, so impedance
+   * lookup by the board layer name finds the KiCad stackup. Unmatched layers keep the stackup name.
+   */
+  public BoardPhysicalStackup toPhysicalStackupForBoard(String[] boardLayerNames) {
+    BoardPhysicalStackup physical = toPhysicalStackup();
+    if (physical == null || boardLayerNames == null || boardLayerNames.length == 0) {
+      return physical;
+    }
+    Map<String, Double> zByBoardName = layerZPositionsForBoard(boardLayerNames);
+    List<BoardPhysicalStackup.CopperLayer> renamed = new ArrayList<>();
+    List<BoardPhysicalStackup.CopperLayer> original = physical.copperLayers();
+    boolean[] used = new boolean[original.size()];
+    for (String boardName : boardLayerNames) {
+      int index = copperIndexForBoardName(boardName, zByBoardName);
+      if (index >= 0 && index < original.size() && !used[index]) {
+        BoardPhysicalStackup.CopperLayer copper = original.get(index);
+        renamed.add(new BoardPhysicalStackup.CopperLayer(boardName, copper.thicknessUm()));
+        used[index] = true;
+      }
+    }
+    for (int i = 0; i < original.size(); i++) {
+      if (!used[i]) {
+        renamed.add(original.get(i));
+      }
+    }
+    if (renamed.size() != original.size()) {
+      return physical;
+    }
+    return new BoardPhysicalStackup(renamed, physical.dielectricLayers());
+  }
+
+  private int copperIndexForBoardName(String boardName, Map<String, Double> zByBoardName) {
+    if (boardName == null) {
+      return -1;
+    }
+    for (int i = 0; i < copperLayers.size(); i++) {
+      if (boardName.equals(copperLayers.get(i).name())) {
+        return i;
+      }
+    }
+    for (CopperLayerName layerName : copperLayerNames) {
+      if (boardName.equals(layerName.boardName())) {
+        for (int i = 0; i < copperLayers.size(); i++) {
+          if (layerName.canonicalName().equals(copperLayers.get(i).name())) {
+            return i;
+          }
+        }
+      }
+    }
+    Double z = zByBoardName.get(boardName);
+    if (z != null) {
+      for (int i = 0; i < copperLayers.size(); i++) {
+        if (Math.abs(copperLayers.get(i).zMm() - z) < 1.0e-9) {
+          return i;
+        }
+      }
+    }
+    return -1;
+  }
+
   /** Reads and parses the physical stackup from a {@code .kicad_pcb} file. */
   public static KiCadBoardStackup read(Path path) throws IOException {
     return parse(Files.readString(path, StandardCharsets.UTF_8), path.getFileName().toString());
@@ -119,13 +227,14 @@ public final class KiCadBoardStackup {
     if (pcbText == null || pcbText.isEmpty()) {
       return new KiCadBoardStackup(sourceName, List.of(), List.of(), 0.0);
     }
+    List<CopperLayerName> layerNames = parseCopperLayerNames(pcbText);
     int stackupStart = findStackupStart(pcbText);
     if (stackupStart < 0) {
-      return new KiCadBoardStackup(sourceName, List.of(), List.of(), 0.0);
+      return new KiCadBoardStackup(sourceName, List.of(), List.of(), 0.0, layerNames);
     }
     SexprNode stackupNode = parseBalancedNode(pcbText, stackupStart);
     if (stackupNode == null || !"stackup".equals(stackupNode.keyword())) {
-      return new KiCadBoardStackup(sourceName, List.of(), List.of(), 0.0);
+      return new KiCadBoardStackup(sourceName, List.of(), List.of(), 0.0, layerNames);
     }
 
     List<CopperLayerEntry> copper = new ArrayList<>();
@@ -177,7 +286,42 @@ public final class KiCadBoardStackup {
       copper = normalized;
     }
 
-    return new KiCadBoardStackup(sourceName, copper, dielectric, totalCopperToCopper);
+    return new KiCadBoardStackup(sourceName, copper, dielectric, totalCopperToCopper, layerNames);
+  }
+
+  /**
+   * Reads copper layer names from {@code (layers ...)}. KiCad 6 and later write {@code (0 "F.Cu"
+   * signal "Top")}. KiCad 5 writes the board name itself, {@code (0 Top signal)}.
+   */
+  static List<CopperLayerName> parseCopperLayerNames(String pcbText) {
+    int start = findKeywordStart(pcbText, "layers");
+    if (start < 0) {
+      return List.of();
+    }
+    SexprNode layersNode = parseBalancedNode(pcbText, start);
+    if (layersNode == null || !"layers".equals(layersNode.keyword())) {
+      return List.of();
+    }
+    List<CopperLayerName> names = new ArrayList<>();
+    for (Object child : layersNode.children()) {
+      if (!(child instanceof SexprNode layerNode)) {
+        continue;
+      }
+      String canonical = layerNode.atom(0);
+      String type = layerNode.atom(1);
+      if (canonical == null
+          || canonical.isBlank()
+          || !("signal".equals(type)
+              || "power".equals(type)
+              || "mixed".equals(type)
+              || "jumper".equals(type))) {
+        continue;
+      }
+      String userName = layerNode.atom(2);
+      String boardName = userName != null && !userName.isBlank() ? userName : canonical;
+      names.add(new CopperLayerName(canonical, boardName));
+    }
+    return names;
   }
 
   /**
@@ -288,9 +432,18 @@ public final class KiCadBoardStackup {
 
   /** Finds the opening parenthesis of a {@code (stackup ...)} clause outside quoted strings. */
   private static int findStackupStart(String text) {
+    return findKeywordStart(text, "stackup");
+  }
+
+  /** Finds the opening parenthesis of {@code (keyword ...)} outside quoted strings. */
+  private static int findKeywordStart(String text, String keyword) {
+    if (text == null || keyword == null) {
+      return -1;
+    }
     int len = text.length();
+    int keywordLength = keyword.length();
     boolean inString = false;
-    for (int i = 0; i < len - 8; i++) {
+    for (int i = 0; i < len - keywordLength; i++) {
       char c = text.charAt(i);
       if (inString) {
         if (c == '\\') {
@@ -302,8 +455,12 @@ public final class KiCadBoardStackup {
       }
       if (c == '"') {
         inString = true;
-      } else if (c == '(' && text.startsWith("stackup", i + 1)) {
-        char after = text.charAt(i + 8);
+      } else if (c == '(' && text.startsWith(keyword, i + 1)) {
+        int afterIndex = i + 1 + keywordLength;
+        if (afterIndex >= len) {
+          return -1;
+        }
+        char after = text.charAt(afterIndex);
         if (Character.isWhitespace(after) || after == ')') {
           return i;
         }

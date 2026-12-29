@@ -599,8 +599,14 @@ public final class HeadlessRoutingSession {
     }
 
     if (job.kicadBoardStackup != null && job.kicadBoardStackup.isPresent()) {
+      String[] boardLayerNames = new String[board.getLayerCount()];
+      for (int i = 0; i < boardLayerNames.length; i++) {
+        boardLayerNames[i] =
+            board.layerStructure.layers[i] != null ? board.layerStructure.layers[i].name : "";
+      }
       int applied =
-          board.layerStructure.applyLayerZPositions(job.kicadBoardStackup.layerZPositionsMm());
+          board.layerStructure.applyLayerZPositions(
+              job.kicadBoardStackup.layerZPositionsForBoard(boardLayerNames));
       if (applied > 0) {
         job.logInfo(
             "KiCad board '"
@@ -610,7 +616,8 @@ public final class HeadlessRoutingSession {
                 + " layer(s).");
       }
       if (board.rules != null) {
-        board.rules.setPhysicalStackup(job.kicadBoardStackup.toPhysicalStackup());
+        board.rules.setPhysicalStackup(
+            job.kicadBoardStackup.toPhysicalStackupForBoard(boardLayerNames));
       }
     }
 
