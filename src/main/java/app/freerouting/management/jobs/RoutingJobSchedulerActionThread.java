@@ -12,6 +12,7 @@ import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.StoppableThread;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.RfRoutedCurrentCheck;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.util.TextManager;
 import java.time.Instant;
@@ -186,6 +187,7 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       } finally {
         resourceSampler.sample();
       }
+      reportRoutedRfCurrent(job);
       boolean outputReady = RoutingJobOutputWriter.write(job);
 
       String details = RoutingJobSummaryLog.timedOutStages(pipeline);
@@ -323,6 +325,21 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
         settings.statistics.incrementJobsCompleted();
       }
     }
+  }
+
+  private static void reportRoutedRfCurrent(RoutingJob job) {
+    if (job == null || job.board == null) {
+      return;
+    }
+    double rise = 20.0;
+    if (job.routerSettings != null
+        && job.routerSettings.rf != null
+        && job.routerSettings.rf.maxTemperatureRiseC != null
+        && Double.isFinite(job.routerSettings.rf.maxTemperatureRiseC)
+        && job.routerSettings.rf.maxTemperatureRiseC > 0.0) {
+      rise = job.routerSettings.rf.maxTemperatureRiseC;
+    }
+    RfRoutedCurrentCheck.report(job.board, rise, null);
   }
 
   private boolean jobClockExpired() {

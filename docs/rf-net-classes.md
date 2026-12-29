@@ -76,6 +76,8 @@ The current check is an estimate. It uses IPC-2221 for an outer-layer DC limit a
 
 If the minimum width for the current is larger than the trace width, the warning names the net or class, the layer, the impedance width, the current width and the estimated limit. A thicker dielectric, thicker copper or another layer may help. Automatic neckdown can still narrow a trace near a pad; that behaviour is unchanged and is mentioned in the log.
 
+After routing, the narrowest routed width of each RF net with a known current is checked again. If that width cannot carry the current, the log warns. A short narrow part is cooled by its surroundings, so this is a cautious estimate. The neckdown is not changed.
+
 ## Power, SWR and voltage
 
 After the effective value of each quantity is known, Freerouting calculates current and peak voltage when power and impedance are both known. With forward power `P`, impedance `Z` and SWR `S`:

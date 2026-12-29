@@ -17,6 +17,7 @@ import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.SesWriter;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.RfRoutedCurrentCheck;
 import app.freerouting.settings.RouterSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -350,6 +351,7 @@ public final class FreeroutingHeadlessEngine {
 
     // Refresh board reference in case autorouter or optimizer restored a candidate snapshot
     RoutingBoard board = job.board;
+    reportRoutedRfCurrent(job);
 
     boolean softCancelled = cancellationToken.isSoftCancelled();
     boolean hardCancelled = cancellationToken.isCancelled() && !softCancelled;
@@ -505,6 +507,21 @@ public final class FreeroutingHeadlessEngine {
       throw new UncheckedIOException("DSN IO error", io.cause());
     }
     throw new IllegalArgumentException("Unknown DSN board read result");
+  }
+
+  private static void reportRoutedRfCurrent(RoutingJob job) {
+    if (job == null || job.board == null) {
+      return;
+    }
+    double rise = 20.0;
+    if (job.routerSettings != null
+        && job.routerSettings.rf != null
+        && job.routerSettings.rf.maxTemperatureRiseC != null
+        && Double.isFinite(job.routerSettings.rf.maxTemperatureRiseC)
+        && job.routerSettings.rf.maxTemperatureRiseC > 0.0) {
+      rise = job.routerSettings.rf.maxTemperatureRiseC;
+    }
+    RfRoutedCurrentCheck.report(job.board, rise, null);
   }
 
   private static Long parseDeadlineMillis(long startTimeMillis, String timeoutString) {
