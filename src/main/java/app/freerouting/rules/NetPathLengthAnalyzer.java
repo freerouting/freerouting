@@ -222,9 +222,21 @@ public final class NetPathLengthAnalyzer {
       }
     }
 
-    // 2. Add cross-layer via edges ONLY between distinct layers; same-layer traces already share
-    //    the exact (x, y, layer) node at zero cost.
+    // 2. Connect multi-layer pins across their spanned layers so through-hole pins act as valid
+    //    layer transitions, and connect vias across distinct layers with barrel Z-span.
     double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
+    for (Pin pin : pins) {
+      if (pin.firstLayer() < pin.lastLayer()) {
+        FloatPoint c = pin.getCenter().toFloat();
+        int px = (int) Math.round(c.x);
+        int py = (int) Math.round(c.y);
+        List<Integer> spanLayers = new ArrayList<>();
+        for (int layer = pin.firstLayer(); layer <= pin.lastLayer(); layer++) {
+          spanLayers.add(layer);
+        }
+        addLayerSpanEdges(adj, px, py, spanLayers, board, fallbackBoardUnits);
+      }
+    }
     for (Via via : vias) {
       FloatPoint c = via.getCenter().toFloat();
       int vx = (int) Math.round(c.x);
@@ -240,23 +252,33 @@ public final class NetPathLengthAnalyzer {
         }
       }
       Collections.sort(spanLayers);
-      for (int i = 0; i < spanLayers.size(); i++) {
-        for (int j = i + 1; j < spanLayers.size(); j++) {
-          int l1 = spanLayers.get(i);
-          int l2 = spanLayers.get(j);
-          double spanMm =
-              (board.layerStructure != null) ? board.layerStructure.viaLengthMm(l1, l2) : 0.0;
-          double weight =
-              (spanMm > 0.0)
-                  ? PhysicalLengthUnits.mmToBoard(spanMm, board.communication)
-                  : Math.max(0.0, fallbackBoardUnits);
-          addUndirectedEdge(adj, new NodeKey(vx, vy, l1), new NodeKey(vx, vy, l2), weight);
-        }
-      }
+      addLayerSpanEdges(adj, vx, vy, spanLayers, board, fallbackBoardUnits);
     }
 
     pins.sort(Comparator.comparingInt(Item::getId));
     return new CopperGraph(adj, pins, pinNodes);
+  }
+
+  private static void addLayerSpanEdges(
+      Map<NodeKey, List<Edge>> adj,
+      int x,
+      int y,
+      List<Integer> sortedLayers,
+      BasicBoard board,
+      double fallbackBoardUnits) {
+    for (int i = 0; i < sortedLayers.size(); i++) {
+      for (int j = i + 1; j < sortedLayers.size(); j++) {
+        int l1 = sortedLayers.get(i);
+        int l2 = sortedLayers.get(j);
+        double spanMm =
+            (board.layerStructure != null) ? board.layerStructure.viaLengthMm(l1, l2) : 0.0;
+        double weight =
+            (spanMm > 0.0)
+                ? PhysicalLengthUnits.mmToBoard(spanMm, board.communication)
+                : Math.max(0.0, fallbackBoardUnits);
+        addUndirectedEdge(adj, new NodeKey(x, y, l1), new NodeKey(x, y, l2), weight);
+      }
+    }
   }
 
   private static void addSplitTraceEdges(
