@@ -121,16 +121,24 @@ final class CoupledDiffPairRouter {
               && (router.board.routingLedger().incompleteCount(pair.positiveNet().netNumber) > 0
                   || router.board.routingLedger().incompleteCount(pair.negativeNet().netNumber)
                       > 0);
+      boolean alreadyMarkedFallback =
+          router.coupledFallbackNets.contains(pair.positiveNet().netNumber)
+              || router.coupledFallbackNets.contains(pair.negativeNet().netNumber);
       if (legsRoutedForPair > 0 && !stillIncomplete) {
-        recordPairOutcome(router, pair, true);
+        if (!alreadyMarkedFallback) {
+          recordPairOutcome(router, pair, true);
+        }
       } else if (stillIncomplete) {
         boolean hasRemainingInterComponent =
             hasUnconnectedComponentPair(router.board, pair.positiveNet().netNumber)
                 || hasUnconnectedComponentPair(router.board, pair.negativeNet().netNumber);
         if (legsRoutedForPair > 0 && !hasRemainingInterComponent) {
           // All inter-component coupled trunks succeeded; remaining items are local same-component
-          // ties (e.g. USB-C dual shorted pins). Keep coupled protection on the routed trunk.
-          recordPairOutcome(router, pair, true);
+          // ties (e.g. USB-C dual shorted pins). Keep coupled protection unless a prior pass
+          // already recorded fallback routing on this pair.
+          if (!alreadyMarkedFallback) {
+            recordPairOutcome(router, pair, true);
+          }
         } else {
           recordPairOutcome(router, pair, false);
           if (passNo == 1 && legsRoutedForPair == 0) {
