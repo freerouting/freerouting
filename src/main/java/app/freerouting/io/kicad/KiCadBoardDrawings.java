@@ -24,12 +24,22 @@ public final class KiCadBoardDrawings {
   private final String sourceName;
   private final List<KiCadCopperGraphic> netlessCopper;
   private final List<String> copperLayers;
+  private final KiCadLayerNames layerNames;
 
   private KiCadBoardDrawings(
-      String sourceName, List<KiCadCopperGraphic> netlessCopper, List<String> copperLayers) {
+      String sourceName,
+      List<KiCadCopperGraphic> netlessCopper,
+      List<String> copperLayers,
+      KiCadLayerNames layerNames) {
     this.sourceName = sourceName;
     this.netlessCopper = List.copyOf(netlessCopper);
     this.copperLayers = List.copyOf(copperLayers);
+    this.layerNames = layerNames == null ? KiCadLayerNames.empty() : layerNames;
+  }
+
+  /** Fixed and user copper names of the board. */
+  public KiCadLayerNames layerNames() {
+    return layerNames;
   }
 
   /**
@@ -71,6 +81,7 @@ public final class KiCadBoardDrawings {
       throw new IllegalArgumentException("not a KiCad board file: no (kicad_pcb ...)");
     }
     List<String> copperLayers = new ArrayList<>();
+    KiCadLayerNames layerNames = KiCadLayerNames.parse(text);
     List<KiCadCopperGraphic> netlessCopper = new ArrayList<>();
     int version = 0;
     while (true) {
@@ -87,7 +98,8 @@ public final class KiCadBoardDrawings {
       }
       String keyword = reader.readAtom();
       switch (keyword) {
-        case "footprint", "module" -> readFootprint(reader, version, copperLayers, netlessCopper);
+        case "footprint", "module" ->
+            readFootprint(reader, version, copperLayers, netlessCopper, layerNames);
         case "gr_line",
             "gr_arc",
             "gr_circle",
@@ -97,7 +109,8 @@ public final class KiCadBoardDrawings {
             "gr_text",
             "gr_text_box" -> {
           for (KiCadCopperGraphic.Draft draft :
-              KiCadCopperGraphic.drafts(reader.readRestOfList(keyword), version, copperLayers)) {
+              KiCadCopperGraphic.drafts(
+                  reader.readRestOfList(keyword), version, copperLayers, layerNames)) {
             netlessCopper.add(draft.place(0, 0, 0, ""));
           }
         }
@@ -109,7 +122,7 @@ public final class KiCadBoardDrawings {
         default -> reader.skipToEndOfList();
       }
     }
-    return new KiCadBoardDrawings(sourceName, netlessCopper, copperLayers);
+    return new KiCadBoardDrawings(sourceName, netlessCopper, copperLayers, layerNames);
   }
 
   /** Reads the rest of a {@code (footprint ...)} and adds its copper drawings without net. */
@@ -117,7 +130,8 @@ public final class KiCadBoardDrawings {
       Reader reader,
       int version,
       List<String> copperLayers,
-      List<KiCadCopperGraphic> netlessCopper) {
+      List<KiCadCopperGraphic> netlessCopper,
+      KiCadLayerNames layerNames) {
     double[] at = new double[3];
     List<KiCadCopperGraphic.Draft> graphics = new ArrayList<>();
     String reference = "";
@@ -155,7 +169,7 @@ public final class KiCadBoardDrawings {
           if (itemReference != null) {
             reference = itemReference;
           }
-          graphics.addAll(KiCadCopperGraphic.drafts(item, version, copperLayers));
+          graphics.addAll(KiCadCopperGraphic.drafts(item, version, copperLayers, layerNames));
         }
         default -> reader.skipToEndOfList();
       }

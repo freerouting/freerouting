@@ -114,14 +114,33 @@ public final class KiCadBoardStackup {
     return !copperLayers.isEmpty();
   }
 
-  /** Returns an unmodifiable map of copper layer name to center Z position in millimeters. */
+  /**
+   * Center Z positions keyed by the fixed stackup names and by the user names of the layer table.
+   * When a user name is another layer's fixed name, that key receives the user-named layer's
+   * height, because the design uses the user name.
+   */
   public Map<String, Double> layerZPositionsMm() {
-    return zMmByCopperLayer;
+    Map<String, Double> result = new LinkedHashMap<>(zMmByCopperLayer);
+    for (CopperLayerName layerName : copperLayerNames) {
+      Double z = zMmByCopperLayer.get(layerName.canonicalName());
+      if (z != null && layerName.boardName() != null && !layerName.boardName().isBlank()) {
+        result.put(layerName.boardName(), z);
+      }
+    }
+    return Collections.unmodifiableMap(result);
   }
 
   /** Returns the center Z position in millimeters for {@code layerName}, or {@code null}. */
   public Double zMmForLayer(String layerName) {
-    return layerName != null ? zMmByCopperLayer.get(layerName) : null;
+    if (layerName == null) {
+      return null;
+    }
+    for (CopperLayerName entry : copperLayerNames) {
+      if (layerName.equals(entry.boardName())) {
+        return zMmByCopperLayer.get(entry.canonicalName());
+      }
+    }
+    return zMmByCopperLayer.get(layerName);
   }
 
   /**
@@ -138,13 +157,7 @@ public final class KiCadBoardStackup {
    * table. Canonical stackup names stay in the map as well.
    */
   public Map<String, Double> layerZPositionsForBoard(String[] boardLayerNames) {
-    Map<String, Double> result = new LinkedHashMap<>(zMmByCopperLayer);
-    for (CopperLayerName layerName : copperLayerNames) {
-      Double z = zMmByCopperLayer.get(layerName.canonicalName());
-      if (z != null && layerName.boardName() != null && !layerName.boardName().isBlank()) {
-        result.put(layerName.boardName(), z);
-      }
-    }
+    Map<String, Double> result = new LinkedHashMap<>(layerZPositionsMm());
     if (boardLayerNames != null && boardLayerNames.length == copperLayers.size()) {
       for (int i = 0; i < boardLayerNames.length; i++) {
         String boardName = boardLayerNames[i];
@@ -192,11 +205,6 @@ public final class KiCadBoardStackup {
     if (boardName == null) {
       return -1;
     }
-    for (int i = 0; i < copperLayers.size(); i++) {
-      if (boardName.equals(copperLayers.get(i).name())) {
-        return i;
-      }
-    }
     for (CopperLayerName layerName : copperLayerNames) {
       if (boardName.equals(layerName.boardName())) {
         for (int i = 0; i < copperLayers.size(); i++) {
@@ -204,6 +212,11 @@ public final class KiCadBoardStackup {
             return i;
           }
         }
+      }
+    }
+    for (int i = 0; i < copperLayers.size(); i++) {
+      if (boardName.equals(copperLayers.get(i).name())) {
+        return i;
       }
     }
     Double z = zByBoardName.get(boardName);
@@ -298,32 +311,9 @@ public final class KiCadBoardStackup {
    * signal "Top")}. KiCad 5 writes the board name itself, {@code (0 Top signal)}.
    */
   static List<CopperLayerName> parseCopperLayerNames(String pcbText) {
-    int start = findKeywordStart(pcbText, "layers");
-    if (start < 0) {
-      return List.of();
-    }
-    SexprNode layersNode = parseBalancedNode(pcbText, start);
-    if (layersNode == null || !"layers".equals(layersNode.keyword())) {
-      return List.of();
-    }
     List<CopperLayerName> names = new ArrayList<>();
-    for (Object child : layersNode.children()) {
-      if (!(child instanceof SexprNode layerNode)) {
-        continue;
-      }
-      String canonical = layerNode.atom(0);
-      String type = layerNode.atom(1);
-      if (canonical == null
-          || canonical.isBlank()
-          || !("signal".equals(type)
-              || "power".equals(type)
-              || "mixed".equals(type)
-              || "jumper".equals(type))) {
-        continue;
-      }
-      String userName = layerNode.atom(2);
-      String boardName = userName != null && !userName.isBlank() ? userName : canonical;
-      names.add(new CopperLayerName(canonical, boardName));
+    for (KiCadLayerNames.Entry entry : KiCadLayerNames.parse(pcbText).copperLayers()) {
+      names.add(new CopperLayerName(entry.canonicalName(), entry.boardName()));
     }
     return names;
   }

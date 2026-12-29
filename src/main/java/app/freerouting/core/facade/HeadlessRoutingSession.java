@@ -586,7 +586,11 @@ public final class HeadlessRoutingSession {
   private static void applyKiCadSidecarsToBoard(RoutingJob job, RoutingBoard board) {
     if (job.kicadDesignRules != null) {
       KiCadDesignRulesTranslator.Result result =
-          KiCadDesignRulesTranslator.apply(board, job.kicadDesignRules, job.kicadCourtyards);
+          KiCadDesignRulesTranslator.apply(
+              board,
+              job.kicadDesignRules,
+              job.kicadCourtyards,
+              job.kicadBoardZones == null ? null : job.kicadBoardZones.layerNames());
       for (String warning : result.warnings()) {
         job.logWarning("KiCad design rules: " + warning);
       }
