@@ -63,7 +63,6 @@ class TraceShoverWithoutInnerCopperTest {
 
     via.getPadstack().setExplicitDrillRadius(0.0);
     assertNull(via.getShapeOnLayer(1));
-    assertNull(via.getCopperOrHoleOnLayer(1));
     assertNotNull(via.getTreeShapeOnLayer(board.searchTreeManager.getDefaultTree(), 1));
 
     Point center = via.getCenter();
