@@ -264,10 +264,12 @@ public final class TraceCorridorScanner {
               new CandidateCorridor(trace, i, effStart, effEnd, effLength, leftClear, rightClear));
         } else {
           // A localized obstacle (e.g. a nearby via or crossing trace) can block one end of an
-          // otherwise open straight segment; recover the longest unobstructed sub-corridor.
+          // otherwise open straight segment; recover the longest unobstructed sub-corridor using
+          // the exact projected obstacle intervals from the search tree.
           CandidateCorridor sub =
               findLongestClearSubCorridor(
                   board,
+                  searchTree,
                   trace,
                   i,
                   effStart,
@@ -282,7 +284,9 @@ public final class TraceCorridorScanner {
                   minLength,
                   minAmplitude,
                   probeDist,
-                  oneMm);
+                  oneMm,
+                  reusableEntries,
+                  obstacleIntervals);
           if (sub != null) {
             candidates.add(sub);
           }
@@ -533,11 +537,13 @@ public final class TraceCorridorScanner {
   }
 
   /**
-   * Scans along a segment whose full-span clearance fell below {@code minAmplitude} and returns the
-   * longest contiguous sub-corridor with at least {@code minAmplitude} clearance on one side.
+   * Recovers the longest contiguous obstacle-free sub-corridor along a segment whose full span fell
+   * below {@code minAmplitude}, using the exact {@code obstacleIntervals} projected from the {@link
+   * ShapeSearchTree} so narrow obstacles on long segments are never skipped by sampling.
    */
   private static CandidateCorridor findLongestClearSubCorridor(
       RoutingBoard board,
+      ShapeSearchTree searchTree,
       PolylineTrace trace,
       int segmentIndex,
       Point effStart,
@@ -552,11 +558,13 @@ public final class TraceCorridorScanner {
       double minLength,
       double minAmplitude,
       double probeDist,
-      double oneMm) {
-    if (effLength < minLength || !(effStart instanceof IntPoint intStart)) {
-      return null;
-    }
-    if (!(effEnd instanceof IntPoint intEnd)) {
+      double oneMm,
+      List<TreeEntry> reusableEntries,
+      List<double[]> obstacleIntervals) {
+    if (effLength < minLength
+        || obstacleIntervals.isEmpty()
+        || !(effStart instanceof IntPoint intStart)
+        || !(effEnd instanceof IntPoint intEnd)) {
       return null;
     }
     int dxInt = intEnd.x - intStart.x;
@@ -568,118 +576,76 @@ public final class TraceCorridorScanner {
     int stepX = Integer.signum(dxInt);
     int stepY = Integer.signum(dyInt);
 
-    double pitchStep =
-        Math.max(Math.max(1.0, 0.02 * oneMm), halfWidth + Math.max(0, selfClearance));
-    double dt = Math.min(0.05, pitchStep / Math.max(1.0, effLength));
-    dt = Math.max(dt, 1.0 / MAX_PROBES_PER_CORRIDOR);
-    int sampleCount = Math.min(MAX_PROBES_PER_CORRIDOR, Math.max(2, (int) Math.ceil(1.0 / dt) + 1));
-
-    Direction leftDir = baseDir.turn45Degree(2);
-    Direction rightDir = baseDir.turn45Degree(-2);
-    double[] leftOffset = getNormalOffset(leftDir, probeDist);
-    double[] rightOffset = getNormalOffset(rightDir, probeDist);
-
-    double[] leftSamples = new double[sampleCount];
-    double[] rightSamples = new double[sampleCount];
-    int[] stepIndices = new int[sampleCount];
-
-    for (int sIdx = 0; sIdx < sampleCount; sIdx++) {
-      int k =
-          (sIdx == sampleCount - 1)
-              ? totalSteps
-              : (int) Math.round((double) sIdx * totalSteps / (sampleCount - 1));
-      stepIndices[sIdx] = k;
-      IntPoint samplePoint = new IntPoint(intStart.x + k * stepX, intStart.y + k * stepY);
-      leftSamples[sIdx] =
-          probeClearance(
-              board,
-              samplePoint,
-              leftOffset,
-              probeDist,
-              layer,
-              netNoArr,
-              halfWidth,
-              clearanceClass);
-      rightSamples[sIdx] =
-          probeClearance(
-              board,
-              samplePoint,
-              rightOffset,
-              probeDist,
-              layer,
-              netNoArr,
-              halfWidth,
-              clearanceClass);
-    }
-
-    int[] bestLeft = longestClearRun(leftSamples, stepIndices, minAmplitude);
-    int[] bestRight = longestClearRun(rightSamples, stepIndices, minAmplitude);
-
-    int[] best = null;
-    if (bestLeft != null && bestRight != null) {
-      int lenL = bestLeft[1] - bestLeft[0];
-      int lenR = bestRight[1] - bestRight[0];
-      best = (lenL >= lenR) ? bestLeft : bestRight;
-    } else if (bestLeft != null) {
-      best = bestLeft;
-    } else if (bestRight != null) {
-      best = bestRight;
-    }
-
-    if (best == null) {
-      return null;
-    }
-
-    int startIdx = best[0];
-    int endIdx = best[1];
-    int k0 = stepIndices[startIdx];
-    int k1 = stepIndices[endIdx];
-    if (k1 <= k0) {
-      return null;
-    }
-
-    IntPoint subStart = new IntPoint(intStart.x + k0 * stepX, intStart.y + k0 * stepY);
-    IntPoint subEnd = new IntPoint(intStart.x + k1 * stepX, intStart.y + k1 * stepY);
-    double subLen = subStart.toFloat().distance(subEnd.toFloat());
-    if (subLen < minLength) {
-      return null;
-    }
-
-    double minLeft = probeDist;
-    double minRight = probeDist;
-    for (int i = startIdx; i <= endIdx; i++) {
-      minLeft = Math.min(minLeft, leftSamples[i]);
-      minRight = Math.min(minRight, rightSamples[i]);
-    }
-    if (Math.max(minLeft, minRight) < minAmplitude) {
-      return null;
-    }
-
-    return new CandidateCorridor(trace, segmentIndex, subStart, subEnd, subLen, minLeft, minRight);
-  }
-
-  private static int[] longestClearRun(double[] primary, int[] stepIndices, double minAmplitude) {
-    int bestStart = -1;
-    int bestEnd = -1;
-    int bestSpan = -1;
-    int runStart = -1;
-    for (int i = 0; i < primary.length; i++) {
-      boolean clear = primary[i] >= minAmplitude;
-      if (clear) {
-        if (runStart < 0) {
-          runStart = i;
-        }
-        int span = stepIndices[i] - stepIndices[runStart];
-        if (span > bestSpan) {
-          bestSpan = span;
-          bestStart = runStart;
-          bestEnd = i;
-        }
+    // Merge overlapping projected obstacle intervals (already sorted or sort deterministically).
+    obstacleIntervals.sort(Comparator.comparingDouble(iv -> iv[0]));
+    List<double[]> merged = new ArrayList<>(obstacleIntervals.size());
+    for (double[] iv : obstacleIntervals) {
+      if (merged.isEmpty() || iv[0] > merged.getLast()[1]) {
+        merged.add(new double[] {iv[0], iv[1]});
       } else {
-        runStart = -1;
+        merged.getLast()[1] = Math.max(merged.getLast()[1], iv[1]);
       }
     }
-    return (bestStart >= 0 && bestEnd > bestStart) ? new int[] {bestStart, bestEnd} : null;
+
+    // Collect every open gap strictly outside all projected obstacle intervals.
+    List<double[]> openGaps = new ArrayList<>(merged.size() + 1);
+    double cursor = 0.0;
+    for (double[] iv : merged) {
+      if (iv[0] > cursor) {
+        openGaps.add(new double[] {cursor, iv[0]});
+      }
+      cursor = Math.max(cursor, iv[1]);
+    }
+    if (cursor < 1.0) {
+      openGaps.add(new double[] {cursor, 1.0});
+    }
+
+    // Prefer longest gaps first and verify exact clearance via evaluateCorridorClearance.
+    openGaps.sort(
+        Comparator.comparingDouble((double[] g) -> g[1] - g[0])
+            .reversed()
+            .thenComparingDouble(g -> g[0]));
+
+    List<double[]> subIntervals = new ArrayList<>();
+    for (double[] gap : openGaps) {
+      if ((gap[1] - gap[0]) * effLength < minLength) {
+        break;
+      }
+      int k0 = (int) Math.ceil(gap[0] * totalSteps);
+      int k1 = (int) Math.floor(gap[1] * totalSteps);
+      if (k1 <= k0) {
+        continue;
+      }
+      IntPoint subStart = new IntPoint(intStart.x + k0 * stepX, intStart.y + k0 * stepY);
+      IntPoint subEnd = new IntPoint(intStart.x + k1 * stepX, intStart.y + k1 * stepY);
+      double subLen = subStart.toFloat().distance(subEnd.toFloat());
+      if (subLen < minLength) {
+        continue;
+      }
+      double[] clear =
+          evaluateCorridorClearance(
+              board,
+              searchTree,
+              trace,
+              subStart,
+              subEnd,
+              subLen,
+              baseDir,
+              layer,
+              netNoArr,
+              halfWidth,
+              clearanceClass,
+              selfClearance,
+              probeDist,
+              oneMm,
+              reusableEntries,
+              subIntervals);
+      if (Math.max(clear[0], clear[1]) >= minAmplitude) {
+        return new CandidateCorridor(
+            trace, segmentIndex, subStart, subEnd, subLen, clear[0], clear[1]);
+      }
+    }
+    return null;
   }
 
   private static double getOneMm(RoutingBoard board) {
