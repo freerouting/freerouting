@@ -249,6 +249,8 @@ public final class NetPathLengthAnalyzer {
     Map<CoordNetKey, Set<Integer>> layersByCoordNet = new HashMap<>();
 
     // 1. Add per-subnet trace edges split at every same-subnet interior contact point.
+    //    For any item carrying multiple logical subnet numbers (genuine net tie), stitch its
+    //    subnet copies at the same coordinate/layer with zero-cost edges.
     for (Item item : netItems) {
       if (item instanceof ConductionArea) {
         containsConductionArea = true;
@@ -257,8 +259,9 @@ public final class NetPathLengthAnalyzer {
         FloatPoint c = pin.getCenter().toFloat();
         int px = (int) Math.round(c.x);
         int py = (int) Math.round(c.y);
+        List<Integer> itemNets = itemLogicalNets(pin, logicalNetNos);
         List<NodeKey> nodes = new ArrayList<>();
-        for (int netNo : itemLogicalNets(pin, logicalNetNos)) {
+        for (int netNo : itemNets) {
           for (int layer = pin.firstLayer(); layer <= pin.lastLayer(); layer++) {
             NodeKey key = new NodeKey(px, py, layer, netNo);
             nodes.add(key);
@@ -268,12 +271,46 @@ public final class NetPathLengthAnalyzer {
                 .add(layer);
           }
         }
+        if (itemNets.size() > 1) {
+          for (int layer = pin.firstLayer(); layer <= pin.lastLayer(); layer++) {
+            stitchItemSubnets(adj, px, py, layer, itemNets);
+          }
+        }
         pinNodes.put(pin, nodes);
       } else if (item instanceof Via via) {
         vias.add(via);
+        List<Integer> itemNets = itemLogicalNets(via, logicalNetNos);
+        if (itemNets.size() > 1) {
+          FloatPoint c = via.getCenter().toFloat();
+          int vx = (int) Math.round(c.x);
+          int vy = (int) Math.round(c.y);
+          for (int layer = via.firstLayer(); layer <= via.lastLayer(); layer++) {
+            for (int netNo : itemNets) {
+              layersByCoordNet
+                  .computeIfAbsent(new CoordNetKey(vx, vy, netNo), k -> new HashSet<>())
+                  .add(layer);
+            }
+            stitchItemSubnets(adj, vx, vy, layer, itemNets);
+          }
+        }
       } else if (item instanceof PolylineTrace trace) {
-        for (int netNo : itemLogicalNets(trace, logicalNetNos)) {
+        List<Integer> itemNets = itemLogicalNets(trace, logicalNetNos);
+        for (int netNo : itemNets) {
           addSplitTraceEdges(trace, netNo, netItems, adj, layersByCoordNet);
+        }
+        if (itemNets.size() > 1
+            && trace.polyline() != null
+            && trace.polyline().cornerCount() >= 2) {
+          FloatPoint first = trace.polyline().cornerApprox(0);
+          FloatPoint last = trace.polyline().cornerApprox(trace.polyline().cornerCount() - 1);
+          stitchItemSubnets(
+              adj,
+              (int) Math.round(first.x),
+              (int) Math.round(first.y),
+              trace.getLayer(),
+              itemNets);
+          stitchItemSubnets(
+              adj, (int) Math.round(last.x), (int) Math.round(last.y), trace.getLayer(), itemNets);
         }
       }
     }
@@ -371,6 +408,15 @@ public final class NetPathLengthAnalyzer {
 
     pins.sort(Comparator.comparingInt(Item::getId));
     return new CopperGraph(adj, pins, pinNodes, containsConductionArea);
+  }
+
+  private static void stitchItemSubnets(
+      Map<NodeKey, List<Edge>> adj, int x, int y, int layer, List<Integer> itemNets) {
+    int anchorNet = itemNets.get(0);
+    NodeKey anchor = new NodeKey(x, y, layer, anchorNet);
+    for (int i = 1; i < itemNets.size(); i++) {
+      addUndirectedEdge(adj, anchor, new NodeKey(x, y, layer, itemNets.get(i)), 0.0);
+    }
   }
 
   private static List<Integer> itemLogicalNets(Item item, List<Integer> logicalNetNos) {
