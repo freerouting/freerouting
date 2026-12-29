@@ -492,16 +492,19 @@ final class CoupledDiffPairRouter {
     }
     Set<Integer> seedIds = new HashSet<>(rippedItemIds);
     Map<Integer, IntBox> partnerNetRegions = new LinkedHashMap<>();
-    List<Item> toRemove = new ArrayList<>();
+    Set<Item> toRemove = new java.util.LinkedHashSet<>();
+    Set<Integer> affectedNets = new HashSet<>();
     for (Item item : board.getItems()) {
       if (item == null || !item.isOnTheBoard()) {
         continue;
       }
       if (seedIds.contains(item.getId()) && !item.isUserFixed() && !item.isShoveFixed()) {
-        toRemove.add(item);
-        if (board.rules != null && board.rules.differentialPairs != null) {
-          for (int i = 0; i < item.netCount(); i++) {
-            Net net = board.rules.nets.get(item.getNetNumber(i));
+        toRemove.addAll(item.getConnectionItems(Item.StopConnectionOption.NONE));
+        for (int i = 0; i < item.netCount(); i++) {
+          int netNo = item.getNetNumber(i);
+          affectedNets.add(netNo);
+          if (board.rules != null && board.rules.differentialPairs != null) {
+            Net net = board.rules.nets.get(netNo);
             DifferentialPair dp =
                 net != null ? board.rules.differentialPairs.findForNet(net) : null;
             if (dp != null) {
@@ -519,10 +522,6 @@ final class CoupledDiffPairRouter {
       }
     }
     if (!partnerNetRegions.isEmpty()) {
-      Set<Integer> removedIds = new HashSet<>();
-      for (Item item : toRemove) {
-        removedIds.add(item.getId());
-      }
       for (Map.Entry<Integer, IntBox> entry : partnerNetRegions.entrySet()) {
         int partnerNetNo = entry.getKey();
         IntBox region = entry.getValue();
@@ -531,17 +530,23 @@ final class CoupledDiffPairRouter {
               && item.isOnTheBoard()
               && !item.isUserFixed()
               && !item.isShoveFixed()
-              && item.boundingBox().intersects(region)
-              && removedIds.add(item.getId())) {
-            toRemove.add(item);
+              && item.boundingBox().intersects(region)) {
+            toRemove.addAll(item.getConnectionItems(Item.StopConnectionOption.NONE));
+            affectedNets.add(partnerNetNo);
           }
         }
       }
     }
     for (Item item : toRemove) {
-      if (item.isOnTheBoard() && !item.isUserFixed() && !item.isShoveFixed()) {
+      if (item != null && item.isOnTheBoard() && !item.isUserFixed() && !item.isShoveFixed()) {
+        for (int i = 0; i < item.netCount(); i++) {
+          affectedNets.add(item.getNetNumber(i));
+        }
         board.removeItem(item);
       }
+    }
+    for (int netNo : affectedNets) {
+      board.removeTraceTails(netNo, Item.StopConnectionOption.NONE);
     }
   }
 
@@ -1597,18 +1602,17 @@ final class CoupledDiffPairRouter {
     if (pins.size() < 2) {
       return false;
     }
-    Set<Integer> connectedCompIds = new HashSet<>();
+    Map<Integer, Integer> parent = new LinkedHashMap<>();
     for (Item pin : pins) {
       int compId = pin.getComponentId();
-      if (compId <= 0) {
-        continue;
+      if (compId > 0) {
+        parent.putIfAbsent(compId, compId);
       }
-      connectedCompIds.add(compId);
     }
-    if (connectedCompIds.size() < 2) {
+    if (parent.size() < 2) {
       return false;
     }
-    // Check whether all distinct components are reachable through connected sets of pins.
+    // Union-Find over distinct component IDs connected through pin connected sets.
     Map<Integer, Set<Item>> pinConnCache = new LinkedHashMap<>();
     for (int i = 0; i < pins.size(); i++) {
       Item a = pins.get(i);
@@ -1624,15 +1628,38 @@ final class CoupledDiffPairRouter {
           continue;
         }
         if (connA.contains(b)) {
-          connectedCompIds.remove(compA);
-          connectedCompIds.remove(compB);
-          if (connectedCompIds.isEmpty()) {
-            return false;
+          int rootA = findComponentRoot(parent, compA);
+          int rootB = findComponentRoot(parent, compB);
+          if (rootA != rootB) {
+            parent.put(rootB, rootA);
           }
         }
       }
     }
-    return !connectedCompIds.isEmpty();
+    Integer firstRoot = null;
+    for (int compId : parent.keySet()) {
+      int root = findComponentRoot(parent, compId);
+      if (firstRoot == null) {
+        firstRoot = root;
+      } else if (firstRoot != root) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static int findComponentRoot(Map<Integer, Integer> parent, int compId) {
+    int root = compId;
+    while (parent.get(root) != root) {
+      root = parent.get(root);
+    }
+    int cur = compId;
+    while (parent.get(cur) != root) {
+      int next = parent.get(cur);
+      parent.put(cur, root);
+      cur = next;
+    }
+    return root;
   }
 
   private static boolean isDistinctComponent(Item a, Item b) {
