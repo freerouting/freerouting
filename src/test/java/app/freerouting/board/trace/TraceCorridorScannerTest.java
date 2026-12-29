@@ -145,4 +145,79 @@ class TraceCorridorScannerTest extends RoutingFixtureTest {
     assertNotNull(validPts);
     assertTrue(new Polyline(validPts).isMultipleOf45Degree());
   }
+
+  @Test
+  @DisplayName(
+      "Recovers the longest open sub-corridor when localized obstacles pinch both sides at opposite ends")
+  void recoversLongestOpenSubCorridorAroundLocalizedObstacle() {
+    app.freerouting.board.model.structure.Layer[] layers = {
+      new app.freerouting.board.model.structure.Layer("F.Cu", true, 0.0)
+    };
+    app.freerouting.board.model.structure.LayerStructure layerStructure =
+        new app.freerouting.board.model.structure.LayerStructure(layers);
+    app.freerouting.rules.ClearanceMatrix matrix =
+        app.freerouting.rules.ClearanceMatrix.getDefaultInstance(layerStructure, 1_500);
+    app.freerouting.rules.BoardRules rules =
+        new app.freerouting.rules.BoardRules(layerStructure, matrix);
+    app.freerouting.board.state.Communication comm =
+        new app.freerouting.board.state.Communication(
+            app.freerouting.board.model.structure.Unit.MM,
+            10_000,
+            new app.freerouting.board.state.Communication.SpecctraParserInfo(
+                "\"", null, null, null, null, false),
+            new app.freerouting.io.CoordinateTransform(10_000, 0, 0),
+            new app.freerouting.board.actions.ItemIdGenerator(),
+            new app.freerouting.board.state.BoardObserverAdaptor());
+    app.freerouting.board.facade.RoutingBoard board =
+        new app.freerouting.board.facade.RoutingBoard(
+            new app.freerouting.geometry.planar.IntBox(0, 0, 500_000, 200_000),
+            layerStructure,
+            new app.freerouting.geometry.planar.PolylineShape[0],
+            0,
+            rules,
+            comm);
+
+    Net target = board.rules.nets.add("TARGET", 1, false);
+    Net blocker = board.rules.nets.add("BLOCKER", 1, false);
+
+    // Long straight trace from x=50k to x=450k at y=100k (40 mm long).
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(450_000, 100_000)),
+        0,
+        1_000,
+        new int[] {target.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    // Localized obstacle pinching the left/top side near the start (x=60k..90k, y=104k).
+    board.insertTrace(
+        new Polyline(new IntPoint(60_000, 104_000), new IntPoint(90_000, 104_000)),
+        0,
+        1_000,
+        new int[] {blocker.netNumber},
+        0,
+        FixedState.USER_FIXED);
+
+    // Localized obstacle pinching the right/bottom side near the end (x=410k..440k, y=96k).
+    board.insertTrace(
+        new Polyline(new IntPoint(410_000, 96_000), new IntPoint(440_000, 96_000)),
+        0,
+        1_000,
+        new int[] {blocker.netNumber},
+        0,
+        FixedState.USER_FIXED);
+
+    List<TraceCorridorScanner.CandidateCorridor> corridors =
+        TraceCorridorScanner.scanCorridors(board, target, 100_000.0, 20_000.0, 40_000.0);
+
+    assertFalse(
+        corridors.isEmpty(),
+        "Expected scanner to recover an open sub-corridor instead of rejecting the entire segment");
+    TraceCorridorScanner.CandidateCorridor recovered = corridors.get(0);
+    assertTrue(recovered.length() >= 100_000.0);
+    assertTrue(recovered.maxClearDepth() >= 20_000.0);
+    assertTrue(
+        new Polyline(recovered.startPoint(), recovered.endPoint()).isMultipleOf45Degree(),
+        "Recovered sub-corridor must stay octilinear");
+  }
 }
