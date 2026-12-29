@@ -14,6 +14,7 @@ import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.library.Padstack;
+import app.freerouting.datastructures.WorkLimit;
 import app.freerouting.geometry.planar.Direction;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
@@ -45,6 +46,9 @@ import java.util.TreeSet;
 final class CoupledDiffPairRouter {
 
   private static final double SQRT2 = Math.sqrt(2.0);
+  private static final long COUPLED_TRUNK_MAX_SEARCH_STEPS = 50_000L;
+  private static final int MAX_COUPLED_LEGS_PER_PAIR = 4;
+  private static final int[] VIA_LONGITUDINAL_SHIFT_STEPS = {0, 1, -1, 2, -2};
   private static final int[][] OCT_DIRS = {
     {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}
   };
@@ -99,19 +103,29 @@ final class CoupledDiffPairRouter {
       if (hasReachedMaxItems(router)) {
         break;
       }
-      if (tryRoutePair(router, pair, passNo)) {
-        routedConnections += 2;
-        router.totalItemsRouted += 2;
-        recordPairOutcome(router, pair, true);
-      } else {
-        recordPairOutcome(router, pair, false);
-        if (passNo == 1) {
-          BatchFanout.fanoutFallbackPairPins(
-              router.board,
-              router.settings,
-              router.thread,
-              pair.positiveNet().netNumber,
-              pair.negativeNet().netNumber);
+      int legsRoutedForPair = 0;
+      while (legsRoutedForPair < MAX_COUPLED_LEGS_PER_PAIR
+          && !hasReachedMaxItems(router)
+          && (router.thread == null || !router.thread.isStopAutoRouterRequested())
+          && isEligibleForCoupledAttempt(router, pair, eligibleNets)) {
+        if (tryRoutePair(router, pair, passNo)) {
+          routedConnections += 2;
+          router.totalItemsRouted += 2;
+          legsRoutedForPair++;
+          recordPairOutcome(router, pair, true);
+        } else {
+          if (legsRoutedForPair == 0) {
+            recordPairOutcome(router, pair, false);
+            if (passNo == 1) {
+              BatchFanout.fanoutFallbackPairPins(
+                  router.board,
+                  router.settings,
+                  router.thread,
+                  pair.positiveNet().netNumber,
+                  pair.negativeNet().netNumber);
+            }
+          }
+          break;
         }
       }
     }
@@ -202,12 +216,20 @@ final class CoupledDiffPairRouter {
       if (startLayers.isEmpty() || targetLayers.isEmpty()) {
         continue;
       }
+      // Prefer same-layer trunks before attempting cross-layer via-pair transitions.
+      List<int[]> layerPairs = new ArrayList<>(startLayers.size() * targetLayers.size());
       for (int startLayer : startLayers) {
         for (int targetLayer : targetLayers) {
-          if (tryRoutePairOnLayers(
-              router, pair, passNo, match, startLayer, targetLayer, fortyFiveOnly)) {
-            return true;
-          }
+          layerPairs.add(new int[] {startLayer, targetLayer});
+        }
+      }
+      layerPairs.sort(
+          Comparator.comparingInt((int[] lp) -> Math.abs(lp[0] - lp[1]))
+              .thenComparingInt(lp -> lp[0])
+              .thenComparingInt(lp -> lp[1]));
+      for (int[] lp : layerPairs) {
+        if (tryRoutePairOnLayers(router, pair, passNo, match, lp[0], lp[1], fortyFiveOnly)) {
+          return true;
         }
       }
     }
@@ -305,10 +327,10 @@ final class CoupledDiffPairRouter {
       }
     }
 
-    PlannedConnection trunkPlan = null;
+    TrunkSearchResult trunkResult = null;
     board.generateSnapshot();
     try {
-      trunkPlan = searchVirtualTrunk(router, pair, geom, startBreak, endBreak, passNo);
+      trunkResult = searchVirtualTrunk(router, pair, geom, startBreak, endBreak, passNo);
     } catch (Exception e) {
       FRLogger.debug(
           "CoupledDiffPairRouter virtual trunk search exception on pair '"
@@ -320,7 +342,10 @@ final class CoupledDiffPairRouter {
       board.clearTransientAutorouteState();
     }
 
-    if (trunkPlan == null || trunkPlan.segments == null || trunkPlan.segments.length == 0) {
+    if (trunkResult == null
+        || trunkResult.plan() == null
+        || trunkResult.plan().segments == null
+        || trunkResult.plan().segments.length == 0) {
       FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: trunkPlan null/empty");
       return false;
     }
@@ -328,8 +353,12 @@ final class CoupledDiffPairRouter {
     board.generateSnapshot();
     boolean committed = false;
     try {
+      if (passNo > 1 && !trunkResult.rippedItemIds().isEmpty()) {
+        ripItemsAsPairUnits(board, trunkResult.rippedItemIds());
+      }
       committed =
-          commitSplitPair(board, pair, geom, match, startBreak, endBreak, trunkPlan, fortyFiveOnly);
+          commitSplitPair(
+              board, pair, geom, match, startBreak, endBreak, trunkResult.plan(), fortyFiveOnly);
       if (!committed) {
         FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: commitSplitPair false");
         return false;
@@ -356,7 +385,9 @@ final class CoupledDiffPairRouter {
     }
   }
 
-  private static PlannedConnection searchVirtualTrunk(
+  private record TrunkSearchResult(PlannedConnection plan, List<Integer> rippedItemIds) {}
+
+  private static TrunkSearchResult searchVirtualTrunk(
       BatchAutorouter router,
       DifferentialPair pair,
       PairGeometry geom,
@@ -418,11 +449,78 @@ final class CoupledDiffPairRouter {
     }
 
     AutorouteEngine engine =
-        board.initAutoroute(posNetNo, ctrl.traceClearanceClassIndex, router.thread, null);
+        board.initAutoroute(
+            posNetNo,
+            ctrl.traceClearanceClassIndex,
+            router.thread,
+            new WorkLimit(COUPLED_TRUNK_MAX_SEARCH_STEPS));
     SortedSet<Item> rippedItems = new TreeSet<>();
     Map<Item, Integer> ripupCosts = new LinkedHashMap<>();
-    return engine.findConnectionPlan(
-        Set.of(seedTrace), Set.of(goalTrace), ctrl, rippedItems, ripupCosts);
+    PlannedConnection plan =
+        engine.findConnectionPlan(
+            Set.of(seedTrace), Set.of(goalTrace), ctrl, rippedItems, ripupCosts);
+    if (plan == null) {
+      return null;
+    }
+    List<Integer> rippedIds = new ArrayList<>(rippedItems.size());
+    for (Item item : rippedItems) {
+      if (item != null && !item.isUserFixed() && !item.isShoveFixed()) {
+        rippedIds.add(item.getId());
+      }
+    }
+    return new TrunkSearchResult(plan, rippedIds);
+  }
+
+  private static void ripItemsAsPairUnits(RoutingBoard board, List<Integer> rippedItemIds) {
+    if (board == null || rippedItemIds == null || rippedItemIds.isEmpty()) {
+      return;
+    }
+    Set<Integer> seedIds = new HashSet<>(rippedItemIds);
+    Set<Integer> partnerNetsToRip = new HashSet<>();
+    List<Item> toRemove = new ArrayList<>();
+    for (Item item : board.getItems()) {
+      if (item == null || !item.isOnTheBoard()) {
+        continue;
+      }
+      if (seedIds.contains(item.getId()) && !item.isUserFixed() && !item.isShoveFixed()) {
+        toRemove.add(item);
+        if (board.rules != null && board.rules.differentialPairs != null) {
+          for (int i = 0; i < item.netCount(); i++) {
+            Net net = board.rules.nets.get(item.getNetNumber(i));
+            DifferentialPair dp =
+                net != null ? board.rules.differentialPairs.findForNet(net) : null;
+            if (dp != null) {
+              Net partner = dp.getPartner(net);
+              if (partner != null) {
+                partnerNetsToRip.add(partner.netNumber);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!partnerNetsToRip.isEmpty()) {
+      Set<Integer> removedIds = new HashSet<>();
+      for (Item item : toRemove) {
+        removedIds.add(item.getId());
+      }
+      for (int partnerNetNo : partnerNetsToRip) {
+        for (Item item : board.getConnectableItems(partnerNetNo)) {
+          if (item instanceof Trace
+              && item.isOnTheBoard()
+              && !item.isUserFixed()
+              && !item.isShoveFixed()
+              && removedIds.add(item.getId())) {
+            toRemove.add(item);
+          }
+        }
+      }
+    }
+    for (Item item : toRemove) {
+      if (item.isOnTheBoard() && !item.isUserFixed() && !item.isShoveFixed()) {
+        board.removeItem(item);
+      }
+    }
   }
 
   private static PolylineTrace findTraceAtEndpoint(
@@ -816,35 +914,40 @@ final class CoupledDiffPairRouter {
     double sign = posLeft ? 1.0 : -1.0;
 
     FloatPoint cf = center.toFloat();
-    IntPoint viaPosPt =
-        new IntPoint(
-            (int) Math.round(cf.x + sign * viaHalfPitch * leftNormal.x),
-            (int) Math.round(cf.y + sign * viaHalfPitch * leftNormal.y));
-    IntPoint viaNegPt =
-        new IntPoint(
-            (int) Math.round(cf.x - sign * viaHalfPitch * leftNormal.x),
-            (int) Math.round(cf.y - sign * viaHalfPitch * leftNormal.y));
-
-    if (viaPosPt.equals(viaNegPt)) {
-      return null;
-    }
-
     ViaInfo dummyInfo = findViaInfo(board, geom, padstack);
     if (dummyInfo == null) {
       return null;
     }
-    if (!ForcedViaInserter.check(
-            dummyInfo, viaPosPt, posNetArr, 0, 0, board, geom.halfWidthPos, geom.clPos, false)
-        || !ForcedViaInserter.check(
-            dummyInfo, viaNegPt, negNetArr, 0, 0, board, geom.halfWidthNeg, geom.clNeg, false)) {
-      return null;
-    }
 
-    board.insertVia(padstack, viaPosPt, posNetArr, geom.clPos, FixedState.UNFIXED, false);
-    board.insertVia(padstack, viaNegPt, negNetArr, geom.clNeg, FixedState.UNFIXED, false);
-    return viaPosPt.toFloat().distance(viaNegPt.toFloat()) >= viaHalfPitch
-        ? new ViaPairTips(viaPosPt, viaNegPt)
-        : null;
+    int shiftStep = Math.max(viaDiameter, 100);
+    for (int shiftIndex : VIA_LONGITUDINAL_SHIFT_STEPS) {
+      double longShift = shiftIndex * shiftStep;
+      double midX = cf.x + longShift * tan.x;
+      double midY = cf.y + longShift * tan.y;
+      IntPoint viaPosPt =
+          new IntPoint(
+              (int) Math.round(midX + sign * viaHalfPitch * leftNormal.x),
+              (int) Math.round(midY + sign * viaHalfPitch * leftNormal.y));
+      IntPoint viaNegPt =
+          new IntPoint(
+              (int) Math.round(midX - sign * viaHalfPitch * leftNormal.x),
+              (int) Math.round(midY - sign * viaHalfPitch * leftNormal.y));
+      if (viaPosPt.equals(viaNegPt)) {
+        continue;
+      }
+      if (!ForcedViaInserter.check(
+              dummyInfo, viaPosPt, posNetArr, 0, 0, board, geom.halfWidthPos, geom.clPos, false)
+          || !ForcedViaInserter.check(
+              dummyInfo, viaNegPt, negNetArr, 0, 0, board, geom.halfWidthNeg, geom.clNeg, false)) {
+        continue;
+      }
+      board.insertVia(padstack, viaPosPt, posNetArr, geom.clPos, FixedState.UNFIXED, false);
+      board.insertVia(padstack, viaNegPt, negNetArr, geom.clNeg, FixedState.UNFIXED, false);
+      return viaPosPt.toFloat().distance(viaNegPt.toFloat()) >= viaHalfPitch
+          ? new ViaPairTips(viaPosPt, viaNegPt)
+          : null;
+    }
+    return null;
   }
 
   private static ViaInfo findViaInfo(RoutingBoard board, PairGeometry geom, Padstack padstack) {
@@ -1346,7 +1449,9 @@ final class CoupledDiffPairRouter {
     double maxAnchorSpread = Math.max(5.0 * oneMm, 12.0 * centerPitchEstimate);
 
     Comparator<ScoredEndpointMatch> matchComparator =
-        Comparator.comparingDouble(ScoredEndpointMatch::score)
+        Comparator.comparing(ScoredEndpointMatch::interComponent)
+            .reversed()
+            .thenComparingDouble(ScoredEndpointMatch::score)
             .thenComparingInt(c -> c.match().startPos().getId())
             .thenComparingInt(c -> c.match().startNeg().getId())
             .thenComparingInt(c -> c.match().endPos().getId())
@@ -1383,8 +1488,11 @@ final class CoupledDiffPairRouter {
               continue;
             }
             double score = spreadA + spreadB;
+            boolean interComponent =
+                isDistinctComponent(posA, posB) && isDistinctComponent(negA, negB);
             ScoredEndpointMatch candidate =
-                new ScoredEndpointMatch(new EndpointMatch(posA, negA, posB, negB), score);
+                new ScoredEndpointMatch(
+                    new EndpointMatch(posA, negA, posB, negB), interComponent, score);
             if (topCandidates.size() < maxCandidates) {
               topCandidates.add(candidate);
               topCandidates.sort(matchComparator);
@@ -1458,7 +1566,13 @@ final class CoupledDiffPairRouter {
 
   private record EndpointMatch(Item startPos, Item startNeg, Item endPos, Item endNeg) {}
 
-  private record ScoredEndpointMatch(EndpointMatch match, double score) {}
+  private static boolean isDistinctComponent(Item a, Item b) {
+    int compA = a.getComponentId();
+    int compB = b.getComponentId();
+    return compA > 0 && compB > 0 && compA != compB;
+  }
+
+  private record ScoredEndpointMatch(EndpointMatch match, boolean interComponent, double score) {}
 
   private record BreakoutCandidate(
       int layer,
