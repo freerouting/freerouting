@@ -1083,8 +1083,8 @@ public class DesignRulesChecker {
           || pair.negativeNet() == null) {
         continue;
       }
-      double positiveBoard = pair.positiveNet().getEffectiveLengthBoardUnits();
-      double negativeBoard = pair.negativeNet().getEffectiveLengthBoardUnits();
+      double positiveBoard = pair.positiveNet().getLogicalEffectiveLengthBoardUnits();
+      double negativeBoard = pair.negativeNet().getLogicalEffectiveLengthBoardUnits();
       if (positiveBoard <= 0.0 || negativeBoard <= 0.0) {
         continue;
       }
@@ -1098,8 +1098,8 @@ public class DesignRulesChecker {
       }
       double skewBoard = Math.abs(positiveBoard - negativeBoard);
       if (skewBoard > pair.maxSkew()) {
-        Double posPs = pair.positiveNet().getEffectiveDelayPs();
-        Double negPs = pair.negativeNet().getEffectiveDelayPs();
+        Double posPs = pair.positiveNet().getLogicalEffectiveDelayPs();
+        Double negPs = pair.negativeNet().getLogicalEffectiveDelayPs();
         Double skewPs = (posPs != null && negPs != null) ? Math.abs(posPs - negPs) : null;
         violations.add(
             new DiffPairSkewViolation(
