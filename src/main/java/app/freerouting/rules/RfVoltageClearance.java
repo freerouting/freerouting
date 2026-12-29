@@ -30,8 +30,8 @@ public final class RfVoltageClearance {
   static final String VIA_PREFIX = "fr_rf_via_";
 
   private static final String SAFETY_NOTE =
-      "The IPC-2221B spacing table is meant for DC and low frequency. Breakdown can happen at a"
-          + " lower voltage at RF. This is not a safety certification.";
+      "The IPC-2221B spacing table is meant for DC and low frequency. Breakdown can happen at"
+          + " a lower voltage at RF. This is not a safety certification.";
 
   private RfVoltageClearance() {}
 
@@ -118,13 +118,14 @@ public final class RfVoltageClearance {
     logInfo(board, SAFETY_NOTE);
     logInfo(
         board,
-        "Between an RF net and an ordinary net, the ordinary net's voltage is unknown and is taken"
-            + " as zero. Between two RF nets, the peak voltages are added, because combiner and"
-            + " push-pull nets can be in opposite phase.");
+        "Between an RF net and an ordinary net, the ordinary net's voltage is unknown and"
+            + " is taken as zero. Between two RF nets, the peak voltages are added, because"
+            + " combiner and push-pull nets can be in opposite phase.");
     logInfo(
         board,
-        "Voltage through the dielectric between layers is not checked. Parallel vias, GCPW, via"
-            + " fencing, creepage along slots and a stripline solver are not part of this step.");
+        "Voltage through the dielectric between layers is not checked. Parallel vias, GCPW,"
+            + " via fencing, creepage along slots and a stripline solver are not part of"
+            + " this step.");
 
     for (Map.Entry<Integer, Double> entry : peakVoltageByNet.entrySet()) {
       Net net = rules.nets.get(entry.getKey());
@@ -451,8 +452,8 @@ public final class RfVoltageClearance {
             + format(available)
             + " mm apart; the required spacing is "
             + format(required)
-            + " mm. Freerouting cannot move the pads and does not lower the clearance. A"
-            + " connection that needs this gap may stay unrouted.";
+            + " mm. Freerouting cannot move the pads and does not lower the clearance."
+            + " A connection that needs this gap may stay unrouted.";
     warnings.computeIfAbsent(rfNet, key -> new ArrayList<>()).add(message);
     logWarn(board, message);
   }
@@ -559,13 +560,14 @@ public final class RfVoltageClearance {
       String rule = kiCadRuleText(board, className, rfClassByNet);
       String message =
           "KiCad refills copper zones with its own clearance. Save the rules below as"
-              + " <project>.kicad_dru beside the project and refill the zones. The file name must"
-              + " match the project. Later rules take precedence, so the rule between two RF nets"
-              + " is last. A.hasNetclass and B.hasNetclass need KiCad 9.0 or later. This rule was"
-              + " checked on KiCad 10.0.9: the zone fill changes only after the zones are refilled"
-              + " with the rule file in place. A clearance check without that refill still measures"
-              + " the old fill. A zone clearance smaller than the rule does not override it."
-              + " Copyable .kicad_dru rule:\n"
+              + " <project>.kicad_dru beside the project and refill the zones. The file"
+              + " name must match the project. Later rules take precedence, so the rule"
+              + " between two RF nets is last. A.hasNetclass and B.hasNetclass need KiCad"
+              + " 9.0 or later. This rule was checked on KiCad 10.0.9: the zone fill"
+              + " changes only after the zones are refilled with the rule file in place."
+              + " A clearance check without that refill still measures the old fill. A"
+              + " zone clearance smaller than the rule does not override it. Copyable"
+              + " .kicad_dru rule:\n"
               + rule;
       logInfo(board, message);
       for (Map.Entry<Integer, Integer> netEntry : rfClassByNet.entrySet()) {
@@ -644,7 +646,8 @@ public final class RfVoltageClearance {
             : "A.hasNetclass('" + className + "') || B.hasNetclass('" + className + "')";
     boolean split = sawInner && Math.abs(outerMm - innerMm) > 1.0e-6;
     if (!split) {
-      appendOneRule(rule, "RF_" + className + "_" + suffix, null, condition, Math.max(outerMm, innerMm));
+      appendOneRule(
+          rule, "RF_" + className + "_" + suffix, null, condition, Math.max(outerMm, innerMm));
       return;
     }
     appendOneRule(rule, "RF_" + className + "_" + suffix + "_outer", "outer", condition, outerMm);

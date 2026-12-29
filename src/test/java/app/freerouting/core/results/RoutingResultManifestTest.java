@@ -148,7 +148,9 @@ class RoutingResultManifestTest {
 
     JsonObject compact = job.toCompactJsonObject();
     assertTrue(compact.has("rf_nets"));
-    assertEquals("ANT", compact.getAsJsonArray("rf_nets").get(0).getAsJsonObject().get("net_name").getAsString());
+    assertEquals(
+        "ANT",
+        compact.getAsJsonArray("rf_nets").get(0).getAsJsonObject().get("net_name").getAsString());
   }
 
   private static RoutingBoard loadRfBoard() {

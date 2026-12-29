@@ -4,9 +4,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * KiCad zone and custom-rule inputs used to estimate the clearance KiCad will keep between an RF net
- * and a copper zone. The data is copied onto the board by the settings applier, so {@code rules}
- * does not read KiCad files.
+ * KiCad zone and custom-rule inputs used to estimate the clearance KiCad will keep between an RF
+ * net and a copper zone. The data is copied onto the board by the settings applier, so {@code
+ * rules} does not read KiCad files.
  */
 public final class RfKiCadFillClearance {
 
@@ -45,14 +45,13 @@ public final class RfKiCadFillClearance {
    * A custom clearance rule. {@code condition} returns {@code null} when the condition cannot be
    * decided for the RF trace and the zone.
    */
-  public record Rule(String layer, PairCondition condition, double clearanceMm, boolean unsupported) {}
+  public record Rule(
+      String layer, PairCondition condition, double clearanceMm, boolean unsupported) {}
 
   /** Condition of a custom rule for one pair of nets. */
   @FunctionalInterface
   public interface PairCondition {
-    /**
-     * {@code true} or {@code false} when the condition is known, {@code null} when it is not.
-     */
+    /** {@code true} or {@code false} when the condition is known, {@code null} when it is not. */
     Boolean matches(String firstNet, String firstClass, String secondNet, String secondClass);
   }
 
@@ -80,21 +79,19 @@ public final class RfKiCadFillClearance {
    * Smallest clearance KiCad will use between {@code rfNet} and a zone on {@code layer}, or {@code
    * null} when zones were read and none is on that layer.
    */
-  public static Resolved smallestToZone(
-      RoutingView board, Inputs inputs, Net rfNet, int layer) {
+  public static Resolved smallestToZone(RoutingView board, Inputs inputs, Net rfNet, int layer) {
     if (rfNet == null || board == null) {
       return null;
     }
     String boardLayer = board.layerName(layer);
-    String canonical =
-        inputs != null ? inputs.canonicalByBoardLayer().get(boardLayer) : null;
+    String canonical = inputs != null ? inputs.canonicalByBoardLayer().get(boardLayer) : null;
     int rfClass = clearanceClass(rfNet);
     String rfClassName = className(rfNet);
     if (inputs == null || !inputs.zonesRead()) {
       double classMm = smallestClassClearanceMm(board, rfClass, rfNet.netNumber, layer);
       String known =
-          "The KiCad board file was not read, so zone clearance and custom rules are unknown."
-              + " The check uses the net-class clearance on the board.";
+          "The KiCad board file was not read, so zone clearance and custom rules are"
+              + " unknown. The check uses the net-class clearance on the board.";
       return new Resolved(classMm, null, known, false);
     }
     Double smallest = null;
@@ -146,15 +143,17 @@ public final class RfKiCadFillClearance {
 
   private static String knownParts(Inputs inputs, boolean usedCustom, boolean partial) {
     if (!inputs.customRulesRead()) {
-      return "The clearance uses the zone clearance and the net-class clearance. Custom rules were"
-          + " not read.";
+      return "The clearance uses the zone clearance and the net-class clearance. Custom rules"
+          + " were not read.";
     }
     if (partial) {
-      return "The clearance uses the zone clearance, the net-class clearance and the custom rules"
-          + " that could be evaluated. Some custom rules could not be evaluated.";
+      return "The clearance uses the zone clearance, the net-class clearance and the custom"
+          + " rules that could be evaluated. Some custom rules could not be"
+          + " evaluated.";
     }
     if (usedCustom) {
-      return "The clearance uses the zone clearance, the net-class clearance and the custom rules.";
+      return "The clearance uses the zone clearance, the net-class clearance and the custom"
+          + " rules.";
     }
     return "The clearance uses the zone clearance and the net-class clearance. The custom rules"
         + " that were read do not change it.";

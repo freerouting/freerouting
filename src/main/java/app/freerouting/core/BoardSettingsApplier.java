@@ -7,6 +7,10 @@ import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.geometry.planar.Circle;
+import app.freerouting.io.kicad.KiCadBoardStackup;
+import app.freerouting.io.kicad.KiCadBoardZones;
+import app.freerouting.io.kicad.KiCadDesignRules;
+import app.freerouting.io.kicad.KiCadRuleCondition;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.BoardPhysicalStackup;
 import app.freerouting.rules.BoardRules;
@@ -16,10 +20,6 @@ import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetMeanderConstraint;
-import app.freerouting.io.kicad.KiCadBoardStackup;
-import app.freerouting.io.kicad.KiCadBoardZones;
-import app.freerouting.io.kicad.KiCadDesignRules;
-import app.freerouting.io.kicad.KiCadRuleCondition;
 import app.freerouting.rules.RfBoardSetup;
 import app.freerouting.rules.RfKiCadFillClearance;
 import app.freerouting.rules.StackupProfile;
@@ -180,8 +180,7 @@ public final class BoardSettingsApplier {
     List<RfKiCadFillClearance.Zone> zones = new ArrayList<>();
     if (zonesRead) {
       for (KiCadBoardZones.Zone zone : routingJob.kicadBoardZones.zones()) {
-        zones.add(
-            new RfKiCadFillClearance.Zone(zone.netName(), zone.layers(), zone.clearanceUm()));
+        zones.add(new RfKiCadFillClearance.Zone(zone.netName(), zone.layers(), zone.clearanceUm()));
       }
     }
     boolean rulesRead = routingJob.kicadDesignRules != null;
@@ -192,8 +191,7 @@ public final class BoardSettingsApplier {
           continue;
         }
         KiCadRuleCondition condition = rule.condition();
-        boolean unsupported =
-            condition != null && !condition.unsupportedParts().isEmpty();
+        boolean unsupported = condition != null && !condition.unsupportedParts().isEmpty();
         RfKiCadFillClearance.PairCondition matcher =
             condition == null
                 ? (firstNet, firstClass, secondNet, secondClass) -> Boolean.TRUE
@@ -322,7 +320,8 @@ public final class BoardSettingsApplier {
         } else if (touchingDetected && viaTouchingPad == null) {
           routingJob.routerSettings.autorouter.viaInPad = false;
           routingJob.routerSettings.autorouter.viaTouchingPad = true;
-          FRLogger.info("The board's own vias decide: router.autorouter.via_touching_pad = true.");
+          FRLogger.info(
+              "The board's own vias decide: router.autorouter.via_touching_pad =" + " true.");
         } else {
           routingJob.routerSettings.autorouter.viaInPad = false;
         }
@@ -404,7 +403,8 @@ public final class BoardSettingsApplier {
     }
     if (holeEdgeClassNo < 0) {
       FRLogger.warn(
-          "Unable to create/find the hole_edge clearance class for the hole clearance override.");
+          "Unable to create/find the hole_edge clearance class for the hole clearance"
+              + " override.");
       return 0;
     }
     int defaultAreaClassNo =
@@ -506,14 +506,15 @@ public final class BoardSettingsApplier {
     }
     if (board.rules == null || board.rules.clearanceMatrix == null) {
       FRLogger.warn(
-          "Ignoring router.copper_to_edge_clearance_um because board rules are unavailable.");
+          "Ignoring router.copper_to_edge_clearance_um because board rules are" + " unavailable.");
       return;
     }
 
     var outline = board.getOutline();
     if (outline == null) {
       FRLogger.warn(
-          "Ignoring router.copper_to_edge_clearance_um because the board outline is unavailable.");
+          "Ignoring router.copper_to_edge_clearance_um because the board outline is"
+              + " unavailable.");
       return;
     }
 
@@ -558,7 +559,7 @@ public final class BoardSettingsApplier {
     }
     if (boardEdgeClassNo < 0) {
       FRLogger.warn(
-          "Unable to create/find the board_edge clearance class for copper-to-edge override.");
+          "Unable to create/find the board_edge clearance class for copper-to-edge" + " override.");
       return;
     }
 
@@ -641,7 +642,8 @@ public final class BoardSettingsApplier {
     double toleranceUm = routingJob.routerSettings.clearanceToleranceUm;
     if (!Double.isFinite(toleranceUm) || toleranceUm < 0) {
       FRLogger.warn(
-          "Ignoring router.clearance_tolerance_um because it is invalid (must be finite and >= 0): "
+          "Ignoring router.clearance_tolerance_um because it is invalid (must be finite"
+              + " and >= 0): "
               + toleranceUm);
       return;
     }
@@ -798,7 +800,8 @@ public final class BoardSettingsApplier {
     if (targetZdiff != null) {
       if (!Double.isFinite(targetZdiff) || targetZdiff <= 0.0) {
         FRLogger.warn(
-            "Ignoring router.diff_pair_target_impedance_ohms because it must be positive: "
+            "Ignoring router.diff_pair_target_impedance_ohms because it must be"
+                + " positive: "
                 + targetZdiff);
       } else if (board.rules.differentialPairs != null) {
         List<DifferentialPair> pairs = new ArrayList<>(board.rules.differentialPairs.all());
@@ -847,7 +850,8 @@ public final class BoardSettingsApplier {
           && layerProfile.profile() != null) {
         if (layerProfile.assumedEr()) {
           FRLogger.info(
-              "Impedance stackup uses board dielectric thickness with assumed values: "
+              "Impedance stackup uses board dielectric thickness with assumed values:"
+                  + " "
                   + layerProfile.profile().assumedValuesSummary()
                   + ".");
         }

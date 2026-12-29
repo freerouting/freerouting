@@ -46,35 +46,36 @@ class LayerStructureDuplicateNameTest {
     assertTrue(layers.duplicatePlaneLayerWarning().contains("GND"));
   }
 
-  private static String twoLayerDsn(String first, String firstType, String second, String secondType) {
+  private static String twoLayerDsn(
+      String first, String firstType, String second, String secondType) {
     return """
-        (pcb dup.dsn
-          (parser
-            (string_quote ")
-            (space_in_quoted_tokens on)
-          )
-          (resolution um 10)
-          (unit um)
-          (structure
-            (layer "%s"
-              (type %s)
-            )
-            (layer "%s"
-              (type %s)
-            )
-            (boundary
-              (path pcb 0  0 0  10000 0  10000 10000  0 10000  0 0)
-            )
-            (rule
-              (width 200)
-              (clearance 200)
-            )
-          )
-          (placement)
-          (library)
-          (network)
+    (pcb dup.dsn
+      (parser
+        (string_quote ")
+        (space_in_quoted_tokens on)
+      )
+      (resolution um 10)
+      (unit um)
+      (structure
+        (layer "%s"
+          (type %s)
         )
-        """
+        (layer "%s"
+          (type %s)
+        )
+        (boundary
+          (path pcb 0  0 0  10000 0  10000 10000  0 10000  0 0)
+        )
+        (rule
+          (width 200)
+          (clearance 200)
+        )
+      )
+      (placement)
+      (library)
+      (network)
+    )
+    """
         .formatted(first, firstType, second, secondType);
   }
 }

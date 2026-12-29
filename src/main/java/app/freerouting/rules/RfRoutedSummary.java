@@ -80,9 +80,7 @@ public final class RfRoutedSummary {
   }
 
   private static void addLayer(RoutingBoard board, Set<String> layers, int layer) {
-    if (layer >= 0
-        && layer < board.getLayerCount()
-        && board.layerStructure.layers[layer] != null) {
+    if (layer >= 0 && layer < board.getLayerCount() && board.layerStructure.layers[layer] != null) {
       layers.add(board.layerStructure.layers[layer].name);
     }
   }
@@ -139,7 +137,9 @@ public final class RfRoutedSummary {
       }
       return copper;
     }
-    if (item.firstLayer() != layer && item.lastLayer() != layer && item.firstLayer() != item.lastLayer()) {
+    if (item.firstLayer() != layer
+        && item.lastLayer() != layer
+        && item.firstLayer() != item.lastLayer()) {
       return copper;
     }
     if (item.firstLayer() > layer || item.lastLayer() < layer) {

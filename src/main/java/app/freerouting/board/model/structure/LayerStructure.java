@@ -177,8 +177,8 @@ public class LayerStructure implements Serializable {
               + j
               + " are both named '"
               + layers[i].name
-              + "'. Rename them in the CAD program. The routed result cannot be imported safely"
-              + " while two layers share a name.";
+              + "'. Rename them in the CAD program. The routed result cannot be"
+              + " imported safely while two layers share a name.";
         }
       }
     }
@@ -198,17 +198,15 @@ public class LayerStructure implements Serializable {
         continue;
       }
       for (int j = i + 1; j < layers.length; j++) {
-        if (layers[j] != null
-            && !layers[j].isSignal
-            && layers[i].name.equals(layers[j].name)) {
+        if (layers[j] != null && !layers[j].isSignal && layers[i].name.equals(layers[j].name)) {
           return "Plane layers "
               + i
               + " and "
               + j
               + " are both named '"
               + layers[i].name
-              + "'. They are not routed, but the shared name can still confuse import. Rename them"
-              + " in the CAD program.";
+              + "'. They are not routed, but the shared name can still confuse"
+              + " import. Rename them in the CAD program.";
         }
       }
     }

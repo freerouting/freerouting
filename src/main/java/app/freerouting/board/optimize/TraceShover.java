@@ -28,8 +28,8 @@ import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.Line;
 import app.freerouting.geometry.planar.LineSegment;
 import app.freerouting.geometry.planar.Point;
-import app.freerouting.geometry.planar.Shape;
 import app.freerouting.geometry.planar.Polyline;
+import app.freerouting.geometry.planar.Shape;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.geometry.planar.Vector;
 import app.freerouting.logger.FRLogger;
@@ -787,7 +787,8 @@ public class TraceShover {
         } else if (currentItem instanceof PolylineTrace) {
           if (currentItem.isShoveFixed()) {
             isObstacle = true;
-            // check for a shove fixed trace exit stub, which has to be ignored at a tie pin.
+            // check for a shove fixed trace exit stub, which has to be ignored at a tie
+            // pin.
             Collection<Item> currentContacts = currentItem.getNormalContacts();
             for (Item currentContact : currentContacts) {
               if (currentContact.sharesNetNo(netNumbers)) {
@@ -855,8 +856,10 @@ public class TraceShover {
         if (foundObstacle.treeShapeCount(searchTree) == 1) {
           obstacleShape = foundObstacle.getTreeShape(searchTree, 0);
         } else if (foundObstacle instanceof ObstacleArea area) {
-          // Search-tree sections are an indexing detail, not necessarily a non-convex obstacle.
-          // Recover the whole convex area, with the same compensation applied before partitioning
+          // Search-tree sections are an indexing detail, not necessarily a non-convex
+          // obstacle.
+          // Recover the whole convex area, with the same compensation applied before
+          // partitioning
           // in ShapeSearchTree.calculateTreeShapes. Do not bridge holes or concave areas.
           TileShape[] convexShapes = area.splitToConvex();
           if (convexShapes != null && convexShapes.length == 1) {
@@ -893,9 +896,12 @@ public class TraceShover {
               * board.clearanceValue(
                   foundObstacle.clearanceClassIndex(), clearanceClassIndex, layer);
       if (obstacleShape instanceof TileShape tile && !tile.isIntOctagon()) {
-        // Match the checker's separately rounded half-clearance and width expansions. Combining
-        // width and half-clearance can consume the one-unit guard because Line.translate rounds
-        // the scaled displacement along a coordinate axis. Keeping width separate leaves a gap.
+        // Match the checker's separately rounded half-clearance and width expansions.
+        // Combining
+        // width and half-clearance can consume the one-unit guard because Line.translate
+        // rounds
+        // the scaled displacement along a coordinate axis. Keeping width separate leaves a
+        // gap.
         offsetShape = (TileShape) obstacleShape.enlarge(halfClOffset);
         offsetShape = (TileShape) offsetShape.enlarge(halfClOffset);
         offsetShape = (TileShape) offsetShape.enlarge(offset);
@@ -913,7 +919,8 @@ public class TraceShover {
 
     if (offsetShape.containsInside(polyline.firstCorner())
         || offsetShape.containsInside(polyline.lastCorner())) {
-      // can happen with clearance compensation off because of asymmetry in calculations with the
+      // can happen with clearance compensation off because of asymmetry in calculations with
+      // the
       // offset shapes
       this.board.setShoveFailingObstacle(foundObstacle);
       return null;

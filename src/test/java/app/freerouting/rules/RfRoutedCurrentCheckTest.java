@@ -38,15 +38,10 @@ class RfRoutedCurrentCheckTest {
         PhysicalLengthUnits.boardToMm(
                 2.0 * net.getNetClass().getTraceHalfWidth(0), board.communication)
             * 1000.0;
-    int half =
-        Math.max(
-            1, (int) Math.round(board.communication.physicalToBoard(50.0, Unit.UM)));
+    int half = Math.max(1, (int) Math.round(board.communication.physicalToBoard(50.0, Unit.UM)));
     PolylineTrace trace =
         board.insertTraceWithoutCleaning(
-            new Polyline(
-                new IntPoint[] {
-                  point(board, 2000, 5000), point(board, 8000, 5000)
-                }),
+            new Polyline(new IntPoint[] {point(board, 2000, 5000), point(board, 8000, 5000)}),
             0,
             half,
             new int[] {net.netNumber},
@@ -84,49 +79,49 @@ class RfRoutedCurrentCheckTest {
 
   private static String boardDsn() {
     return """
-        (pcb rf.dsn
-          (parser
-            (string_quote ")
-            (space_in_quoted_tokens on)
-          )
-          (resolution um 10)
-          (unit um)
-          (structure
-            (layer F.Cu
-              (type signal)
-              (property
-                (index 0)
-              )
-            )
-            (boundary
-              (path pcb 0  0 0  10000 0  10000 10000  0 10000  0 0)
-            )
-            (rule
-              (width 250)
-              (clearance 200)
-            )
-          )
-          (placement
-            (component PAD
-              (place U1 2000 5000 front 0)
-              (place U2 8000 5000 front 0)
-            )
-          )
-          (library
-            (image PAD
-              (pin CirclePad_F_800_um 1 0 0)
-            )
-            (padstack CirclePad_F_800_um
-              (shape (circle F.Cu 800))
-              (attach off)
-            )
-          )
-          (network
-            (net ANT (pins U1-1 U2-1))
-            (class RF_145MHz_100R_3A7 ANT
-            )
+    (pcb rf.dsn
+      (parser
+        (string_quote ")
+        (space_in_quoted_tokens on)
+      )
+      (resolution um 10)
+      (unit um)
+      (structure
+        (layer F.Cu
+          (type signal)
+          (property
+            (index 0)
           )
         )
-        """;
+        (boundary
+          (path pcb 0  0 0  10000 0  10000 10000  0 10000  0 0)
+        )
+        (rule
+          (width 250)
+          (clearance 200)
+        )
+      )
+      (placement
+        (component PAD
+          (place U1 2000 5000 front 0)
+          (place U2 8000 5000 front 0)
+        )
+      )
+      (library
+        (image PAD
+          (pin CirclePad_F_800_um 1 0 0)
+        )
+        (padstack CirclePad_F_800_um
+          (shape (circle F.Cu 800))
+          (attach off)
+        )
+      )
+      (network
+        (net ANT (pins U1-1 U2-1))
+        (class RF_145MHz_100R_3A7 ANT
+        )
+      )
+    )
+    """;
   }
 }

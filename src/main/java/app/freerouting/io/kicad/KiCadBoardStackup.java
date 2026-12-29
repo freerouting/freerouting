@@ -124,7 +124,10 @@ public final class KiCadBoardStackup {
     return layerName != null ? zMmByCopperLayer.get(layerName) : null;
   }
 
-  /** Copper names from the {@code (layers ...)} table, front to back. Empty when the table is absent. */
+  /**
+   * Copper names from the {@code (layers ...)} table, front to back. Empty when the table is
+   * absent.
+   */
   public List<CopperLayerName> copperLayerNames() {
     return copperLayerNames;
   }
@@ -273,7 +276,8 @@ public final class KiCadBoardStackup {
       }
     }
 
-    // Re-base Z coordinates so the first copper layer center is 0.0 mm if present, preserving exact
+    // Re-base Z coordinates so the first copper layer center is 0.0 mm if present, preserving
+    // exact
     // layer-to-layer vertical spacing for via barrel length calculations.
     double totalCopperToCopper = cursorZ;
     if (!copper.isEmpty()) {
