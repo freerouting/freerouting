@@ -398,4 +398,55 @@ class MatchedGroupTunerTest {
     assertEquals(10.0, v.skewMm(), 0.05);
     assertEquals(65.0, v.skewPs(), 0.5);
   }
+
+  @Test
+  void evaluatesDiffPairCouplingAcrossSplitFromToSubnets() {
+    RoutingBoard board = createTwoLayerBoard();
+    Net posSub1 = board.rules.nets.add("DP_COUPLE_P", 1, false);
+    Net posSub2 = board.rules.nets.add("DP_COUPLE_P", 2, false);
+    Net negSub1 = board.rules.nets.add("DP_COUPLE_N", 1, false);
+    Net negSub2 = board.rules.nets.add("DP_COUPLE_N", 2, false);
+
+    // Subnet 1 pair is tightly coupled on layer 0 (hw=1000, centerDist=3500 -> edgeGap=1500=150um)
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(250_000, 100_000)),
+        0,
+        1_000,
+        new int[] {posSub1.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 103_500), new IntPoint(250_000, 103_500)),
+        0,
+        1_000,
+        new int[] {negSub1.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    // Subnet 2 pair has a cross-layer split (pos on layer 0, neg on layer 1)
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 300_000), new IntPoint(200_000, 300_000)),
+        0,
+        1_000,
+        new int[] {posSub2.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 300_000), new IntPoint(200_000, 300_000)),
+        1,
+        1_000,
+        new int[] {negSub2.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    board.rules.differentialPairs.add(
+        DifferentialPair.fromNanometers(
+            posSub1, negSub1, "DP_COUPLE", 150_000L, 100_000L, 1_000_000L, board.communication));
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    var couplingViolations = drc.getAllDiffPairCouplingViolations();
+    assertEquals(1, couplingViolations.size());
+    assertTrue(couplingViolations.get(0).layerMismatch());
+  }
 }
