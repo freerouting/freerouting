@@ -32,6 +32,13 @@ public class RfSettings implements Serializable, Cloneable {
   @SerializedName("voltage_clearance_factor")
   public Double voltageClearanceFactor;
 
+  /**
+   * Ground copper beside an RF trace: {@code ignore} keeps the microstrip width and the warning,
+   * {@code auto} uses the coplanar calculation when the board and the fill clearance allow it.
+   */
+  @SerializedName("ground_beside_trace")
+  public String groundBesideTrace;
+
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}
 

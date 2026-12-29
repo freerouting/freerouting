@@ -6,9 +6,11 @@ import app.freerouting.board.model.structure.Unit;
 import app.freerouting.logger.FRLogger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads RF values from net-class names and net labels, optionally sets trace widths from impedance,
@@ -41,7 +43,8 @@ public final class RfBoardSetup {
         automaticNeckdown,
         false,
         "none",
-        1.0);
+        1.0,
+        "auto");
   }
 
   /**
@@ -57,6 +60,33 @@ public final class RfBoardSetup {
       boolean applyVoltageClearance,
       String outerLayerCoating,
       double voltageClearanceFactor) {
+    return apply(
+        board,
+        deriveWidths,
+        temperatureRiseC,
+        fallbackProfile,
+        automaticNeckdown,
+        applyVoltageClearance,
+        outerLayerCoating,
+        voltageClearanceFactor,
+        "auto");
+  }
+
+  /**
+   * Parses RF names and, when requested, applies per-layer widths and voltage clearance. {@code
+   * groundBesideTrace} is {@code ignore} or {@code auto}. Returns one result per net that has at
+   * least one RF quantity.
+   */
+  public static List<RfNetResult> apply(
+      RoutingBoard board,
+      boolean deriveWidths,
+      double temperatureRiseC,
+      StackupProfile fallbackProfile,
+      boolean automaticNeckdown,
+      boolean applyVoltageClearance,
+      String outerLayerCoating,
+      double voltageClearanceFactor,
+      String groundBesideTrace) {
     if (board == null || board.rules == null) {
       return List.of();
     }
@@ -64,11 +94,28 @@ public final class RfBoardSetup {
     restorePreviousDerivation(board);
     parseStoredValues(board);
     List<RfNetResult> results = new ArrayList<>();
+    Set<String> coplanarLayers = new LinkedHashSet<>();
     Map<String, ClassSummary> classSummaries = new LinkedHashMap<>();
     Map<Integer, Double> peakVoltageByNet = new LinkedHashMap<>();
     double rise =
         Double.isFinite(temperatureRiseC) && temperatureRiseC > 0.0 ? temperatureRiseC : 20.0;
     boolean loggedEnvelope = false;
+    Map<Integer, RfVoltageClearance.NetReport> clearanceReports = Map.of();
+    if (applyVoltageClearance) {
+      peakVoltageByNet.putAll(peakVoltages(board));
+      if (!peakVoltageByNet.isEmpty()) {
+        Ipc2221Spacing.OuterCoating coating = coatingOf(board, outerLayerCoating);
+        double factor =
+            Double.isFinite(voltageClearanceFactor) && voltageClearanceFactor >= 1.0
+                ? voltageClearanceFactor
+                : 1.0;
+        if (voltageClearanceFactor < 1.0) {
+          logWarn(board, "router.rf.voltage_clearance_factor is below 1; 1.0 is used.");
+        }
+        clearanceReports =
+            RfVoltageClearance.apply(board, peakVoltageByNet, coating, factor, fallbackProfile);
+      }
+    }
 
     for (int i = 1; i <= board.rules.nets.maxNetNumber(); i++) {
       Net net = board.rules.nets.get(i);
@@ -80,7 +127,17 @@ public final class RfBoardSetup {
         continue;
       }
       RfNetResult result =
-          applyOneNet(board, net, spec, deriveWidths, rise, fallbackProfile, automaticNeckdown);
+          applyOneNet(
+              board,
+              net,
+              spec,
+              deriveWidths,
+              rise,
+              fallbackProfile,
+              automaticNeckdown,
+              groundBesideTrace,
+              applyVoltageClearance,
+              coplanarLayers);
       if (result.peakVoltageVolt() != null) {
         peakVoltageByNet.put(net.netNumber, result.peakVoltageVolt());
       }
@@ -135,21 +192,11 @@ public final class RfBoardSetup {
     }
     if (!groundWarnings.isEmpty()) {
       RfGroundCopperWarning.report(
-          board, groundWarnings, fallbackProfile, board.rules.isRfSetupLogging());
+          board, groundWarnings, fallbackProfile, board.rules.isRfSetupLogging(), coplanarLayers);
       results = withGroundWarnings(results, board, groundWarnings);
     }
-    if (applyVoltageClearance && !peakVoltageByNet.isEmpty()) {
-      Ipc2221Spacing.OuterCoating coating = coatingOf(board, outerLayerCoating);
-      double factor =
-          Double.isFinite(voltageClearanceFactor) && voltageClearanceFactor >= 1.0
-              ? voltageClearanceFactor
-              : 1.0;
-      if (voltageClearanceFactor < 1.0) {
-        logWarn(board, "router.rf.voltage_clearance_factor is below 1; 1.0 is used.");
-      }
-      Map<Integer, RfVoltageClearance.NetReport> reports =
-          RfVoltageClearance.apply(board, peakVoltageByNet, coating, factor, fallbackProfile);
-      results = withClearanceReports(results, board, reports);
+    if (applyVoltageClearance && !clearanceReports.isEmpty()) {
+      results = withClearanceReports(results, board, clearanceReports);
     } else {
       results = withReportedSpacing(results, board, outerLayerCoating, voltageClearanceFactor);
     }
@@ -410,7 +457,10 @@ public final class RfBoardSetup {
       boolean deriveWidths,
       double temperatureRiseC,
       StackupProfile fallbackProfile,
-      boolean automaticNeckdown) {
+      boolean automaticNeckdown,
+      String groundBesideTrace,
+      boolean applyVoltageClearance,
+      Set<String> coplanarLayers) {
     List<String> warnings = new ArrayList<>();
     NetClass originalClass = originalClass(board, net);
     String className = originalClass != null ? originalClass.getExportName() : "";
@@ -437,7 +487,17 @@ public final class RfBoardSetup {
     if (deriveWidths && spec.impedanceOhm() != null && !differential) {
       calculated =
           deriveWidthsForNet(
-              board, net, originalClass, spec, fallbackProfile, widths, achieved, warnings);
+              board,
+              net,
+              originalClass,
+              spec,
+              fallbackProfile,
+              widths,
+              achieved,
+              warnings,
+              groundBesideTrace,
+              applyVoltageClearance,
+              coplanarLayers);
     }
 
     RfLineCalculator.Result electrical = RfLineCalculator.calculate(net.name, spec);
@@ -455,6 +515,32 @@ public final class RfBoardSetup {
               limits,
               calculated,
               warnings);
+      if (minimumWidth != null) {
+        for (int layer = 0; layer < board.getLayerCount(); layer++) {
+          if (!coplanarLayers.contains(net.netNumber + ":" + layer)) {
+            continue;
+          }
+          if (minimumWidth > widths[layer] + 1.0e-6) {
+            StackupProfile profile = profileForLayer(board, layer, fallbackProfile);
+            ImpedanceSolver.SolvedGeometry microstrip =
+                profile == null
+                    ? null
+                    : ImpedanceSolver.solveSingleEnded(
+                        spec.impedanceOhm(), profile, minimumTraceWidthUm(board));
+            warnings.add(
+                "RF net '"
+                    + net.name
+                    + "' layer "
+                    + board.layerStructure.layers[layer].name
+                    + ": the coplanar width is too narrow for the current. "
+                    + clearanceSuggestion(
+                        spec.impedanceOhm(),
+                        profile,
+                        minimumTraceWidthUm(board),
+                        microstrip == null ? widths[layer] : microstrip.traceWidthUm()));
+          }
+        }
+      }
     }
 
     if (automaticNeckdown) {
@@ -501,7 +587,10 @@ public final class RfBoardSetup {
       StackupProfile fallbackProfile,
       double[] widths,
       Double[] achieved,
-      List<String> warnings) {
+      List<String> warnings,
+      String groundBesideTrace,
+      boolean applyVoltageClearance,
+      Set<String> coplanarLayers) {
     int layerCount = board.getLayerCount();
     boolean[] supported = new boolean[layerCount];
     double[] solvedWidth = new double[layerCount];
@@ -531,6 +620,32 @@ public final class RfBoardSetup {
                 + format(solve.achievedOhm())
                 + " ohm. Original width kept.");
         return false;
+      }
+      StackupProfile profile = profileForLayer(board, layer, fallbackProfile);
+      RfGroundBesideTrace.Decision beside =
+          RfGroundBesideTrace.decide(
+              board, net, layer, spec.impedanceOhm(), minWidthUm, profile, groundBesideTrace);
+      if (beside.used()) {
+        supported[layer] = true;
+        solvedWidth[layer] = beside.widthUm();
+        achieved[layer] = beside.impedanceOhm();
+        supportedCount++;
+        coplanarLayers.add(net.netNumber + ":" + layer);
+        logCoplanar(board, net, boardLayer, beside, applyVoltageClearance);
+        continue;
+      }
+      if (beside.detail() != null
+          && (beside.detail().contains("cannot be reached")
+              || beside.detail().contains("minimum trace width"))) {
+        warnings.add(
+            "RF net '"
+                + net.name
+                + "' layer "
+                + boardLayer.name
+                + ": "
+                + beside.detail()
+                + ". "
+                + clearanceSuggestion(spec.impedanceOhm(), profile, minWidthUm, solve.widthUm()));
       }
       supported[layer] = true;
       solvedWidth[layer] = solve.widthUm();
@@ -747,6 +862,92 @@ public final class RfBoardSetup {
     }
     NetClass exported = board.rules.netClasses.get(current.getExportName());
     return exported != null ? exported : current;
+  }
+
+  private static Map<Integer, Double> peakVoltages(RoutingBoard board) {
+    Map<Integer, Double> peaks = new LinkedHashMap<>();
+    for (int i = 1; i <= board.rules.nets.maxNetNumber(); i++) {
+      Net net = board.rules.nets.get(i);
+      if (net == null) {
+        continue;
+      }
+      RfNetSpec spec = net.getEffectiveRfSpec();
+      if (spec == null || !spec.hasAnyValue()) {
+        continue;
+      }
+      RfLineCalculator.Result electrical = RfLineCalculator.calculate(net.name, spec);
+      if (electrical.peakVoltageVolt() != null) {
+        peaks.put(net.netNumber, electrical.peakVoltageVolt());
+      }
+    }
+    return peaks;
+  }
+
+  private static StackupProfile profileForLayer(
+      RoutingBoard board, int layer, StackupProfile fallbackProfile) {
+    BoardPhysicalStackup physical = board.rules.getPhysicalStackup();
+    if (physical != null && physical.isPresent()) {
+      String layerName = board.layerStructure.layers[layer].name;
+      BoardPhysicalStackup.LayerProfile layerProfile = physical.profileForLayer(layerName);
+      if (layerProfile.kind() == BoardPhysicalStackup.LineKind.MICROSTRIP
+          && layerProfile.profile() != null) {
+        return layerProfile.profile();
+      }
+      return null;
+    }
+    if (RfVoltageClearance.isOuterSignalLayer(board, layer)) {
+      return fallbackProfile;
+    }
+    return null;
+  }
+
+  private static void logCoplanar(
+      RoutingBoard board,
+      Net net,
+      Layer boardLayer,
+      RfGroundBesideTrace.Decision beside,
+      boolean applyVoltageClearance) {
+    logInfo(
+        board,
+        "RF net '"
+            + net.name
+            + "' layer "
+            + boardLayer.name
+            + ": coplanar width "
+            + format(beside.widthUm())
+            + " um for gap "
+            + format(beside.gapUm() / 1000.0)
+            + " mm, impedance "
+            + format(beside.impedanceOhm())
+            + " ohm. A microstrip width would have been "
+            + format(beside.microstripWidthUm())
+            + " um. The formula assumes ground on both sides along the whole trace. The ground"
+            + " copper needs vias to the plane beside the trace, and Freerouting does not place"
+            + " them yet. "
+            + beside.detail());
+    if (applyVoltageClearance) {
+      logInfo(
+          board,
+          "RF net '"
+              + net.name
+              + "' layer "
+              + boardLayer.name
+              + ": the width depends on the printed KiCad rule, because KiCad leaves that gap"
+              + " only after the rule is added and the zones are refilled.");
+    }
+  }
+
+  private static String clearanceSuggestion(
+      double targetOhm, StackupProfile profile, double minWidthUm, double microstripWidthUm) {
+    var suggested =
+        RfGroundBesideTrace.suggestedClearanceUm(targetOhm, profile, minWidthUm, microstripWidthUm);
+    if (suggested.isEmpty()) {
+      return "A zone clearance of about twice the dielectric height or more brings the width"
+          + " close to the microstrip width.";
+    }
+    return "A zone clearance of about "
+        + format(suggested.getAsDouble() / 1000.0)
+        + " mm brings the width within 2 percent of the microstrip width.";
   }
 
   private static boolean isDifferentialNet(RoutingBoard board, Net net) {

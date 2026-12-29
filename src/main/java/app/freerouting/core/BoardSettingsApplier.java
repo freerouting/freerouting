@@ -110,6 +110,7 @@ public final class BoardSettingsApplier {
     boolean applyVoltage = false;
     String coating = "none";
     double factor = 1.0;
+    String groundBeside = "auto";
     if (routingJob.routerSettings != null && routingJob.routerSettings.rf != null) {
       applyVoltage = Boolean.TRUE.equals(routingJob.routerSettings.rf.applyVoltageClearance);
       if (routingJob.routerSettings.rf.outerLayerCoating != null
@@ -120,8 +121,13 @@ public final class BoardSettingsApplier {
           && Double.isFinite(routingJob.routerSettings.rf.voltageClearanceFactor)) {
         factor = routingJob.routerSettings.rf.voltageClearanceFactor;
       }
+      if (routingJob.routerSettings.rf.groundBesideTrace != null
+          && !routingJob.routerSettings.rf.groundBesideTrace.isBlank()) {
+        groundBeside = routingJob.routerSettings.rf.groundBesideTrace;
+      }
     }
-    RfBoardSetup.apply(board, derive, rise, fallback, neckdown, applyVoltage, coating, factor);
+    RfBoardSetup.apply(
+        board, derive, rise, fallback, neckdown, applyVoltage, coating, factor, groundBeside);
     board.rules.setRfSetupLogging(true);
   }
 

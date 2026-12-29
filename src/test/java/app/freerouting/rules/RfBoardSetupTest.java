@@ -103,6 +103,55 @@ class RfBoardSetupTest {
   }
 
   @Test
+  void ignoreKeepsTheMicrostripWidthAndTheGroundWarning() {
+    RoutingBoard board = twoLayerBoard();
+    RfBoardSetup.apply(board, true, 20.0, null, false, false, "none", 1.0, "ignore");
+    double width = classWidthUm(board, board.rules.nets.get("ANT", 1), 0);
+    assertEquals(356.0, width, 8.0);
+    assertTrue(
+        board.rules.getRfNetResults().get(0).warnings().stream()
+            .anyMatch(text -> text.contains("KiCad fill clearance")));
+  }
+
+  @Test
+  void autoWithoutAZoneKeepsTheMicrostripWidth() {
+    RoutingBoard board = twoLayerBoard();
+    board.rules.setRfKiCadFillClearance(
+        new RfKiCadFillClearance.Inputs(true, List.of(), false, List.of(), Map.of()));
+    RfBoardSetup.apply(board, true, 20.0, null, false, false, "none", 1.0, "auto");
+    double width = classWidthUm(board, board.rules.nets.get("ANT", 1), 0);
+    assertEquals(356.0, width, 8.0);
+  }
+
+  @Test
+  void autoWithAZoneOnAnotherNetKeepsTheMicrostripWidth() {
+    RoutingBoard board = twoLayerBoard();
+    board.rules.setRfKiCadFillClearance(
+        new RfKiCadFillClearance.Inputs(
+            true,
+            List.of(
+                new RfKiCadFillClearance.Zone("AGND", List.of("F.Cu"), 250.0),
+                new RfKiCadFillClearance.Zone("GND", List.of("B.Cu"), 250.0)),
+            false,
+            List.of(),
+            Map.of("F.Cu", "F.Cu", "B.Cu", "B.Cu")));
+    RfBoardSetup.apply(board, true, 20.0, null, false, false, "none", 1.0, "auto");
+    double width = classWidthUm(board, board.rules.nets.get("ANT", 1), 0);
+    assertEquals(356.0, width, 8.0);
+  }
+
+  @Test
+  void autoUsesTheCoplanarWidthWhenTheGroundZoneMatchesThePlane() {
+    RoutingBoard board = twoLayerBoard();
+    RfBoardSetup.apply(board, true, 20.0, null, false, false, "none", 1.0, "auto");
+    double width = classWidthUm(board, board.rules.nets.get("ANT", 1), 0);
+    assertEquals(341.0, width, 341.0 * 0.05);
+    assertFalse(
+        board.rules.getRfNetResults().get(0).warnings().stream()
+            .anyMatch(text -> text.contains("impedance formula ignores")));
+  }
+
+  @Test
   void settingOffLeavesTheClassWidthUnchanged() {
     RoutingBoard board = load(boardDsn("ANT", "RF_145MHz_100R"));
     double original = classWidthUm(board, board.rules.nets.get("ANT", 1), 0);
@@ -166,6 +215,74 @@ class RfBoardSetupTest {
         )
         """
         .formatted(netName, className, netName);
+  }
+
+  private static RoutingBoard twoLayerBoard() {
+    String dsn =
+        """
+        (pcb rf.dsn
+          (parser
+            (string_quote ")
+            (space_in_quoted_tokens on)
+          )
+          (resolution um 10)
+          (unit um)
+          (structure
+            (layer F.Cu
+              (type signal)
+              (property
+                (index 0)
+              )
+            )
+            (layer B.Cu
+              (type signal)
+              (property
+                (index 1)
+              )
+            )
+            (boundary
+              (path pcb 0  0 0  10000 0  10000 10000  0 10000  0 0)
+            )
+            (rule
+              (width 250)
+              (clearance 250)
+            )
+          )
+          (placement
+            (component PAD
+              (place U1 2000 5000 front 0)
+              (place U2 8000 5000 front 0)
+            )
+          )
+          (library
+            (image PAD
+              (pin CirclePad_F_800_um 1 0 0)
+            )
+            (padstack CirclePad_F_800_um
+              (shape (circle F.Cu 800))
+              (attach off)
+            )
+          )
+          (network
+            (net ANT (pins U1-1 U2-1))
+            (net GND)
+            (class RF_145MHz_50R ANT
+            )
+          )
+        )
+        """;
+    RoutingBoard board = load(dsn);
+    board.rules.setPhysicalStackup(fr4Stackup(210.4, 4.3, 35.0));
+    board.rules.setRfKiCadFillClearance(
+        new RfKiCadFillClearance.Inputs(
+            true,
+            List.of(
+                new RfKiCadFillClearance.Zone("GND", List.of("F.Cu"), 250.0),
+                new RfKiCadFillClearance.Zone("GND", List.of("B.Cu"), 250.0)),
+            true,
+            List.of(),
+            Map.of("F.Cu", "F.Cu", "B.Cu", "B.Cu")));
+    return board;
   }
 
   private static BoardPhysicalStackup fr4Stackup(double heightUm, double er, double copperUm) {

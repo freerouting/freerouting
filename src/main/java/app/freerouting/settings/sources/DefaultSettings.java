@@ -289,6 +289,7 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.applyVoltageClearance = false;
     settings.rf.outerLayerCoating = "none";
     settings.rf.voltageClearanceFactor = 1.0;
+    settings.rf.groundBesideTrace = "auto";
     settings.planeNets = new String[0];
     settings.powerNets = new String[0];
     settings.groundNets = new String[0];

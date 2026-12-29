@@ -68,7 +68,8 @@ The primary way to configure Freerouting is through a JSON settings file. This f
       "max_temperature_rise_c": 20,
       "apply_voltage_clearance": false,
       "outer_layer_coating": "none",
-      "voltage_clearance_factor": 1.0
+      "voltage_clearance_factor": 1.0,
+      "ground_beside_trace": "auto"
     }
   },
   "usage_and_diagnostic_data": {
@@ -214,6 +215,7 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 - **`rf.apply_voltage_clearance`**: When `true`, raises clearance from the RF peak voltage. Default is `false`. With the setting off, the spacing is calculated and reported only. An existing larger clearance is never lowered. CLI: `--router.rf.apply_voltage_clearance=true`.
 - **`rf.outer_layer_coating`**: Outer-layer coating used by the voltage spacing table. `none` is an uncoated outer layer. `polymer` is a permanent polymer coating. Default is `none`. Ordinary solder mask should not automatically be counted as `polymer`. CLI: `--router.rf.outer_layer_coating=none`.
 - **`rf.voltage_clearance_factor`**: Multiplier applied to the voltage spacing. Default is `1.0`. Values below `1.0` are treated as `1.0`. CLI: `--router.rf.voltage_clearance_factor=1.0`.
+- **`rf.ground_beside_trace`**: Used only when `rf.derive_widths_from_stackup` is `true`. `ignore` keeps the microstrip width and warns when ground copper is closer than twice the dielectric height. `auto` uses a conductor-backed coplanar calculation when the signal layer has a ground zone, the KiCad fill clearance is known, and the zone net is the reference-plane net. Otherwise `auto` acts as `ignore`. Default is `auto`. CLI: `--router.rf.ground_beside_trace=auto`.
 - RF impedance, frequency, current, power, SWR and peak voltage can be given in a net-class name or in the last part of a net label. The name format is documented in [RF net classes](rf-net-classes.md).
 - **`layers`**: An array of layer-specific settings (transient, typically set via CLI or loaded from board files). Each element contains:
     - **`routable`**: Boolean indicating if the layer is active/routable by the autorouter.

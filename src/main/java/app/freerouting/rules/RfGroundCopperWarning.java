@@ -18,7 +18,8 @@ final class RfGroundCopperWarning {
       RoutingBoard board,
       Map<Integer, List<String>> warnings,
       StackupProfile fallbackProfile,
-      boolean logMessages) {
+      boolean logMessages,
+      java.util.Set<String> skipLayers) {
     RfKiCadFillClearance.Inputs inputs = board.rules.getRfKiCadFillClearance();
     RfKiCadFillClearance.RoutingView view = new BoardView(board);
     for (int netNumber = 1; netNumber <= board.rules.nets.maxNetNumber(); netNumber++) {
@@ -29,6 +30,9 @@ final class RfGroundCopperWarning {
       for (int layer = 0; layer < board.getLayerCount(); layer++) {
         if (board.layerStructure.layers[layer] == null
             || !board.layerStructure.layers[layer].isSignal) {
+          continue;
+        }
+        if (skipLayers != null && skipLayers.contains(netNumber + ":" + layer)) {
           continue;
         }
         Double heightMm = dielectricHeightMm(board, layer, fallbackProfile);
