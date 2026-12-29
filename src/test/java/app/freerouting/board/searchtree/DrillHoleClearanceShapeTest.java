@@ -1,6 +1,7 @@
 package app.freerouting.board.searchtree;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -8,10 +9,16 @@ import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.DrillItem;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Via;
+import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.geometry.planar.FortyfiveDegreeBoundingDirections;
 import app.freerouting.geometry.planar.IntBox;
+import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.TileShape;
+import app.freerouting.io.BoardReadResult;
+import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.DsnTestFixtures;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -96,26 +103,17 @@ class DrillHoleClearanceShapeTest {
   }
 
   @Test
-  void nullShapeLayersGetSynthesizedHoleObstacles() throws Exception {
-    RoutingBoard board = DsnTestFixtures.loadBoard(FIXTURE);
-    Via via = null;
+  void nullShapeLayersGetSynthesizedHoleObstacles() {
+    RoutingBoard board = boardWithInnerHoleVia();
+    Via via = board.getVias().iterator().next();
     int nullIdx = -1;
-    for (Via v : board.getVias()) {
-      if (v.getPadstack() == null || v.getPadstack().getDrillRadius() <= 0) {
-        continue;
-      }
-      for (int i = 0; i < v.tileShapeCount(); i++) {
-        if (v.getShape(i) == null) {
-          via = v;
-          nullIdx = i;
-          break;
-        }
-      }
-      if (via != null) {
+    for (int i = 0; i < via.tileShapeCount(); i++) {
+      if (via.getShape(i) == null) {
+        nullIdx = i;
         break;
       }
     }
-    assumeTrue(via != null, "fixture must contain a via with a copper-less layer");
+    assertTrue(nullIdx >= 0, "board must contain a via with a copper-less layer");
 
     board.rules.setHoleClearance(0);
     TileShape[] legacy = new ShapeSearchTree45Degree(board, 0).calculateTreeShapes(via);
@@ -123,8 +121,8 @@ class DrillHoleClearanceShapeTest {
 
     board.rules.setHoleClearance(2500);
     TileShape[] holeAware = new ShapeSearchTree45Degree(board, 0).calculateTreeShapes(via);
-    assertTrue(
-        holeAware[nullIdx] != null, "the drill hole must become an obstacle on copper-less layers");
+    assertNotNull(
+        holeAware[nullIdx], "the drill hole must become an obstacle on copper-less layers");
     board.rules.setHoleClearance(0);
   }
 
@@ -143,5 +141,64 @@ class DrillHoleClearanceShapeTest {
         }
       }
     }
+  }
+
+  private static RoutingBoard boardWithInnerHoleVia() {
+    BoardReadResult result =
+        DsnReader.readBoard(
+            new ByteArrayInputStream(innerHoleViaDsn().getBytes(StandardCharsets.UTF_8)),
+            null,
+            null);
+    assertTrue(result instanceof BoardReadResult.Success);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    Via via =
+        board.insertVia(
+            board.library.padstacks.get("Via[0-2]_600:300_um"),
+            new IntPoint(5000, 5000),
+            new int[] {1},
+            1,
+            FixedState.UNFIXED,
+            false);
+    assertNotNull(via);
+    return board;
+  }
+
+  private static String innerHoleViaDsn() {
+    return """
+        (pcb via.dsn
+          (parser
+            (string_quote ")
+            (space_in_quoted_tokens on)
+          )
+          (resolution um 10)
+          (unit um)
+          (structure
+            (layer F.Cu (type signal))
+            (layer In1.Cu (type signal))
+            (layer B.Cu (type signal))
+            (boundary
+              (path pcb 0  0 0  20000 0  20000 20000  0 20000  0 0)
+            )
+            (via "Via[0-2]_600:300_um")
+            (rule
+              (width 250)
+              (clearance 200)
+            )
+          )
+          (placement)
+          (library
+            (padstack "Via[0-2]_600:300_um"
+              (shape (circle F.Cu 600))
+              (shape (circle B.Cu 600))
+              (attach off)
+            )
+          )
+          (network
+            (net A (pins))
+            (net B (pins))
+            (class default A B)
+          )
+        )
+        """;
   }
 }
