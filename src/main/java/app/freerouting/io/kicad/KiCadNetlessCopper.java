@@ -71,7 +71,10 @@ public final class KiCadNetlessCopper {
       List<PolygonShape> pieces = pieces(corners, halfWidth, graphic.filled(), graphic.closed());
       boolean inserted = false;
       for (String layerName : graphic.layers()) {
-        int layer = board.layerStructure.getNo(layerName);
+        int layer = board.layerStructure.getNo(kicadBoard.layerNames().boardName(layerName));
+        if (layer < 0) {
+          layer = board.layerStructure.getNo(layerName);
+        }
         if (layer < 0 && kicadLayers.size() == board.getLayerCount()) {
           // a layer renamed in the board: the DSN names it by its user name
           layer = kicadLayers.indexOf(layerName);

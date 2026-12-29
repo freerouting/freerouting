@@ -173,14 +173,18 @@ public final class KiCadDesignRulesTranslator {
   /** The courtyards of the KiCad board, null without them. */
   private final KiCadCourtyards courtyards;
 
+  private final KiCadLayerNames layerNames;
+
   /** The courtyards the items touch, null unless the courtyards are known and a rule tests one. */
   private KiCadCourtyardContacts contacts;
 
-  private KiCadDesignRulesTranslator(BasicBoard board, KiCadCourtyards courtyards) {
+  private KiCadDesignRulesTranslator(
+      BasicBoard board, KiCadCourtyards courtyards, KiCadLayerNames layerNames) {
     this.board = board;
     this.matrix = board.rules.clearanceMatrix;
     this.layerCount = matrix.getLayerCount();
     this.courtyards = courtyards;
+    this.layerNames = layerNames == null ? KiCadLayerNames.empty() : layerNames;
     List<String> names = new ArrayList<>();
     for (Component component : board.components.getAll()) {
       if (component != null && component.name != null) {
@@ -227,7 +231,19 @@ public final class KiCadDesignRulesTranslator {
    */
   public static Result apply(
       BasicBoard board, KiCadDesignRules designRules, KiCadCourtyards courtyards) {
-    return new KiCadDesignRulesTranslator(board, courtyards).run(designRules);
+    return apply(board, designRules, courtyards, KiCadLayerNames.empty());
+  }
+
+  /**
+   * Applies the clearance rules to the board. {@code layerNames} maps a layer named in the rule
+   * file to the name of that layer in the design.
+   */
+  public static Result apply(
+      BasicBoard board,
+      KiCadDesignRules designRules,
+      KiCadCourtyards courtyards,
+      KiCadLayerNames layerNames) {
+    return new KiCadDesignRulesTranslator(board, courtyards, layerNames).run(designRules);
   }
 
   private Result run(KiCadDesignRules designRules) {
@@ -252,7 +268,8 @@ public final class KiCadDesignRulesTranslator {
     }
     // before the clearances may split the net classes, which the conditions name
     List<Net> netsWithoutVias = netsWithoutVias();
-    int translatedHighSpeed = KiCadHighSpeedRulesTranslator.apply(board, designRules, warnings);
+    int translatedHighSpeed =
+        KiCadHighSpeedRulesTranslator.apply(board, designRules, warnings, layerNames);
     resetSmdToSmdClearance();
     warnImageKeepouts();
     warnDuplicateReferences();
@@ -456,7 +473,11 @@ public final class KiCadDesignRulesTranslator {
         Pattern pattern = KiCadRuleCondition.wildcard(rule.layer());
         boolean any = false;
         for (int layer = 0; layer < layerCount; layer++) {
-          layers[layer] = pattern.matcher(board.layerStructure.layers[layer].name).matches();
+          String boardName = board.layerStructure.layers[layer].name;
+          String canonical = layerNames.canonicalName(boardName);
+          layers[layer] =
+              pattern.matcher(boardName).matches()
+                  || (canonical != null && pattern.matcher(canonical).matches());
           any |= layers[layer];
         }
         if (!any) {

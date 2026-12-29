@@ -55,6 +55,19 @@ public final class KiCadBoardStackup {
     this.zMmByCopperLayer = Collections.unmodifiableMap(map);
   }
 
+  private KiCadBoardStackup(
+      String sourceName,
+      List<CopperLayerEntry> copperLayers,
+      List<DielectricLayerEntry> dielectricLayers,
+      double totalThicknessMm,
+      Map<String, Double> zMmByCopperLayer) {
+    this.sourceName = sourceName;
+    this.copperLayers = List.copyOf(copperLayers);
+    this.dielectricLayers = List.copyOf(dielectricLayers);
+    this.totalThicknessMm = totalThicknessMm;
+    this.zMmByCopperLayer = Collections.unmodifiableMap(new LinkedHashMap<>(zMmByCopperLayer));
+  }
+
   /** The source file name, for messages. */
   public String sourceName() {
     return sourceName;
@@ -153,7 +166,22 @@ public final class KiCadBoardStackup {
       copper = normalized;
     }
 
-    return new KiCadBoardStackup(sourceName, copper, dielectric, totalCopperToCopper);
+    KiCadBoardStackup stackup =
+        new KiCadBoardStackup(sourceName, copper, dielectric, totalCopperToCopper);
+    return stackup.withBoardLayerNames(KiCadLayerNames.parse(pcbText));
+  }
+
+  /** The same stackup, with Z positions also keyed by the user names of the layer table. */
+  private KiCadBoardStackup withBoardLayerNames(KiCadLayerNames layerNames) {
+    if (layerNames.copperLayers().isEmpty()) {
+      return this;
+    }
+    return new KiCadBoardStackup(
+        sourceName,
+        copperLayers,
+        dielectricLayers,
+        totalThicknessMm,
+        layerNames.withBoardNames(zMmByCopperLayer));
   }
 
   private static Double optionalPositiveNumber(SexprNode node) {
