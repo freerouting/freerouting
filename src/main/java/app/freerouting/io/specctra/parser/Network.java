@@ -131,6 +131,12 @@ public class Network extends ScopeKeyword {
                 scopeParameter.coordinateTransform.boardToDsn(pair.maxUncoupledLength())));
         scopeParameter.file.write(")");
       }
+      if (pair.hasMaxSkewPs()) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(max_skew_ps ");
+        scopeParameter.file.write(String.valueOf(pair.maxSkewPs()));
+        scopeParameter.file.write(")");
+      }
       scopeParameter.file.endScope();
       scopeParameter.file.endScope();
     }
@@ -1565,7 +1571,8 @@ public class Network extends ScopeKeyword {
       String netPatternB,
       Double gapDsn,
       Double maxSkewDsn,
-      Double maxUncoupledDsn) {}
+      Double maxUncoupledDsn,
+      Double maxSkewPs) {}
 
   private record RatioLengthSpec(app.freerouting.rules.Net net, double maxRatio, double minRatio) {}
 
@@ -1783,6 +1790,7 @@ public class Network extends ScopeKeyword {
       Double gap = null;
       Double maxSkew = null;
       Double maxUncoupled = null;
+      Double maxSkewPs = null;
       Object nextToken = null;
       for (; ; ) {
         Object prevToken = nextToken;
@@ -1805,6 +1813,9 @@ public class Network extends ScopeKeyword {
               if (spec.maxUncoupledDsn() != null) {
                 maxUncoupled = spec.maxUncoupledDsn();
               }
+              if (spec.maxSkewPs() != null) {
+                maxSkewPs = spec.maxSkewPs();
+              }
             }
           } else if (Keyword.matches(nextToken, Keyword.GAP)) {
             gap = Circuit.readNumberScope(scanner);
@@ -1813,6 +1824,8 @@ public class Network extends ScopeKeyword {
             maxSkew = Circuit.readNumberScope(scanner);
           } else if (Keyword.matches(nextToken, Keyword.MAX_UNCOUPLED_LENGTH)) {
             maxUncoupled = Circuit.readNumberScope(scanner);
+          } else if (Keyword.matches(nextToken, Keyword.MAX_SKEW_PS)) {
+            maxSkewPs = Circuit.readNumberScope(scanner);
           } else {
             skipScope(scanner);
           }
@@ -1821,7 +1834,7 @@ public class Network extends ScopeKeyword {
         }
       }
       if (netA != null && netB != null) {
-        pairSpecs.add(new PairSpec(baseName, netA, netB, gap, maxSkew, maxUncoupled));
+        pairSpecs.add(new PairSpec(baseName, netA, netB, gap, maxSkew, maxUncoupled, maxSkewPs));
       }
     } catch (IOException e) {
       FRLogger.error("Network.readDiffPairScope: IO error scanning file", e);
@@ -1835,6 +1848,7 @@ public class Network extends ScopeKeyword {
     Double gap = null;
     Double maxSkew = null;
     Double maxUncoupled = null;
+    Double maxSkewPs = null;
     Object nextToken = null;
     for (; ; ) {
       Object prevToken = nextToken;
@@ -1850,6 +1864,8 @@ public class Network extends ScopeKeyword {
           maxSkew = Circuit.readNumberScope(scanner);
         } else if (Keyword.matches(nextToken, Keyword.MAX_UNCOUPLED_LENGTH)) {
           maxUncoupled = Circuit.readNumberScope(scanner);
+        } else if (Keyword.matches(nextToken, Keyword.MAX_SKEW_PS)) {
+          maxSkewPs = Circuit.readNumberScope(scanner);
         } else {
           skipScope(scanner);
         }
@@ -1862,7 +1878,7 @@ public class Network extends ScopeKeyword {
       }
     }
     return (netA != null && netB != null)
-        ? new PairSpec(baseName, netA, netB, gap, maxSkew, maxUncoupled)
+        ? new PairSpec(baseName, netA, netB, gap, maxSkew, maxUncoupled, maxSkewPs)
         : null;
   }
 
@@ -1902,6 +1918,8 @@ public class Network extends ScopeKeyword {
           (spec.maxUncoupledDsn() != null && spec.maxUncoupledDsn() > 0.0)
               ? transform.dsnToBoard(spec.maxUncoupledDsn())
               : 0.0;
+      double maxSkewPs =
+          (spec.maxSkewPs() != null && spec.maxSkewPs() > 0.0) ? spec.maxSkewPs() : 0.0;
 
       String patA = spec.netPatternA();
       String patB = spec.netPatternB();
@@ -1924,10 +1942,18 @@ public class Network extends ScopeKeyword {
           }
           String targetB = prefixB + wildcard + suffixB;
           registerSinglePair(
-              board, spec.baseName(), netA.name, targetB, gapBoard, skewBoard, uncoupledBoard);
+              board,
+              spec.baseName(),
+              netA.name,
+              targetB,
+              gapBoard,
+              skewBoard,
+              uncoupledBoard,
+              maxSkewPs);
         }
       } else {
-        registerSinglePair(board, spec.baseName(), patA, patB, gapBoard, skewBoard, uncoupledBoard);
+        registerSinglePair(
+            board, spec.baseName(), patA, patB, gapBoard, skewBoard, uncoupledBoard, maxSkewPs);
       }
     }
   }
@@ -1939,7 +1965,8 @@ public class Network extends ScopeKeyword {
       String netNameB,
       double gapBoard,
       double skewBoard,
-      double uncoupledBoard) {
+      double uncoupledBoard,
+      double maxSkewPs) {
     Collection<app.freerouting.rules.Net> netsA = board.rules.nets.get(netNameA);
     Collection<app.freerouting.rules.Net> netsB = board.rules.nets.get(netNameB);
     if (netsA.isEmpty() || netsB.isEmpty()) {
@@ -1965,7 +1992,7 @@ public class Network extends ScopeKeyword {
       return;
     }
     board.rules.differentialPairs.add(
-        new DifferentialPair(pos, neg, baseName, gapBoard, skewBoard, uncoupledBoard));
+        new DifferentialPair(pos, neg, baseName, gapBoard, skewBoard, uncoupledBoard, maxSkewPs));
   }
 
   private static String derivePairBaseName(String nameA, String nameB) {
