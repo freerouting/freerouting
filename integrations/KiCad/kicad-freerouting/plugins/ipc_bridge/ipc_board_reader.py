@@ -252,15 +252,18 @@ class KiCadIpcBoardReader:
 
     @staticmethod
     def _netclass_name(nc: Any) -> str:
-        """Returns the KiCad class name. A composite class with no name uses its constituents."""
-        name = getattr(nc, "name", None) or ""
-        if name:
-            return str(name)
+        """Returns the class name KiCad writes to the DSN.
+
+        When KiCad returns constituents, the name is those class names joined with
+        commas in the order KiCad gives. The API name of a composite class is not used.
+        Without constituents, the class name is used as it is.
+        """
         constituents = getattr(nc, "constituents", None)
         names = [str(item) for item in constituents] if constituents else []
         if names:
             return ",".join(names)
-        return "Default"
+        name = getattr(nc, "name", None) or ""
+        return str(name) if name else "Default"
 
     def _netclass_entry(self, nc: Any) -> Dict[str, Any]:
         return {
@@ -287,27 +290,24 @@ class KiCadIpcBoardReader:
             logger.warning(f"Could not read net classes via IPC: {e}")
 
     def _ensure_netclass(self, data: Dict[str, Any], nc: Any) -> str:
-        name = self._netclass_name(nc)
+        entry = self._netclass_entry(nc)
+        name = entry["name"]
         for existing in data["netClasses"]:
-            if existing.get("name") == name:
-                return name
-        data["netClasses"].append(self._netclass_entry(nc))
+            if existing.get("name") != name:
+                continue
+            for field in ("clearance", "traceWidth", "viaDiameter", "viaDrill"):
+                if existing.get(field) != entry[field]:
+                    logger.warning(
+                        "Net class %s was already read with %s %s, but another net has %s %s.",
+                        name,
+                        field,
+                        existing.get(field),
+                        field,
+                        entry[field],
+                    )
+            return name
+        data["netClasses"].append(entry)
         return name
-
-    def _fallback_net_to_class(self, data: Dict[str, Any]) -> Dict[str, str]:
-        """Old membership map. Constituents are class names, so this usually matches nothing."""
-        net_to_class: Dict[str, str] = {}
-        try:
-            for nc in self.project.get_net_classes():
-                constituents = list(nc.constituents) if getattr(nc, "constituents", None) else []
-                class_name = getattr(nc, "name", None) or "Default"
-                for n_name in constituents:
-                    net_to_class[str(n_name)] = class_name
-        except Exception:
-            for nc in data["netClasses"]:
-                for n_name in nc.get("netNames", []):
-                    net_to_class[n_name] = nc["name"]
-        return net_to_class
 
     def _collect_nets(self, data: Dict[str, Any]) -> None:
         """Extracts board nets and associates them with net classes."""
@@ -336,11 +336,11 @@ class KiCadIpcBoardReader:
                         break
         except Exception as e:
             logger.warning(
-                "Could not read net classes with get_netclass_for_nets: %s; "
-                "falling back to project net-class constituents.",
+                "Could not read net classes with get_netclass_for_nets: %s. "
+                "The nets stay in Default.",
                 e,
             )
-            net_to_class = self._fallback_net_to_class(data)
+            net_to_class = {}
 
         net_idx = 1
         for n in named_nets:
