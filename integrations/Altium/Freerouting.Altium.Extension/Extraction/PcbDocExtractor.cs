@@ -679,7 +679,8 @@ namespace Freerouting.Altium.Extension.Extraction
                         if (region != null)
                         {
                             var kind = region.GetState_Kind();
-                            if (kind == TRegionKind.eRegionKind_Cutout || kind == TRegionKind.eRegionKind_BoardCutout)
+                            bool isKeepoutRegion = prim.GetState_IsKeepout() || prim.GetState_Layer() == TV6_Layer.eV6_KeepOutLayer;
+                            if (kind == TRegionKind.eRegionKind_BoardCutout || (kind == TRegionKind.eRegionKind_Cutout && !isKeepoutRegion))
                             {
                                 var contour = region.GetMainContour();
                                 if (contour != null && contour.GetState_Count() >= 3)
@@ -695,7 +696,7 @@ namespace Freerouting.Altium.Extension.Extraction
                                     }
                                 }
                             }
-                            else if (prim.GetState_IsKeepout() || prim.GetState_Layer() == TV6_Layer.eV6_KeepOutLayer)
+                            else if (isKeepoutRegion)
                             {
                                 var contour = region.GetMainContour();
                                 if (contour != null && contour.GetState_Count() >= 3)

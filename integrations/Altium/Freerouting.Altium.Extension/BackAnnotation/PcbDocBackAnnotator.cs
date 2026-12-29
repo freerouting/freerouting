@@ -121,6 +121,11 @@ namespace Freerouting.Altium.Extension.BackAnnotation
                 // B. Add Vias
                 if (sesResult.Vias != null)
                 {
+                    var layerStack = board.GetState_LayerStack();
+                    bool hasLayerSpan = layerStack != null;
+                    Basic.TV7_Layer topSignalLayer = hasLayerSpan ? layerStack.GetState_TopSignalLayer() : default;
+                    Basic.TV7_Layer bottomSignalLayer = hasLayerSpan ? layerStack.GetState_BottomSignalLayer() : default;
+
                     foreach (var viaItem in sesResult.Vias)
                     {
                         IPCB_Net net = null;
@@ -142,8 +147,11 @@ namespace Freerouting.Altium.Extension.BackAnnotation
                             via.SetState_YLocation(viaItem.Y);
                             via.SetState_Size(viaItem.Diameter > 0 ? viaItem.Diameter : 240000);
                             via.SetState_HoleSize(viaItem.HoleSize > 0 ? viaItem.HoleSize : 120000);
-                            via.SetState_LowLayer(TV6_Layer.eV6_TopLayer);
-                            via.SetState_HighLayer(TV6_Layer.eV6_BottomLayer);
+                            if (hasLayerSpan)
+                            {
+                                via.SetState_LowLayer(topSignalLayer);
+                                via.SetState_HighLayer(bottomSignalLayer);
+                            }
                             if (net != null) via.SetState_Net(net);
                             via.SetState_UserRouted(true);
 

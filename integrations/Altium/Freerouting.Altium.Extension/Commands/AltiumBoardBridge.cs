@@ -112,9 +112,30 @@ namespace Freerouting.Altium.Extension.Commands
                 _lastExtractedBoard = targetBoard;
                 _lastExtractedBoardFileName = PcbDocExtractor.ResolveBoardFileName(targetBoard);
                 var model = _extractor.Extract(targetBoard);
+                FreeroutingServerModule.LogTrace(
+                    $"Extracted '{model.Name}': {model.Layers.Count} layers, {model.Components.Count} components, " +
+                    $"{model.Nets.Count} nets, {model.Cutouts.Count} cutouts, {model.BoardKeepouts.Count} keepouts, " +
+                    $"{model.PreExistingWires.Count} wires, {model.PreExistingVias.Count} vias.");
                 using var sw = new StringWriter();
                 new DsnStreamWriter().Write(model, sw);
                 var dsn = sw.ToString();
+                if (string.Equals(Environment.GetEnvironmentVariable("FREEROUTING__PLUGIN__DUMP_DSN"), "1", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var dumpDir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "freerouting", "logs", "altium");
+                        Directory.CreateDirectory(dumpDir);
+                        var dumpPath = Path.Combine(dumpDir, $"{model.Name}_last_extracted.dsn");
+                        File.WriteAllText(dumpPath, dsn);
+                        FreeroutingServerModule.LogTrace($"Dumped extracted DSN to '{dumpPath}' ({dsn.Length} bytes).");
+                    }
+                    catch (Exception ex)
+                    {
+                        FreeroutingServerModule.LogError("Failed to dump extracted DSN", ex);
+                    }
+                }
                 return ($"{model.Name}.dsn", dsn);
             });
         }

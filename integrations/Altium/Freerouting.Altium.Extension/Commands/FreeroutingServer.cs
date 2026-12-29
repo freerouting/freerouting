@@ -247,7 +247,8 @@ namespace Freerouting.Altium.Extension.Commands
             var bridge = new AltiumSessionBridge(
                 new AltiumBoardBridge(pcbServer, board, hostVersion, uiSyncContext),
                 daemon,
-                webUiDir);
+                webUiDir,
+                FreeroutingServerModule.LogError);
             await bridge.StartAsync().ConfigureAwait(false);
             _activeBridge = bridge;
             bridge.LaunchOrFocusCompanionUi();

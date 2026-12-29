@@ -161,6 +161,8 @@ namespace RT_PCB
         IPCB_LayerObject LayerObject(TV6_Layer layer);
         IPCB_LayerObject FirstLayer();
         IPCB_LayerObject NextLayer(IPCB_LayerObject current);
+        TV7_Layer GetState_TopSignalLayer();
+        TV7_Layer GetState_BottomSignalLayer();
     }
 
     public interface IPCB_BoardOutline : IPCB_Primitive
@@ -268,10 +270,10 @@ namespace RT_PCB
         void SetState_Size(int v);
         int GetState_HoleSize();
         void SetState_HoleSize(int v);
-        TV6_Layer GetState_LowLayer();
-        void SetState_LowLayer(TV6_Layer layer);
-        TV6_Layer GetState_HighLayer();
-        void SetState_HighLayer(TV6_Layer layer);
+        TV7_Layer GetState_LowLayer();
+        void SetState_LowLayer(TV7_Layer layer);
+        TV7_Layer GetState_HighLayer();
+        void SetState_HighLayer(TV7_Layer layer);
     }
 
     public interface IPCB_Fill : IPCB_Primitive
