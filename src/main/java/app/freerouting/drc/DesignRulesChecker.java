@@ -1214,86 +1214,20 @@ public class DesignRulesChecker {
       int searchMargin =
           (int) Math.ceil(targetGap * 4.0)
               + (int) Math.ceil(PhysicalLengthUnits.mmToBoard(0.04, board.communication));
-      double uncoupledBoard = 0.0;
-      double maxGapDeviationBoard = 0.0;
-      boolean layerMismatch = false;
-      boolean missingSameLayerPartner = false;
 
-      for (app.freerouting.board.trace.PolylineTrace pt : posTraces) {
-        if (pt.isShoveFixed() && !posClassShoveFixed) {
-          // Exempt post-route DifferentialPairSkewTuner meander bumps.
-          continue;
-        }
-        app.freerouting.geometry.planar.IntBox pBox = pt.boundingBox().offset(searchMargin);
-        double bestEdgeGap = Double.MAX_VALUE;
-        boolean foundSameLayer = false;
-        boolean foundOtherLayer = false;
-        var pMid = pt.boundingBox().centreOfGravity();
+      CouplingSideStats posStats =
+          evaluateCouplingSide(
+              posTraces, negTraces, posClassShoveFixed, targetGap, gapTol, searchMargin);
+      CouplingSideStats negStats =
+          evaluateCouplingSide(
+              negTraces, posTraces, negClassShoveFixed, targetGap, gapTol, searchMargin);
 
-        for (app.freerouting.board.trace.PolylineTrace nt : negTraces) {
-          if (!pBox.intersects(nt.boundingBox())) {
-            continue;
-          }
-          if (nt.getLayer() != pt.getLayer()) {
-            foundOtherLayer = true;
-            continue;
-          }
-          foundSameLayer = true;
-          double centerDist = minPolylineCenterDistance(pt.polyline(), nt.polyline());
-          double edgeGap = Math.max(0.0, centerDist - pt.getHalfWidth() - nt.getHalfWidth());
-          if (edgeGap < bestEdgeGap) {
-            bestEdgeGap = edgeGap;
-          }
-        }
-
-        if (!foundSameLayer) {
-          if (foundOtherLayer) {
-            layerMismatch = true;
-          } else {
-            missingSameLayerPartner = true;
-          }
-          uncoupledBoard += pt.getLength();
-        } else {
-          double dev = Math.abs(bestEdgeGap - targetGap);
-          if (dev > gapTol && !touchesPinOrVia(pt)) {
-            uncoupledBoard += pt.getLength();
-            if (dev > maxGapDeviationBoard) {
-              maxGapDeviationBoard = dev;
-            }
-          }
-        }
-      }
-
-      // Symmetric check: also verify N-side traces have a same-layer P partner.
-      for (app.freerouting.board.trace.PolylineTrace nt : negTraces) {
-        if (nt.isShoveFixed() && !negClassShoveFixed) {
-          continue;
-        }
-        app.freerouting.geometry.planar.IntBox nBox = nt.boundingBox().offset(searchMargin);
-        boolean foundSameLayer = false;
-        boolean foundOtherLayer = false;
-        for (app.freerouting.board.trace.PolylineTrace pt : posTraces) {
-          if (!nBox.intersects(pt.boundingBox())) {
-            continue;
-          }
-          if (pt.getLayer() != nt.getLayer()) {
-            foundOtherLayer = true;
-            continue;
-          }
-          foundSameLayer = true;
-          break;
-        }
-        if (!foundSameLayer) {
-          if (foundOtherLayer) {
-            layerMismatch = true;
-          } else if (!touchesPinOrVia(nt)) {
-            missingSameLayerPartner = true;
-          }
-          if (!touchesPinOrVia(nt)) {
-            uncoupledBoard += nt.getLength();
-          }
-        }
-      }
+      double uncoupledBoard = Math.max(posStats.uncoupledBoard(), negStats.uncoupledBoard());
+      double maxGapDeviationBoard =
+          Math.max(posStats.maxGapDeviationBoard(), negStats.maxGapDeviationBoard());
+      boolean layerMismatch = posStats.layerMismatch() || negStats.layerMismatch();
+      boolean missingSameLayerPartner =
+          posStats.missingSameLayerPartner() || negStats.missingSameLayerPartner();
 
       boolean exceededUncoupled =
           pair.hasMaxUncoupledLength()
@@ -1314,35 +1248,257 @@ public class DesignRulesChecker {
     return violations;
   }
 
-  private static boolean touchesPinOrVia(app.freerouting.board.trace.PolylineTrace trace) {
-    for (Item contact : trace.getNormalContacts()) {
-      if (contact instanceof app.freerouting.board.model.items.Pin
-          || contact instanceof app.freerouting.board.model.items.Via) {
+  private record CouplingSideStats(
+      double uncoupledBoard,
+      double maxGapDeviationBoard,
+      boolean layerMismatch,
+      boolean missingSameLayerPartner) {}
+
+  private static CouplingSideStats evaluateCouplingSide(
+      List<app.freerouting.board.trace.PolylineTrace> primaryTraces,
+      List<app.freerouting.board.trace.PolylineTrace> partnerTraces,
+      boolean classShoveFixed,
+      double targetGap,
+      double gapTol,
+      int searchMargin) {
+    double uncoupledBoard = 0.0;
+    double maxGapDeviationBoard = 0.0;
+    boolean layerMismatch = false;
+    boolean missingSameLayerPartner = false;
+    List<double[]> coupledIntervals = new ArrayList<>();
+
+    for (app.freerouting.board.trace.PolylineTrace pt : primaryTraces) {
+      if (pt.isShoveFixed() && !classShoveFixed) {
+        // Exempt post-route DifferentialPairSkewTuner meander bumps.
+        continue;
+      }
+      var poly = pt.polyline();
+      if (poly == null || poly.cornerCount() < 2) {
+        continue;
+      }
+      int segCount = poly.cornerCount() - 1;
+      for (int i = 0; i < segCount; i++) {
+        var a0 = poly.cornerApprox(i);
+        var a1 = poly.cornerApprox(i + 1);
+        double dx = a1.x - a0.x;
+        double dy = a1.y - a0.y;
+        double segLen = Math.hypot(dx, dy);
+        if (segLen <= 1e-6) {
+          continue;
+        }
+        double ux = dx / segLen;
+        double uy = dy / segLen;
+        double minX = Math.min(a0.x, a1.x) - searchMargin;
+        double maxX = Math.max(a0.x, a1.x) + searchMargin;
+        double minY = Math.min(a0.y, a1.y) - searchMargin;
+        double maxY = Math.max(a0.y, a1.y) + searchMargin;
+        app.freerouting.geometry.planar.IntBox segBox =
+            new app.freerouting.geometry.planar.IntBox(
+                (int) Math.floor(minX),
+                (int) Math.floor(minY),
+                (int) Math.ceil(maxX),
+                (int) Math.ceil(maxY));
+
+        coupledIntervals.clear();
+        boolean foundSameLayer = false;
+        boolean foundOtherLayer = false;
+        double maxUncoupledDev = 0.0;
+        List<double[]> candidateSamples = new ArrayList<>();
+
+        for (app.freerouting.board.trace.PolylineTrace nt : partnerTraces) {
+          if (!segBox.intersects(nt.boundingBox())) {
+            continue;
+          }
+          var nPoly = nt.polyline();
+          if (nPoly == null || nPoly.cornerCount() < 2) {
+            continue;
+          }
+          boolean sameLayer = nt.getLayer() == pt.getLayer();
+          double hwSum = pt.getHalfWidth() + nt.getHalfWidth();
+          for (int j = 0; j < nPoly.cornerCount() - 1; j++) {
+            var b0 = nPoly.cornerApprox(j);
+            var b1 = nPoly.cornerApprox(j + 1);
+            double bMinX = Math.min(b0.x, b1.x);
+            double bMaxX = Math.max(b0.x, b1.x);
+            double bMinY = Math.min(b0.y, b1.y);
+            double bMaxY = Math.max(b0.y, b1.y);
+            if (bMaxX < minX || bMinX > maxX || bMaxY < minY || bMinY > maxY) {
+              continue;
+            }
+            double s0 = (b0.x - a0.x) * ux + (b0.y - a0.y) * uy;
+            double s1 = (b1.x - a0.x) * ux + (b1.y - a0.y) * uy;
+            double tMin = Math.max(0.0, Math.min(s0, s1));
+            double tMax = Math.min(segLen, Math.max(s0, s1));
+            if (tMax <= tMin + 1e-6) {
+              continue;
+            }
+            if (!sameLayer) {
+              foundOtherLayer = true;
+              continue;
+            }
+            foundSameLayer = true;
+
+            // Partition [tMin, tMax] at any interior line-line intersection (and midpoint) so
+            // distance dips inside an interval (e.g. a crossing partner) cannot pass undetected.
+            double[] knots =
+                buildSubintervalKnots(a0.x, a0.y, ux, uy, b0.x, b0.y, b1.x, b1.y, tMin, tMax);
+            for (int m = 0; m < knots.length - 1; m++) {
+              double p = knots[m];
+              double q = knots[m + 1];
+              if (q <= p + 1e-6) {
+                continue;
+              }
+              double dP =
+                  pointToSegmentDistance(a0.x + p * ux, a0.y + p * uy, b0.x, b0.y, b1.x, b1.y);
+              double dQ =
+                  pointToSegmentDistance(a0.x + q * ux, a0.y + q * uy, b0.x, b0.y, b1.x, b1.y);
+              double devP = Math.abs(Math.max(0.0, dP - hwSum) - targetGap);
+              double devQ = Math.abs(Math.max(0.0, dQ - hwSum) - targetGap);
+              boolean pOk = devP <= gapTol;
+              boolean qOk = devQ <= gapTol;
+              if (pOk && qOk) {
+                coupledIntervals.add(new double[] {p, q});
+              } else if (pOk || qOk) {
+                double lo = p;
+                double hi = q;
+                for (int k = 0; k < 10; k++) {
+                  double mid = 0.5 * (lo + hi);
+                  double dMid =
+                      pointToSegmentDistance(
+                          a0.x + mid * ux, a0.y + mid * uy, b0.x, b0.y, b1.x, b1.y);
+                  boolean midOk = Math.abs(Math.max(0.0, dMid - hwSum) - targetGap) <= gapTol;
+                  if (pOk == midOk) {
+                    lo = mid;
+                  } else {
+                    hi = mid;
+                  }
+                }
+                double split = 0.5 * (lo + hi);
+                if (pOk && split > p + 1e-6) {
+                  coupledIntervals.add(new double[] {p, split});
+                  candidateSamples.add(new double[] {split, q, devQ});
+                } else if (qOk && q > split + 1e-6) {
+                  coupledIntervals.add(new double[] {split, q});
+                  candidateSamples.add(new double[] {p, split, devP});
+                }
+              } else {
+                candidateSamples.add(new double[] {p, q, Math.max(devP, devQ)});
+              }
+            }
+          }
+        }
+
+        double coupledLen = mergedIntervalLength(coupledIntervals);
+        double uncoupledLen = Math.max(0.0, segLen - coupledLen);
+        boolean breakout = isBreakoutSegment(pt, a0.x, a0.y, a1.x, a1.y);
+
+        if (!foundSameLayer) {
+          if (foundOtherLayer) {
+            layerMismatch = true;
+          } else if (!breakout) {
+            missingSameLayerPartner = true;
+          }
+          if (!breakout) {
+            uncoupledBoard += segLen;
+          }
+        } else if (uncoupledLen > 1e-6 && !breakout) {
+          uncoupledBoard += uncoupledLen;
+          for (double[] sample : candidateSamples) {
+            double midT = 0.5 * (sample[0] + sample[1]);
+            if (!isCoveredByIntervals(coupledIntervals, midT) && sample[2] > maxUncoupledDev) {
+              maxUncoupledDev = sample[2];
+            }
+          }
+          if (maxUncoupledDev <= gapTol && uncoupledLen > 1e-6) {
+            // Partner left searchMargin for part of this segment; deviation exceeds gapTol.
+            maxUncoupledDev = Math.max(maxUncoupledDev, Math.max(0.0, searchMargin - targetGap));
+          }
+          if (maxUncoupledDev > maxGapDeviationBoard) {
+            maxGapDeviationBoard = maxUncoupledDev;
+          }
+        }
+      }
+    }
+    return new CouplingSideStats(
+        uncoupledBoard, maxGapDeviationBoard, layerMismatch, missingSameLayerPartner);
+  }
+
+  private static double[] buildSubintervalKnots(
+      double ax,
+      double ay,
+      double ux,
+      double uy,
+      double b0x,
+      double b0y,
+      double b1x,
+      double b1y,
+      double tMin,
+      double tMax) {
+    double bdx = b1x - b0x;
+    double bdy = b1y - b0y;
+    double denom = ux * bdy - uy * bdx;
+    if (Math.abs(denom) > 1e-9) {
+      double tCross = ((b0x - ax) * bdy - (b0y - ay) * bdx) / denom;
+      if (tCross > tMin + 1e-6 && tCross < tMax - 1e-6) {
+        double[] knots = new double[] {tMin, tCross, tMax};
+        java.util.Arrays.sort(knots);
+        return knots;
+      }
+    }
+    return new double[] {tMin, tMax};
+  }
+
+  private static boolean isCoveredByIntervals(List<double[]> sortedMerged, double t) {
+    for (double[] iv : sortedMerged) {
+      if (t >= iv[0] && t <= iv[1]) {
         return true;
       }
     }
     return false;
   }
 
-  private static double minPolylineCenterDistance(
-      app.freerouting.geometry.planar.Polyline a, app.freerouting.geometry.planar.Polyline b) {
-    if (a == null || b == null || a.cornerCount() < 2 || b.cornerCount() < 2) {
-      return Double.MAX_VALUE;
+  private static double mergedIntervalLength(List<double[]> intervals) {
+    if (intervals.isEmpty()) {
+      return 0.0;
     }
-    double best = Double.MAX_VALUE;
-    for (int i = 0; i < a.cornerCount() - 1; i++) {
-      var a0 = a.cornerApprox(i);
-      var a1 = a.cornerApprox(i + 1);
-      for (int j = 0; j < b.cornerCount() - 1; j++) {
-        var b0 = b.cornerApprox(j);
-        var b1 = b.cornerApprox(j + 1);
-        double d = segmentToSegmentDistance(a0.x, a0.y, a1.x, a1.y, b0.x, b0.y, b1.x, b1.y);
-        if (d < best) {
-          best = d;
-        }
+    intervals.sort((a, b) -> Double.compare(a[0], b[0]));
+    double total = 0.0;
+    double curStart = intervals.get(0)[0];
+    double curEnd = intervals.get(0)[1];
+    for (int i = 1; i < intervals.size(); i++) {
+      double[] iv = intervals.get(i);
+      if (iv[0] <= curEnd) {
+        curEnd = Math.max(curEnd, iv[1]);
+      } else {
+        total += curEnd - curStart;
+        curStart = iv[0];
+        curEnd = iv[1];
       }
     }
-    return best;
+    return total + (curEnd - curStart);
+  }
+
+  private static boolean isBreakoutSegment(
+      app.freerouting.board.trace.PolylineTrace trace,
+      double a0x,
+      double a0y,
+      double a1x,
+      double a1y) {
+    double tol = trace.getHalfWidth() * 2.0 + 10.0;
+    for (Item contact : trace.getNormalContacts()) {
+      app.freerouting.geometry.planar.FloatPoint center = null;
+      if (contact instanceof app.freerouting.board.model.items.Pin pin) {
+        center = pin.getCenter().toFloat();
+      } else if (contact instanceof app.freerouting.board.model.items.Via via) {
+        center = via.getCenter().toFloat();
+      }
+      if (center != null
+          && (Math.hypot(center.x - a0x, center.y - a0y) <= tol
+              || Math.hypot(center.x - a1x, center.y - a1y) <= tol)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static double segmentToSegmentDistance(
