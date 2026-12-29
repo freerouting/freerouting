@@ -294,7 +294,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.settingsCoupledDiffPairButton = new JCheckBox();
     tm.setText(this.settingsCoupledDiffPairButton, "coupled_diff_pairs");
     this.settingsCoupledDiffPairButton.setToolTipText(tm.getText("coupled_diff_pairs_tooltip"));
-    this.settingsCoupledDiffPairButton.setSelected(true);
+    this.settingsCoupledDiffPairButton.setSelected(false);
     this.settingsCoupledDiffPairButton.addActionListener(new CoupledDiffPairListener());
 
     this.settingsLengthTuningButton = new JCheckBox();

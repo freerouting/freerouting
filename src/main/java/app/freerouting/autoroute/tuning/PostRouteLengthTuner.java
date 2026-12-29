@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntToDoubleFunction;
@@ -184,6 +185,7 @@ public final class PostRouteLengthTuner {
         }
         FRLogger.info(
             String.format(
+                Locale.ROOT,
                 "PostRouteLengthTuner: tuned net '%s' — added %.2f mm "
                     + "(start: %.2f mm, end: %.2f mm, target: %.2f mm)",
                 net.name,
