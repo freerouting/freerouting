@@ -132,6 +132,45 @@ public final class MatchedGroupTuner {
           break;
         }
         int passMeanders = 0;
+
+        // Collectively meander any differential pair whose both legs belong to this group so
+        // intra-pair skew stays bounded while approaching the shared group target.
+        for (CoupledGroupPair coupledPair : findCoupledPairsInGroup(board, members)) {
+          if (stopRequested != null && stopRequested.getAsBoolean()) {
+            break;
+          }
+          double posStart = coupledPair.posMember.get(0).getLogicalEffectiveLengthBoardUnits();
+          double negStart = coupledPair.negMember.get(0).getLogicalEffectiveLengthBoardUnits();
+          int inserted =
+              tuneCoupledPairCollectively(
+                  board,
+                  group,
+                  coupledPair.posMember,
+                  coupledPair.negMember,
+                  targetValue,
+                  useTimeDomain,
+                  quantFloorNm,
+                  effSpacingFactor,
+                  fortyFiveOnly,
+                  oneMm,
+                  stopRequested);
+          if (inserted > 0) {
+            passMeanders += inserted;
+            meandersForGroup += inserted;
+            totalAddedBoard +=
+                Math.max(
+                    0.0,
+                    coupledPair.posMember.get(0).getLogicalEffectiveLengthBoardUnits() - posStart);
+            totalAddedBoard +=
+                Math.max(
+                    0.0,
+                    coupledPair.negMember.get(0).getLogicalEffectiveLengthBoardUnits() - negStart);
+            if (coupledPair.pair.hasMaxSkew() || coupledPair.pair.hasMaxSkewPs()) {
+              affectedPairs.add(coupledPair.pair);
+            }
+          }
+        }
+
         for (List<Net> memberSubnets : members) {
           if (stopRequested != null && stopRequested.getAsBoolean()) {
             break;
@@ -158,7 +197,7 @@ public final class MatchedGroupTuner {
             if (board.rules.differentialPairs != null) {
               for (Net sub : memberSubnets) {
                 DifferentialPair pair = board.rules.differentialPairs.findForNet(sub.netNumber);
-                if (pair != null && pair.hasMaxSkew()) {
+                if (pair != null && (pair.hasMaxSkew() || pair.hasMaxSkewPs())) {
                   affectedPairs.add(pair);
                 }
               }
@@ -253,14 +292,6 @@ public final class MatchedGroupTuner {
 
         boolean insertedInIter = false;
         for (Net sub : memberSubnets) {
-          double deficitBoard =
-              useTimeDomain
-                  ? deficitPsToBoard(board, sub, deficit)
-                  : PhysicalLengthUnits.nmToBoard(Math.round(deficit), board.communication);
-          if (deficitBoard <= 0.0) {
-            continue;
-          }
-
           NetLengthConstraint lc = sub.getLengthConstraint();
           double maxExtra =
               (lc != null && lc.maxLength() > 0.0)
@@ -271,15 +302,25 @@ public final class MatchedGroupTuner {
           }
 
           int count =
-              PostRouteLengthTuner.tuneNetExtraLength(
-                  board,
-                  sub,
-                  deficitBoard,
-                  maxExtra,
-                  effSpacingFactor,
-                  fortyFiveOnly,
-                  oneMm,
-                  stopRequested);
+              useTimeDomain
+                  ? PostRouteLengthTuner.tuneNetExtraLength(
+                      board,
+                      sub,
+                      layer -> deficitPsToBoard(board, sub, layer, deficit),
+                      maxExtra,
+                      effSpacingFactor,
+                      fortyFiveOnly,
+                      oneMm,
+                      stopRequested)
+                  : PostRouteLengthTuner.tuneNetExtraLength(
+                      board,
+                      sub,
+                      PhysicalLengthUnits.nmToBoard(Math.round(deficit), board.communication),
+                      maxExtra,
+                      effSpacingFactor,
+                      fortyFiveOnly,
+                      oneMm,
+                      stopRequested);
           if (count > 0) {
             inserted += count;
             insertedInIter = true;
@@ -309,7 +350,235 @@ public final class MatchedGroupTuner {
     return inserted;
   }
 
-  private static double deficitPsToBoard(RoutingBoard board, Net net, double deficitPs) {
+  private record CoupledGroupPair(
+      DifferentialPair pair, List<Net> posMember, List<Net> negMember) {}
+
+  private static List<CoupledGroupPair> findCoupledPairsInGroup(
+      RoutingBoard board, List<List<Net>> members) {
+    if (board.rules.differentialPairs == null || board.rules.differentialPairs.isEmpty()) {
+      return List.of();
+    }
+    List<CoupledGroupPair> result = new ArrayList<>();
+    Set<String> seenPairs = new HashSet<>();
+    for (int i = 0; i < members.size(); i++) {
+      List<Net> mA = members.get(i);
+      for (Net subA : mA) {
+        DifferentialPair pair = board.rules.differentialPairs.findForNet(subA.netNumber);
+        if (pair == null || pair.positiveNet() == null || pair.negativeNet() == null) {
+          continue;
+        }
+        String key = pair.baseName() != null ? pair.baseName() : "";
+        if (seenPairs.contains(key)) {
+          continue;
+        }
+        boolean aIsPos = memberContainsNet(mA, pair.positiveNet().netNumber);
+        boolean aIsNeg = memberContainsNet(mA, pair.negativeNet().netNumber);
+        if (!aIsPos && !aIsNeg) {
+          continue;
+        }
+        int partnerNetNo = aIsPos ? pair.negativeNet().netNumber : pair.positiveNet().netNumber;
+        for (int j = 0; j < members.size(); j++) {
+          if (i == j) {
+            continue;
+          }
+          List<Net> mB = members.get(j);
+          if (memberContainsNet(mB, partnerNetNo)) {
+            seenPairs.add(key);
+            result.add(
+                aIsPos ? new CoupledGroupPair(pair, mA, mB) : new CoupledGroupPair(pair, mB, mA));
+            break;
+          }
+        }
+      }
+    }
+    result.sort(
+        java.util.Comparator.comparing(
+            cp -> cp.pair.baseName() != null ? cp.pair.baseName() : "", String::compareTo));
+    return result;
+  }
+
+  private static boolean memberContainsNet(List<Net> member, int netNo) {
+    for (Net sub : member) {
+      if (sub.netNumber == netNo) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static int tuneCoupledPairCollectively(
+      RoutingBoard board,
+      MatchedLengthGroup group,
+      List<Net> posMember,
+      List<Net> negMember,
+      double targetValue,
+      boolean useTimeDomain,
+      long quantFloorNm,
+      double effSpacingFactor,
+      boolean fortyFiveOnly,
+      double oneMm,
+      BooleanSupplier stopRequested) {
+    Net posPrimary = posMember.get(0);
+    Net negPrimary = negMember.get(0);
+    int inserted = 0;
+    double tol =
+        useTimeDomain
+            ? Math.max(0.05, group.effectiveTolerancePs(targetValue))
+            : (double) Math.max(quantFloorNm, group.effectiveToleranceNm(Math.round(targetValue)));
+
+    Set<Integer> preExistingUnfixedIds = new HashSet<>();
+    for (Net sub : posMember) {
+      for (Item item : board.getConnectableItems(sub.netNumber)) {
+        if (item instanceof PolylineTrace trace && !trace.isShoveFixed()) {
+          preExistingUnfixedIds.add(trace.getId());
+        }
+      }
+    }
+    for (Net sub : negMember) {
+      for (Item item : board.getConnectableItems(sub.netNumber)) {
+        if (item instanceof PolylineTrace trace && !trace.isShoveFixed()) {
+          preExistingUnfixedIds.add(trace.getId());
+        }
+      }
+    }
+
+    try {
+      for (int iter = 0; iter < MAX_ITERATIONS_PER_NET; iter++) {
+        if (stopRequested != null && stopRequested.getAsBoolean()) {
+          break;
+        }
+        double posVal = measureMemberValue(posPrimary, useTimeDomain);
+        double negVal = measureMemberValue(negPrimary, useTimeDomain);
+        double posDeficit = targetValue - posVal;
+        double negDeficit = targetValue - negVal;
+        if (posDeficit <= tol || negDeficit <= tol) {
+          break;
+        }
+
+        // Advance the currently shorter leg toward the common target deficit so both legs stay
+        // balanced throughout collective group tuning.
+        double commonDeficit = Math.min(posDeficit, negDeficit);
+        boolean posFirst = posVal <= negVal;
+        List<Net> first = posFirst ? posMember : negMember;
+        List<Net> second = posFirst ? negMember : posMember;
+        double firstDeficit = posFirst ? posDeficit : negDeficit;
+        double secondDeficit = posFirst ? negDeficit : posDeficit;
+
+        double firstBefore = measureMemberValue(first.get(0), useTimeDomain);
+        int addedFirst =
+            insertSingleStepForMember(
+                board,
+                first,
+                Math.min(firstDeficit, commonDeficit),
+                useTimeDomain,
+                effSpacingFactor,
+                fortyFiveOnly,
+                oneMm,
+                stopRequested);
+        if (addedFirst == 0) {
+          break;
+        }
+        inserted += addedFirst;
+        double firstAfter = measureMemberValue(first.get(0), useTimeDomain);
+        double matchedStep = Math.max(0.0, firstAfter - firstBefore);
+        double secondTarget =
+            matchedStep > 0.0
+                ? Math.min(secondDeficit, matchedStep)
+                : Math.min(secondDeficit, commonDeficit);
+
+        if (secondTarget > tol) {
+          int addedSecond =
+              insertSingleStepForMember(
+                  board,
+                  second,
+                  secondTarget,
+                  useTimeDomain,
+                  effSpacingFactor,
+                  fortyFiveOnly,
+                  oneMm,
+                  stopRequested);
+          if (addedSecond > 0) {
+            inserted += addedSecond;
+          } else {
+            break;
+          }
+        }
+      }
+    } finally {
+      for (Net sub : posMember) {
+        for (Item item : board.getConnectableItems(sub.netNumber)) {
+          if (item instanceof PolylineTrace trace
+              && !trace.isShoveFixed()
+              && !preExistingUnfixedIds.contains(trace.getId())) {
+            trace.setFixedState(FixedState.SHOVE_FIXED);
+          }
+        }
+      }
+      for (Net sub : negMember) {
+        for (Item item : board.getConnectableItems(sub.netNumber)) {
+          if (item instanceof PolylineTrace trace
+              && !trace.isShoveFixed()
+              && !preExistingUnfixedIds.contains(trace.getId())) {
+            trace.setFixedState(FixedState.SHOVE_FIXED);
+          }
+        }
+      }
+    }
+    return inserted;
+  }
+
+  private static int insertSingleStepForMember(
+      RoutingBoard board,
+      List<Net> memberSubnets,
+      double deficit,
+      boolean useTimeDomain,
+      double effSpacingFactor,
+      boolean fortyFiveOnly,
+      double oneMm,
+      BooleanSupplier stopRequested) {
+    for (Net sub : memberSubnets) {
+      NetLengthConstraint lc = sub.getLengthConstraint();
+      double maxExtra =
+          (lc != null && lc.maxLength() > 0.0)
+              ? Math.max(0.0, lc.maxLength() - sub.getEffectiveLengthBoardUnits())
+              : Double.POSITIVE_INFINITY;
+      if (maxExtra <= 0.0) {
+        continue;
+      }
+
+      int count =
+          useTimeDomain
+              ? PostRouteLengthTuner.tuneNetExtraLength(
+                  board,
+                  sub,
+                  layer -> deficitPsToBoard(board, sub, layer, deficit),
+                  maxExtra,
+                  effSpacingFactor,
+                  fortyFiveOnly,
+                  oneMm,
+                  stopRequested)
+              : PostRouteLengthTuner.tuneNetExtraLength(
+                  board,
+                  sub,
+                  PhysicalLengthUnits.nmToBoard(Math.round(deficit), board.communication),
+                  maxExtra,
+                  effSpacingFactor,
+                  fortyFiveOnly,
+                  oneMm,
+                  stopRequested);
+      if (count > 0) {
+        return count;
+      }
+    }
+    return 0;
+  }
+
+  static double deficitPsToBoard(RoutingBoard board, Net net, double deficitPs) {
+    return deficitPsToBoard(board, net, -1, deficitPs);
+  }
+
+  static double deficitPsToBoard(
+      RoutingBoard board, Net net, int preferredLayer, double deficitPs) {
     if (deficitPs <= 0.0 || board.rules == null || net.getNetClass() == null) {
       return 0.0;
     }
@@ -318,15 +587,26 @@ public final class MatchedGroupTuner {
       return 0.0;
     }
     double rate = 0.0;
-    for (Item item : board.getConnectableItems(net.netNumber)) {
-      if (item instanceof PolylineTrace trace && board.layerStructure != null) {
-        int layer = trace.getLayer();
-        if (layer >= 0 && layer < board.layerStructure.layers.length) {
-          TrackPropagation tp =
-              profile.getTrackPropagation(board.layerStructure.layers[layer].name);
-          if (tp != null && tp.timeLengthFactor() > 0.0) {
-            rate = tp.timeLengthFactor();
-            break;
+    if (preferredLayer >= 0
+        && board.layerStructure != null
+        && preferredLayer < board.layerStructure.layers.length) {
+      TrackPropagation tp =
+          profile.getTrackPropagation(board.layerStructure.layers[preferredLayer].name);
+      if (tp != null && tp.timeLengthFactor() > 0.0) {
+        rate = tp.timeLengthFactor();
+      }
+    }
+    if (rate <= 0.0) {
+      for (Item item : board.getConnectableItems(net.netNumber)) {
+        if (item instanceof PolylineTrace trace && board.layerStructure != null) {
+          int layer = trace.getLayer();
+          if (layer >= 0 && layer < board.layerStructure.layers.length) {
+            TrackPropagation tp =
+                profile.getTrackPropagation(board.layerStructure.layers[layer].name);
+            if (tp != null && tp.timeLengthFactor() > 0.0) {
+              rate = tp.timeLengthFactor();
+              break;
+            }
           }
         }
       }
