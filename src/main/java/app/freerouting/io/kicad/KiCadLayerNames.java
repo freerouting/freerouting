@@ -70,27 +70,54 @@ public final class KiCadLayerNames {
     return copperLayers;
   }
 
-  /** The name the design uses for a name written in the board or rule file. */
+  /**
+   * The name the design uses for a name written in the board or rule file. KiCad 6 and later write
+   * the fixed name on items, so a fixed name wins when a user name on another layer is the same
+   * text.
+   */
   public String boardName(String written) {
     if (written == null) {
       return null;
     }
-    for (Entry entry : copperLayers) {
-      if (written.equals(entry.canonicalName()) || written.equals(entry.boardName())) {
-        return entry.boardName();
-      }
-    }
-    return written;
+    Entry matched = match(written);
+    return matched == null ? written : matched.boardName();
   }
 
   /** The fixed name of a copper layer, or null if the table does not know the name. */
   public String canonicalName(String written) {
+    Entry matched = match(written);
+    return matched == null ? null : matched.canonicalName();
+  }
+
+  /**
+   * The design layer name. A name from the design is already the user name, so that form is
+   * accepted first. A name written in the board file is mapped with {@link #boardName(String)}.
+   */
+  private String designName(String name) {
+    if (name == null) {
+      return null;
+    }
+    for (Entry entry : copperLayers) {
+      if (name.equals(entry.boardName())) {
+        return entry.boardName();
+      }
+    }
+    return boardName(name);
+  }
+
+  /** Fixed names are matched before user names, so {@code B.Cu} stays the back copper layer. */
+  private Entry match(String written) {
     if (written == null) {
       return null;
     }
     for (Entry entry : copperLayers) {
-      if (written.equals(entry.canonicalName()) || written.equals(entry.boardName())) {
-        return entry.canonicalName();
+      if (written.equals(entry.canonicalName())) {
+        return entry;
+      }
+    }
+    for (Entry entry : copperLayers) {
+      if (written.equals(entry.boardName())) {
+        return entry;
       }
     }
     return null;
@@ -105,9 +132,9 @@ public final class KiCadLayerNames {
     if (writtenLayers == null || boardLayerName == null) {
       return false;
     }
-    String requested = boardName(boardLayerName);
+    String requested = designName(boardLayerName);
     for (String written : writtenLayers) {
-      if (written.equals(boardLayerName) || boardName(written).equals(requested)) {
+      if (boardName(written).equals(requested)) {
         return true;
       }
       if ("*.Cu".equals(written) && isCopperBoardName(requested)) {
@@ -134,6 +161,8 @@ public final class KiCadLayerNames {
     for (Entry entry : copperLayers) {
       Double z = heightsByName.get(entry.canonicalName());
       if (z != null) {
+        // The design layer name is the user name. When that user name is another layer's
+        // fixed name, the design key must still receive this layer's height.
         result.put(entry.boardName(), z);
       }
     }

@@ -67,6 +67,51 @@ class KiCadUserLayerNamesTest {
   }
 
   @Test
+  void fixedLayerNameWinsWhenAnotherLayerUsesThatName() {
+    String board =
+        """
+        (kicad_pcb (version 20240108)
+          (layers
+            (0 "F.Cu" signal)
+            (1 "In1.Cu" signal "B.Cu")
+            (31 "B.Cu" signal "Bottom"))
+          (setup
+            (stackup
+              (layer "F.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 1" (type "core") (thickness 1.0) (material "FR4") (epsilon_r 4.5))
+              (layer "In1.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 2" (type "core") (thickness 1.0) (material "FR4") (epsilon_r 4.5))
+              (layer "B.Cu" (type "copper") (thickness 0.035))))
+          (zone (net "GND") (layer "B.Cu") (hatch edge 0.5)
+            (connect_pads (clearance 0.4)) (min_thickness 0.2)
+            (fill yes)
+            (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))
+          (zone (net "GND") (layer "In1.Cu") (hatch edge 0.5)
+            (connect_pads (clearance 0.4)) (min_thickness 0.2)
+            (fill yes)
+            (polygon (pts (xy 0 0) (xy 8 0) (xy 8 4) (xy 0 4)))))
+        """;
+    KiCadLayerNames names = KiCadLayerNames.parse(board);
+    assertEquals("Bottom", names.boardName("B.Cu"));
+    assertEquals("B.Cu", names.boardName("In1.Cu"));
+    assertEquals("Bottom", names.boardName("Bottom"));
+    assertEquals("B.Cu", names.canonicalName("B.Cu"));
+    assertEquals("In1.Cu", names.canonicalName("In1.Cu"));
+
+    KiCadBoardZones zones = KiCadBoardZones.parse(board, "collision.kicad_pcb");
+    assertEquals(2, zones.zones().size());
+    assertTrue(zones.zones().get(0).isOnLayer("Bottom"));
+    assertTrue(!zones.zones().get(0).isOnLayer("B.Cu"));
+    assertTrue(zones.zones().get(1).isOnLayer("B.Cu"));
+    assertTrue(zones.zones().get(1).isOnLayer("In1.Cu"));
+
+    KiCadBoardStackup stackup = KiCadBoardStackup.parse(board, "collision.kicad_pcb");
+    assertNotNull(stackup.zMmForLayer("Bottom"));
+    assertNotNull(stackup.zMmForLayer("B.Cu"));
+    assertEquals(stackup.zMmForLayer("In1.Cu"), stackup.zMmForLayer("B.Cu"));
+  }
+
+  @Test
   void acceptsUserLayerNameWrittenOnTheZoneAndThePad() {
     String board =
         RENAMED_BOARD
