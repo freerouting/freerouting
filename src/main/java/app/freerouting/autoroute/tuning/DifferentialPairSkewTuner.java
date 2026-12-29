@@ -26,6 +26,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -48,6 +49,7 @@ public final class DifferentialPairSkewTuner {
 
     String formatSummary() {
       return String.format(
+          Locale.ROOT,
           "noCorridor=%d, noOutwardNormal=%d, ampTooSmall=%d, corridorTooShort=%d,"
               + " partnerCross=%d, clearanceReject=%d",
           noCorridor,
@@ -226,6 +228,7 @@ public final class DifferentialPairSkewTuner {
         }
         FRLogger.info(
             String.format(
+                Locale.ROOT,
                 "DifferentialPairSkewTuner: tuned pair '%s' with %d bump(s) — skew reduced "
                     + "from %.3f mm to %.3f mm (allowed: %.3f mm)%s",
                 pair.baseName(),
@@ -237,6 +240,7 @@ public final class DifferentialPairSkewTuner {
       } else {
         FRLogger.info(
             String.format(
+                Locale.ROOT,
                 "DifferentialPairSkewTuner: could not reduce skew on pair '%s' "
                     + "(current: %.3f mm, allowed: %.3f mm, 0 bumps fit [%s])",
                 pair.baseName(),

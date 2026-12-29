@@ -19,6 +19,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -232,6 +233,7 @@ public final class MatchedGroupTuner {
 
       FRLogger.info(
           String.format(
+              Locale.ROOT,
               "MatchedGroupTuner[%s]: %d members (%s), skew %.3f -> %.3f %s, inserted %d meander(s).",
               group.name(),
               members.size(),
