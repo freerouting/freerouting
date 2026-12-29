@@ -186,4 +186,44 @@ class DsnPairAndLengthRoundTripTest {
         stats.nets.matchedGroupViolationsCount,
         "BoardStatistics snapshots must defer matched-group DRC scans");
   }
+
+  @Test
+  void roundTripsMaxSkewPsInDsnPairScope() throws Exception {
+    String dsn =
+        """
+        (pcb max_skew_ps_rt.dsn
+          (parser (string_quote ") (space_in_quoted_tokens on))
+          (resolution um 10)
+          (unit um)
+          (structure
+            (layer F.Cu (type signal) (property (index 0)))
+            (boundary (path pcb 0 0 0 20000 0 20000 20000 0 20000 0 0))
+            (rule (width 200) (clearance 150))
+          )
+          (placement)
+          (library)
+          (network
+            (net CLK_P)
+            (net CLK_N)
+            (pair (nets CLK_P CLK_N (gap 150) (max_skew 100) (max_uncoupled_length 500) (max_skew_ps 12.5)))
+            (class default CLK_P CLK_N (rule (width 200) (clearance 150)))
+          )
+          (wiring)
+        )
+        """;
+    RoutingBoard board = loadBoard(dsn);
+    DifferentialPair imported = board.rules.differentialPairs.all().iterator().next();
+    assertTrue(imported.hasMaxSkewPs());
+    assertEquals(12.5, imported.maxSkewPs(), 1e-6);
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    DsnWriter.write(board, out, "max_skew_ps_rt", false);
+    String exported = out.toString(StandardCharsets.UTF_8);
+    assertTrue(exported.contains("(max_skew_ps 12.5)"), "Exported DSN must include max_skew_ps");
+
+    RoutingBoard reimportedBoard = loadBoard(exported);
+    DifferentialPair reimported = reimportedBoard.rules.differentialPairs.all().iterator().next();
+    assertTrue(reimported.hasMaxSkewPs());
+    assertEquals(12.5, reimported.maxSkewPs(), 1e-6);
+  }
 }

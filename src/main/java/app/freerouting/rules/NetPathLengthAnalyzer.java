@@ -1,6 +1,7 @@
 package app.freerouting.rules;
 
 import app.freerouting.board.facade.BasicBoard;
+import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
@@ -45,7 +46,20 @@ public final class NetPathLengthAnalyzer {
       double minPathMm,
       double maxPathMm,
       double totalCopperMm,
-      double stubOverheadMm) {}
+      double stubOverheadMm,
+      boolean containsConductionArea) {
+    /** Backward-compatible constructor without conduction-area flag. */
+    public PinToPinPathSummary(
+        int pinCount,
+        int connectedPairCount,
+        double minPathMm,
+        double maxPathMm,
+        double totalCopperMm,
+        double stubOverheadMm) {
+      this(
+          pinCount, connectedPairCount, minPathMm, maxPathMm, totalCopperMm, stubOverheadMm, false);
+    }
+  }
 
   private record NodeKey(int x, int y, int layer) implements Comparable<NodeKey> {
     @Override
@@ -72,7 +86,10 @@ public final class NetPathLengthAnalyzer {
   private record ContactStop(double arcLen, NodeKey node) {}
 
   private record CopperGraph(
-      Map<NodeKey, List<Edge>> adj, List<Pin> pins, Map<Pin, List<NodeKey>> pinNodes) {}
+      Map<NodeKey, List<Edge>> adj,
+      List<Pin> pins,
+      Map<Pin, List<NodeKey>> pinNodes,
+      boolean containsConductionArea) {}
 
   /**
    * Returns the longest shortest-path routed copper distance between any two pins of the logical
@@ -121,7 +138,7 @@ public final class NetPathLengthAnalyzer {
   /** Summarizes all routed pin-to-pin paths and stub overhead for the logical net. */
   public static PinToPinPathSummary summarize(Net net) {
     if (net == null || net.netList == null || net.netList.getBoard() == null) {
-      return new PinToPinPathSummary(0, 0, 0.0, 0.0, 0.0, 0.0);
+      return new PinToPinPathSummary(0, 0, 0.0, 0.0, 0.0, 0.0, false);
     }
     BasicBoard board = net.netList.getBoard();
     PinToPinResult result = analyze(net);
@@ -129,17 +146,33 @@ public final class NetPathLengthAnalyzer {
     double totalCopperMm = PhysicalLengthUnits.boardToMm(totalCopperBoard, board.communication);
     if (result == null || result.connectedPairCount() == 0) {
       return new PinToPinPathSummary(
-          result != null ? result.pinCount() : 0, 0, 0.0, 0.0, totalCopperMm, totalCopperMm);
+          result != null ? result.pinCount() : 0,
+          0,
+          0.0,
+          0.0,
+          totalCopperMm,
+          totalCopperMm,
+          result != null && result.containsConductionArea());
     }
     double minMm = PhysicalLengthUnits.boardToMm(result.minBoardUnits(), board.communication);
     double maxMm = PhysicalLengthUnits.boardToMm(result.maxBoardUnits(), board.communication);
     double stubMm = Math.max(0.0, totalCopperMm - maxMm);
     return new PinToPinPathSummary(
-        result.pinCount(), result.connectedPairCount(), minMm, maxMm, totalCopperMm, stubMm);
+        result.pinCount(),
+        result.connectedPairCount(),
+        minMm,
+        maxMm,
+        totalCopperMm,
+        stubMm,
+        result.containsConductionArea());
   }
 
   private record PinToPinResult(
-      int pinCount, int connectedPairCount, double minBoardUnits, double maxBoardUnits) {}
+      int pinCount,
+      int connectedPairCount,
+      double minBoardUnits,
+      double maxBoardUnits,
+      boolean containsConductionArea) {}
 
   private static PinToPinResult analyze(Net net) {
     if (net == null || net.netList == null) {
@@ -152,7 +185,7 @@ public final class NetPathLengthAnalyzer {
     CopperGraph graph = buildGraph(net, board);
     List<Pin> pins = graph.pins();
     if (pins.size() < 2) {
-      return new PinToPinResult(pins.size(), 0, 0.0, 0.0);
+      return new PinToPinResult(pins.size(), 0, 0.0, 0.0, graph.containsConductionArea());
     }
     double minBoard = Double.MAX_VALUE;
     double maxBoard = 0.0;
@@ -187,13 +220,15 @@ public final class NetPathLengthAnalyzer {
       }
     }
     if (pairs == 0) {
-      return new PinToPinResult(pins.size(), 0, 0.0, 0.0);
+      return new PinToPinResult(pins.size(), 0, 0.0, 0.0, graph.containsConductionArea());
     }
-    return new PinToPinResult(pins.size(), pairs, minBoard, maxBoard);
+    return new PinToPinResult(
+        pins.size(), pairs, minBoard, maxBoard, graph.containsConductionArea());
   }
 
   private static CopperGraph buildGraph(Net net, BasicBoard board) {
     Set<Item> netItems = collectLogicalNetItems(net, board);
+    boolean containsConductionArea = false;
     Map<NodeKey, List<Edge>> adj = new HashMap<>();
     List<Pin> pins = new ArrayList<>();
     Map<Pin, List<NodeKey>> pinNodes = new IdentityHashMap<>();
@@ -202,7 +237,9 @@ public final class NetPathLengthAnalyzer {
 
     // 1. Add trace edges split at every interior contact point (pins, vias, other trace ends).
     for (Item item : netItems) {
-      if (item instanceof Pin pin) {
+      if (item instanceof ConductionArea) {
+        containsConductionArea = true;
+      } else if (item instanceof Pin pin) {
         pins.add(pin);
         FloatPoint c = pin.getCenter().toFloat();
         int px = (int) Math.round(c.x);
@@ -219,6 +256,46 @@ public final class NetPathLengthAnalyzer {
         vias.add(via);
       } else if (item instanceof PolylineTrace trace) {
         addSplitTraceEdges(trace, netItems, adj, layersByCoord);
+      }
+    }
+
+    // 1b. Add zero-cost edges for direct overlapping-copper contacts between pins/vias whose
+    //     centers differ.
+    for (Pin pin : pins) {
+      Collection<Item> contacts = pin.getNormalContacts();
+      if (contacts == null || contacts.isEmpty()) {
+        continue;
+      }
+      FloatPoint pc = pin.getCenter().toFloat();
+      int px = (int) Math.round(pc.x);
+      int py = (int) Math.round(pc.y);
+      for (Item neighbor : contacts) {
+        if (!netItems.contains(neighbor)) {
+          continue;
+        }
+        if (neighbor instanceof Pin otherPin && otherPin.getId() > pin.getId()) {
+          FloatPoint oc = otherPin.getCenter().toFloat();
+          int ox = (int) Math.round(oc.x);
+          int oy = (int) Math.round(oc.y);
+          int lo = Math.max(pin.firstLayer(), otherPin.firstLayer());
+          int hi = Math.min(pin.lastLayer(), otherPin.lastLayer());
+          for (int layer = lo; layer <= hi; layer++) {
+            addUndirectedEdge(adj, new NodeKey(px, py, layer), new NodeKey(ox, oy, layer), 0.0);
+          }
+        } else if (neighbor instanceof Via via) {
+          FloatPoint vc = via.getCenter().toFloat();
+          int vx = (int) Math.round(vc.x);
+          int vy = (int) Math.round(vc.y);
+          if (vx == px && vy == py) {
+            continue;
+          }
+          int lo = Math.max(pin.firstLayer(), via.firstLayer());
+          int hi = Math.min(pin.lastLayer(), via.lastLayer());
+          for (int layer = lo; layer <= hi; layer++) {
+            layersByCoord.computeIfAbsent(coordKey(vx, vy), k -> new HashSet<>()).add(layer);
+            addUndirectedEdge(adj, new NodeKey(px, py, layer), new NodeKey(vx, vy, layer), 0.0);
+          }
+        }
       }
     }
 
@@ -256,7 +333,7 @@ public final class NetPathLengthAnalyzer {
     }
 
     pins.sort(Comparator.comparingInt(Item::getId));
-    return new CopperGraph(adj, pins, pinNodes);
+    return new CopperGraph(adj, pins, pinNodes, containsConductionArea);
   }
 
   private static void addLayerSpanEdges(
@@ -430,7 +507,10 @@ public final class NetPathLengthAnalyzer {
       for (Item item : board.getConnectableItems(subnet.netNumber)) {
         if (item != null
             && item.isOnTheBoard()
-            && (item instanceof Pin || item instanceof Trace || item instanceof Via)) {
+            && (item instanceof Pin
+                || item instanceof Trace
+                || item instanceof Via
+                || item instanceof ConductionArea)) {
           items.add(item);
         }
       }
