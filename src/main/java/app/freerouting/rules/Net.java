@@ -322,8 +322,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    * layer Z positions are present and falling back to {@link BoardRules#getEffectiveViaLength()}
    * otherwise.
    */
-  private static double viaVerticalLengthBoardUnits(
-      Via via, BasicBoard board, double fallbackBoardUnits) {
+  static double viaVerticalLengthBoardUnits(Via via, BasicBoard board, double fallbackBoardUnits) {
     double spanMm =
         (board.layerStructure != null)
             ? board.layerStructure.viaLengthMm(via.firstLayer(), via.lastLayer())
@@ -519,6 +518,24 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
     BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
     return PhysicalLengthUnits.boardToNm(
         getLogicalEffectiveLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
+   * Returns the longest routed pin-to-pin (xSignal) copper path length on this logical net in
+   * internal board units, including vertical via barrel lengths.
+   */
+  public double getLongestPinToPinLengthBoardUnits() {
+    return NetPathLengthAnalyzer.maxPinToPinLengthBoardUnits(this);
+  }
+
+  /**
+   * Returns the longest routed pin-to-pin (xSignal) copper path length on this logical net in
+   * millimeters, including vertical via barrel lengths.
+   */
+  public double getLongestPinToPinLengthMm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToMm(
+        getLongestPinToPinLengthBoardUnits(), board != null ? board.communication : null);
   }
 
   /**
