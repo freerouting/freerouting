@@ -1313,10 +1313,7 @@ public class DesignRulesChecker {
           if (nPoly == null || nPoly.cornerCount() < 2) {
             continue;
           }
-          if (nt.getLayer() != pt.getLayer()) {
-            foundOtherLayer = true;
-            continue;
-          }
+          boolean sameLayer = nt.getLayer() == pt.getLayer();
           double hwSum = pt.getHalfWidth() + nt.getHalfWidth();
           for (int j = 0; j < nPoly.cornerCount() - 1; j++) {
             var b0 = nPoly.cornerApprox(j);
@@ -1333,6 +1330,10 @@ public class DesignRulesChecker {
             double tMin = Math.max(0.0, Math.min(s0, s1));
             double tMax = Math.min(segLen, Math.max(s0, s1));
             if (tMax <= tMin + 1e-6) {
+              continue;
+            }
+            if (!sameLayer) {
+              foundOtherLayer = true;
               continue;
             }
             foundSameLayer = true;
