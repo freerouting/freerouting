@@ -203,11 +203,7 @@ public final class RfVoltageClearance {
     reportClosePads(board, peakVoltageByNet, rfClassByNet, extraWarnings);
     reportExistingCopper(board, peakVoltageByNet, extraWarnings);
     if (raised) {
-      reportKiCadClearance(
-          board,
-          peakVoltageByNet,
-          raisedClasses(rfClassByNet, originalNetClearance),
-          extraWarnings);
+      reportKiCadClearance(board, raisedClasses(rfClassByNet, originalNetClearance), extraWarnings);
     }
 
     for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
@@ -649,120 +645,234 @@ public final class RfVoltageClearance {
   }
 
   private static void reportKiCadClearance(
-      RoutingBoard board,
-      Map<Integer, Double> peakVoltageByNet,
-      Map<Integer, Integer> rfClassByNet,
-      Map<Integer, List<String>> warnings) {
-    Map<String, Double> classClearance = new LinkedHashMap<>();
-    for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
-      Net net = board.rules.nets.get(entry.getKey());
-      String className = net.getNetClass() != null ? net.getNetClass().getExportName() : "";
-      double max = 0.0;
-      for (int layer = 0; layer < board.getLayerCount(); layer++) {
-        max = Math.max(max, usedClearanceMm(board, entry.getValue(), layer));
-      }
-      classClearance.merge(className, max, Math::max);
-    }
-    for (String className : classClearance.keySet()) {
-      String rule = kiCadRuleText(board, className, rfClassByNet);
-      String message =
-          "KiCad refills copper zones with its own clearance. Save the rules below as"
-              + " <project>.kicad_dru beside the project and refill the zones. The file"
-              + " name must match the project. Later rules take precedence, so the rule"
-              + " between two RF nets is last. A.hasNetclass and B.hasNetclass need KiCad"
-              + " 9.0 or later. This rule was checked on KiCad 10.0.9: the zone fill"
-              + " changes only after the zones are refilled with the rule file in place."
-              + " A clearance check without that refill still measures the old fill. A"
-              + " zone clearance smaller than the rule does not override it. Copiable"
-              + " .kicad_dru rule:\n"
-              + rule;
-      logInfo(board, message);
-      for (Map.Entry<Integer, Integer> netEntry : rfClassByNet.entrySet()) {
-        Net net = board.rules.nets.get(netEntry.getKey());
-        String exportName = net.getNetClass() != null ? net.getNetClass().getExportName() : "";
-        if (className.equals(exportName)) {
-          warnings.computeIfAbsent(netEntry.getKey(), key -> new ArrayList<>()).add(message);
-        }
-      }
+      RoutingBoard board, Map<Integer, Integer> rfClassByNet, Map<Integer, List<String>> warnings) {
+    String rule = kiCadRuleText(board, rfClassByNet);
+    String message =
+        "Without this rule KiCad fills the copper zone too close to the RF trace, and KiCad's"
+            + " DRC does not report that fill. Save the rule below as <project>.kicad_dru"
+            + " beside the project and refill the zones. The file name must match the"
+            + " project. Rules are printed from the smallest clearance to the largest,"
+            + " because KiCad uses the last matching rule. A.hasNetclass and B.hasNetclass"
+            + " need KiCad 9.0 or later. This rule was checked on KiCad 10.0.9: the zone"
+            + " fill changes only after the zones are refilled with the rule file in place."
+            + " A clearance check without that refill still measures the old fill. A zone"
+            + " clearance smaller than the rule does not override it. Copiable .kicad_dru"
+            + " rule:\n"
+            + rule;
+    logInfo(board, message);
+    for (Integer netNumber : rfClassByNet.keySet()) {
+      warnings.computeIfAbsent(netNumber, key -> new ArrayList<>()).add(message);
     }
   }
 
-  /** KiCad rule text for one original RF class. The stricter RF-to-RF rule is last. */
-  static String kiCadRuleText(
-      RoutingBoard board, String className, Map<Integer, Integer> rfClassByNet) {
-    double anyOuter = 0.0;
-    double anyInner = 0.0;
-    double rfOuter = 0.0;
-    double rfInner = 0.0;
+  /**
+   * KiCad rule text for the raised RF nets. {@code hasNetclass} names one class, never a joined
+   * composite name. A net whose RF values come from the net label is named with {@code NetName}.
+   * Rules are ordered from the smallest clearance to the largest.
+   */
+  static String kiCadRuleText(RoutingBoard board, Map<Integer, Integer> rfClassByNet) {
     boolean sawInner = false;
-    boolean sawRfPair = false;
     for (int layer = 0; layer < board.getLayerCount(); layer++) {
-      boolean outer = isOuterSignalLayer(board, layer);
-      if (!outer) {
+      if (!isOuterSignalLayer(board, layer)) {
         sawInner = true;
       }
-      for (Map.Entry<Integer, Integer> left : rfClassByNet.entrySet()) {
-        Net net = board.rules.nets.get(left.getKey());
-        String exportName = net.getNetClass() != null ? net.getNetClass().getExportName() : "";
-        if (!className.equals(exportName)) {
-          continue;
-        }
-        int rfClass = left.getValue();
-        for (int other = 1; other < board.rules.clearanceMatrix.getClassCount(); other++) {
-          double clearance =
-              PhysicalLengthUnits.boardToMm(
-                  board.rules.clearanceMatrix.getValue(rfClass, other, layer, false),
-                  board.communication);
-          if (isEdgeClearanceClass(board.rules.clearanceMatrix.getName(other))) {
-            continue;
-          }
-          boolean otherIsRf = rfClassByNet.containsValue(other) && other != rfClass;
-          if (otherIsRf) {
-            sawRfPair = true;
-            if (outer) {
-              rfOuter = Math.max(rfOuter, clearance);
-            } else {
-              rfInner = Math.max(rfInner, clearance);
-            }
-          } else if (!rfClassByNet.containsValue(other)) {
-            if (outer) {
-              anyOuter = Math.max(anyOuter, clearance);
-            } else {
-              anyInner = Math.max(anyInner, clearance);
-            }
-          }
-        }
+    }
+    List<PrintedRule> printed = new ArrayList<>();
+    Map<String, List<Integer>> anyGroups = new LinkedHashMap<>();
+    for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
+      double[] clearance = clearanceToOrdinary(board, entry.getValue(), rfClassByNet);
+      String key = format(clearance[0]) + "/" + format(clearance[1]);
+      anyGroups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(entry.getKey());
+    }
+    int anyIndex = 0;
+    for (List<Integer> nets : anyGroups.values()) {
+      double[] clearance =
+          clearanceToOrdinary(board, rfClassByNet.get(nets.getFirst()), rfClassByNet);
+      String condition = eitherSide(board, nets);
+      addClearanceRules(printed, "RF_to_any_" + anyIndex, condition, clearance, sawInner);
+      anyIndex++;
+    }
+    Map<String, List<int[]>> pairGroups = new LinkedHashMap<>();
+    List<Integer> rfNets = new ArrayList<>(rfClassByNet.keySet());
+    for (int i = 0; i < rfNets.size(); i++) {
+      for (int j = i + 1; j < rfNets.size(); j++) {
+        int left = rfNets.get(i);
+        int right = rfNets.get(j);
+        double[] clearance =
+            clearanceBetween(board, rfClassByNet.get(left), rfClassByNet.get(right));
+        String key = format(clearance[0]) + "/" + format(clearance[1]);
+        pairGroups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new int[] {left, right});
       }
     }
+    int pairIndex = 0;
+    for (List<int[]> pairs : pairGroups.values()) {
+      int[] first = pairs.getFirst();
+      double[] clearance =
+          clearanceBetween(board, rfClassByNet.get(first[0]), rfClassByNet.get(first[1]));
+      String condition = pairCondition(board, pairs);
+      addClearanceRules(printed, "RF_to_rf_" + pairIndex, condition, clearance, sawInner);
+      pairIndex++;
+    }
+    printed.sort(
+        (left, right) -> {
+          int byClearance = Double.compare(left.clearanceMm, right.clearanceMm);
+          if (byClearance != 0) {
+            return byClearance;
+          }
+          return Integer.compare(left.order, right.order);
+        });
     StringBuilder rule = new StringBuilder("(version 1)\n");
-    appendClearanceRule(rule, className, "to_any", false, anyOuter, anyInner, sawInner);
-    if (sawRfPair) {
-      appendClearanceRule(rule, className, "to_rf", true, rfOuter, rfInner, sawInner);
+    for (PrintedRule item : printed) {
+      appendOneRule(rule, item.name, item.layer, item.condition, item.clearanceMm);
     }
     return rule.toString();
   }
 
-  private static void appendClearanceRule(
-      StringBuilder rule,
-      String className,
-      String suffix,
-      boolean rfToRf,
-      double outerMm,
-      double innerMm,
+  private static double[] clearanceToOrdinary(
+      RoutingBoard board, int rfClass, Map<Integer, Integer> rfClassByNet) {
+    double outer = 0.0;
+    double inner = 0.0;
+    for (int layer = 0; layer < board.getLayerCount(); layer++) {
+      boolean outerLayer = isOuterSignalLayer(board, layer);
+      for (int other = 1; other < board.rules.clearanceMatrix.getClassCount(); other++) {
+        if (rfClassByNet.containsValue(other)
+            || isEdgeClearanceClass(board.rules.clearanceMatrix.getName(other))) {
+          continue;
+        }
+        double clearance =
+            PhysicalLengthUnits.boardToMm(
+                board.rules.clearanceMatrix.getValue(rfClass, other, layer, false),
+                board.communication);
+        if (outerLayer) {
+          outer = Math.max(outer, clearance);
+        } else {
+          inner = Math.max(inner, clearance);
+        }
+      }
+    }
+    return new double[] {outer, inner};
+  }
+
+  private static double[] clearanceBetween(RoutingBoard board, int firstClass, int secondClass) {
+    double outer = 0.0;
+    double inner = 0.0;
+    for (int layer = 0; layer < board.getLayerCount(); layer++) {
+      double clearance =
+          PhysicalLengthUnits.boardToMm(
+              board.rules.clearanceMatrix.getValue(firstClass, secondClass, layer, false),
+              board.communication);
+      if (isOuterSignalLayer(board, layer)) {
+        outer = Math.max(outer, clearance);
+      } else {
+        inner = Math.max(inner, clearance);
+      }
+    }
+    return new double[] {outer, inner};
+  }
+
+  private static void addClearanceRules(
+      List<PrintedRule> printed,
+      String name,
+      String condition,
+      double[] clearance,
       boolean sawInner) {
-    String condition =
-        rfToRf
-            ? "A.hasNetclass('" + className + "') && B.hasNetclass('" + className + "')"
-            : "A.hasNetclass('" + className + "') || B.hasNetclass('" + className + "')";
-    boolean split = sawInner && Math.abs(outerMm - innerMm) > 1.0e-6;
+    boolean split = sawInner && Math.abs(clearance[0] - clearance[1]) > 1.0e-6;
     if (!split) {
-      appendOneRule(
-          rule, "RF_" + className + "_" + suffix, null, condition, Math.max(outerMm, innerMm));
+      printed.add(
+          new PrintedRule(
+              name, null, condition, Math.max(clearance[0], clearance[1]), printed.size()));
       return;
     }
-    appendOneRule(rule, "RF_" + className + "_" + suffix + "_outer", "outer", condition, outerMm);
-    appendOneRule(rule, "RF_" + className + "_" + suffix + "_inner", "inner", condition, innerMm);
+    printed.add(new PrintedRule(name + "_outer", "outer", condition, clearance[0], printed.size()));
+    printed.add(new PrintedRule(name + "_inner", "inner", condition, clearance[1], printed.size()));
   }
+
+  private static String eitherSide(RoutingBoard board, List<Integer> nets) {
+    String left = sideCondition(board, "A", nets);
+    String right = sideCondition(board, "B", nets);
+    return left + " || " + right;
+  }
+
+  private static String pairCondition(RoutingBoard board, List<int[]> pairs) {
+    StringBuilder text = new StringBuilder();
+    for (int i = 0; i < pairs.size(); i++) {
+      if (i > 0) {
+        text.append(" || ");
+      }
+      int left = pairs.get(i)[0];
+      int right = pairs.get(i)[1];
+      text.append("(")
+          .append(netCondition(board, "A", left))
+          .append(" && ")
+          .append(netCondition(board, "B", right))
+          .append(") || (")
+          .append(netCondition(board, "A", right))
+          .append(" && ")
+          .append(netCondition(board, "B", left))
+          .append(")");
+    }
+    return text.toString();
+  }
+
+  private static String sideCondition(RoutingBoard board, String side, List<Integer> nets) {
+    if (nets.size() == 1) {
+      return netCondition(board, side, nets.getFirst());
+    }
+    StringBuilder text = new StringBuilder("(");
+    for (int i = 0; i < nets.size(); i++) {
+      if (i > 0) {
+        text.append(" || ");
+      }
+      text.append(netCondition(board, side, nets.get(i)));
+    }
+    return text.append(")").toString();
+  }
+
+  /**
+   * Condition for one RF net. A class that carries the RF values is named by each class besides
+   * Default. Otherwise the net label carries the values, and the rule names the net.
+   */
+  static String netCondition(RoutingBoard board, String side, int netNumber) {
+    Net net = board.rules.nets.get(netNumber);
+    String exportName =
+        net != null && net.getNetClass() != null ? net.getNetClass().getExportName() : "";
+    if (RfNameParser.parseClassName(exportName).spec().hasAnyValue()) {
+      List<String> classes = ruleClassNames(exportName);
+      if (!classes.isEmpty()) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < classes.size(); i++) {
+          if (i > 0) {
+            text.append(" && ");
+          }
+          text.append(side).append(".hasNetclass('").append(classes.get(i)).append("')");
+        }
+        return classes.size() == 1 ? text.toString() : "(" + text + ")";
+      }
+    }
+    String netName = net != null ? net.name : "";
+    return side + ".NetName == '" + netName + "'";
+  }
+
+  /** Class names KiCad matches one at a time. Default is left out. */
+  static List<String> ruleClassNames(String exportName) {
+    List<String> names = new ArrayList<>();
+    if (exportName == null || exportName.isBlank()) {
+      return names;
+    }
+    for (String part : exportName.split(",", -1)) {
+      String trimmed = part.trim();
+      if (trimmed.isEmpty()
+          || trimmed.equalsIgnoreCase("Default")
+          || trimmed.equalsIgnoreCase("kicad_default")) {
+        continue;
+      }
+      names.add(trimmed);
+    }
+    return names;
+  }
+
+  private record PrintedRule(
+      String name, String layer, String condition, double clearanceMm, int order) {}
 
   private static void appendOneRule(
       StringBuilder rule, String name, String layer, String condition, double clearanceMm) {

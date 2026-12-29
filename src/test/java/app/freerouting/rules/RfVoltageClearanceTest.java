@@ -108,8 +108,7 @@ class RfVoltageClearanceTest {
 
     java.util.Map<Integer, Integer> rfClassByNet = new java.util.LinkedHashMap<>();
     rfClassByNet.put(rf.netNumber, rfClass);
-    String text =
-        RfVoltageClearance.kiCadRuleText(board, rf.getNetClass().getExportName(), rfClassByNet);
+    String text = RfVoltageClearance.kiCadRuleText(board, rfClassByNet);
     assertTrue(text.contains(String.format(java.util.Locale.ROOT, "%.3fmm", copperMm)));
     assertFalse(text.contains("0.900mm"));
   }
