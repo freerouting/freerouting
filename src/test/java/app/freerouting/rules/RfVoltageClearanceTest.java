@@ -72,6 +72,31 @@ class RfVoltageClearanceTest {
   }
 
   @Test
+  void printedKiCadRuleIgnoresBoardEdgeClearance() {
+    RoutingBoard board = load(twoNetDsn("RF_10V", "SIG"));
+    RfBoardSetup.apply(board, false, 20.0, null, false, true, "none", 1.0);
+    Net rf = board.rules.nets.get("ANT", 1);
+    int rfClass = rf.getNetClass().getTraceClearanceClass();
+    int ordinary = ordinaryClass(board, "GND");
+    double copperMm =
+        PhysicalLengthUnits.boardToMm(
+            board.rules.clearanceMatrix.getValue(rfClass, ordinary, 0, false), board.communication);
+    assertTrue(board.rules.clearanceMatrix.appendClass("board_edge"));
+    int edge = board.rules.clearanceMatrix.getNo("board_edge");
+    int edgeUnits =
+        (int) Math.ceil(PhysicalLengthUnits.mmToBoard(0.300, board.communication) - 1.0e-9);
+    board.rules.clearanceMatrix.setValue(rfClass, edge, 0, edgeUnits);
+    board.rules.clearanceMatrix.setValue(edge, rfClass, 0, edgeUnits);
+
+    java.util.Map<Integer, Integer> rfClassByNet = new java.util.LinkedHashMap<>();
+    rfClassByNet.put(rf.netNumber, rfClass);
+    String text =
+        RfVoltageClearance.kiCadRuleText(board, rf.getNetClass().getExportName(), rfClassByNet);
+    assertTrue(text.contains(String.format(java.util.Locale.ROOT, "%.3fmm", copperMm)));
+    assertFalse(text.contains("0.300mm"));
+  }
+
+  @Test
   void twoRfNetsUseTheSumOfThePeakVoltages() {
     RoutingBoard board = load(twoRfDsn());
     RfBoardSetup.apply(board, false, 20.0, null, false, true, "none", 1.0);

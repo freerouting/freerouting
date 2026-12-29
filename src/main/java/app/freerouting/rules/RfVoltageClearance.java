@@ -606,6 +606,9 @@ public final class RfVoltageClearance {
               PhysicalLengthUnits.boardToMm(
                   board.rules.clearanceMatrix.getValue(rfClass, other, layer, false),
                   board.communication);
+          if (isEdgeClearanceClass(board.rules.clearanceMatrix.getName(other))) {
+            continue;
+          }
           boolean otherIsRf = rfClassByNet.containsValue(other) && other != rfClass;
           if (otherIsRf) {
             sawRfPair = true;
@@ -662,6 +665,11 @@ public final class RfVoltageClearance {
     }
     rule.append("    (condition \"").append(condition).append("\")\n");
     rule.append("    (constraint clearance (min ").append(format(clearanceMm)).append("mm)))\n");
+  }
+
+  /** Copper-to-edge and hole-edge classes are not copper clearance between nets. */
+  private static boolean isEdgeClearanceClass(String name) {
+    return "board_edge".equals(name) || "hole_edge".equals(name);
   }
 
   private static double usedClearanceMm(RoutingBoard board, int rfClass, int layer) {
