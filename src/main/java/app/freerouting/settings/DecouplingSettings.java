@@ -1,6 +1,7 @@
 package app.freerouting.settings;
 
 import com.google.gson.annotations.SerializedName;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.Serializable;
 
 /**
@@ -17,20 +18,27 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * app.freerouting.settings.sources.DefaultSettings} to preserve non-regression invariants.
    */
   @SerializedName("enabled")
+  @Schema(description = "Run the decoupling capacitor pre-routing pass before main autorouting.")
   public Boolean enabled;
 
   /** Locking mode applied to routed decoupling straps and vias. */
   @SerializedName("lock_mode")
+  @Schema(
+      description =
+          "Locking mode applied to routed decoupling straps and vias (NONE, SOFT, or HARD).")
   public DecouplingLockMode lockMode;
 
   /**
    * Maximum Euclidean search radius in millimetres between a decoupling capacitor and an IC pin.
    */
   @SerializedName("max_owner_radius_mm")
+  @Schema(description = "Maximum search radius in mm between a decoupling capacitor and an IC pin.")
   public Double maxOwnerRadiusMm;
 
   /** Maximum allowed surface strap length in millimetres between capacitor pad and IC pin. */
   @SerializedName("max_strap_length_mm")
+  @Schema(
+      description = "Maximum allowed surface strap length in mm between capacitor pad and IC pin.")
   public Double maxStrapLengthMm;
 
   /**
@@ -38,6 +46,7 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * max(netClassWidth, neckWidthUm).
    */
   @SerializedName("trace_width_scale")
+  @Schema(description = "Trace width multiplier for low-inductance decoupling surface straps.")
   public Double traceWidthScale;
 
   /**
@@ -45,14 +54,18 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * when soft-locked.
    */
   @SerializedName("ripup_cost_multiplier")
+  @Schema(description = "Ripup cost multiplier for soft-locked decoupling traces and vias.")
   public Double ripupCostMultiplier;
 
   /** Maximum number of maze door expansions allowed per decoupling strap connection attempt. */
   @SerializedName("max_door_expansions")
+  @Schema(description = "Maximum maze door expansions allowed per decoupling strap attempt.")
   public Integer maxDoorExpansions;
 
   /** Whether to route review-grade candidates in addition to confident decoupling candidates. */
   @SerializedName("include_review_candidates")
+  @Schema(
+      description = "Route review-grade decoupling candidates in addition to confident matches.")
   public Boolean includeReviewCandidates;
 
   /**
@@ -60,6 +73,7 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * mutual-inductance coupling and minimize loop area.
    */
   @SerializedName("mutual_inductance_bias")
+  @Schema(description = "Bias decoupling via placement toward coupled pin/via to reduce loop area.")
   public Boolean mutualInductanceBias;
 
   /**
@@ -67,6 +81,7 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * scoring via candidates in A* maze expansion.
    */
   @SerializedName("mutual_inductance_bias_weight")
+  @Schema(description = "Weight applied to flank target distance when scoring decoupling vias.")
   public Double mutualInductanceBiasWeight;
 
   /**
@@ -75,6 +90,8 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * enabled, allows at most 1 feed-through via transition or targets an existing fanout via.
    */
   @SerializedName("opposite_side_routing")
+  @Schema(
+      description = "Route SMD decoupling capacitors placed on the opposite side from the IC pin.")
   public Boolean oppositeSideRouting;
 
   /**
@@ -82,6 +99,7 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * identification and routing.
    */
   @SerializedName("power_nets")
+  @Schema(description = "Explicit power rail net names for decoupling capacitor detection.")
   public String[] powerNets;
 
   /**
@@ -89,6 +107,7 @@ public class DecouplingSettings implements Serializable, Cloneable {
    * identification and routing.
    */
   @SerializedName("ground_nets")
+  @Schema(description = "Explicit ground/return net names for decoupling capacitor detection.")
   public String[] groundNets;
 
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
