@@ -115,12 +115,14 @@ public final class RfVoltageClearance {
     List<String> derivedViaRules = new ArrayList<>();
     List<String> derivedViaInfos = new ArrayList<>();
 
-    FRLogger.info(SAFETY_NOTE);
-    FRLogger.info(
+    logInfo(board, SAFETY_NOTE);
+    logInfo(
+        board,
         "Between an RF net and an ordinary net, the ordinary net's voltage is unknown and is taken"
             + " as zero. Between two RF nets, the peak voltages are added, because combiner and"
             + " push-pull nets can be in opposite phase.");
-    FRLogger.info(
+    logInfo(
+        board,
         "Voltage through the dielectric between layers is not checked. Parallel vias, GCPW, via"
             + " fencing, creepage along slots and a stripline solver are not part of this step.");
 
@@ -452,7 +454,7 @@ public final class RfVoltageClearance {
             + " mm. Freerouting cannot move the pads and does not lower the clearance. A"
             + " connection that needs this gap may stay unrouted.";
     warnings.computeIfAbsent(rfNet, key -> new ArrayList<>()).add(message);
-    FRLogger.warn(message);
+    logWarn(board, message);
   }
 
   private static Integer rfNetOf(Pin first, Pin second, Map<Integer, Double> peakVoltageByNet) {
@@ -521,7 +523,7 @@ public final class RfVoltageClearance {
       List<String> list = warnings.computeIfAbsent(rfNet, key -> new ArrayList<>());
       if (!list.contains(message)) {
         list.add(message);
-        FRLogger.warn(message);
+        logWarn(board, message);
       }
     }
   }
@@ -565,7 +567,7 @@ public final class RfVoltageClearance {
               + " the old fill. A zone clearance smaller than the rule does not override it."
               + " Copyable .kicad_dru rule:\n"
               + rule;
-      FRLogger.info(message);
+      logInfo(board, message);
       for (Map.Entry<Integer, Integer> netEntry : rfClassByNet.entrySet()) {
         Net net = board.rules.nets.get(netEntry.getKey());
         String exportName = net.getNetClass() != null ? net.getNetClass().getExportName() : "";
@@ -696,6 +698,18 @@ public final class RfVoltageClearance {
       }
     }
     return layer == first || layer == last;
+  }
+
+  private static void logInfo(RoutingBoard board, String message) {
+    if (board.rules.isRfSetupLogging()) {
+      FRLogger.info(message);
+    }
+  }
+
+  private static void logWarn(RoutingBoard board, String message) {
+    if (board.rules.isRfSetupLogging()) {
+      FRLogger.warn(message);
+    }
   }
 
   private static String format(double value) {

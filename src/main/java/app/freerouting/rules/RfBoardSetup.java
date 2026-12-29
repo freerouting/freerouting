@@ -85,7 +85,8 @@ public final class RfBoardSetup {
         peakVoltageByNet.put(net.netNumber, result.peakVoltageVolt());
       }
       if (!loggedEnvelope && spec.powerWatt() != null) {
-        FRLogger.info(
+        logInfo(
+            board,
             "Amplitude-modulated signals and SSB have a higher peak envelope power than the"
                 + " average power. Enter the peak voltage yourself for those signals.");
         loggedEnvelope = true;
@@ -99,13 +100,14 @@ public final class RfBoardSetup {
         summary.neckdown = true;
       }
       for (String warning : result.warnings()) {
-        FRLogger.warn(warning);
+        logWarn(board, warning);
       }
     }
 
     for (Map.Entry<String, ClassSummary> entry : classSummaries.entrySet()) {
       ClassSummary summary = entry.getValue();
-      FRLogger.info(
+      logInfo(
+          board,
           "RF class '"
               + entry.getKey()
               + "': "
@@ -114,7 +116,8 @@ public final class RfBoardSetup {
               + summary.warningCount
               + " warning(s).");
       if (summary.neckdown) {
-        FRLogger.info(
+        logInfo(
+            board,
             "RF class '"
                 + entry.getKey()
                 + "': automatic neckdown is enabled and can narrow traces near pads.");
@@ -131,17 +134,18 @@ public final class RfBoardSetup {
       }
     }
     if (!groundWarnings.isEmpty()) {
-      RfGroundCopperWarning.report(board, groundWarnings, fallbackProfile, true);
+      RfGroundCopperWarning.report(
+          board, groundWarnings, fallbackProfile, board.rules.isRfSetupLogging());
       results = withGroundWarnings(results, board, groundWarnings);
     }
     if (applyVoltageClearance && !peakVoltageByNet.isEmpty()) {
-      Ipc2221Spacing.OuterCoating coating = coatingOf(outerLayerCoating);
+      Ipc2221Spacing.OuterCoating coating = coatingOf(board, outerLayerCoating);
       double factor =
           Double.isFinite(voltageClearanceFactor) && voltageClearanceFactor >= 1.0
               ? voltageClearanceFactor
               : 1.0;
       if (voltageClearanceFactor < 1.0) {
-        FRLogger.warn("router.rf.voltage_clearance_factor is below 1; 1.0 is used.");
+        logWarn(board, "router.rf.voltage_clearance_factor is below 1; 1.0 is used.");
       }
       Map<Integer, RfVoltageClearance.NetReport> reports =
           RfVoltageClearance.apply(board, peakVoltageByNet, coating, factor, fallbackProfile);
@@ -185,14 +189,16 @@ public final class RfBoardSetup {
     return updated;
   }
 
-  private static Ipc2221Spacing.OuterCoating coatingOf(String outerLayerCoating) {
+  private static Ipc2221Spacing.OuterCoating coatingOf(
+      RoutingBoard board, String outerLayerCoating) {
     if (outerLayerCoating != null && outerLayerCoating.equalsIgnoreCase("polymer")) {
       return Ipc2221Spacing.OuterCoating.POLYMER;
     }
     if (outerLayerCoating != null
         && !outerLayerCoating.isBlank()
         && !outerLayerCoating.equalsIgnoreCase("none")) {
-      FRLogger.warn(
+      logWarn(
+          board,
           "router.rf.outer_layer_coating '"
               + outerLayerCoating
               + "' is not none or polymer; none is used. Ordinary solder mask is not a permanent"
@@ -230,7 +236,7 @@ public final class RfBoardSetup {
       RoutingBoard board,
       String outerLayerCoating,
       double voltageClearanceFactor) {
-    Ipc2221Spacing.OuterCoating coating = coatingOf(outerLayerCoating);
+    Ipc2221Spacing.OuterCoating coating = coatingOf(board, outerLayerCoating);
     double factor =
         Double.isFinite(voltageClearanceFactor) && voltageClearanceFactor >= 1.0
             ? voltageClearanceFactor
@@ -243,14 +249,17 @@ public final class RfBoardSetup {
         continue;
       }
       if (!loggedSafety) {
-        FRLogger.info(
+        logInfo(
+            board,
             "The IPC-2221B spacing table is meant for DC and low frequency. Breakdown can happen"
                 + " at a lower voltage at RF. This is not a safety certification.");
-        FRLogger.info(
+        logInfo(
+            board,
             "Voltage through the dielectric between layers is not checked. Parallel vias, GCPW,"
                 + " via fencing, creepage along slots and a stripline solver are not part of this"
                 + " step.");
-        FRLogger.info(
+        logInfo(
+            board,
             "Between an RF net and an ordinary net, the ordinary net's voltage is unknown and is"
                 + " taken as zero. Between two RF nets, the peak voltages are added.");
         loggedSafety = true;
@@ -377,7 +386,7 @@ public final class RfBoardSetup {
       }
       RfNameParser.ParseResult parsed = RfNameParser.parseClassName(netClass.getName());
       for (String warning : parsed.warnings()) {
-        FRLogger.warn(warning);
+        logWarn(board, warning);
       }
       netClass.setRfSpec(parsed.spec().hasAnyValue() ? parsed.spec() : null);
     }
@@ -388,7 +397,7 @@ public final class RfBoardSetup {
       }
       RfNameParser.ParseResult parsed = RfNameParser.parseNetLabel(net.name);
       for (String warning : parsed.warnings()) {
-        FRLogger.warn(warning);
+        logWarn(board, warning);
       }
       net.setLabelRfSpec(parsed.spec().hasAnyValue() ? parsed.spec() : null);
     }
@@ -550,7 +559,8 @@ public final class RfBoardSetup {
         int half = halfWidthBoard(board, solvedWidth[layer]);
         target.setTraceHalfWidth(layer, half);
         widths[layer] = solvedWidth[layer];
-        FRLogger.info(
+        logInfo(
+            board,
             "RF net '"
                 + net.name
                 + "' layer "
@@ -564,7 +574,8 @@ public final class RfBoardSetup {
                 + " ohm.");
       } else if (supportedCount > 0) {
         target.setActiveRoutingLayer(layer, false);
-        FRLogger.info(
+        logInfo(
+            board,
             "RF net '"
                 + net.name
                 + "' will not be routed on "
@@ -840,6 +851,18 @@ public final class RfBoardSetup {
       return left == null && right == null;
     }
     return Math.abs(left - right) <= 1.0e-9;
+  }
+
+  private static void logInfo(RoutingBoard board, String message) {
+    if (board.rules.isRfSetupLogging()) {
+      FRLogger.info(message);
+    }
+  }
+
+  private static void logWarn(RoutingBoard board, String message) {
+    if (board.rules.isRfSetupLogging()) {
+      FRLogger.warn(message);
+    }
   }
 
   private static String format(double value) {

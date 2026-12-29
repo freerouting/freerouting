@@ -138,9 +138,22 @@ public class BoardRules implements Serializable {
     return rfNetResults == null ? List.of() : rfNetResults;
   }
 
+  /** Whether RF setup messages are written to the log. The second setup pass turns this off. */
+  private transient boolean rfSetupLogging = true;
+
   /** KiCad fill-clearance inputs, or {@code null} when none were copied. */
   public RfKiCadFillClearance.Inputs getRfKiCadFillClearance() {
     return rfKiCadFillClearance;
+  }
+
+  /** Whether RF setup messages should be logged. */
+  public boolean isRfSetupLogging() {
+    return rfSetupLogging;
+  }
+
+  /** Enables or disables RF setup log messages. */
+  public void setRfSetupLogging(boolean rfSetupLogging) {
+    this.rfSetupLogging = rfSetupLogging;
   }
 
   /** Stores KiCad fill-clearance inputs used by the RF ground-copper warning. */

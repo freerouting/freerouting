@@ -50,11 +50,13 @@ public final class BoardSettingsApplier {
 
   private boolean edgeClearanceAppliedByOverride;
   private final Map<Integer, Integer> derivedHoleClearanceSources = new LinkedHashMap<>();
+  private int rfSetupPasses;
 
   /** Resets per-board override state (call whenever a new board is loaded into a manager). */
   public void reset() {
     edgeClearanceAppliedByOverride = false;
     derivedHoleClearanceSources.clear();
+    rfSetupPasses = 0;
   }
 
   /** Applies all board-level router settings overrides onto {@code board}. */
@@ -62,6 +64,7 @@ public final class BoardSettingsApplier {
     if (board == null || routingJob == null || routingJob.routerSettings == null) {
       return;
     }
+    rfSetupPasses = 0;
     applyCopperToEdgeClearanceOverride(board, routingJob);
     applyHoleClearanceOverride(board, routingJob);
     applyHoleToHole(board, routingJob);
@@ -100,6 +103,8 @@ public final class BoardSettingsApplier {
       fallback = resolveStackupProfile(routingJob.routerSettings.stackupProfile, board);
     }
     copyKiCadFillClearance(board, routingJob);
+    board.rules.setRfSetupLogging(rfSetupPasses == 0);
+    rfSetupPasses++;
     boolean neckdown =
         routingJob.routerSettings != null && routingJob.routerSettings.getAutomaticNeckdown();
     boolean applyVoltage = false;
@@ -117,6 +122,7 @@ public final class BoardSettingsApplier {
       }
     }
     RfBoardSetup.apply(board, derive, rise, fallback, neckdown, applyVoltage, coating, factor);
+    board.rules.setRfSetupLogging(true);
   }
 
   /**
