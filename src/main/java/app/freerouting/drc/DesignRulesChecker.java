@@ -1767,20 +1767,38 @@ public class DesignRulesChecker {
   }
 
   private static KiCadDrcViolation convertToDrcViolation(DiffPairSkewViolation v) {
-    String psSuffix =
-        (v.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", v.skewPs()) : "";
-    String desc =
-        String.format(
-            Locale.US,
-            "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm (%s=%.3f mm, %s=%.3f mm)",
-            v.pair().baseName(),
-            v.skewMm(),
-            psSuffix,
-            v.maxSkewMm(),
-            v.pair().positiveNet().name,
-            v.positiveLengthMm(),
-            v.pair().negativeNet().name,
-            v.negativeLengthMm());
+    String desc;
+    if (v.pair().hasMaxSkewPs() && v.skewPs() != null && v.skewPs() > v.pair().maxSkewPs()) {
+      desc =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' delay skew %.2f ps (%.3f mm) exceeds max skew %.2f ps"
+                  + " (%s=%.3f mm, %s=%.3f mm)",
+              v.pair().baseName(),
+              v.skewPs(),
+              v.skewMm(),
+              v.pair().maxSkewPs(),
+              v.pair().positiveNet().name,
+              v.positiveLengthMm(),
+              v.pair().negativeNet().name,
+              v.negativeLengthMm());
+    } else {
+      String psSuffix =
+          (v.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", v.skewPs()) : "";
+      desc =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm (%s=%.3f mm,"
+                  + " %s=%.3f mm)",
+              v.pair().baseName(),
+              v.skewMm(),
+              psSuffix,
+              v.maxSkewMm(),
+              v.pair().positiveNet().name,
+              v.positiveLengthMm(),
+              v.pair().negativeNet().name,
+              v.negativeLengthMm());
+    }
     return new KiCadDrcViolation("diff_pair_skew", desc, "error", Collections.emptyList());
   }
 

@@ -5,10 +5,15 @@ import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
+import app.freerouting.board.trace.PolylineTrace;
+import app.freerouting.geometry.planar.FloatPoint;
+import app.freerouting.geometry.planar.Polyline;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,11 +23,16 @@ import java.util.Set;
 
 /**
  * Computes deterministic pin-to-pin (xSignal / {@code fromto}) routed copper path lengths across a
- * logical net, including vertical via barrel Z-lengths.
+ * logical net, including vertical via barrel Z-lengths only when a path changes copper layers.
  *
- * <p>Unlike total net copper sum ({@link Net#getLogicalEffectiveLengthBoardUnits()}), pin-to-pin
- * path length isolates the actual flight path between pins on 3+ pin topologies (e.g. USB-C dual
- * pins, T-branches, fly-by buses) without summing unrelated stubs or branches.
+ * <p>Uses a layer-aware {@code (x, y, layer)} coordinate graph so that:
+ *
+ * <ul>
+ *   <li>Interior contacts (T-junctions, vias, or pins touching the middle of a trace) split the
+ *       trace at exact arc-length positions instead of charging the full trace length twice.
+ *   <li>Two traces branching through the same via on the same copper layer share one node at zero
+ *       via-barrel cost; only cross-layer transitions incur the vertical Z-span.
+ * </ul>
  */
 public final class NetPathLengthAnalyzer {
 
@@ -37,14 +47,32 @@ public final class NetPathLengthAnalyzer {
       double totalCopperMm,
       double stubOverheadMm) {}
 
-  private record QueueEntry(double distance, int itemId, Item item)
-      implements Comparable<QueueEntry> {
+  private record NodeKey(int x, int y, int layer) implements Comparable<NodeKey> {
+    @Override
+    public int compareTo(NodeKey other) {
+      int cx = Integer.compare(this.x, other.x);
+      if (cx != 0) {
+        return cx;
+      }
+      int cy = Integer.compare(this.y, other.y);
+      return (cy != 0) ? cy : Integer.compare(this.layer, other.layer);
+    }
+  }
+
+  private record Edge(NodeKey to, double weight) {}
+
+  private record QueueEntry(double distance, NodeKey node) implements Comparable<QueueEntry> {
     @Override
     public int compareTo(QueueEntry other) {
       int cmp = Double.compare(this.distance, other.distance);
-      return (cmp != 0) ? cmp : Integer.compare(this.itemId, other.itemId);
+      return (cmp != 0) ? cmp : this.node.compareTo(other.node);
     }
   }
+
+  private record ContactStop(double arcLen, NodeKey node) {}
+
+  private record CopperGraph(
+      Map<NodeKey, List<Edge>> adj, List<Pin> pins, Map<Pin, List<NodeKey>> pinNodes) {}
 
   /**
    * Returns the longest shortest-path routed copper distance between any two pins of the logical
@@ -70,14 +98,24 @@ public final class NetPathLengthAnalyzer {
     if (board == null) {
       return OptionalDouble.empty();
     }
-    Set<Item> netItems = collectLogicalNetItems(net, board);
-    if (!netItems.contains(fromPin) || !netItems.contains(toPin)) {
+    CopperGraph graph = buildGraph(net, board);
+    List<NodeKey> sourceNodes = graph.pinNodes().get(fromPin);
+    List<NodeKey> targetNodes = graph.pinNodes().get(toPin);
+    if (sourceNodes == null
+        || sourceNodes.isEmpty()
+        || targetNodes == null
+        || targetNodes.isEmpty()) {
       return OptionalDouble.empty();
     }
-    double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
-    Map<Item, Double> distances = dijkstraFrom(fromPin, netItems, board, fallbackBoardUnits);
-    Double dist = distances.get(toPin);
-    return (dist != null) ? OptionalDouble.of(dist) : OptionalDouble.empty();
+    Map<NodeKey, Double> distances = dijkstraFrom(sourceNodes, graph.adj());
+    double best = Double.MAX_VALUE;
+    for (NodeKey target : targetNodes) {
+      Double d = distances.get(target);
+      if (d != null && d < best) {
+        best = d;
+      }
+    }
+    return (best < Double.MAX_VALUE) ? OptionalDouble.of(best) : OptionalDouble.empty();
   }
 
   /** Summarizes all routed pin-to-pin paths and stub overhead for the logical net. */
@@ -111,33 +149,39 @@ public final class NetPathLengthAnalyzer {
     if (board == null) {
       return null;
     }
-    Set<Item> netItems = collectLogicalNetItems(net, board);
-    List<Pin> pins = new ArrayList<>();
-    for (Item item : netItems) {
-      if (item instanceof Pin pin) {
-        pins.add(pin);
-      }
-    }
+    CopperGraph graph = buildGraph(net, board);
+    List<Pin> pins = graph.pins();
     if (pins.size() < 2) {
       return new PinToPinResult(pins.size(), 0, 0.0, 0.0);
     }
-    pins.sort(Comparator.comparingInt(Item::getId));
-    double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
     double minBoard = Double.MAX_VALUE;
     double maxBoard = 0.0;
     int pairs = 0;
     for (int i = 0; i < pins.size(); i++) {
-      Pin source = pins.get(i);
-      Map<Item, Double> distances = dijkstraFrom(source, netItems, board, fallbackBoardUnits);
+      List<NodeKey> sourceNodes = graph.pinNodes().get(pins.get(i));
+      if (sourceNodes == null || sourceNodes.isEmpty()) {
+        continue;
+      }
+      Map<NodeKey, Double> distances = dijkstraFrom(sourceNodes, graph.adj());
       for (int j = i + 1; j < pins.size(); j++) {
-        Double dist = distances.get(pins.get(j));
-        if (dist != null) {
-          pairs++;
-          if (dist < minBoard) {
-            minBoard = dist;
+        List<NodeKey> targetNodes = graph.pinNodes().get(pins.get(j));
+        if (targetNodes == null || targetNodes.isEmpty()) {
+          continue;
+        }
+        double best = Double.MAX_VALUE;
+        for (NodeKey target : targetNodes) {
+          Double d = distances.get(target);
+          if (d != null && d < best) {
+            best = d;
           }
-          if (dist > maxBoard) {
-            maxBoard = dist;
+        }
+        if (best < Double.MAX_VALUE) {
+          pairs++;
+          if (best < minBoard) {
+            minBoard = best;
+          }
+          if (best > maxBoard) {
+            maxBoard = best;
           }
         }
       }
@@ -146,6 +190,208 @@ public final class NetPathLengthAnalyzer {
       return new PinToPinResult(pins.size(), 0, 0.0, 0.0);
     }
     return new PinToPinResult(pins.size(), pairs, minBoard, maxBoard);
+  }
+
+  private static CopperGraph buildGraph(Net net, BasicBoard board) {
+    Set<Item> netItems = collectLogicalNetItems(net, board);
+    Map<NodeKey, List<Edge>> adj = new HashMap<>();
+    List<Pin> pins = new ArrayList<>();
+    Map<Pin, List<NodeKey>> pinNodes = new IdentityHashMap<>();
+    List<Via> vias = new ArrayList<>();
+    Map<Long, Set<Integer>> layersByCoord = new HashMap<>();
+
+    // 1. Add trace edges split at every interior contact point (pins, vias, other trace ends).
+    for (Item item : netItems) {
+      if (item instanceof Pin pin) {
+        pins.add(pin);
+        FloatPoint c = pin.getCenter().toFloat();
+        int px = (int) Math.round(c.x);
+        int py = (int) Math.round(c.y);
+        List<NodeKey> nodes = new ArrayList<>();
+        for (int layer = pin.firstLayer(); layer <= pin.lastLayer(); layer++) {
+          NodeKey key = new NodeKey(px, py, layer);
+          nodes.add(key);
+          adj.computeIfAbsent(key, k -> new ArrayList<>());
+          layersByCoord.computeIfAbsent(coordKey(px, py), k -> new HashSet<>()).add(layer);
+        }
+        pinNodes.put(pin, nodes);
+      } else if (item instanceof Via via) {
+        vias.add(via);
+      } else if (item instanceof PolylineTrace trace) {
+        addSplitTraceEdges(trace, netItems, adj, layersByCoord);
+      }
+    }
+
+    // 2. Add cross-layer via edges ONLY between distinct layers; same-layer traces already share
+    //    the exact (x, y, layer) node at zero cost.
+    double fallbackBoardUnits = (board.rules != null) ? board.rules.getEffectiveViaLength() : 0.0;
+    for (Via via : vias) {
+      FloatPoint c = via.getCenter().toFloat();
+      int vx = (int) Math.round(c.x);
+      int vy = (int) Math.round(c.y);
+      Set<Integer> layers = layersByCoord.get(coordKey(vx, vy));
+      if (layers == null || layers.size() < 2) {
+        continue;
+      }
+      List<Integer> spanLayers = new ArrayList<>();
+      for (int layer : layers) {
+        if (layer >= via.firstLayer() && layer <= via.lastLayer()) {
+          spanLayers.add(layer);
+        }
+      }
+      Collections.sort(spanLayers);
+      for (int i = 0; i < spanLayers.size(); i++) {
+        for (int j = i + 1; j < spanLayers.size(); j++) {
+          int l1 = spanLayers.get(i);
+          int l2 = spanLayers.get(j);
+          double spanMm =
+              (board.layerStructure != null) ? board.layerStructure.viaLengthMm(l1, l2) : 0.0;
+          double weight =
+              (spanMm > 0.0)
+                  ? PhysicalLengthUnits.mmToBoard(spanMm, board.communication)
+                  : Math.max(0.0, fallbackBoardUnits);
+          addUndirectedEdge(adj, new NodeKey(vx, vy, l1), new NodeKey(vx, vy, l2), weight);
+        }
+      }
+    }
+
+    pins.sort(Comparator.comparingInt(Item::getId));
+    return new CopperGraph(adj, pins, pinNodes);
+  }
+
+  private static void addSplitTraceEdges(
+      PolylineTrace trace,
+      Set<Item> netItems,
+      Map<NodeKey, List<Edge>> adj,
+      Map<Long, Set<Integer>> layersByCoord) {
+    Polyline poly = trace.polyline();
+    if (poly == null || poly.cornerCount() < 2) {
+      return;
+    }
+    int layer = trace.getLayer();
+    double[] cumLen = new double[poly.cornerCount()];
+    for (int i = 1; i < poly.cornerCount(); i++) {
+      FloatPoint p0 = poly.cornerApprox(i - 1);
+      FloatPoint p1 = poly.cornerApprox(i);
+      cumLen[i] = cumLen[i - 1] + Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    }
+
+    List<ContactStop> stops = new ArrayList<>();
+    FloatPoint first = poly.cornerApprox(0);
+    FloatPoint last = poly.cornerApprox(poly.cornerCount() - 1);
+    stops.add(new ContactStop(0.0, nodeAt(first, layer, layersByCoord)));
+    stops.add(new ContactStop(cumLen[poly.cornerCount() - 1], nodeAt(last, layer, layersByCoord)));
+
+    double snapTol = Math.max(trace.getHalfWidth() * 2.0 + 5.0, 20.0);
+    Collection<Item> contacts = trace.getNormalContacts();
+    if (contacts != null) {
+      for (Item neighbor : contacts) {
+        if (!netItems.contains(neighbor)) {
+          continue;
+        }
+        if (neighbor instanceof Pin pin) {
+          addProjectedStop(poly, cumLen, pin.getCenter().toFloat(), layer, stops, layersByCoord);
+        } else if (neighbor instanceof Via via) {
+          addProjectedStop(poly, cumLen, via.getCenter().toFloat(), layer, stops, layersByCoord);
+        } else if (neighbor instanceof PolylineTrace other && other.polyline() != null) {
+          Polyline op = other.polyline();
+          if (op.cornerCount() >= 2) {
+            addProjectedStopIfNear(
+                poly, cumLen, op.cornerApprox(0), layer, snapTol, stops, layersByCoord);
+            addProjectedStopIfNear(
+                poly,
+                cumLen,
+                op.cornerApprox(op.cornerCount() - 1),
+                layer,
+                snapTol,
+                stops,
+                layersByCoord);
+          }
+        }
+      }
+    }
+
+    stops.sort(Comparator.comparingDouble(ContactStop::arcLen).thenComparing(ContactStop::node));
+    for (int i = 1; i < stops.size(); i++) {
+      ContactStop prev = stops.get(i - 1);
+      ContactStop cur = stops.get(i);
+      if (prev.node().equals(cur.node())) {
+        continue;
+      }
+      double w = Math.max(0.0, cur.arcLen() - prev.arcLen());
+      addUndirectedEdge(adj, prev.node(), cur.node(), w);
+    }
+  }
+
+  private static void addProjectedStop(
+      Polyline poly,
+      double[] cumLen,
+      FloatPoint pt,
+      int layer,
+      List<ContactStop> stops,
+      Map<Long, Set<Integer>> layersByCoord) {
+    double arcLen = projectOntoPolyline(poly, cumLen, pt);
+    stops.add(new ContactStop(arcLen, nodeAt(pt, layer, layersByCoord)));
+  }
+
+  private static void addProjectedStopIfNear(
+      Polyline poly,
+      double[] cumLen,
+      FloatPoint pt,
+      int layer,
+      double tol,
+      List<ContactStop> stops,
+      Map<Long, Set<Integer>> layersByCoord) {
+    double[] res = projectOntoPolylineWithDistance(poly, cumLen, pt);
+    if (res[1] <= tol) {
+      stops.add(new ContactStop(res[0], nodeAt(pt, layer, layersByCoord)));
+    }
+  }
+
+  private static double projectOntoPolyline(Polyline poly, double[] cumLen, FloatPoint pt) {
+    return projectOntoPolylineWithDistance(poly, cumLen, pt)[0];
+  }
+
+  private static double[] projectOntoPolylineWithDistance(
+      Polyline poly, double[] cumLen, FloatPoint pt) {
+    double bestDist = Double.MAX_VALUE;
+    double bestArc = 0.0;
+    for (int i = 0; i < poly.cornerCount() - 1; i++) {
+      FloatPoint a = poly.cornerApprox(i);
+      FloatPoint b = poly.cornerApprox(i + 1);
+      double vx = b.x - a.x;
+      double vy = b.y - a.y;
+      double lenSq = vx * vx + vy * vy;
+      double t = 0.0;
+      if (lenSq > 1e-12) {
+        t = Math.max(0.0, Math.min(1.0, ((pt.x - a.x) * vx + (pt.y - a.y) * vy) / lenSq));
+      }
+      double px = a.x + t * vx;
+      double py = a.y + t * vy;
+      double d = Math.hypot(pt.x - px, pt.y - py);
+      if (d < bestDist) {
+        bestDist = d;
+        bestArc = cumLen[i] + t * Math.sqrt(lenSq);
+      }
+    }
+    return new double[] {bestArc, bestDist};
+  }
+
+  private static NodeKey nodeAt(FloatPoint p, int layer, Map<Long, Set<Integer>> layersByCoord) {
+    int x = (int) Math.round(p.x);
+    int y = (int) Math.round(p.y);
+    layersByCoord.computeIfAbsent(coordKey(x, y), k -> new HashSet<>()).add(layer);
+    return new NodeKey(x, y, layer);
+  }
+
+  private static long coordKey(int x, int y) {
+    return (((long) x) << 32) | (y & 0xffffffffL);
+  }
+
+  private static void addUndirectedEdge(
+      Map<NodeKey, List<Edge>> adj, NodeKey a, NodeKey b, double weight) {
+    adj.computeIfAbsent(a, k -> new ArrayList<>()).add(new Edge(b, weight));
+    adj.computeIfAbsent(b, k -> new ArrayList<>()).add(new Edge(a, weight));
   }
 
   private static Set<Item> collectLogicalNetItems(Net net, BasicBoard board) {
@@ -170,47 +416,34 @@ public final class NetPathLengthAnalyzer {
     return items;
   }
 
-  private static Map<Item, Double> dijkstraFrom(
-      Pin source, Set<Item> netItems, BasicBoard board, double fallbackBoardUnits) {
-    Map<Item, Double> dist = new IdentityHashMap<>();
+  private static Map<NodeKey, Double> dijkstraFrom(
+      List<NodeKey> sources, Map<NodeKey, List<Edge>> adj) {
+    Map<NodeKey, Double> dist = new HashMap<>();
     PriorityQueue<QueueEntry> queue = new PriorityQueue<>();
-    dist.put(source, 0.0);
-    queue.add(new QueueEntry(0.0, source.getId(), source));
-
+    for (NodeKey src : sources) {
+      if (dist.putIfAbsent(src, 0.0) == null) {
+        queue.add(new QueueEntry(0.0, src));
+      }
+    }
     while (!queue.isEmpty()) {
       QueueEntry current = queue.poll();
-      Double best = dist.get(current.item());
+      Double best = dist.get(current.node());
       if (best != null && current.distance() > best + 1e-9) {
         continue;
       }
-      Collection<Item> contacts = current.item().getNormalContacts();
-      if (contacts == null || contacts.isEmpty()) {
+      List<Edge> edges = adj.get(current.node());
+      if (edges == null) {
         continue;
       }
-      for (Item neighbor : contacts) {
-        if (!netItems.contains(neighbor)) {
-          continue;
-        }
-        double nextDist =
-            current.distance() + itemWeightBoardUnits(neighbor, board, fallbackBoardUnits);
-        Double prev = dist.get(neighbor);
+      for (Edge edge : edges) {
+        double nextDist = current.distance() + edge.weight();
+        Double prev = dist.get(edge.to());
         if (prev == null || nextDist < prev - 1e-9) {
-          dist.put(neighbor, nextDist);
-          queue.add(new QueueEntry(nextDist, neighbor.getId(), neighbor));
+          dist.put(edge.to(), nextDist);
+          queue.add(new QueueEntry(nextDist, edge.to()));
         }
       }
     }
     return dist;
-  }
-
-  private static double itemWeightBoardUnits(
-      Item item, BasicBoard board, double fallbackBoardUnits) {
-    if (item instanceof Trace trace) {
-      return trace.getLength();
-    }
-    if (item instanceof Via via) {
-      return Net.viaVerticalLengthBoardUnits(via, board, fallbackBoardUnits);
-    }
-    return 0.0;
   }
 }

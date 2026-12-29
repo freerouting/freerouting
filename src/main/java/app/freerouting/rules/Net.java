@@ -471,6 +471,9 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
       if (delay != null) {
         hasVelocityModel = true;
         totalPs += delay;
+      } else if (currentItem instanceof Trace) {
+        // Any trace on a layer lacking a propagation delay model makes total delay unevaluable.
+        return null;
       }
     }
     return hasVelocityModel ? totalPs : null;
@@ -572,6 +575,8 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
           if (seen.add(currentItem)) {
             total += delay;
           }
+        } else if (currentItem instanceof Trace) {
+          return null;
         }
       }
       if (!subnetHasVelocityModel) {
