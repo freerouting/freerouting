@@ -972,6 +972,19 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
             entry.addProperty(
                 "smallest_distance_to_other_nets_mm", summary.smallestDistanceToOtherNetsMm());
           }
+          com.google.gson.JsonArray narrow = new com.google.gson.JsonArray();
+          for (app.freerouting.rules.RfRoutedSummary.NarrowSegment segment :
+              summary.narrowSegments()) {
+            com.google.gson.JsonObject item = new com.google.gson.JsonObject();
+            item.addProperty("layer", segment.layer());
+            item.addProperty("length_mm", segment.lengthMm());
+            item.addProperty("width_um", segment.widthUm());
+            if (segment.impedanceOhm() != null) {
+              item.addProperty("impedance_ohm", segment.impedanceOhm());
+            }
+            narrow.add(item);
+          }
+          entry.add("narrow_segments", narrow);
           rfNets.add(entry);
         }
         json.add("rf_nets", rfNets);

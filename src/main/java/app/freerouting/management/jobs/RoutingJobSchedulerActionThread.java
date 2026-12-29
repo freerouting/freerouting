@@ -348,6 +348,7 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       rise = job.routerSettings.rf.maxTemperatureRiseC;
     }
     RfRoutedCurrentCheck.report(job.board, rise, null);
+    app.freerouting.rules.RfRoutedSummary.report(job.board);
   }
 
   private boolean jobClockExpired() {

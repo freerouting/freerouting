@@ -24,6 +24,7 @@ import java.util.List;
  * @param minimumWidthForCurrentUm minimum width for the requested current, or {@code null}
  * @param requiredSpacingMmByLayer required voltage spacing in millimetres, or {@code null}
  * @param clearanceUsedMmByLayer clearance used after setup, in millimetres, or {@code null}
+ * @param coplanarByLayer {@code true} when that layer used the coplanar width
  * @param warnings warnings for this net
  */
 public record RfNetResult(
@@ -44,6 +45,7 @@ public record RfNetResult(
     Double minimumWidthForCurrentUm,
     Double[] requiredSpacingMmByLayer,
     Double[] clearanceUsedMmByLayer,
+    boolean[] coplanarByLayer,
     List<String> warnings) {
 
   /** Copies arrays and the warning list so the result stays immutable. */
@@ -56,6 +58,7 @@ public record RfNetResult(
         requiredSpacingMmByLayer == null ? new Double[0] : requiredSpacingMmByLayer.clone();
     clearanceUsedMmByLayer =
         clearanceUsedMmByLayer == null ? new Double[0] : clearanceUsedMmByLayer.clone();
+    coplanarByLayer = coplanarByLayer == null ? new boolean[0] : coplanarByLayer.clone();
     warnings = warnings == null ? List.of() : List.copyOf(warnings);
   }
 }

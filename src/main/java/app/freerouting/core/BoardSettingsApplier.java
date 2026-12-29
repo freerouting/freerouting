@@ -110,7 +110,7 @@ public final class BoardSettingsApplier {
     boolean applyVoltage = false;
     String coating = "none";
     double factor = 1.0;
-    String groundBeside = "auto";
+    String groundBeside = "ignore";
     if (routingJob.routerSettings != null && routingJob.routerSettings.rf != null) {
       applyVoltage = Boolean.TRUE.equals(routingJob.routerSettings.rf.applyVoltageClearance);
       if (routingJob.routerSettings.rf.outerLayerCoating != null

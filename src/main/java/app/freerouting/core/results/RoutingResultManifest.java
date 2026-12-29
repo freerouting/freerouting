@@ -94,6 +94,24 @@ public final class RoutingResultManifest {
 
     @SerializedName("smallest_distance_to_other_nets_mm")
     public Double smallestDistanceToOtherNetsMm;
+
+    @SerializedName("narrow_segments")
+    public java.util.List<NarrowSegmentManifest> narrowSegments;
+  }
+
+  /** Routed RF copper narrower than the calculated width. */
+  public static class NarrowSegmentManifest {
+    @SerializedName("layer")
+    public String layer;
+
+    @SerializedName("length_mm")
+    public Double lengthMm;
+
+    @SerializedName("width_um")
+    public Double widthUm;
+
+    @SerializedName("impedance_ohm")
+    public Double impedanceOhm;
   }
 
   /** Input fixture identity for the run. */
@@ -298,6 +316,16 @@ public final class RoutingResultManifest {
           entry.layersUsed = summary.layersUsed();
           entry.viaCount = summary.viaCount();
           entry.smallestDistanceToOtherNetsMm = summary.smallestDistanceToOtherNetsMm();
+          entry.narrowSegments = new java.util.ArrayList<>();
+          for (app.freerouting.rules.RfRoutedSummary.NarrowSegment segment :
+              summary.narrowSegments()) {
+            NarrowSegmentManifest narrow = new NarrowSegmentManifest();
+            narrow.layer = segment.layer();
+            narrow.lengthMm = segment.lengthMm();
+            narrow.widthUm = segment.widthUm();
+            narrow.impedanceOhm = segment.impedanceOhm();
+            entry.narrowSegments.add(narrow);
+          }
           manifest.rfNets.add(entry);
         }
       }

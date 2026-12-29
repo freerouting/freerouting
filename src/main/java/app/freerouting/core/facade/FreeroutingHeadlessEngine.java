@@ -530,6 +530,7 @@ public final class FreeroutingHeadlessEngine {
       rise = job.routerSettings.rf.maxTemperatureRiseC;
     }
     RfRoutedCurrentCheck.report(job.board, rise, null);
+    app.freerouting.rules.RfRoutedSummary.report(job.board);
   }
 
   private static Long parseDeadlineMillis(long startTimeMillis, String timeoutString) {

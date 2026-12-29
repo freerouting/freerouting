@@ -106,7 +106,7 @@ Pads of one component can be closer than the required spacing. Freerouting repor
 
 KiCad refills copper zones with its own clearance. The log prints separate `.kicad_dru` rules: one for an RF net to anything, and a later, stricter rule for an RF net to another RF net. Later rules take precedence. Save the text as `<project>.kicad_dru` and refill the zones. `hasNetclass` needs KiCad 9.0 or later. The rule was checked on KiCad 10.0.9. Freerouting does not write the user's files.
 
-After a CLI or API run, the result manifest includes the RF nets when the board has any: the narrowest routed width, the layers used, the via count, and the smallest actual distance to other nets.
+After a CLI or API run, the result manifest includes the RF nets when the board has any: the narrowest routed width, the layers used, the via count, the smallest actual distance to other nets, and the length and impedance of segments narrower than the calculated width. Those narrow segments are also written to the log. The routing is not changed.
 
 `router.rf.ground_beside_trace` defaults to `auto`, and it has an effect only when `router.rf.derive_widths_from_stackup` is `true`. With `ignore`, the width stays the microstrip width. When a calculated width has ground copper closer than twice the dielectric height, the log warns that the microstrip formula ignores that copper. The gap is the larger of the zone clearance and the net-class clearance, and a custom rule replaces the net-class clearance when the rule can be evaluated. If only part of the clearance is known, the calculation or the warning uses the known value and says so.
 

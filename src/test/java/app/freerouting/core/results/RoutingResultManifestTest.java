@@ -172,6 +172,50 @@ class RoutingResultManifestTest {
         compact.getAsJsonArray("rf_nets").get(0).getAsJsonObject().get("net_name").getAsString());
   }
 
+  @Test
+  void narrowSegmentsAreListedAndTheWidthIsUnchanged() {
+    RoutingBoard board = loadRfBoard();
+    board.rules.setPhysicalStackup(
+        new app.freerouting.rules.BoardPhysicalStackup(
+            java.util.List.of(
+                new app.freerouting.rules.BoardPhysicalStackup.CopperLayer("F.Cu", 35.0),
+                new app.freerouting.rules.BoardPhysicalStackup.CopperLayer("B.Cu", 35.0)),
+            java.util.List.of(
+                new app.freerouting.rules.BoardPhysicalStackup.DielectricLayer(
+                    "dielectric 1",
+                    "core",
+                    java.util.List.of(
+                        new app.freerouting.rules.BoardPhysicalStackup.DielectricSublayer(
+                            1600.0, "FR4", 4.4, 0.02))))));
+    app.freerouting.rules.RfBoardSetup.apply(board, true, 20.0, null, false);
+    app.freerouting.rules.Net rf = board.rules.nets.get("ANT", 1);
+    double calculated =
+        app.freerouting.rules.PhysicalLengthUnits.boardToMm(
+                2.0 * rf.getNetClass().getTraceHalfWidth(0), board.communication)
+            * 1000.0;
+    int calculatedHalf = rf.getNetClass().getTraceHalfWidth(0);
+    insert(board, rf, 2000, 4000, 8000, 4000, calculatedHalf);
+    insert(board, rf, 2000, 4200, 5000, 4200, 75);
+    double widthBefore =
+        app.freerouting.rules.PhysicalLengthUnits.boardToMm(
+                2.0 * rf.getNetClass().getTraceHalfWidth(0), board.communication)
+            * 1000.0;
+
+    RoutingJob job = new RoutingJob(java.util.UUID.randomUUID());
+    job.board = board;
+    job.routerSettings = new DefaultSettings().getSettings();
+    job.state = RoutingJobState.COMPLETED;
+    RoutingResultManifest manifest = RoutingResultManifest.fromJob(job, null, true, 0);
+    assertNotNull(manifest.rfNets.get(0).narrowSegments);
+    assertEquals(1, manifest.rfNets.get(0).narrowSegments.size());
+    assertEquals(150.0, manifest.rfNets.get(0).narrowSegments.get(0).widthUm, 1.0);
+    assertTrue(manifest.rfNets.get(0).narrowSegments.get(0).lengthMm > 0.0);
+    assertNotNull(manifest.rfNets.get(0).narrowSegments.get(0).impedanceOhm);
+    assertTrue(manifest.rfNets.get(0).narrowSegments.get(0).impedanceOhm > 50.0);
+    assertEquals(calculated, widthBefore, 1e-6);
+    assertEquals(calculatedHalf, board.rules.nets.get("ANT", 1).getNetClass().getTraceHalfWidth(0));
+  }
+
   private static RoutingBoard loadRfBoard() {
     String dsn =
         """

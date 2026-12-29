@@ -44,7 +44,7 @@ public final class RfBoardSetup {
         false,
         "none",
         1.0,
-        "auto");
+        "ignore");
   }
 
   /**
@@ -69,7 +69,7 @@ public final class RfBoardSetup {
         applyVoltageClearance,
         outerLayerCoating,
         voltageClearanceFactor,
-        "auto");
+        "ignore");
   }
 
   /**
@@ -351,6 +351,7 @@ public final class RfBoardSetup {
         result.minimumWidthForCurrentUm(),
         required,
         used,
+        result.coplanarByLayer(),
         warnings);
   }
 
@@ -468,6 +469,7 @@ public final class RfBoardSetup {
     double[] widths = new double[layerCount];
     Double[] achieved = new Double[layerCount];
     Double[] limits = new Double[layerCount];
+    boolean[] coplanar = new boolean[layerCount];
     Double minimumWidth = null;
 
     for (int layer = 0; layer < layerCount; layer++) {
@@ -497,7 +499,8 @@ public final class RfBoardSetup {
               warnings,
               groundBesideTrace,
               applyVoltageClearance,
-              coplanarLayers);
+              coplanarLayers,
+              coplanar);
     }
 
     RfLineCalculator.Result electrical = RfLineCalculator.calculate(net.name, spec);
@@ -576,6 +579,7 @@ public final class RfBoardSetup {
         minimumWidth,
         new Double[0],
         new Double[0],
+        coplanar,
         warnings);
   }
 
@@ -590,7 +594,8 @@ public final class RfBoardSetup {
       List<String> warnings,
       String groundBesideTrace,
       boolean applyVoltageClearance,
-      Set<String> coplanarLayers) {
+      Set<String> coplanarLayers,
+      boolean[] coplanar) {
     int layerCount = board.getLayerCount();
     boolean[] supported = new boolean[layerCount];
     double[] solvedWidth = new double[layerCount];
@@ -631,6 +636,7 @@ public final class RfBoardSetup {
         achieved[layer] = beside.impedanceOhm();
         supportedCount++;
         coplanarLayers.add(net.netNumber + ":" + layer);
+        coplanar[layer] = true;
         logCoplanar(board, net, boardLayer, beside, applyVoltageClearance);
         continue;
       }
