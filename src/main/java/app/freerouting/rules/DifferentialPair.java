@@ -20,6 +20,8 @@ import java.util.Objects;
  *     units, or {@code <= 0} if unconstrained
  * @param maxUncoupledLength maximum allowable uncoupled trace length in internal board units, or
  *     {@code <= 0} if unconstrained
+ * @param maxSkewPs maximum allowable intra-pair propagation delay skew in picoseconds, or {@code <=
+ *     0} if unconstrained
  */
 public record DifferentialPair(
     Net positiveNet,
@@ -27,7 +29,8 @@ public record DifferentialPair(
     String baseName,
     double coupledSpacing,
     double maxSkew,
-    double maxUncoupledLength)
+    double maxUncoupledLength,
+    double maxSkewPs)
     implements Serializable {
 
   private static final long serialVersionUID = 1L;
@@ -43,15 +46,38 @@ public record DifferentialPair(
       throw new IllegalArgumentException(
           "positiveNet and negativeNet cannot be the same net: " + positiveNet.name);
     }
-    if (coupledSpacing < 0.0) {
+    if (coupledSpacing < 0.0 || !Double.isFinite(coupledSpacing)) {
       coupledSpacing = 0.0;
     }
-    if (maxSkew < 0.0) {
+    if (maxSkew < 0.0 || !Double.isFinite(maxSkew)) {
       maxSkew = 0.0;
     }
-    if (maxUncoupledLength < 0.0) {
+    if (maxUncoupledLength < 0.0 || !Double.isFinite(maxUncoupledLength)) {
       maxUncoupledLength = 0.0;
     }
+    if (maxSkewPs < 0.0 || !Double.isFinite(maxSkewPs)) {
+      maxSkewPs = 0.0;
+    }
+  }
+
+  /**
+   * Backward-compatible constructor without a time-domain skew limit.
+   *
+   * @param positiveNet positive net
+   * @param negativeNet negative net
+   * @param baseName logical base name
+   * @param coupledSpacing target spacing in board units
+   * @param maxSkew maximum skew in board units
+   * @param maxUncoupledLength maximum uncoupled length in board units
+   */
+  public DifferentialPair(
+      Net positiveNet,
+      Net negativeNet,
+      String baseName,
+      double coupledSpacing,
+      double maxSkew,
+      double maxUncoupledLength) {
+    this(positiveNet, negativeNet, baseName, coupledSpacing, maxSkew, maxUncoupledLength, 0.0);
   }
 
   /**
@@ -179,6 +205,16 @@ public record DifferentialPair(
     return this.maxUncoupledLength > 0.0;
   }
 
+  /** Returns true if a time-domain intra-pair skew constraint (in picoseconds) is configured. */
+  public boolean hasMaxSkewPs() {
+    return this.maxSkewPs > 0.0;
+  }
+
+  /** Returns true if either physical or time-domain intra-pair skew is constrained. */
+  public boolean hasAnySkewLimit() {
+    return hasMaxSkew() || hasMaxSkewPs();
+  }
+
   /** Returns target coupled spacing in nanometers. */
   public long coupledSpacingNm(Communication communication) {
     return PhysicalLengthUnits.boardToNm(this.coupledSpacing, communication);
@@ -207,7 +243,8 @@ public record DifferentialPair(
         this.baseName,
         newSpacing,
         this.maxSkew,
-        this.maxUncoupledLength);
+        this.maxUncoupledLength,
+        this.maxSkewPs);
   }
 
   /**
@@ -223,7 +260,8 @@ public record DifferentialPair(
         this.baseName,
         this.coupledSpacing,
         newMaxSkew,
-        this.maxUncoupledLength);
+        this.maxUncoupledLength,
+        this.maxSkewPs);
   }
 
   /**
@@ -239,6 +277,24 @@ public record DifferentialPair(
         this.baseName,
         this.coupledSpacing,
         this.maxSkew,
-        newMaxUncoupledLength);
+        newMaxUncoupledLength,
+        this.maxSkewPs);
+  }
+
+  /**
+   * Returns a copy of this differential pair with updated time-domain maximum skew.
+   *
+   * @param newMaxSkewPs maximum skew in picoseconds
+   * @return updated DifferentialPair
+   */
+  public DifferentialPair withMaxSkewPs(double newMaxSkewPs) {
+    return new DifferentialPair(
+        this.positiveNet,
+        this.negativeNet,
+        this.baseName,
+        this.coupledSpacing,
+        this.maxSkew,
+        this.maxUncoupledLength,
+        newMaxSkewPs);
   }
 }

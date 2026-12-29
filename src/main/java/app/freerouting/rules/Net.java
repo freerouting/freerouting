@@ -322,8 +322,7 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
    * layer Z positions are present and falling back to {@link BoardRules#getEffectiveViaLength()}
    * otherwise.
    */
-  private static double viaVerticalLengthBoardUnits(
-      Via via, BasicBoard board, double fallbackBoardUnits) {
+  static double viaVerticalLengthBoardUnits(Via via, BasicBoard board, double fallbackBoardUnits) {
     double spanMm =
         (board.layerStructure != null)
             ? board.layerStructure.viaLengthMm(via.firstLayer(), via.lastLayer())
@@ -472,6 +471,9 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
       if (delay != null) {
         hasVelocityModel = true;
         totalPs += delay;
+      } else if (currentItem instanceof Trace || currentItem instanceof Via) {
+        // Any trace or via lacking a propagation delay model makes total delay unevaluable.
+        return null;
       }
     }
     return hasVelocityModel ? totalPs : null;
@@ -522,6 +524,24 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
   }
 
   /**
+   * Returns the longest routed pin-to-pin (xSignal) copper path length on this logical net in
+   * internal board units, including vertical via barrel lengths.
+   */
+  public double getLongestPinToPinLengthBoardUnits() {
+    return NetPathLengthAnalyzer.maxPinToPinLengthBoardUnits(this);
+  }
+
+  /**
+   * Returns the longest routed pin-to-pin (xSignal) copper path length on this logical net in
+   * millimeters, including vertical via barrel lengths.
+   */
+  public double getLongestPinToPinLengthMm() {
+    BasicBoard board = (this.netList != null) ? this.netList.getBoard() : null;
+    return PhysicalLengthUnits.boardToMm(
+        getLongestPinToPinLengthBoardUnits(), board != null ? board.communication : null);
+  }
+
+  /**
    * Returns the effective propagation delay across all subnets sharing {@link #name} in
    * picoseconds, or {@code null} if any subnet lacks a tuning profile / propagation velocity.
    * Shared physical items carrying multiple subnet numbers are counted only once.
@@ -555,6 +575,8 @@ public class Net implements Comparable<Net>, ItemInfoPrinter.Printable, Serializ
           if (seen.add(currentItem)) {
             total += delay;
           }
+        } else if (currentItem instanceof Trace || currentItem instanceof Via) {
+          return null;
         }
       }
       if (!subnetHasVelocityModel) {

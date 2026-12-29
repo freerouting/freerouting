@@ -1067,8 +1067,18 @@ public class DesignRulesChecker {
     return violations;
   }
 
-  /** Returns all differential-pair intra-pair skew violations using effective lengths. */
+  /** Returns all differential-pair intra-pair skew violations using effective lengths/delays. */
   public List<DiffPairSkewViolation> getAllDiffPairSkewViolations() {
+    return getAllDiffPairSkewViolations(null);
+  }
+
+  /**
+   * Returns all differential-pair intra-pair skew violations, evaluating both physical length
+   * limits and explicit time-domain ({@code maxSkewPs}) limits. When {@code unevaluableOut} is
+   * non-null, explicit time-domain pairs missing a propagation delay model on either leg are
+   * recorded there instead of silently falling back to physical length.
+   */
+  public List<DiffPairSkewViolation> getAllDiffPairSkewViolations(List<String> unevaluableOut) {
     if (board == null
         || board.rules == null
         || board.rules.differentialPairs == null
@@ -1078,7 +1088,7 @@ public class DesignRulesChecker {
     List<DiffPairSkewViolation> violations = new ArrayList<>();
     for (DifferentialPair pair : board.rules.differentialPairs.all()) {
       if (pair == null
-          || !pair.hasMaxSkew()
+          || !pair.hasAnySkewLimit()
           || pair.positiveNet() == null
           || pair.negativeNet() == null) {
         continue;
@@ -1093,10 +1103,31 @@ public class DesignRulesChecker {
         continue;
       }
       double skewBoard = Math.abs(positiveBoard - negativeBoard);
-      if (skewBoard > pair.maxSkew()) {
-        Double posPs = pair.positiveNet().getLogicalEffectiveDelayPs();
-        Double negPs = pair.negativeNet().getLogicalEffectiveDelayPs();
-        Double skewPs = (posPs != null && negPs != null) ? Math.abs(posPs - negPs) : null;
+      Double posPs = pair.positiveNet().getLogicalEffectiveDelayPs();
+      Double negPs = pair.negativeNet().getLogicalEffectiveDelayPs();
+      Double skewPs = (posPs != null && negPs != null) ? Math.abs(posPs - negPs) : null;
+
+      boolean timeDomainViolation = false;
+      if (pair.hasMaxSkewPs()) {
+        if (skewPs == null) {
+          String msg =
+              String.format(
+                  Locale.US,
+                  "Differential pair '%s' specifies max_skew_ps (%.2f ps), but at least one leg"
+                      + " lacks an applicable propagation delay model; skipping time-domain check.",
+                  pair.baseName(),
+                  pair.maxSkewPs());
+          FRLogger.warn(msg);
+          if (unevaluableOut != null) {
+            unevaluableOut.add(msg);
+          }
+        } else if (skewPs > pair.maxSkewPs()) {
+          timeDomainViolation = true;
+        }
+      }
+
+      boolean physicalViolation = pair.hasMaxSkew() && skewBoard > pair.maxSkew();
+      if (timeDomainViolation || physicalViolation) {
         violations.add(
             new DiffPairSkewViolation(
                 pair,
@@ -1736,20 +1767,38 @@ public class DesignRulesChecker {
   }
 
   private static KiCadDrcViolation convertToDrcViolation(DiffPairSkewViolation v) {
-    String psSuffix =
-        (v.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", v.skewPs()) : "";
-    String desc =
-        String.format(
-            Locale.US,
-            "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm (%s=%.3f mm, %s=%.3f mm)",
-            v.pair().baseName(),
-            v.skewMm(),
-            psSuffix,
-            v.maxSkewMm(),
-            v.pair().positiveNet().name,
-            v.positiveLengthMm(),
-            v.pair().negativeNet().name,
-            v.negativeLengthMm());
+    String desc;
+    if (v.pair().hasMaxSkewPs() && v.skewPs() != null && v.skewPs() > v.pair().maxSkewPs()) {
+      desc =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' delay skew %.2f ps (%.3f mm) exceeds max skew %.2f ps"
+                  + " (%s=%.3f mm, %s=%.3f mm)",
+              v.pair().baseName(),
+              v.skewPs(),
+              v.skewMm(),
+              v.pair().maxSkewPs(),
+              v.pair().positiveNet().name,
+              v.positiveLengthMm(),
+              v.pair().negativeNet().name,
+              v.negativeLengthMm());
+    } else {
+      String psSuffix =
+          (v.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", v.skewPs()) : "";
+      desc =
+          String.format(
+              Locale.US,
+              "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm (%s=%.3f mm,"
+                  + " %s=%.3f mm)",
+              v.pair().baseName(),
+              v.skewMm(),
+              psSuffix,
+              v.maxSkewMm(),
+              v.pair().positiveNet().name,
+              v.positiveLengthMm(),
+              v.pair().negativeNet().name,
+              v.negativeLengthMm());
+    }
     return new KiCadDrcViolation("diff_pair_skew", desc, "error", Collections.emptyList());
   }
 
@@ -2026,17 +2075,30 @@ public class DesignRulesChecker {
               List.of("Net " + lv.net().name)));
     }
 
-    List<DiffPairSkewViolation> skewViolations = getAllDiffPairSkewViolations();
+    List<String> unevaluableRules = new ArrayList<>();
+    List<DiffPairSkewViolation> skewViolations = getAllDiffPairSkewViolations(unevaluableRules);
     summary.diffPairSkewViolationsCount = skewViolations.size();
     for (DiffPairSkewViolation sv : skewViolations) {
-      String explanation =
-          String.format(
-              Locale.US,
-              "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm.",
-              sv.pair().baseName(),
-              sv.skewMm(),
-              (sv.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", sv.skewPs()) : "",
-              sv.maxSkewMm());
+      String explanation;
+      if (sv.pair().hasMaxSkewPs() && sv.skewPs() != null && sv.skewPs() > sv.pair().maxSkewPs()) {
+        explanation =
+            String.format(
+                Locale.US,
+                "Differential pair '%s' delay skew %.2f ps (%.3f mm) exceeds max skew %.2f ps.",
+                sv.pair().baseName(),
+                sv.skewPs(),
+                sv.skewMm(),
+                sv.pair().maxSkewPs());
+      } else {
+        explanation =
+            String.format(
+                Locale.US,
+                "Differential pair '%s' skew %.3f mm%s exceeds max skew %.3f mm.",
+                sv.pair().baseName(),
+                sv.skewMm(),
+                (sv.skewPs() != null) ? String.format(Locale.US, " (%.2f ps)", sv.skewPs()) : "",
+                sv.maxSkewMm());
+      }
       DrcSummaryResponse.DiagnosticViolation diag =
           new DrcSummaryResponse.DiagnosticViolation(
               "diff_pair_skew",
@@ -2077,7 +2139,6 @@ public class DesignRulesChecker {
                   "Net " + cv.pair().positiveNet().name, "Net " + cv.pair().negativeNet().name)));
     }
 
-    List<String> unevaluableRules = new ArrayList<>();
     List<MatchedGroupViolation> groupViolations = getAllMatchedGroupViolations(unevaluableRules);
     summary.matchedGroupViolationsCount = groupViolations.size();
     for (MatchedGroupViolation gv : groupViolations) {
