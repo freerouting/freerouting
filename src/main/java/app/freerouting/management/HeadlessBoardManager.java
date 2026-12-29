@@ -798,6 +798,23 @@ public class HeadlessBoardManager implements BoardManager {
       return dsnResult;
     }
 
+    if (this.board != null) {
+      String duplicateLayers = this.board.layerStructure.duplicateSignalLayerError();
+      if (duplicateLayers != null) {
+        if (routingJob != null) {
+          routingJob.logError(duplicateLayers, null);
+        } else {
+          FRLogger.error(duplicateLayers, null);
+        }
+        this.board = null;
+        return new BoardReadResult.ParseError("layer names", duplicateLayers);
+      }
+      String duplicatePlanes = this.board.layerStructure.duplicatePlaneLayerWarning();
+      if (duplicatePlanes != null) {
+        FRLogger.warn(duplicatePlanes);
+      }
+    }
+
     applyRouterSettingsForLoadedBoard();
     applyImmediatePostLoadProcessing();
     scheduleDeferredPostLoadProcessing(inputFilename, analyticsFormat);

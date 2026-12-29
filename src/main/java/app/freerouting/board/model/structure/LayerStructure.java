@@ -158,4 +158,60 @@ public class LayerStructure implements Serializable {
     }
     return updated;
   }
+
+  /**
+   * Error when two signal layers share a name. The routed wires of those layers cannot be told
+   * apart on import, so routing must stop. Returns {@code null} when every signal layer name is
+   * unique.
+   */
+  public String duplicateSignalLayerError() {
+    for (int i = 0; i < layers.length; i++) {
+      if (layers[i] == null || layers[i].name == null || !layers[i].isSignal) {
+        continue;
+      }
+      for (int j = i + 1; j < layers.length; j++) {
+        if (layers[j] != null && layers[i].name.equals(layers[j].name)) {
+          return "Layers "
+              + i
+              + " and "
+              + j
+              + " are both named '"
+              + layers[i].name
+              + "'. Rename them in the CAD program. The routed result cannot be imported safely"
+              + " while two layers share a name.";
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Warning when plane layers that are not routed share a name. Returns {@code null} when there is
+   * no such duplicate.
+   */
+  public String duplicatePlaneLayerWarning() {
+    if (duplicateSignalLayerError() != null) {
+      return null;
+    }
+    for (int i = 0; i < layers.length; i++) {
+      if (layers[i] == null || layers[i].name == null || layers[i].isSignal) {
+        continue;
+      }
+      for (int j = i + 1; j < layers.length; j++) {
+        if (layers[j] != null
+            && !layers[j].isSignal
+            && layers[i].name.equals(layers[j].name)) {
+          return "Plane layers "
+              + i
+              + " and "
+              + j
+              + " are both named '"
+              + layers[i].name
+              + "'. They are not routed, but the shared name can still confuse import. Rename them"
+              + " in the CAD program.";
+        }
+      }
+    }
+    return null;
+  }
 }
