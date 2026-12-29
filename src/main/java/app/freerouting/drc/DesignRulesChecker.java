@@ -1302,7 +1302,8 @@ public class DesignRulesChecker {
         coupledIntervals.clear();
         boolean foundSameLayer = false;
         boolean foundOtherLayer = false;
-        double bestEdgeGap = Double.MAX_VALUE;
+        double maxUncoupledDev = 0.0;
+        List<double[]> candidateSamples = new ArrayList<>();
 
         for (app.freerouting.board.trace.PolylineTrace nt : partnerTraces) {
           if (!segBox.intersects(nt.boundingBox())) {
@@ -1327,12 +1328,6 @@ public class DesignRulesChecker {
             if (bMaxX < minX || bMinX > maxX || bMaxY < minY || bMinY > maxY) {
               continue;
             }
-            foundSameLayer = true;
-            double dSeg = segmentToSegmentDistance(a0.x, a0.y, a1.x, a1.y, b0.x, b0.y, b1.x, b1.y);
-            double segEdgeGap = Math.max(0.0, dSeg - hwSum);
-            if (segEdgeGap < bestEdgeGap) {
-              bestEdgeGap = segEdgeGap;
-            }
             double s0 = (b0.x - a0.x) * ux + (b0.y - a0.y) * uy;
             double s1 = (b1.x - a0.x) * ux + (b1.y - a0.y) * uy;
             double tMin = Math.max(0.0, Math.min(s0, s1));
@@ -1340,34 +1335,53 @@ public class DesignRulesChecker {
             if (tMax <= tMin + 1e-6) {
               continue;
             }
-            double dStart =
-                pointToSegmentDistance(a0.x + tMin * ux, a0.y + tMin * uy, b0.x, b0.y, b1.x, b1.y);
-            double dEnd =
-                pointToSegmentDistance(a0.x + tMax * ux, a0.y + tMax * uy, b0.x, b0.y, b1.x, b1.y);
-            boolean startOk = Math.abs(Math.max(0.0, dStart - hwSum) - targetGap) <= gapTol;
-            boolean endOk = Math.abs(Math.max(0.0, dEnd - hwSum) - targetGap) <= gapTol;
-            if (startOk && endOk) {
-              coupledIntervals.add(new double[] {tMin, tMax});
-            } else if (startOk || endOk) {
-              double lo = tMin;
-              double hi = tMax;
-              for (int k = 0; k < 10; k++) {
-                double mid = 0.5 * (lo + hi);
-                double dMid =
-                    pointToSegmentDistance(
-                        a0.x + mid * ux, a0.y + mid * uy, b0.x, b0.y, b1.x, b1.y);
-                boolean midOk = Math.abs(Math.max(0.0, dMid - hwSum) - targetGap) <= gapTol;
-                if (startOk == midOk) {
-                  lo = mid;
-                } else {
-                  hi = mid;
-                }
+            foundSameLayer = true;
+
+            // Partition [tMin, tMax] at any interior line-line intersection (and midpoint) so
+            // distance dips inside an interval (e.g. a crossing partner) cannot pass undetected.
+            double[] knots =
+                buildSubintervalKnots(a0.x, a0.y, ux, uy, b0.x, b0.y, b1.x, b1.y, tMin, tMax);
+            for (int m = 0; m < knots.length - 1; m++) {
+              double p = knots[m];
+              double q = knots[m + 1];
+              if (q <= p + 1e-6) {
+                continue;
               }
-              double split = 0.5 * (lo + hi);
-              if (startOk && split > tMin + 1e-6) {
-                coupledIntervals.add(new double[] {tMin, split});
-              } else if (endOk && tMax > split + 1e-6) {
-                coupledIntervals.add(new double[] {split, tMax});
+              double dP =
+                  pointToSegmentDistance(a0.x + p * ux, a0.y + p * uy, b0.x, b0.y, b1.x, b1.y);
+              double dQ =
+                  pointToSegmentDistance(a0.x + q * ux, a0.y + q * uy, b0.x, b0.y, b1.x, b1.y);
+              double devP = Math.abs(Math.max(0.0, dP - hwSum) - targetGap);
+              double devQ = Math.abs(Math.max(0.0, dQ - hwSum) - targetGap);
+              boolean pOk = devP <= gapTol;
+              boolean qOk = devQ <= gapTol;
+              if (pOk && qOk) {
+                coupledIntervals.add(new double[] {p, q});
+              } else if (pOk || qOk) {
+                double lo = p;
+                double hi = q;
+                for (int k = 0; k < 10; k++) {
+                  double mid = 0.5 * (lo + hi);
+                  double dMid =
+                      pointToSegmentDistance(
+                          a0.x + mid * ux, a0.y + mid * uy, b0.x, b0.y, b1.x, b1.y);
+                  boolean midOk = Math.abs(Math.max(0.0, dMid - hwSum) - targetGap) <= gapTol;
+                  if (pOk == midOk) {
+                    lo = mid;
+                  } else {
+                    hi = mid;
+                  }
+                }
+                double split = 0.5 * (lo + hi);
+                if (pOk && split > p + 1e-6) {
+                  coupledIntervals.add(new double[] {p, split});
+                  candidateSamples.add(new double[] {split, q, devQ});
+                } else if (qOk && q > split + 1e-6) {
+                  coupledIntervals.add(new double[] {split, q});
+                  candidateSamples.add(new double[] {p, split, devP});
+                }
+              } else {
+                candidateSamples.add(new double[] {p, q, Math.max(devP, devQ)});
               }
             }
           }
@@ -1388,15 +1402,58 @@ public class DesignRulesChecker {
           }
         } else if (uncoupledLen > 1e-6 && !breakout) {
           uncoupledBoard += uncoupledLen;
-          double dev = Math.abs(bestEdgeGap - targetGap);
-          if (dev > maxGapDeviationBoard) {
-            maxGapDeviationBoard = dev;
+          for (double[] sample : candidateSamples) {
+            double midT = 0.5 * (sample[0] + sample[1]);
+            if (!isCoveredByIntervals(coupledIntervals, midT) && sample[2] > maxUncoupledDev) {
+              maxUncoupledDev = sample[2];
+            }
+          }
+          if (maxUncoupledDev <= gapTol && uncoupledLen > 1e-6) {
+            // Partner left searchMargin for part of this segment; deviation exceeds gapTol.
+            maxUncoupledDev = Math.max(maxUncoupledDev, Math.max(0.0, searchMargin - targetGap));
+          }
+          if (maxUncoupledDev > maxGapDeviationBoard) {
+            maxGapDeviationBoard = maxUncoupledDev;
           }
         }
       }
     }
     return new CouplingSideStats(
         uncoupledBoard, maxGapDeviationBoard, layerMismatch, missingSameLayerPartner);
+  }
+
+  private static double[] buildSubintervalKnots(
+      double ax,
+      double ay,
+      double ux,
+      double uy,
+      double b0x,
+      double b0y,
+      double b1x,
+      double b1y,
+      double tMin,
+      double tMax) {
+    double bdx = b1x - b0x;
+    double bdy = b1y - b0y;
+    double denom = ux * bdy - uy * bdx;
+    if (Math.abs(denom) > 1e-9) {
+      double tCross = ((b0x - ax) * bdy - (b0y - ay) * bdx) / denom;
+      if (tCross > tMin + 1e-6 && tCross < tMax - 1e-6) {
+        double[] knots = new double[] {tMin, tCross, tMax};
+        java.util.Arrays.sort(knots);
+        return knots;
+      }
+    }
+    return new double[] {tMin, tMax};
+  }
+
+  private static boolean isCoveredByIntervals(List<double[]> sortedMerged, double t) {
+    for (double[] iv : sortedMerged) {
+      if (t >= iv[0] && t <= iv[1]) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static double mergedIntervalLength(List<double[]> intervals) {

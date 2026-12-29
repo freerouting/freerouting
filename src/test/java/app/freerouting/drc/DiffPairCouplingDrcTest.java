@@ -248,4 +248,108 @@ class DiffPairCouplingDrcTest {
         drc.getAllDiffPairCouplingViolations().isEmpty(),
         "Symmetric 1.5 mm uncoupled split must pass a 2.0 mm max_uncoupled_length limit");
   }
+
+  @Test
+  void doesNotMaskMissingPartnerWithNonOverlappingEndpointProximity() {
+    RoutingBoard board = createBoard();
+    Net pos = board.rules.nets.add("PROX_P", 1, false);
+    Net neg = board.rules.nets.add("PROX_N", 1, false);
+    // Collinear/end-to-end proximity with zero projection overlap (gap of 0.1 mm between endpoints)
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(60_000, 100_000)),
+        0,
+        1_000,
+        new int[] {pos.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(61_000, 103_500), new IntPoint(71_000, 103_500)),
+        0,
+        1_000,
+        new int[] {neg.netNumber},
+        0,
+        FixedState.UNFIXED);
+    // maxUncoupledLength = 0 -> uses missingSameLayerPartner fallback
+    board.rules.differentialPairs.add(
+        DifferentialPair.fromNanometers(
+            pos, neg, "PROX", 150_000L, 100_000L, 0L, board.communication));
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    assertEquals(1, drc.getAllDiffPairCouplingViolations().size());
+  }
+
+  @Test
+  void reportsBadGapDeviationEvenWhenAnotherSubintervalMatchesTarget() {
+    RoutingBoard board = createBoard();
+    Net pos = board.rules.nets.add("DEV_P", 1, false);
+    Net neg = board.rules.nets.add("DEV_N", 1, false);
+    // P is 20 mm straight; N matches target gap (0.15 mm) for 10 mm then jumps to 0.40 mm gap
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(250_000, 100_000)),
+        0,
+        1_000,
+        new int[] {pos.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(
+            new Point[] {
+              new IntPoint(50_000, 103_500),
+              new IntPoint(150_000, 103_500),
+              new IntPoint(150_000, 106_000),
+              new IntPoint(250_000, 106_000)
+            }),
+        0,
+        1_000,
+        new int[] {neg.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.rules.differentialPairs.add(
+        DifferentialPair.fromNanometers(
+            pos, neg, "DEV", 150_000L, 100_000L, 0L, board.communication));
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    var violations = drc.getAllDiffPairCouplingViolations();
+    assertEquals(1, violations.size());
+    assertTrue(
+        violations.get(0).maxGapDeviationMm() > 0.2,
+        "Expected bad gap deviation > 0.2 mm, got " + violations.get(0).maxGapDeviationMm());
+  }
+
+  @Test
+  void detectsCrossingPartnerThatDipsBelowTargetSpacingMidInterval() {
+    RoutingBoard board = createBoard();
+    Net pos = board.rules.nets.add("CROSS_P", 1, false);
+    Net neg = board.rules.nets.add("CROSS_N", 1, false);
+    // P horizontal at y=100k; N crosses diagonally from y=103.5k (exact target) to y=96.5k (exact
+    // target on opposite side!), dipping to distance 0 right at the midpoint!
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 100_000), new IntPoint(250_000, 100_000)),
+        0,
+        1_000,
+        new int[] {pos.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint(50_000, 103_500), new IntPoint(250_000, 96_500)),
+        0,
+        1_000,
+        new int[] {neg.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.rules.differentialPairs.add(
+        DifferentialPair.fromNanometers(
+            pos, neg, "CROSS", 150_000L, 100_000L, 2_000_000L, board.communication));
+
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    var violations = drc.getAllDiffPairCouplingViolations();
+    assertEquals(1, violations.size());
+    assertTrue(
+        violations.get(0).measuredUncoupledMm() > 2.0,
+        "Crossing partner must report uncoupled middle span > 2.0 mm, got "
+            + violations.get(0).measuredUncoupledMm());
+  }
 }
