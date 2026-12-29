@@ -1088,12 +1088,8 @@ public class DesignRulesChecker {
       if (positiveBoard <= 0.0 || negativeBoard <= 0.0) {
         continue;
       }
-      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
-      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
-      if (positiveInc == null
-          || negativeInc == null
-          || !positiveInc.incompletes.isEmpty()
-          || !negativeInc.incompletes.isEmpty()) {
+      if (!isLogicalNetFullyRouted(pair.positiveNet())
+          || !isLogicalNetFullyRouted(pair.negativeNet())) {
         continue;
       }
       double skewBoard = Math.abs(positiveBoard - negativeBoard);
@@ -1112,6 +1108,30 @@ public class DesignRulesChecker {
       }
     }
     return violations;
+  }
+
+  private boolean isLogicalNetFullyRouted(Net logicalNet) {
+    if (logicalNet == null || board == null || board.rules == null || board.rules.nets == null) {
+      return false;
+    }
+    if (logicalNet.name == null) {
+      NetIncompletes inc = getNetIncompletes(logicalNet.netNumber);
+      return inc != null && inc.incompletes.isEmpty();
+    }
+    int maxNetNo = board.rules.nets.maxNetNumber();
+    boolean foundAny = false;
+    for (int netNo = 1; netNo <= maxNetNo; netNo++) {
+      Net sub = board.rules.nets.get(netNo);
+      if (sub == null || !logicalNet.name.equalsIgnoreCase(sub.name)) {
+        continue;
+      }
+      foundAny = true;
+      NetIncompletes inc = getNetIncompletes(sub.netNumber);
+      if (inc == null || !inc.incompletes.isEmpty()) {
+        return false;
+      }
+    }
+    return foundAny;
   }
 
   /**
@@ -1137,12 +1157,8 @@ public class DesignRulesChecker {
           || pair.negativeNet() == null) {
         continue;
       }
-      NetIncompletes positiveInc = getNetIncompletes(pair.positiveNet().netNumber);
-      NetIncompletes negativeInc = getNetIncompletes(pair.negativeNet().netNumber);
-      if (positiveInc == null
-          || negativeInc == null
-          || !positiveInc.incompletes.isEmpty()
-          || !negativeInc.incompletes.isEmpty()) {
+      if (!isLogicalNetFullyRouted(pair.positiveNet())
+          || !isLogicalNetFullyRouted(pair.negativeNet())) {
         continue;
       }
 

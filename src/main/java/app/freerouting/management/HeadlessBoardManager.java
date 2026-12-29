@@ -377,7 +377,7 @@ public class HeadlessBoardManager implements BoardManager {
    * Fills missing copper-layer Z positions from the KiCad board's physical stackup so via barrel
    * lengths are exact across CLI, GUI, and headless board-manager load paths.
    */
-  private void applyKiCadBoardStackup() {
+  public void applyKiCadBoardStackup() {
     if (this.routingJob == null
         || this.routingJob.kicadBoardStackup == null
         || !this.routingJob.kicadBoardStackup.isPresent()
