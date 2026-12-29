@@ -27,6 +27,24 @@ class RfVoltageClearanceTest {
   }
 
   @Test
+  void voltageClearanceThatRaisesNothingLeavesClassesAndMatrixUnchanged() {
+    RoutingBoard board = load(twoNetDsn("RF_15V", "SIG"));
+    int classCount = board.rules.clearanceMatrix.getClassCount();
+    int netClassCount = board.rules.netClasses.count();
+    int clearance = board.rules.clearanceMatrix.getValue(1, 1, 0, false);
+    int rfClassBefore = board.rules.nets.get("ANT", 1).getNetClass().getTraceClearanceClass();
+    RfBoardSetup.apply(board, false, 20.0, null, false, true, "none", 1.0);
+
+    assertEquals(classCount, board.rules.clearanceMatrix.getClassCount());
+    assertEquals(netClassCount, board.rules.netClasses.count());
+    assertEquals(clearance, board.rules.clearanceMatrix.getValue(1, 1, 0, false));
+    assertEquals(
+        rfClassBefore, board.rules.nets.get("ANT", 1).getNetClass().getTraceClearanceClass());
+    assertFalse(board.rules.nets.get("ANT", 1).getNetClass().isInternalDerivedClass());
+    assertEquals(0.1, board.rules.getRfNetResults().get(0).requiredSpacingMmByLayer()[0], 1e-6);
+  }
+
+  @Test
   void settingOnRaisesRfPairsAndKeepsALargerExistingClearance() {
     RoutingBoard board = load(twoNetDsn("RF_50V", "SIG"));
     int ordinary = ordinaryClass(board, "GND");
@@ -73,7 +91,7 @@ class RfVoltageClearanceTest {
 
   @Test
   void printedKiCadRuleIgnoresBoardEdgeClearance() {
-    RoutingBoard board = load(twoNetDsn("RF_10V", "SIG"));
+    RoutingBoard board = load(twoNetDsn("RF_50V", "SIG"));
     RfBoardSetup.apply(board, false, 20.0, null, false, true, "none", 1.0);
     Net rf = board.rules.nets.get("ANT", 1);
     int rfClass = rf.getNetClass().getTraceClearanceClass();
@@ -84,7 +102,7 @@ class RfVoltageClearanceTest {
     assertTrue(board.rules.clearanceMatrix.appendClass("board_edge"));
     int edge = board.rules.clearanceMatrix.getNo("board_edge");
     int edgeUnits =
-        (int) Math.ceil(PhysicalLengthUnits.mmToBoard(0.300, board.communication) - 1.0e-9);
+        (int) Math.ceil(PhysicalLengthUnits.mmToBoard(0.900, board.communication) - 1.0e-9);
     board.rules.clearanceMatrix.setValue(rfClass, edge, 0, edgeUnits);
     board.rules.clearanceMatrix.setValue(edge, rfClass, 0, edgeUnits);
 
@@ -93,7 +111,7 @@ class RfVoltageClearanceTest {
     String text =
         RfVoltageClearance.kiCadRuleText(board, rf.getNetClass().getExportName(), rfClassByNet);
     assertTrue(text.contains(String.format(java.util.Locale.ROOT, "%.3fmm", copperMm)));
-    assertFalse(text.contains("0.300mm"));
+    assertFalse(text.contains("0.900mm"));
   }
 
   @Test

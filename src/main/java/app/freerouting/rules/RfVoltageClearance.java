@@ -127,13 +127,45 @@ public final class RfVoltageClearance {
             + " via fencing, creepage along slots and a stripline solver are not part of"
             + " this step.");
 
+    Map<Integer, Integer> originalClassByNet = new LinkedHashMap<>();
     for (Map.Entry<Integer, Double> entry : peakVoltageByNet.entrySet()) {
       Net net = rules.nets.get(entry.getKey());
       if (net == null || entry.getValue() == null) {
         continue;
       }
+      NetClass current = net.getNetClass();
+      int originalClass =
+          current != null
+              ? current.getTraceClearanceClass()
+              : rules.getDefaultNetClass().getTraceClearanceClass();
+      originalClassByNet.put(net.netNumber, originalClass);
+    }
+
+    Map<Integer, Boolean> raiseByNet = new LinkedHashMap<>();
+    for (Map.Entry<Integer, Integer> entry : originalClassByNet.entrySet()) {
+      raiseByNet.put(
+          entry.getKey(),
+          needsDerivedClass(
+              board,
+              entry.getKey(),
+              entry.getValue(),
+              peakVoltageByNet,
+              originalClassByNet,
+              coating,
+              margin));
+    }
+
+    for (Map.Entry<Integer, Double> entry : peakVoltageByNet.entrySet()) {
+      Net net = rules.nets.get(entry.getKey());
+      if (net == null || entry.getValue() == null) {
+        continue;
+      }
+      int originalClass = originalClassByNet.get(net.netNumber);
+      if (!Boolean.TRUE.equals(raiseByNet.get(net.netNumber))) {
+        rfClassByNet.put(net.netNumber, originalClass);
+        continue;
+      }
       NetClass target = classForVoltage(board, net);
-      int originalClass = target.getTraceClearanceClass();
       originalNetClearance.put(net.netNumber, originalClass);
       String className = CLASS_PREFIX + net.netNumber;
       rules.clearanceMatrix.appendClass(className);
@@ -148,18 +180,35 @@ public final class RfVoltageClearance {
       net.setClass(target);
     }
 
-    raiseMatrix(board, peakVoltageByNet, rfClassByNet, coating, margin);
-    rules.setRfOriginalItemClearance(originalItems);
-    rules.setRfClearanceExportNames(exportNames);
-    rules.setRfOriginalNetClearance(originalNetClearance);
-    rules.setRfDerivedViaRuleNames(derivedViaRules);
-    rules.setRfDerivedViaInfoNames(derivedViaInfos);
-    refreshSearchTrees(board);
+    boolean raised = !originalNetClearance.isEmpty();
+    if (raised) {
+      raiseMatrix(
+          board,
+          peakVoltageByNet,
+          rfClassByNet,
+          raisedClasses(rfClassByNet, originalNetClearance),
+          coating,
+          margin);
+      rules.setRfOriginalItemClearance(originalItems);
+      rules.setRfClearanceExportNames(exportNames);
+      rules.setRfOriginalNetClearance(originalNetClearance);
+      rules.setRfDerivedViaRuleNames(derivedViaRules);
+      rules.setRfDerivedViaInfoNames(derivedViaInfos);
+      refreshSearchTrees(board);
+    } else {
+      rules.setRfClearanceClassCountBeforeVoltage(null);
+    }
 
     Map<Integer, List<String>> extraWarnings = new LinkedHashMap<>();
     reportClosePads(board, peakVoltageByNet, rfClassByNet, extraWarnings);
     reportExistingCopper(board, peakVoltageByNet, extraWarnings);
-    reportKiCadClearance(board, peakVoltageByNet, rfClassByNet, extraWarnings);
+    if (raised) {
+      reportKiCadClearance(
+          board,
+          peakVoltageByNet,
+          raisedClasses(rfClassByNet, originalNetClearance),
+          extraWarnings);
+    }
 
     for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
       int layerCount = board.getLayerCount();
@@ -191,26 +240,74 @@ public final class RfVoltageClearance {
     return spacing * margin;
   }
 
+  /**
+   * A derived class is needed only when the required spacing is larger than the clearance the board
+   * already has, on at least one layer and against at least one class.
+   */
+  private static boolean needsDerivedClass(
+      RoutingBoard board,
+      int netNumber,
+      int originalClass,
+      Map<Integer, Double> peakVoltageByNet,
+      Map<Integer, Integer> originalClassByNet,
+      Ipc2221Spacing.OuterCoating coating,
+      double factor) {
+    ClearanceMatrix matrix = board.rules.clearanceMatrix;
+    for (int layer = 0; layer < board.getLayerCount(); layer++) {
+      for (int other = 1; other < matrix.getClassCount(); other++) {
+        double voltage = peakVoltageByNet.get(netNumber);
+        for (Map.Entry<Integer, Integer> otherRf : originalClassByNet.entrySet()) {
+          if (otherRf.getKey() != netNumber && otherRf.getValue() == other) {
+            voltage =
+                Math.max(
+                    voltage,
+                    peakVoltageByNet.get(netNumber) + peakVoltageByNet.get(otherRf.getKey()));
+          }
+        }
+        int required =
+            boardUnitsUp(board, requiredSpacingMm(board, layer, voltage, coating, factor));
+        int existing =
+            Math.max(
+                matrix.getValue(originalClass, other, layer, false),
+                matrix.getValue(other, originalClass, layer, false));
+        if (required > existing) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private static Map<Integer, Integer> raisedClasses(
+      Map<Integer, Integer> rfClassByNet, Map<Integer, Integer> originalNetClearance) {
+    Map<Integer, Integer> raised = new LinkedHashMap<>();
+    for (Integer netNumber : originalNetClearance.keySet()) {
+      raised.put(netNumber, rfClassByNet.get(netNumber));
+    }
+    return raised;
+  }
+
   private static void raiseMatrix(
       RoutingBoard board,
       Map<Integer, Double> peakVoltageByNet,
       Map<Integer, Integer> rfClassByNet,
+      Map<Integer, Integer> raisedClassByNet,
       Ipc2221Spacing.OuterCoating coating,
       double factor) {
     ClearanceMatrix matrix = board.rules.clearanceMatrix;
-    Map<Integer, Integer> netByClass = new LinkedHashMap<>();
-    for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
-      netByClass.put(entry.getValue(), entry.getKey());
+    Map<Integer, Integer> raisedNetByClass = new LinkedHashMap<>();
+    for (Map.Entry<Integer, Integer> entry : raisedClassByNet.entrySet()) {
+      raisedNetByClass.put(entry.getValue(), entry.getKey());
     }
     int classCount = matrix.getClassCount();
     for (int layer = 0; layer < board.getLayerCount(); layer++) {
       for (int classI = 1; classI < classCount; classI++) {
-        Integer netI = netByClass.get(classI);
+        Integer netI = raisedNetByClass.get(classI);
         if (netI == null) {
           continue;
         }
         for (int classJ = 1; classJ < classCount; classJ++) {
-          Integer netJ = netByClass.get(classJ);
+          Integer netJ = rfNetForClass(rfClassByNet, classJ, netI);
           double voltage = peakVoltageByNet.get(netI);
           if (netJ != null && !netJ.equals(netI)) {
             voltage += peakVoltageByNet.get(netJ);
@@ -232,7 +329,7 @@ public final class RfVoltageClearance {
         }
       }
     }
-    for (Integer rfClass : rfClassByNet.values()) {
+    for (Integer rfClass : raisedClassByNet.values()) {
       for (int layer = 0; layer < board.getLayerCount(); layer++) {
         int max = matrix.getValue(rfClass, rfClass, layer, false);
         for (int other = 1; other < matrix.getClassCount(); other++) {
@@ -243,6 +340,16 @@ public final class RfVoltageClearance {
         }
       }
     }
+  }
+
+  private static Integer rfNetForClass(
+      Map<Integer, Integer> rfClassByNet, int clearanceClass, int exceptNet) {
+    for (Map.Entry<Integer, Integer> entry : rfClassByNet.entrySet()) {
+      if (entry.getKey() != exceptNet && entry.getValue() == clearanceClass) {
+        return entry.getKey();
+      }
+    }
+    return null;
   }
 
   private static void copyClassValues(ClearanceMatrix matrix, int fromClass, int toClass) {
