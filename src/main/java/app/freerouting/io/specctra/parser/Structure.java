@@ -273,7 +273,7 @@ public class Structure extends ScopeKeyword {
     if (keepout.clearanceClassIndex() > 0) {
       // skip it if it's the default clearance class.
       String clearanceName =
-          scopeParameter.board.rules.clearanceMatrix.getName(keepout.clearanceClassIndex());
+          scopeParameter.board.rules.clearanceClassExportName(keepout.clearanceClassIndex());
 
       if (!"default".equals(clearanceName)) {
         Rule.writeItemClearanceClass(

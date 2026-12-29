@@ -102,7 +102,7 @@ public class Wiring extends ScopeKeyword {
       writeNet(viaNet, scopeParameter.file, scopeParameter.identifierType);
     }
     Rule.writeItemClearanceClass(
-        scopeParameter.board.rules.clearanceMatrix.getName(via.clearanceClassIndex()),
+        scopeParameter.board.rules.clearanceClassExportName(via.clearanceClassIndex()),
         scopeParameter.file,
         scopeParameter.identifierType);
     writeFixedState(scopeParameter.file, via.getFixedState());
@@ -148,7 +148,7 @@ public class Wiring extends ScopeKeyword {
     }
     writeNet(wireNet, scopeParameter.file, scopeParameter.identifierType);
     Rule.writeItemClearanceClass(
-        scopeParameter.board.rules.clearanceMatrix.getName(wire.clearanceClassIndex()),
+        scopeParameter.board.rules.clearanceClassExportName(wire.clearanceClassIndex()),
         scopeParameter.file,
         scopeParameter.identifierType);
     writeFixedState(scopeParameter.file, currentWire.getFixedState());
@@ -190,7 +190,7 @@ public class Wiring extends ScopeKeyword {
     }
     writeNet(currentNet, scopeParameter.file, scopeParameter.identifierType);
     Rule.writeItemClearanceClass(
-        scopeParameter.board.rules.clearanceMatrix.getName(conductionArea.clearanceClassIndex()),
+        scopeParameter.board.rules.clearanceClassExportName(conductionArea.clearanceClassIndex()),
         scopeParameter.file,
         scopeParameter.identifierType);
     scopeParameter.file.endScope();

@@ -1293,6 +1293,14 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.rules.Ipc2221Spacing$OuterCoating",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.RfBoardSetup$Quantity",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.rules.NetMeanderConstraint",
       "serializable": true
     },

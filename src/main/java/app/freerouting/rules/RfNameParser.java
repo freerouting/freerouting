@@ -23,6 +23,16 @@ public final class RfNameParser {
   private static final Pattern CURRENT_MILLI = Pattern.compile("^(\\d+(?:\\.\\d+)?)MA$");
   private static final Pattern CURRENT_DECIMAL = Pattern.compile("^(\\d+(?:\\.\\d+)?)A$");
   private static final Pattern CURRENT_EMBEDDED = Pattern.compile("^(\\d+)A(\\d+)$");
+  private static final Pattern POWER_MILLI = Pattern.compile("^(\\d+(?:\\.\\d+)?)MW$");
+  private static final Pattern POWER_KILO = Pattern.compile("^(\\d+(?:\\.\\d+)?)KW$");
+  private static final Pattern POWER_EMBEDDED = Pattern.compile("^(\\d+)KW(\\d+)$");
+  private static final Pattern POWER_WATT = Pattern.compile("^(\\d+(?:\\.\\d+)?)W$");
+  private static final Pattern VOLTAGE_KILO = Pattern.compile("^(\\d+(?:\\.\\d+)?)KV$");
+  private static final Pattern VOLTAGE_EMBEDDED = Pattern.compile("^(\\d+)KV(\\d+)$");
+  private static final Pattern VOLTAGE_VOLT = Pattern.compile("^(\\d+(?:\\.\\d+)?)V$");
+  private static final Pattern SWR_DECIMAL = Pattern.compile("^(?:V)?SWR(\\d+(?:\\.\\d+)?)$");
+  private static final Pattern SWR_EMBEDDED = Pattern.compile("^(?:V)?SWR(\\d+)R(\\d+)$");
+  private static final Pattern SWR_TOKEN = Pattern.compile("^(?:V)?SWR.*");
 
   private RfNameParser() {}
 
@@ -94,15 +104,38 @@ public final class RfNameParser {
     Double frequency = null;
     Double impedance = null;
     Double current = null;
+    Double power = null;
+    Double swr = null;
+    Double voltage = null;
     boolean duplicateFrequency = false;
     boolean duplicateImpedance = false;
     boolean duplicateCurrent = false;
+    boolean duplicatePower = false;
+    boolean duplicateSwr = false;
+    boolean duplicateVoltage = false;
     List<String> invalidDigitParts = new ArrayList<>();
     List<String> warnings = new ArrayList<>();
 
     for (int i = 1; i < parts.length; i++) {
       String part = parts[i];
       if (part.isEmpty()) {
+        continue;
+      }
+      String upper = part.toUpperCase(Locale.ROOT);
+      if (SWR_TOKEN.matcher(upper).matches()) {
+        Quantity swrQuantity = readSwr(upper);
+        if (swrQuantity == null) {
+          if (isInvalidSwr(upper)) {
+            invalidDigitParts.add(part);
+          }
+          continue;
+        }
+        if (swr != null || duplicateSwr) {
+          duplicateSwr = true;
+          swr = null;
+        } else {
+          swr = swrQuantity.value();
+        }
         continue;
       }
       char first = part.charAt(0);
@@ -143,6 +176,25 @@ public final class RfNameParser {
             current = quantity.value();
           }
         }
+        case POWER -> {
+          if (power != null || duplicatePower) {
+            duplicatePower = true;
+            power = null;
+          } else {
+            power = quantity.value();
+          }
+        }
+        case VOLTAGE -> {
+          if (voltage != null || duplicateVoltage) {
+            duplicateVoltage = true;
+            voltage = null;
+          } else {
+            voltage = quantity.value();
+          }
+        }
+        case SWR -> {
+          // SWR is handled before the digit path.
+        }
       }
     }
 
@@ -155,8 +207,17 @@ public final class RfNameParser {
     if (duplicateCurrent) {
       warnings.add("RF name '" + name + "' gives current twice; current is not used.");
     }
+    if (duplicatePower) {
+      warnings.add("RF name '" + name + "' gives power twice; power is not used.");
+    }
+    if (duplicateSwr) {
+      warnings.add("RF name '" + name + "' gives SWR twice; SWR is not used.");
+    }
+    if (duplicateVoltage) {
+      warnings.add("RF name '" + name + "' gives voltage twice; voltage is not used.");
+    }
 
-    RfNetSpec spec = new RfNetSpec(frequency, impedance, current);
+    RfNetSpec spec = new RfNetSpec(frequency, impedance, current, power, swr, voltage);
     if (spec.hasAnyValue()) {
       for (String invalid : invalidDigitParts) {
         warnings.add(
@@ -169,7 +230,10 @@ public final class RfNameParser {
   private enum Kind {
     FREQUENCY,
     IMPEDANCE,
-    CURRENT
+    CURRENT,
+    POWER,
+    SWR,
+    VOLTAGE
   }
 
   private record Quantity(Kind kind, double value) {}
@@ -212,7 +276,63 @@ public final class RfNameParser {
     if (current.matches()) {
       return positive(Kind.CURRENT, parseNumber(current.group(1)));
     }
+    Matcher milliWatt = POWER_MILLI.matcher(upper);
+    if (milliWatt.matches()) {
+      return positive(Kind.POWER, parseNumber(milliWatt.group(1)) / 1000.0);
+    }
+    Matcher embeddedPower = POWER_EMBEDDED.matcher(upper);
+    if (embeddedPower.matches()) {
+      return positive(Kind.POWER, joinEmbedded(embeddedPower) * 1000.0);
+    }
+    Matcher kiloWatt = POWER_KILO.matcher(upper);
+    if (kiloWatt.matches()) {
+      return positive(Kind.POWER, parseNumber(kiloWatt.group(1)) * 1000.0);
+    }
+    Matcher watt = POWER_WATT.matcher(upper);
+    if (watt.matches()) {
+      return positive(Kind.POWER, parseNumber(watt.group(1)));
+    }
+    Matcher embeddedVoltage = VOLTAGE_EMBEDDED.matcher(upper);
+    if (embeddedVoltage.matches()) {
+      return positive(Kind.VOLTAGE, joinEmbedded(embeddedVoltage) * 1000.0);
+    }
+    Matcher kiloVolt = VOLTAGE_KILO.matcher(upper);
+    if (kiloVolt.matches()) {
+      return positive(Kind.VOLTAGE, parseNumber(kiloVolt.group(1)) * 1000.0);
+    }
+    Matcher volt = VOLTAGE_VOLT.matcher(upper);
+    if (volt.matches()) {
+      return positive(Kind.VOLTAGE, parseNumber(volt.group(1)));
+    }
     return null;
+  }
+
+  private static Quantity readSwr(String upper) {
+    Matcher embedded = SWR_EMBEDDED.matcher(upper);
+    if (embedded.matches()) {
+      return swrValue(joinEmbedded(embedded));
+    }
+    Matcher decimal = SWR_DECIMAL.matcher(upper);
+    if (decimal.matches()) {
+      return swrValue(parseNumber(decimal.group(1)));
+    }
+    return null;
+  }
+
+  private static boolean isInvalidSwr(String upper) {
+    if (readSwr(upper) != null) {
+      return false;
+    }
+    Matcher embedded = SWR_EMBEDDED.matcher(upper);
+    Matcher decimal = SWR_DECIMAL.matcher(upper);
+    return embedded.matches() || decimal.matches();
+  }
+
+  private static Quantity swrValue(double value) {
+    if (!Double.isFinite(value) || value < 1.0) {
+      return null;
+    }
+    return new Quantity(Kind.SWR, value);
   }
 
   private static double joinEmbedded(Matcher matcher) {

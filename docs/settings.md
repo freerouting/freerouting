@@ -65,7 +65,10 @@ The primary way to configure Freerouting is through a JSON settings file. This f
     "stackup_profile": "auto",
     "rf": {
       "derive_widths_from_stackup": false,
-      "max_temperature_rise_c": 20
+      "max_temperature_rise_c": 20,
+      "apply_voltage_clearance": false,
+      "outer_layer_coating": "none",
+      "voltage_clearance_factor": 1.0
     }
   },
   "usage_and_diagnostic_data": {
@@ -208,7 +211,10 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 - **`stackup_profile`**: Stackup preset (`auto`, `2layer`, `4layer`, or `6layer`) used when solving `diff_pair_target_impedance_ohms`. Default is `auto`. An explicit preset wins over the board. With `auto`, Freerouting uses the KiCad board dielectric height, permittivity, loss tangent and copper thickness when a `.kicad_pcb` stackup is available, and otherwise the built-in presets. Inner stripline layers are reported as unsupported because the solver is microstrip only. CLI: `--router.stackup_profile=4layer`.
 - **`rf.derive_widths_from_stackup`**: When `true`, sets the trace width of a net with an RF impedance from the stackup of each supported signal layer. Default is `false`. KiCad always writes a class width, so that width is not treated as a deliberate override; the calculated width wins and the old and new widths are logged. The router never widens a trace to meet a current estimate, because that would change the impedance. CLI: `--router.rf.derive_widths_from_stackup=true`.
 - **`rf.max_temperature_rise_c`**: Temperature rise in degrees Celsius used by the RF current estimate. Default is `20`. CLI: `--router.rf.max_temperature_rise_c=20`.
-- RF impedance, frequency and current can be given in a net-class name or in the last part of a net label. The name format is documented in [RF net classes](rf-net-classes.md).
+- **`rf.apply_voltage_clearance`**: When `true`, raises clearance from the RF peak voltage. Default is `false`. With the setting off, the spacing is calculated and reported only. An existing larger clearance is never lowered. CLI: `--router.rf.apply_voltage_clearance=true`.
+- **`rf.outer_layer_coating`**: Outer-layer coating used by the voltage spacing table. `none` is an uncoated outer layer. `polymer` is a permanent polymer coating. Default is `none`. Ordinary solder mask should not automatically be counted as `polymer`. CLI: `--router.rf.outer_layer_coating=none`.
+- **`rf.voltage_clearance_factor`**: Multiplier applied to the voltage spacing. Default is `1.0`. Values below `1.0` are treated as `1.0`. CLI: `--router.rf.voltage_clearance_factor=1.0`.
+- RF impedance, frequency, current, power, SWR and peak voltage can be given in a net-class name or in the last part of a net label. The name format is documented in [RF net classes](rf-net-classes.md).
 - **`layers`**: An array of layer-specific settings (transient, typically set via CLI or loaded from board files). Each element contains:
     - **`routable`**: Boolean indicating if the layer is active/routable by the autorouter.
     - **`preferred_direction_horizontal`**: Boolean indicating if the preferred direction on this layer is horizontal.

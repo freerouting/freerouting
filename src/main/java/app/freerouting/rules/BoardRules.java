@@ -84,6 +84,24 @@ public class BoardRules implements Serializable {
 
   private transient java.util.Map<String, boolean[]> rfOriginalActiveLayers;
 
+  /**
+   * Original item clearance classes captured before RF voltage clearance. Serialized so a deep copy
+   * and a later re-apply can restore them.
+   */
+  private java.util.Map<Integer, Integer> rfOriginalItemClearance;
+
+  /** Internal RF clearance class name to the clearance class name written on export. */
+  private java.util.Map<String, String> rfClearanceExportNames;
+
+  /** Clearance class count before RF voltage classes were appended. */
+  private Integer rfClearanceClassCountBeforeVoltage;
+
+  /** Original trace clearance class of each RF net that received a voltage class. */
+  private java.util.Map<Integer, Integer> rfOriginalNetClearance;
+
+  private java.util.List<String> rfDerivedViaRuleNames;
+  private java.util.List<String> rfDerivedViaInfoNames;
+
   /** Creates a new instance of this class. */
   public BoardRules(LayerStructure layerStructure, ClearanceMatrix clearanceMatrix) {
     this.layerStructure = layerStructure;
@@ -140,6 +158,81 @@ public class BoardRules implements Serializable {
   /** Stores original active routing layers captured before RF derivation. */
   public void setRfOriginalActiveLayers(java.util.Map<String, boolean[]> rfOriginalActiveLayers) {
     this.rfOriginalActiveLayers = rfOriginalActiveLayers;
+  }
+
+  /** Original item clearance classes captured before RF voltage clearance, or {@code null}. */
+  public java.util.Map<Integer, Integer> getRfOriginalItemClearance() {
+    return rfOriginalItemClearance;
+  }
+
+  /** Stores original item clearance classes captured before RF voltage clearance. */
+  public void setRfOriginalItemClearance(java.util.Map<Integer, Integer> rfOriginalItemClearance) {
+    this.rfOriginalItemClearance = rfOriginalItemClearance;
+  }
+
+  /** Export names of internal RF clearance classes, or {@code null}. */
+  public java.util.Map<String, String> getRfClearanceExportNames() {
+    return rfClearanceExportNames;
+  }
+
+  /** Stores export names of internal RF clearance classes. */
+  public void setRfClearanceExportNames(java.util.Map<String, String> rfClearanceExportNames) {
+    this.rfClearanceExportNames = rfClearanceExportNames;
+  }
+
+  /**
+   * Clearance class name written to DSN, SES and KiCad. Internal RF voltage classes map back to the
+   * original clearance class name.
+   */
+  public String clearanceClassExportName(int clearanceClassIndex) {
+    String name = clearanceMatrix.getName(clearanceClassIndex);
+    if (name != null && rfClearanceExportNames != null) {
+      String exported = rfClearanceExportNames.get(name);
+      if (exported != null) {
+        return exported;
+      }
+    }
+    return name;
+  }
+
+  /** Clearance class count before RF voltage classes were appended, or {@code null}. */
+  public Integer getRfClearanceClassCountBeforeVoltage() {
+    return rfClearanceClassCountBeforeVoltage;
+  }
+
+  /** Stores the clearance class count before RF voltage classes were appended. */
+  public void setRfClearanceClassCountBeforeVoltage(Integer rfClearanceClassCountBeforeVoltage) {
+    this.rfClearanceClassCountBeforeVoltage = rfClearanceClassCountBeforeVoltage;
+  }
+
+  /** Original trace clearance class of RF nets that received a voltage class, or {@code null}. */
+  public java.util.Map<Integer, Integer> getRfOriginalNetClearance() {
+    return rfOriginalNetClearance;
+  }
+
+  /** Stores original trace clearance classes of RF nets that received a voltage class. */
+  public void setRfOriginalNetClearance(java.util.Map<Integer, Integer> rfOriginalNetClearance) {
+    this.rfOriginalNetClearance = rfOriginalNetClearance;
+  }
+
+  /** Names of via rules created for RF voltage clearance, or {@code null}. */
+  public java.util.List<String> getRfDerivedViaRuleNames() {
+    return rfDerivedViaRuleNames;
+  }
+
+  /** Stores names of via rules created for RF voltage clearance. */
+  public void setRfDerivedViaRuleNames(java.util.List<String> rfDerivedViaRuleNames) {
+    this.rfDerivedViaRuleNames = rfDerivedViaRuleNames;
+  }
+
+  /** Names of via definitions created for RF voltage clearance, or {@code null}. */
+  public java.util.List<String> getRfDerivedViaInfoNames() {
+    return rfDerivedViaInfoNames;
+  }
+
+  /** Stores names of via definitions created for RF voltage clearance. */
+  public void setRfDerivedViaInfoNames(java.util.List<String> rfDerivedViaInfoNames) {
+    this.rfDerivedViaInfoNames = rfDerivedViaInfoNames;
   }
 
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =

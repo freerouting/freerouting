@@ -1,0 +1,48 @@
+(pcb rf-voltage-route-plain.dsn
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer F.Cu
+      (type signal)
+      (property
+        (index 0)
+      )
+    )
+    (boundary
+      (path pcb 0  0 0  30000 0  30000 20000  0 20000  0 0)
+    )
+    (rule
+      (width 250)
+      (clearance 200)
+    )
+  )
+  (placement
+    (component PAD
+      (place U1 3000 4000 front 0)
+      (place U2 27000 4000 front 0)
+      (place U3 3000 16000 front 0)
+      (place U4 27000 16000 front 0)
+    )
+  )
+  (library
+    (image PAD
+      (pin CirclePad_F_800_um 1 0 0)
+    )
+    (padstack CirclePad_F_800_um
+      (shape (circle F.Cu 800))
+      (attach off)
+    )
+  )
+  (network
+    (net ANT (pins U1-1 U2-1))
+    (net GND (pins U3-1 U4-1))
+    (class SIG ANT
+    )
+    (class SIG GND
+    )
+  )
+)

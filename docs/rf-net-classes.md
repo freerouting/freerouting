@@ -1,6 +1,6 @@
 # RF Net Classes
 
-Freerouting can read impedance, frequency and current from a net-class name or from a net label. The values are stored on the board. With `router.rf.derive_widths_from_stackup` enabled, the trace width is set from the impedance and the stackup. A current that the width cannot carry produces a warning. The trace is not widened to carry more current, because a wider trace would change the impedance.
+Freerouting can read impedance, frequency, current, power, SWR and peak voltage from a net-class name or from a net label. The values are stored on the board. With `router.rf.derive_widths_from_stackup` enabled, the trace width is set from the impedance and the stackup. A current that the width cannot carry produces a warning. The trace is not widened to carry more current, because a wider trace would change the impedance. Power and SWR are used to calculate current and peak voltage. The spacing for that voltage is reported, and it is applied only when `router.rf.apply_voltage_clearance` is `true`.
 
 ## Name format
 
@@ -11,6 +11,7 @@ Examples:
 - `RF_145MHz_100R_3A7`
 - `RF_2.4GHz_50R`
 - `RF_100R_3A7_COMBINER1`
+- `RF_145MHz_100R_1400W_SWR3`
 
 Frequency:
 
@@ -31,7 +32,27 @@ Current, in ampere RMS:
 - `3.7A`
 - `500mA`
 
-A part that starts with a letter is free text, so several nets can share the same values. A part that starts with a digit but matches no format gives a warning when the name also holds a valid value. Otherwise it is ignored. The same quantity given twice in one name gives a warning, and that quantity is not used. Names without any valid value, such as `RF_GND`, change nothing. Zero, negative and non-finite values are rejected. Parsing uses a decimal point and does not depend on the system locale.
+Power, continuous forward power:
+
+- `1400W`
+- `1.4kW`
+- `1kW4`
+- `500mW`
+
+Worst-case SWR, 1 or higher:
+
+- `SWR3`
+- `SWR2.5`
+- `SWR2R5`
+- `VSWR3`
+
+Peak voltage:
+
+- `600V`
+- `1.2kV`
+- `1kV2`
+
+A part that starts with a letter is free text, so several nets can share the same values. `SWR` or `VSWR` followed by a number is an SWR value. `SWR` followed by letters, as in the parts of `SWR_BRIDGE`, is still free text. An SWR below 1 is not used. A part that starts with a digit but matches no format gives a warning when the name also holds a valid value. Otherwise it is ignored. The same quantity given twice in one name gives a warning, and that quantity is not used. Names without any valid value, such as `RF_GND`, change nothing. Zero, negative and non-finite values are rejected. Parsing uses a decimal point and does not depend on the system locale.
 
 ## Net labels
 
@@ -54,3 +75,33 @@ Registered differential pairs stay with the existing pair logic.
 The current check is an estimate. It uses IPC-2221 for an outer-layer DC limit and a conservative single-sided skin-effect thickness when a frequency is given. Without a frequency, the DC limit is used and the log states that skin effect was not included. The estimate leaves out dielectric loss, standing waves and the better cooling of aluminium boards. Enter the worst-case current. `router.rf.max_temperature_rise_c` defaults to 20.
 
 If the minimum width for the current is larger than the trace width, the warning names the net or class, the layer, the impedance width, the current width and the estimated limit. A thicker dielectric, thicker copper or another layer may help. Automatic neckdown can still narrow a trace near a pad; that behaviour is unchanged and is mentioned in the log.
+
+## Power, SWR and voltage
+
+After the effective value of each quantity is known, Freerouting calculates current and peak voltage when power and impedance are both known. With forward power `P`, impedance `Z` and SWR `S`:
+
+- `g = (S - 1) / (S + 1)`
+- highest RMS current: `I = sqrt(P / Z) * (1 + g)`
+- highest peak voltage: `V = sqrt(2 * P * Z) * (1 + g)`
+
+Without an SWR, `S = 1` is used and the log says that a matched load was assumed. An entered current or peak voltage wins over the calculated value. If the entered value is lower than the calculated value, the warning names both. With an entered current and no power, the peak voltage is `V = sqrt(2) * I * Z`. That entered current is treated as the worst case, and SWR is not applied again. The current check uses the resulting current.
+
+Amplitude-modulated signals and SSB have a higher peak envelope power than the average power. Enter the peak voltage yourself for those signals.
+
+The required spacing comes from published copies of the IPC-2221B conductor spacing table, not from the standard itself. One published copy gives 2.5 mm instead of 1.25 mm for an uncoated outer layer at 251-300 V. The other published copies, and the table used here, give 1.25 mm. The paid standard was not available to check. A voltage between two rows uses the higher row. Above 500 V the spacing grows per volt over 500.
+
+The table is meant for DC and low frequency. Breakdown can happen at a lower voltage at RF. The result is not a safety certification. Voltage through the dielectric between layers is not checked.
+
+Between an RF net and an ordinary net, the RF peak voltage is used. The ordinary net's own voltage is unknown and is taken as zero. Between two RF nets, the peak voltages are added, because combiner and push-pull nets can be in opposite phase.
+
+`router.rf.apply_voltage_clearance` defaults to `false`. With the setting off, the spacing is calculated and reported only. With the setting on, the spacing is written into the clearance matrix for traces, vias, pads and copper areas of RF nets with a known voltage. An existing larger clearance is kept, including clearances from a KiCad project and from `.kicad_dru`. Ordinary nets keep their clearances to each other. Internal clearance classes are used. Net-class names and clearance-class names returned to KiCad stay the original names.
+
+`router.rf.outer_layer_coating` is `none` for an uncoated outer layer and `polymer` for a permanent polymer coating. The default is `none`. Ordinary solder mask should not automatically be counted as `polymer`. Inner layers use the inner-layer column.
+
+`router.rf.voltage_clearance_factor` defaults to `1.0` and is not allowed below `1.0`.
+
+Pads of one component can be closer than the required spacing. Freerouting reports the component, the pads, the available distance and the required distance. It does not lower the clearance to get the net routed. If that leaves a connection unrouted, the report says why. Copper that is already on the board and too close is reported, not moved.
+
+KiCad refills copper zones with its own clearance. The log gives the clearance to set in KiCad for that net class, and a `.kicad_dru` rule that can be copied. Freerouting does not write the user's files.
+
+The impedance formula ignores ground copper beside the trace. When the final clearance is less than twice the dielectric height, the log warns that nearby ground copper on the same layer lowers the impedance.

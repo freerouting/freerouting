@@ -248,6 +248,10 @@ public abstract class Rule {
     scopeParameter.file.endScope();
   }
 
+  private static boolean isInternalRfClearance(String name) {
+    return name != null && name.startsWith("fr_rf_v_");
+  }
+
   /** Write the clearance rules, which are different from the default clearance. */
   private static void writeNonDefaultClearanceRules(
       WriteScopeParameter scopeParameter, int layer, int defaultClearance) throws IOException {
@@ -262,6 +266,12 @@ public abstract class Rule {
         if (currentBoardClearance == defaultClearance) {
           continue;
         }
+        String nameI = scopeParameter.board.rules.clearanceClassExportName(i);
+        String nameJ = scopeParameter.board.rules.clearanceClassExportName(j);
+        if (isInternalRfClearance(clMatrix.getName(i))
+            || isInternalRfClearance(clMatrix.getName(j))) {
+          continue;
+        }
 
         double currentClearance =
             scopeParameter.coordinateTransform.boardToDsn(currentBoardClearance);
@@ -269,9 +279,9 @@ public abstract class Rule {
         scopeParameter.file.write("(clearance ");
         scopeParameter.file.write(String.valueOf(currentClearance));
         scopeParameter.file.write(" (type ");
-        scopeParameter.identifierType.write(clMatrix.getName(i), scopeParameter.file);
+        scopeParameter.identifierType.write(nameI, scopeParameter.file);
         scopeParameter.file.write(DsnFile.CLASS_CLEARANCE_SEPARATOR);
-        scopeParameter.identifierType.write(clMatrix.getName(j), scopeParameter.file);
+        scopeParameter.identifierType.write(nameJ, scopeParameter.file);
         scopeParameter.file.write("))");
       }
     }
@@ -285,7 +295,8 @@ public abstract class Rule {
     int clCount = scopeParameter.board.rules.clearanceMatrix.getClassCount();
 
     for (int i = 1; i < clCount; i++) {
-      if (Objects.equals(clMatrix.getName(i), "default")) {
+      if (Objects.equals(clMatrix.getName(i), "default")
+          || isInternalRfClearance(clMatrix.getName(i))) {
         continue;
       }
 
@@ -297,7 +308,8 @@ public abstract class Rule {
       scopeParameter.file.write("(clearance ");
       scopeParameter.file.write(String.valueOf(currentClearance));
       scopeParameter.file.write(" (type ");
-      scopeParameter.identifierType.write(clMatrix.getName(i), scopeParameter.file);
+      scopeParameter.identifierType.write(
+          scopeParameter.board.rules.clearanceClassExportName(i), scopeParameter.file);
       scopeParameter.file.write("))");
     }
   }

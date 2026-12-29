@@ -72,8 +72,9 @@ public final class BoardSettingsApplier {
   }
 
   /**
-   * Parses RF net-class names and labels, and optionally sets impedance widths. Runs after the
-   * physical stackup is on the board.
+   * Parses RF net-class names and labels, optionally sets impedance widths, and optionally raises
+   * voltage clearance. Runs after the physical stackup and after KiCad design rules are on the
+   * board. Call again after differential-pair detection.
    */
   public void applyRfNetSettings(RoutingBoard board, RoutingJob routingJob) {
     if (board == null || board.rules == null || routingJob == null) {
@@ -95,7 +96,21 @@ public final class BoardSettingsApplier {
     }
     boolean neckdown =
         routingJob.routerSettings != null && routingJob.routerSettings.getAutomaticNeckdown();
-    RfBoardSetup.apply(board, derive, rise, fallback, neckdown);
+    boolean applyVoltage = false;
+    String coating = "none";
+    double factor = 1.0;
+    if (routingJob.routerSettings != null && routingJob.routerSettings.rf != null) {
+      applyVoltage = Boolean.TRUE.equals(routingJob.routerSettings.rf.applyVoltageClearance);
+      if (routingJob.routerSettings.rf.outerLayerCoating != null
+          && !routingJob.routerSettings.rf.outerLayerCoating.isBlank()) {
+        coating = routingJob.routerSettings.rf.outerLayerCoating;
+      }
+      if (routingJob.routerSettings.rf.voltageClearanceFactor != null
+          && Double.isFinite(routingJob.routerSettings.rf.voltageClearanceFactor)) {
+        factor = routingJob.routerSettings.rf.voltageClearanceFactor;
+      }
+    }
+    RfBoardSetup.apply(board, derive, rise, fallback, neckdown, applyVoltage, coating, factor);
   }
 
   /**

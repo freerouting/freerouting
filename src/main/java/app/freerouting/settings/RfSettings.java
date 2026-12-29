@@ -17,6 +17,21 @@ public class RfSettings implements Serializable, Cloneable {
   @SerializedName("max_temperature_rise_c")
   public Double maxTemperatureRiseC;
 
+  /** When {@code true}, raise clearances from the RF peak voltage. */
+  @SerializedName("apply_voltage_clearance")
+  public Boolean applyVoltageClearance;
+
+  /**
+   * Outer-layer coating for the voltage spacing table: {@code none} (uncoated) or {@code polymer}.
+   * Ordinary solder mask is not a permanent polymer coating.
+   */
+  @SerializedName("outer_layer_coating")
+  public String outerLayerCoating;
+
+  /** Multiplier applied to the voltage spacing. Values below 1 are treated as 1. */
+  @SerializedName("voltage_clearance_factor")
+  public Double voltageClearanceFactor;
+
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}
 

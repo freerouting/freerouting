@@ -16,6 +16,9 @@ class RfNameParserTest {
     assertEquals(145.0e6, spec.frequencyHz(), 1e-6);
     assertEquals(100.0, spec.impedanceOhm(), 1e-9);
     assertEquals(3.7, spec.currentAmpere(), 1e-9);
+    assertNull(spec.powerWatt());
+    assertNull(spec.swr());
+    assertNull(spec.peakVoltageVolt());
 
     RfNetSpec reordered = RfNameParser.parseName("rf_3.7A_2.4GHz_50R").spec();
     assertEquals(2.4e9, reordered.frequencyHz(), 1e-3);
@@ -82,6 +85,38 @@ class RfNameParserTest {
     assertEquals(2.0, composite.currentAmpere(), 1e-9);
 
     assertFalse(RfNameParser.parseClassName("HighVoltage").spec().hasAnyValue());
+  }
+
+  @Test
+  void parsesPowerSwrAndVoltageWithoutChangingEarlierNames() {
+    RfNetSpec spec = RfNameParser.parseName("RF_145MHz_100R_1400W_SWR3").spec();
+    assertEquals(145.0e6, spec.frequencyHz(), 1e-6);
+    assertEquals(100.0, spec.impedanceOhm(), 1e-9);
+    assertEquals(1400.0, spec.powerWatt(), 1e-9);
+    assertEquals(3.0, spec.swr(), 1e-9);
+
+    assertEquals(1400.0, RfNameParser.parseName("RF_1.4kW").spec().powerWatt(), 1e-9);
+    assertEquals(1400.0, RfNameParser.parseName("RF_1kW4").spec().powerWatt(), 1e-9);
+    assertEquals(0.5, RfNameParser.parseName("RF_500mW").spec().powerWatt(), 1e-9);
+    assertEquals(2.5, RfNameParser.parseName("RF_SWR2.5").spec().swr(), 1e-9);
+    assertEquals(2.5, RfNameParser.parseName("RF_SWR2R5").spec().swr(), 1e-9);
+    assertEquals(3.0, RfNameParser.parseName("RF_VSWR3").spec().swr(), 1e-9);
+    assertEquals(600.0, RfNameParser.parseName("RF_600V").spec().peakVoltageVolt(), 1e-9);
+    assertEquals(1200.0, RfNameParser.parseName("RF_1.2kV").spec().peakVoltageVolt(), 1e-9);
+    assertEquals(1200.0, RfNameParser.parseName("RF_1kV2").spec().peakVoltageVolt(), 1e-9);
+
+    RfNameParser.ParseResult low = RfNameParser.parseName("RF_100R_SWR0.5");
+    assertEquals(100.0, low.spec().impedanceOhm(), 1e-9);
+    assertNull(low.spec().swr());
+    assertTrue(low.warnings().stream().anyMatch(text -> text.contains("SWR0.5")));
+
+    RfNetSpec bridge = RfNameParser.parseName("RF_100R_SWR_BRIDGE").spec();
+    assertEquals(100.0, bridge.impedanceOhm(), 1e-9);
+    assertNull(bridge.swr());
+
+    RfNameParser.ParseResult duplicate = RfNameParser.parseName("RF_1400W_1000W");
+    assertNull(duplicate.spec().powerWatt());
+    assertTrue(duplicate.warnings().stream().anyMatch(text -> text.contains("power twice")));
   }
 
   @Test

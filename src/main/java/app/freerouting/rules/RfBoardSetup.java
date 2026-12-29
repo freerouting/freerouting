@@ -33,15 +33,42 @@ public final class RfBoardSetup {
       double temperatureRiseC,
       StackupProfile fallbackProfile,
       boolean automaticNeckdown) {
+    return apply(
+        board,
+        deriveWidths,
+        temperatureRiseC,
+        fallbackProfile,
+        automaticNeckdown,
+        false,
+        "none",
+        1.0);
+  }
+
+  /**
+   * Parses RF names and, when requested, applies per-layer widths and voltage clearance. Returns
+   * one result per net that has at least one RF quantity.
+   */
+  public static List<RfNetResult> apply(
+      RoutingBoard board,
+      boolean deriveWidths,
+      double temperatureRiseC,
+      StackupProfile fallbackProfile,
+      boolean automaticNeckdown,
+      boolean applyVoltageClearance,
+      String outerLayerCoating,
+      double voltageClearanceFactor) {
     if (board == null || board.rules == null) {
       return List.of();
     }
+    RfVoltageClearance.restore(board);
     restorePreviousDerivation(board);
     parseStoredValues(board);
     List<RfNetResult> results = new ArrayList<>();
     Map<String, ClassSummary> classSummaries = new LinkedHashMap<>();
+    Map<Integer, Double> peakVoltageByNet = new LinkedHashMap<>();
     double rise =
         Double.isFinite(temperatureRiseC) && temperatureRiseC > 0.0 ? temperatureRiseC : 20.0;
+    boolean loggedEnvelope = false;
 
     for (int i = 1; i <= board.rules.nets.maxNetNumber(); i++) {
       Net net = board.rules.nets.get(i);
@@ -54,6 +81,15 @@ public final class RfBoardSetup {
       }
       RfNetResult result =
           applyOneNet(board, net, spec, deriveWidths, rise, fallbackProfile, automaticNeckdown);
+      if (result.peakVoltageVolt() != null) {
+        peakVoltageByNet.put(net.netNumber, result.peakVoltageVolt());
+      }
+      if (!loggedEnvelope && spec.powerWatt() != null) {
+        FRLogger.info(
+            "Amplitude-modulated signals and SSB have a higher peak envelope power than the"
+                + " average power. Enter the peak voltage yourself for those signals.");
+        loggedEnvelope = true;
+      }
       results.add(result);
       ClassSummary summary =
           classSummaries.computeIfAbsent(result.className(), key -> new ClassSummary());
@@ -84,8 +120,136 @@ public final class RfBoardSetup {
                 + "': automatic neckdown is enabled and can narrow traces near pads.");
       }
     }
+    if (applyVoltageClearance && !peakVoltageByNet.isEmpty()) {
+      Ipc2221Spacing.OuterCoating coating = coatingOf(outerLayerCoating);
+      double factor =
+          Double.isFinite(voltageClearanceFactor) && voltageClearanceFactor >= 1.0
+              ? voltageClearanceFactor
+              : 1.0;
+      if (voltageClearanceFactor < 1.0) {
+        FRLogger.warn("router.rf.voltage_clearance_factor is below 1; 1.0 is used.");
+      }
+      Map<Integer, RfVoltageClearance.NetReport> reports =
+          RfVoltageClearance.apply(board, peakVoltageByNet, coating, factor, fallbackProfile);
+      results = withClearanceReports(results, board, reports);
+    } else {
+      results = withReportedSpacing(results, board, outerLayerCoating, voltageClearanceFactor);
+    }
     board.rules.setRfNetResults(results);
     return results;
+  }
+
+  private static Ipc2221Spacing.OuterCoating coatingOf(String outerLayerCoating) {
+    if (outerLayerCoating != null && outerLayerCoating.equalsIgnoreCase("polymer")) {
+      return Ipc2221Spacing.OuterCoating.POLYMER;
+    }
+    if (outerLayerCoating != null
+        && !outerLayerCoating.isBlank()
+        && !outerLayerCoating.equalsIgnoreCase("none")) {
+      FRLogger.warn(
+          "router.rf.outer_layer_coating '"
+              + outerLayerCoating
+              + "' is not none or polymer; none is used. Ordinary solder mask is not a permanent"
+              + " polymer coating.");
+    }
+    return Ipc2221Spacing.OuterCoating.NONE;
+  }
+
+  private static List<RfNetResult> withClearanceReports(
+      List<RfNetResult> results,
+      RoutingBoard board,
+      Map<Integer, RfVoltageClearance.NetReport> reports) {
+    List<RfNetResult> updated = new ArrayList<>();
+    for (RfNetResult result : results) {
+      Net net = board.rules.nets.get(result.netName(), 1);
+      RfVoltageClearance.NetReport report = net != null ? reports.get(net.netNumber) : null;
+      if (report == null) {
+        updated.add(result);
+        continue;
+      }
+      List<String> warnings = new ArrayList<>(result.warnings());
+      warnings.addAll(report.warnings());
+      updated.add(
+          copyResult(
+              result,
+              report.requiredSpacingMmByLayer(),
+              report.clearanceUsedMmByLayer(),
+              warnings));
+    }
+    return updated;
+  }
+
+  private static List<RfNetResult> withReportedSpacing(
+      List<RfNetResult> results,
+      RoutingBoard board,
+      String outerLayerCoating,
+      double voltageClearanceFactor) {
+    Ipc2221Spacing.OuterCoating coating = coatingOf(outerLayerCoating);
+    double factor =
+        Double.isFinite(voltageClearanceFactor) && voltageClearanceFactor >= 1.0
+            ? voltageClearanceFactor
+            : 1.0;
+    List<RfNetResult> updated = new ArrayList<>();
+    boolean loggedSafety = false;
+    for (RfNetResult result : results) {
+      if (result.peakVoltageVolt() == null) {
+        updated.add(result);
+        continue;
+      }
+      if (!loggedSafety) {
+        FRLogger.info(
+            "The IPC-2221B spacing table is meant for DC and low frequency. Breakdown can happen"
+                + " at a lower voltage at RF. This is not a safety certification.");
+        FRLogger.info(
+            "Voltage through the dielectric between layers is not checked. Parallel vias, GCPW,"
+                + " via fencing, creepage along slots and a stripline solver are not part of this"
+                + " step.");
+        FRLogger.info(
+            "Between an RF net and an ordinary net, the ordinary net's voltage is unknown and is"
+                + " taken as zero. Between two RF nets, the peak voltages are added.");
+        loggedSafety = true;
+      }
+      int layerCount = board.getLayerCount();
+      Double[] required = new Double[layerCount];
+      Double[] used = new Double[layerCount];
+      Net net = board.rules.nets.get(result.netName(), 1);
+      int clearanceClass =
+          net != null && net.getNetClass() != null ? net.getNetClass().getTraceClearanceClass() : 1;
+      for (int layer = 0; layer < layerCount; layer++) {
+        required[layer] =
+            RfVoltageClearance.requiredSpacingMm(
+                board, layer, result.peakVoltageVolt(), coating, factor);
+        used[layer] =
+            PhysicalLengthUnits.boardToMm(
+                board.rules.clearanceMatrix.getValue(clearanceClass, clearanceClass, layer, false),
+                board.communication);
+      }
+      updated.add(copyResult(result, required, used, result.warnings()));
+    }
+    return updated;
+  }
+
+  private static RfNetResult copyResult(
+      RfNetResult result, Double[] required, Double[] used, List<String> warnings) {
+    return new RfNetResult(
+        result.netName(),
+        result.className(),
+        result.spec(),
+        result.frequencySource(),
+        result.impedanceSource(),
+        result.currentSource(),
+        result.powerSource(),
+        result.swrSource(),
+        result.voltageSource(),
+        result.currentAmpere(),
+        result.peakVoltageVolt(),
+        result.widthUmByLayer(),
+        result.achievedOhmByLayer(),
+        result.currentLimitAmpereByLayer(),
+        result.minimumWidthForCurrentUm(),
+        required,
+        used,
+        warnings);
   }
 
   private static void restorePreviousDerivation(RoutingBoard board) {
@@ -221,12 +385,15 @@ public final class RfBoardSetup {
               board, net, originalClass, spec, fallbackProfile, widths, achieved, warnings);
     }
 
-    if (spec.currentAmpere() != null) {
+    RfLineCalculator.Result electrical = RfLineCalculator.calculate(net.name, spec);
+    warnings.addAll(electrical.warnings());
+    if (electrical.currentAmpere() != null) {
       minimumWidth =
           checkCurrent(
               board,
               net,
               spec,
+              electrical.currentAmpere(),
               temperatureRiseC,
               fallbackProfile,
               widths,
@@ -242,17 +409,32 @@ public final class RfBoardSetup {
               + "': automatic neckdown is enabled and can narrow the trace near pads.");
     }
 
+    String currentSource =
+        electrical.currentCalculated()
+            ? "calculated"
+            : sourceOf(net.getLabelRfSpec(), spec.currentAmpere(), Quantity.CURRENT);
+    String voltageSource =
+        electrical.voltageCalculated()
+            ? "calculated"
+            : sourceOf(net.getLabelRfSpec(), spec.peakVoltageVolt(), Quantity.VOLTAGE);
     return new RfNetResult(
         net.name,
         className,
         spec,
-        sourceOf(net.getLabelRfSpec(), spec.frequencyHz(), true, false, false),
-        sourceOf(net.getLabelRfSpec(), spec.impedanceOhm(), false, true, false),
-        sourceOf(net.getLabelRfSpec(), spec.currentAmpere(), false, false, true),
+        sourceOf(net.getLabelRfSpec(), spec.frequencyHz(), Quantity.FREQUENCY),
+        sourceOf(net.getLabelRfSpec(), spec.impedanceOhm(), Quantity.IMPEDANCE),
+        currentSource,
+        sourceOf(net.getLabelRfSpec(), spec.powerWatt(), Quantity.POWER),
+        sourceOf(net.getLabelRfSpec(), spec.swr(), Quantity.SWR),
+        voltageSource,
+        electrical.currentAmpere(),
+        electrical.peakVoltageVolt(),
         widths,
         achieved,
         limits,
         minimumWidth,
+        new Double[0],
+        new Double[0],
         warnings);
   }
 
@@ -352,6 +534,7 @@ public final class RfBoardSetup {
       RoutingBoard board,
       Net net,
       RfNetSpec spec,
+      double currentAmpere,
       double temperatureRiseC,
       StackupProfile fallbackProfile,
       double[] widths,
@@ -373,7 +556,7 @@ public final class RfBoardSetup {
       double widthUm = calculated ? widths[layer] : classWidthUm(board, net, layer);
       RfCurrentEstimator.Estimate estimate =
           RfCurrentEstimator.estimate(
-              widthUm, copperUm, spec.frequencyHz(), temperatureRiseC, spec.currentAmpere());
+              widthUm, copperUm, spec.frequencyHz(), temperatureRiseC, currentAmpere);
       limits[layer] = estimate.rfLimitAmpere();
       if (estimate.minimumWidthUm() != null) {
         minimum =
@@ -462,7 +645,10 @@ public final class RfBoardSetup {
         classSpec != null
             && equal(classSpec.frequencyHz(), spec.frequencyHz())
             && equal(classSpec.impedanceOhm(), spec.impedanceOhm())
-            && equal(classSpec.currentAmpere(), spec.currentAmpere());
+            && equal(classSpec.currentAmpere(), spec.currentAmpere())
+            && equal(classSpec.powerWatt(), spec.powerWatt())
+            && equal(classSpec.swr(), spec.swr())
+            && equal(classSpec.peakVoltageVolt(), spec.peakVoltageVolt());
     boolean pairSharesClass = classHasDifferentialNet(board, originalClass);
     if ((same && !pairSharesClass) || originalClass == null) {
       return originalClass != null ? originalClass : net.getNetClass();
@@ -573,21 +759,34 @@ public final class RfBoardSetup {
     return Math.max(1, (int) Math.round(full / 2.0));
   }
 
-  private static String sourceOf(
-      RfNetSpec label, Double effective, boolean frequency, boolean impedance, boolean current) {
+  private enum Quantity {
+    FREQUENCY,
+    IMPEDANCE,
+    CURRENT,
+    POWER,
+    SWR,
+    VOLTAGE
+  }
+
+  private static String sourceOf(RfNetSpec label, Double effective, Quantity quantity) {
     if (effective == null) {
       return "none";
     }
-    if (label != null) {
-      Double labelValue =
-          frequency
-              ? label.frequencyHz()
-              : impedance ? label.impedanceOhm() : current ? label.currentAmpere() : null;
-      if (labelValue != null) {
-        return "label";
-      }
+    if (label != null && labelValue(label, quantity) != null) {
+      return "label";
     }
     return "class";
+  }
+
+  private static Double labelValue(RfNetSpec label, Quantity quantity) {
+    return switch (quantity) {
+      case FREQUENCY -> label.frequencyHz();
+      case IMPEDANCE -> label.impedanceOhm();
+      case CURRENT -> label.currentAmpere();
+      case POWER -> label.powerWatt();
+      case SWR -> label.swr();
+      case VOLTAGE -> label.peakVoltageVolt();
+    };
   }
 
   private static boolean equal(Double left, Double right) {
