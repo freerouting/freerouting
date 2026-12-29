@@ -25,7 +25,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -35,7 +37,7 @@ import java.util.function.BooleanSupplier;
  */
 public final class DifferentialPairSkewTuner {
 
-  private static final int MAX_PASSES_PER_PAIR = 10;
+  private static final int MAX_PASSES_PER_PAIR = 16;
 
   /** Failure counters recorded when a pair cannot fit any skew bumps. */
   private static final class SkewFailureStats {
@@ -146,11 +148,7 @@ public final class DifferentialPairSkewTuner {
       if (pair == null) {
         continue;
       }
-      if (!pair.hasMaxSkew() && pair.hasMaxSkewPs()) {
-        // Explicit time-domain-only pair; avoid physical-length meandering without a delay-domain
-        // tuner.
-        continue;
-      }
+      boolean timeDomainOnly = !pair.hasMaxSkew() && pair.hasMaxSkewPs();
       Net posNet = pair.positiveNet();
       Net negNet = pair.negativeNet();
       if (posNet == null || negNet == null) {
@@ -163,16 +161,41 @@ public final class DifferentialPairSkewTuner {
         continue;
       }
 
-      double skew = Math.abs(posLen - negLen);
-      double allowedSkew = pair.hasMaxSkew() ? pair.maxSkew() : 0.10 * oneMm;
-      double effectiveAllowed = Math.max(allowedSkew, defaultToleranceFloor);
-      if (skew <= effectiveAllowed) {
-        continue;
+      double skew;
+      double allowedSkew;
+      Net shorterNet;
+      Net partnerNet;
+      if (timeDomainOnly) {
+        Double posDelayPs = posNet.getEffectiveDelayPs();
+        Double negDelayPs = negNet.getEffectiveDelayPs();
+        if (posDelayPs == null || negDelayPs == null) {
+          continue;
+        }
+        double skewPs = Math.abs(posDelayPs - negDelayPs);
+        double allowedSkewPs = pair.maxSkewPs();
+        if (skewPs <= allowedSkewPs) {
+          continue;
+        }
+        shorterNet = (posDelayPs < negDelayPs) ? posNet : negNet;
+        partnerNet = (posDelayPs < negDelayPs) ? negNet : posNet;
+        skew = MatchedGroupTuner.deficitPsToBoard(board, shorterNet, skewPs);
+        allowedSkew = MatchedGroupTuner.deficitPsToBoard(board, shorterNet, allowedSkewPs);
+        if (skew <= 0.0 || skew <= allowedSkew) {
+          continue;
+        }
+      } else {
+        skew = Math.abs(posLen - negLen);
+        allowedSkew = pair.hasMaxSkew() ? pair.maxSkew() : 0.10 * oneMm;
+        double effectiveAllowed = Math.max(allowedSkew, defaultToleranceFloor);
+        if (skew <= effectiveAllowed) {
+          continue;
+        }
+        shorterNet = (posLen < negLen) ? posNet : negNet;
+        partnerNet = (posLen < negLen) ? negNet : posNet;
       }
+      double effectiveAllowed = Math.max(allowedSkew, defaultToleranceFloor);
 
       attempted++;
-      Net shorterNet = (posLen < negLen) ? posNet : negNet;
-      Net partnerNet = (posLen < negLen) ? negNet : posNet;
       recordPreExistingUnfixedIds(board, shorterNet.netNumber, preExistingUnfixedTraceIds);
 
       SkewFailureStats failureStats = new SkewFailureStats();
@@ -182,6 +205,8 @@ public final class DifferentialPairSkewTuner {
               shorterNet,
               partnerNet,
               allowedSkew,
+              timeDomainOnly,
+              pair.maxSkewPs(),
               fortyFiveDegreeOnly,
               oneMm,
               reusableBends,
@@ -231,6 +256,8 @@ public final class DifferentialPairSkewTuner {
       Net shorterNet,
       Net partnerNet,
       double allowedSkew,
+      boolean timeDomainOnly,
+      double allowedSkewPs,
       boolean fortyFiveDegreeOnly,
       double oneMm,
       List<Point> reusableBends,
@@ -269,31 +296,38 @@ public final class DifferentialPairSkewTuner {
         break;
       }
 
-      double currentSkew =
-          Math.abs(
-              shorterNet.getEffectiveLengthBoardUnits()
-                  - partnerNet.getEffectiveLengthBoardUnits());
-      if (currentSkew <= allowedSkew) {
-        break;
+      double currentSkew;
+      if (timeDomainOnly) {
+        Double shorterDelayPs = shorterNet.getEffectiveDelayPs();
+        Double partnerDelayPs = partnerNet.getEffectiveDelayPs();
+        if (shorterDelayPs == null || partnerDelayPs == null) {
+          break;
+        }
+        double currentSkewPs = partnerDelayPs - shorterDelayPs;
+        if (currentSkewPs <= allowedSkewPs) {
+          break;
+        }
+        currentSkew = MatchedGroupTuner.deficitPsToBoard(board, shorterNet, currentSkewPs);
+        if (currentSkew <= 0.0) {
+          break;
+        }
+      } else {
+        currentSkew =
+            Math.abs(
+                shorterNet.getEffectiveLengthBoardUnits()
+                    - partnerNet.getEffectiveLengthBoardUnits());
+        if (currentSkew <= allowedSkew) {
+          break;
+        }
       }
 
       double minLength = 3.0 * effSpacing;
       double scanMinAmp = Math.min(minAmpRule, Math.max(minFeatureFloor, currentSkew / 4.0));
 
       findBendsOnNet(board, shorterNet, reusableBends);
-      Point primaryBend = !reusableBends.isEmpty() ? reusableBends.get(0) : null;
-
       List<CandidateCorridor> corridors =
-          (primaryBend != null)
-              ? TraceCorridorScanner.scanCorridorsNearPoint(
-                  board, shorterNet, minLength, scanMinAmp, maxAmpBound, primaryBend)
-              : TraceCorridorScanner.scanCorridors(
-                  board, shorterNet, minLength, scanMinAmp, maxAmpBound);
-      if (corridors.isEmpty() && primaryBend != null) {
-        corridors =
-            TraceCorridorScanner.scanCorridors(
-                board, shorterNet, minLength, scanMinAmp, maxAmpBound);
-      }
+          collectPrioritizedCorridors(
+              board, shorterNet, minLength, scanMinAmp, maxAmpBound, reusableBends);
 
       if (corridors.isEmpty()) {
         failureStats.noCorridor++;
@@ -351,57 +385,74 @@ public final class DifferentialPairSkewTuner {
         CornerStyle bumpStyle =
             (constraint.cornerStyle() != null) ? constraint.cornerStyle() : CornerStyle.CHAMFER;
 
+        // When multiple corridors exist, also allow a split target so large skew can be
+        // distributed across shorter corridors rather than failing on a single tall bump.
+        double[] skewTargets =
+            (corridors.size() > 1 && currentSkew * 0.5 >= minFeatureFloor)
+                ? new double[] {currentSkew, currentSkew * 0.5}
+                : new double[] {currentSkew};
+
         double step = Math.max(minStep, (startAmp - minAmp) / 4.0);
-        for (double testAmp = startAmp; testAmp >= minAmp - 1e-6; testAmp -= step) {
-          double clampedAmp = Math.max(minAmp, testAmp);
-          NetMeanderConstraint stepConstraint =
-              new NetMeanderConstraint(
-                  minAmp, clampedAmp, passSpacing, bumpStyle, constraint.radiusPercentage(), true);
+        for (double skewTarget : skewTargets) {
+          for (double testAmp = startAmp; testAmp >= minAmp - 1e-6; testAmp -= step) {
+            double clampedAmp = Math.max(minAmp, testAmp);
+            NetMeanderConstraint stepConstraint =
+                new NetMeanderConstraint(
+                    minAmp,
+                    clampedAmp,
+                    passSpacing,
+                    bumpStyle,
+                    constraint.radiusPercentage(),
+                    true);
 
-          Point[] bumpPoints =
-              MeanderGenerator.generateSkewBump(
-                  corridor.startPoint(),
-                  corridor.endPoint(),
-                  currentSkew,
-                  stepConstraint,
-                  normalDir,
-                  clampedAmp,
-                  fortyFiveDegreeOnly,
-                  corridorMinSpacing,
-                  minFeatureFloor);
+            Point[] bumpPoints =
+                MeanderGenerator.generateSkewBump(
+                    corridor.startPoint(),
+                    corridor.endPoint(),
+                    skewTarget,
+                    stepConstraint,
+                    normalDir,
+                    clampedAmp,
+                    fortyFiveDegreeOnly,
+                    corridorMinSpacing,
+                    minFeatureFloor);
 
-          if (bumpPoints == null || bumpPoints.length < 3) {
-            continue;
+            if (bumpPoints == null || bumpPoints.length < 3) {
+              continue;
+            }
+            if (doesBumpCrossPartnerXy(
+                board, partnerNet, bumpPoints, traceHalfWidth + traceClearance)) {
+              failureStats.partnerCross++;
+              continue;
+            }
+
+            Polyline newPolyline =
+                PostRouteLengthTuner.spliceMeanderIntoTrace(
+                    targetTrace, corridor.segmentIndex(), bumpPoints);
+            if (newPolyline == null) {
+              continue;
+            }
+
+            int[] netNumbers = targetTrace.netNumbers;
+            boolean fits =
+                PostRouteLengthTuner.checkSplicedTraceFits(
+                    board, targetTrace, corridor.segmentIndex(), newPolyline, ignoreIds);
+
+            if (fits) {
+              FixedState originalState = targetTrace.getFixedState();
+              targetTrace.setFixedState(FixedState.UNFIXED);
+              board.removeItem(targetTrace);
+              board.insertTrace(
+                  newPolyline, traceLayer, traceHalfWidth, netNumbers, traceClClass, originalState);
+              bumpsAdded++;
+              insertedInPass = true;
+              break;
+            } else {
+              failureStats.clearanceReject++;
+            }
           }
-          if (doesBumpCrossPartnerXy(
-              board, partnerNet, bumpPoints, traceHalfWidth + traceClearance)) {
-            failureStats.partnerCross++;
-            continue;
-          }
-
-          Polyline newPolyline =
-              PostRouteLengthTuner.spliceMeanderIntoTrace(
-                  targetTrace, corridor.segmentIndex(), bumpPoints);
-          if (newPolyline == null) {
-            continue;
-          }
-
-          int[] netNumbers = targetTrace.netNumbers;
-          boolean fits =
-              PostRouteLengthTuner.checkSplicedTraceFits(
-                  board, targetTrace, corridor.segmentIndex(), newPolyline, ignoreIds);
-
-          if (fits) {
-            FixedState originalState = targetTrace.getFixedState();
-            targetTrace.setFixedState(FixedState.UNFIXED);
-            board.removeItem(targetTrace);
-            board.insertTrace(
-                newPolyline, traceLayer, traceHalfWidth, netNumbers, traceClClass, originalState);
-            bumpsAdded++;
-            insertedInPass = true;
+          if (insertedInPass) {
             break;
-          } else {
-            failureStats.clearanceReject++;
           }
         }
 
@@ -416,6 +467,34 @@ public final class DifferentialPairSkewTuner {
     }
 
     return bumpsAdded;
+  }
+
+  private static List<CandidateCorridor> collectPrioritizedCorridors(
+      RoutingBoard board,
+      Net shorterNet,
+      double minLength,
+      double scanMinAmp,
+      double maxAmpBound,
+      List<Point> bends) {
+    Map<String, CandidateCorridor> unique = new LinkedHashMap<>();
+    for (Point bend : bends) {
+      List<CandidateCorridor> nearBend =
+          TraceCorridorScanner.scanCorridorsNearPoint(
+              board, shorterNet, minLength, scanMinAmp, maxAmpBound, bend);
+      for (CandidateCorridor c : nearBend) {
+        if (c.trace() != null) {
+          unique.putIfAbsent(c.trace().getId() + ":" + c.segmentIndex(), c);
+        }
+      }
+    }
+    List<CandidateCorridor> fullScan =
+        TraceCorridorScanner.scanCorridors(board, shorterNet, minLength, scanMinAmp, maxAmpBound);
+    for (CandidateCorridor c : fullScan) {
+      if (c.trace() != null) {
+        unique.putIfAbsent(c.trace().getId() + ":" + c.segmentIndex(), c);
+      }
+    }
+    return new ArrayList<>(unique.values());
   }
 
   private static void recordPreExistingUnfixedIds(
@@ -459,6 +538,9 @@ public final class DifferentialPairSkewTuner {
         }
       }
     }
+    outBends.sort(
+        Comparator.comparingDouble((Point p) -> p.toFloat().x)
+            .thenComparingDouble(p -> p.toFloat().y));
   }
 
   private static Direction determineOutwardNormal(
