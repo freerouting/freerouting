@@ -1,5 +1,6 @@
 package app.freerouting.board.model.structure;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,6 +10,8 @@ import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.core.facade.HeadlessRoutingSession;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.logger.AllowErrorLogs;
+import app.freerouting.logger.FRLogger;
+import app.freerouting.logger.LogEntry;
 import app.freerouting.management.HeadlessBoardManager;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
@@ -51,6 +54,7 @@ class LayerStructureDuplicateNameTest {
 
   @Test
   void duplicatePlaneLayerNamesOnlyWarn() {
+    FRLogger.getLogEntries().clear();
     String dsn = duplicatePlaneDsn();
     HeadlessBoardManager manager = new HeadlessBoardManager(null);
     BoardReadResult result =
@@ -60,6 +64,18 @@ class LayerStructureDuplicateNameTest {
     RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
     assertFalse(board.layerStructure.layers[1].isSignal);
     assertFalse(board.layerStructure.layers[2].isSignal);
+    String warning =
+        "Plane layers 1 and 2 are both named 'GND'. They are not routed, but the shared name"
+            + " can still confuse import. Rename them in the CAD program.";
+    assertEquals(warning, board.layerStructure.duplicatePlaneLayerWarning());
+    boolean logged = false;
+    for (LogEntry entry : FRLogger.getLogEntries().getEntries(null, null)) {
+      if (warning.equals(entry.getMessage())) {
+        logged = true;
+        break;
+      }
+    }
+    assertTrue(logged, "the plane-name warning must be written to the log");
   }
 
   private static String duplicatePlaneDsn() {
