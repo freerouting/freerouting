@@ -458,6 +458,74 @@ class CoupledDiffPairRouterFixtureTest {
         "3-pin USB-C pair must have zero diff-pair coupling violations");
   }
 
+  @Test
+  @DisplayName("Routes coupled trunk when seed and goal anchors are strictly collinear (same y)")
+  void routesCollinearEndpointsWithoutFallback(@TempDir Path tempDir) throws Exception {
+    String collinearDsn =
+        """
+        (pcb collinear_pair.dsn
+          (parser (string_quote ") (space_in_quoted_tokens on))
+          (resolution um 10)
+          (unit um)
+          (structure
+            (layer F.Cu (type signal) (property (index 0) (z_mm 0.0)))
+            (layer B.Cu (type signal) (property (index 1) (z_mm 1.6)))
+            (boundary (path pcb 0  0 0  60000 0  60000 40000  0 40000  0 0))
+            (via ViaDefault)
+            (rule (width 200) (clearance 200) (effective_via_length 1600))
+          )
+          (placement
+            (component C_PAIR
+              (place J1 10000 20000 front 0)
+              (place U1 50000 20000 front 0)
+            )
+          )
+          (library
+            (image C_PAIR
+              (pin PAD_S 1 0 -500)
+              (pin PAD_S 2 0 500)
+            )
+            (padstack PAD_S
+              (shape (circle F.Cu 400))
+              (attach off)
+            )
+            (padstack ViaDefault
+              (shape (circle F.Cu 500))
+              (shape (circle B.Cu 500))
+              (attach off)
+            )
+          )
+          (network
+            (pair (nets DP DN (gap 200) (max_skew 1000) (max_uncoupled_length 5000)))
+            (net DP (pins J1-1 U1-1))
+            (net DN (pins J1-2 U1-2))
+          )
+          (wiring)
+        )
+        """;
+    Path dsnPath = tempDir.resolve("collinear_pair.dsn");
+    Files.writeString(dsnPath, collinearDsn, StandardCharsets.UTF_8);
+
+    RoutingJob job = runTempDsnJob(dsnPath, 1, false, true);
+    assertEquals(RoutingJobState.COMPLETED, job.state);
+    RoutingBoard board = job.board;
+    assertNotNull(board);
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    assertEquals(0, drc.getAllClearanceViolations().size());
+    assertEquals(0, drc.getAllUnconnectedItems().size());
+    Net dp = board.rules.nets.get("DP", 1);
+    Net dn = board.rules.nets.get("DN", 1);
+    assertNotNull(dp);
+    assertNotNull(dn);
+    assertTrue(
+        !job.coupledFallbackNets.contains(dp.netNumber)
+            && !job.coupledFallbackNets.contains(dn.netNumber),
+        "Collinear pair should route coupled without falling back: fallbackNets="
+            + job.coupledFallbackNets);
+    assertEquals(0, drc.getAllDiffPairCouplingViolations().size());
+  }
+
   private static double measureMedianRailDistance(RoutingBoard board, int posNetNo, int negNetNo) {
     List<Point> negSamplePoints = new ArrayList<>();
     for (var item : board.getConnectableItems(negNetNo)) {

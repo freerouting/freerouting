@@ -483,7 +483,22 @@ final class CoupledDiffPairRouter {
         engine.findConnectionPlan(
             Set.of(seedTrace), Set.of(goalTrace), ctrl, rippedItems, ripupCosts);
     if (plan == null) {
-      return null;
+      // Fallback for strictly collinear / 45-degree same-layer anchors where the maze search can
+      // return null on an unobstructed board: verify a direct virtual-width trunk directly.
+      plan =
+          buildDirectCollinearTrunkPlan(
+              board,
+              pair,
+              geom,
+              startBreak,
+              endBreak,
+              virtualNetArr,
+              seedTrace.getId(),
+              goalTrace.getId());
+      if (plan == null) {
+        return null;
+      }
+      return new TrunkSearchResult(plan, List.of());
     }
     List<Integer> rippedIds = new ArrayList<>(rippedItems.size());
     for (Item item : rippedItems) {
@@ -492,6 +507,44 @@ final class CoupledDiffPairRouter {
       }
     }
     return new TrunkSearchResult(plan, rippedIds);
+  }
+
+  private static PlannedConnection buildDirectCollinearTrunkPlan(
+      RoutingBoard board,
+      DifferentialPair pair,
+      PairGeometry geom,
+      BreakoutCandidate startBreak,
+      BreakoutCandidate endBreak,
+      int[] virtualNetArr,
+      int seedTraceId,
+      int goalTraceId) {
+    if (startBreak.layer != endBreak.layer) {
+      return null;
+    }
+    IntPoint start = startBreak.anchorMid;
+    IntPoint end = endBreak.anchorMid;
+    if (start == null || end == null || start.equals(end)) {
+      return null;
+    }
+    Direction dir = Direction.getInstance(start, end);
+    if (dir == null || !dir.isMultipleOf45Degree()) {
+      return null;
+    }
+    int layer = startBreak.layer;
+    Polyline directPoly = new Polyline(new Point[] {start, end});
+    int checkHw = Math.max(1, geom.virtualHalfWidth[layer]);
+    int[] negNetArr = new int[] {pair.negativeNet().netNumber};
+    int[] ignoreStubs = new int[] {seedTraceId, goalTraceId};
+    // Verify clearance for both nets at virtual half-width, ignoring the temporary seed/goal stubs.
+    if (!board.checkPolylineTraceIgnoring(
+            directPoly, layer, checkHw, virtualNetArr, geom.clPos, ignoreStubs)
+        || !board.checkPolylineTraceIgnoring(
+            directPoly, layer, checkHw, negNetArr, geom.clNeg, ignoreStubs)) {
+      return null;
+    }
+    // PlannedConnection stores segments target -> start, matching AutorouteEngine output.
+    return PlannedConnection.direct(
+        pair.positiveNet().netNumber, seedTraceId, goalTraceId, layer, new IntPoint[] {end, start});
   }
 
   private static void ripItemsAsPairUnits(RoutingBoard board, List<Integer> rippedItemIds) {
