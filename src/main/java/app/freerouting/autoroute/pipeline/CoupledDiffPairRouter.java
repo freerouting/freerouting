@@ -351,9 +351,10 @@ final class CoupledDiffPairRouter {
     }
 
     TrunkSearchResult trunkResult = null;
+    boolean usedDirectPlan = false;
     board.generateSnapshot();
     try {
-      trunkResult = searchVirtualTrunk(router, pair, geom, startBreak, endBreak, passNo);
+      trunkResult = searchVirtualTrunk(router, pair, geom, startBreak, endBreak, passNo, false);
     } catch (Exception e) {
       FRLogger.debug(
           "CoupledDiffPairRouter virtual trunk search exception on pair '"
@@ -383,15 +384,56 @@ final class CoupledDiffPairRouter {
           commitSplitPair(
               board, pair, geom, match, startBreak, endBreak, trunkResult.plan(), fortyFiveOnly);
       if (!committed) {
-        FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: commitSplitPair false");
-        return false;
+        board.undo(null);
+        board.clearTransientAutorouteState();
+        // If the maze search returned a plan whose offset rails failed commit (e.g. a detour on a
+        // collinear vertical pair), retry once with a direct aligned same-layer trunk plan.
+        board.generateSnapshot();
+        TrunkSearchResult directFallback = null;
+        try {
+          directFallback =
+              searchVirtualTrunk(router, pair, geom, startBreak, endBreak, passNo, true);
+        } finally {
+          board.undo(null);
+          board.clearTransientAutorouteState();
+        }
+        if (directFallback == null
+            || directFallback.plan() == null
+            || directFallback.plan().segments == null
+            || directFallback.plan().segments.length == 0) {
+          FRLogger.debug("CoupledDiffPairRouter[" + pair.baseName() + "]: commitSplitPair false");
+          return false;
+        }
+        board.generateSnapshot();
+        usedDirectPlan = true;
+        committed =
+            commitSplitPair(
+                board,
+                pair,
+                geom,
+                match,
+                startBreak,
+                endBreak,
+                directFallback.plan(),
+                fortyFiveOnly);
+        if (!committed) {
+          FRLogger.debug(
+              "CoupledDiffPairRouter["
+                  + pair.baseName()
+                  + "]: direct collinear commitSplitPair false");
+          return false;
+        }
       }
       board.popSnapshot();
       board.clearTransientAutorouteState();
       FRLogger.info(
           String.format(
-              "CoupledDiffPairRouter: routed coupled pair '%s' (%s, %s) on pass #%d.",
-              pair.baseName(), posNet.name, negNet.name, passNo));
+              "CoupledDiffPairRouter: routed coupled pair '%s' (%s, %s) on pass #%d%s.",
+              pair.baseName(),
+              posNet.name,
+              negNet.name,
+              passNo,
+              usedDirectPlan ? " [direct]" : ""));
       return true;
     } catch (Exception e) {
       FRLogger.debug(
@@ -416,7 +458,8 @@ final class CoupledDiffPairRouter {
       PairGeometry geom,
       BreakoutCandidate startBreak,
       BreakoutCandidate endBreak,
-      int passNo) {
+      int passNo,
+      boolean directOnly) {
     RoutingBoard board = router.board;
     int posNetNo = pair.positiveNet().netNumber;
     int[] virtualNetArr = new int[] {posNetNo};
@@ -471,6 +514,20 @@ final class CoupledDiffPairRouter {
       }
     }
 
+    if (directOnly) {
+      PlannedConnection directPlan =
+          buildDirectCollinearTrunkPlan(
+              board,
+              pair,
+              geom,
+              startBreak,
+              endBreak,
+              virtualNetArr,
+              seedTrace.getId(),
+              goalTrace.getId());
+      return directPlan != null ? new TrunkSearchResult(directPlan, List.of()) : null;
+    }
+
     AutorouteEngine engine =
         board.initAutoroute(
             posNetNo,
@@ -483,9 +540,7 @@ final class CoupledDiffPairRouter {
         engine.findConnectionPlan(
             Set.of(seedTrace), Set.of(goalTrace), ctrl, rippedItems, ripupCosts);
     if (plan == null) {
-      // Fallback for strictly collinear / 45-degree same-layer anchors where the maze search can
-      // return null on an unobstructed board: verify a direct virtual-width trunk directly.
-      plan =
+      PlannedConnection directPlan =
           buildDirectCollinearTrunkPlan(
               board,
               pair,
@@ -495,10 +550,7 @@ final class CoupledDiffPairRouter {
               virtualNetArr,
               seedTrace.getId(),
               goalTrace.getId());
-      if (plan == null) {
-        return null;
-      }
-      return new TrunkSearchResult(plan, List.of());
+      return directPlan != null ? new TrunkSearchResult(directPlan, List.of()) : null;
     }
     List<Integer> rippedIds = new ArrayList<>(rippedItems.size());
     for (Item item : rippedItems) {
@@ -528,6 +580,13 @@ final class CoupledDiffPairRouter {
     }
     Direction dir = Direction.getInstance(start, end);
     if (dir == null || !dir.isMultipleOf45Degree()) {
+      return null;
+    }
+    AngleRestriction restriction =
+        board.rules != null
+            ? board.rules.getTraceAngleRestriction()
+            : AngleRestriction.FORTYFIVE_DEGREE;
+    if (restriction == AngleRestriction.NINETY_DEGREE && !dir.isOrthogonal()) {
       return null;
     }
     int layer = startBreak.layer;
