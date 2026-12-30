@@ -375,6 +375,7 @@ final class CoupledDiffPairRouter {
     }
 
     board.generateSnapshot();
+    boolean hasCommitSnapshot = true;
     boolean committed = false;
     try {
       if (passNo > 1 && !trunkResult.rippedItemIds().isEmpty()) {
@@ -385,6 +386,7 @@ final class CoupledDiffPairRouter {
               board, pair, geom, match, startBreak, endBreak, trunkResult.plan(), fortyFiveOnly);
       if (!committed) {
         board.undo(null);
+        hasCommitSnapshot = false;
         board.clearTransientAutorouteState();
         // If the maze search returned a plan whose offset rails failed commit (e.g. a detour on a
         // collinear vertical pair), retry once with a direct aligned same-layer trunk plan.
@@ -405,6 +407,7 @@ final class CoupledDiffPairRouter {
           return false;
         }
         board.generateSnapshot();
+        hasCommitSnapshot = true;
         usedDirectPlan = true;
         committed =
             commitSplitPair(
@@ -425,6 +428,7 @@ final class CoupledDiffPairRouter {
         }
       }
       board.popSnapshot();
+      hasCommitSnapshot = false;
       board.clearTransientAutorouteState();
       FRLogger.info(
           String.format(
@@ -443,7 +447,7 @@ final class CoupledDiffPairRouter {
               + e.getMessage());
       return false;
     } finally {
-      if (!committed) {
+      if (!committed && hasCommitSnapshot) {
         board.undo(null);
         board.clearTransientAutorouteState();
       }
@@ -586,7 +590,9 @@ final class CoupledDiffPairRouter {
         board.rules != null
             ? board.rules.getTraceAngleRestriction()
             : AngleRestriction.FORTYFIVE_DEGREE;
-    if (restriction == AngleRestriction.NINETY_DEGREE && !dir.isOrthogonal()) {
+    // Skip direct fallback on strict 90-degree boards because commitSplitPair's join helpers use
+    // 45-degree elbows when breakout/rail tips are not already orthogonally aligned.
+    if (restriction == AngleRestriction.NINETY_DEGREE) {
       return null;
     }
     int layer = startBreak.layer;
