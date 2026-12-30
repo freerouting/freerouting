@@ -118,6 +118,7 @@ class RfPluginGuiSettingsTest {
     assertBasicRfField(rf, "apply_voltage_clearance", "Apply RF Voltage Clearance");
     assertBasicRfField(rf, "neural_routing", "Neural RF Routing");
     assertBasicRfField(rf, "layout_suggestion", "RF Layout Suggestion");
+    assertBasicRfField(rf, "omit_rf_cans", "Omit RF Cans");
 
     JsonObject defaults = bundle.getAsJsonObject("router_settings_defaults").getAsJsonObject("rf");
     assertTrue(defaults.get("enabled").getAsBoolean());
@@ -126,6 +127,7 @@ class RfPluginGuiSettingsTest {
     assertFalse(defaults.get("apply_voltage_clearance").getAsBoolean());
     assertFalse(defaults.get("neural_routing").getAsBoolean());
     assertFalse(defaults.get("layout_suggestion").getAsBoolean());
+    assertFalse(defaults.get("omit_rf_cans").getAsBoolean());
   }
 
   private static void assertBasicRfField(JsonObject rf, String name, String label) {

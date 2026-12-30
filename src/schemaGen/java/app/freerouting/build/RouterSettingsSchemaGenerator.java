@@ -72,7 +72,8 @@ public final class RouterSettingsSchemaGenerator {
           "rf.apply_voltage_clearance",
           "rf.neural_routing",
           "rf.neural_placement",
-          "rf.layout_suggestion");
+          "rf.layout_suggestion",
+          "rf.omit_rf_cans");
 
   private static final Map<String, String> PATH_LABELS =
       Map.ofEntries(
@@ -81,7 +82,8 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("rf.apply_voltage_clearance", "Apply RF Voltage Clearance"),
           Map.entry("rf.neural_routing", "Neural RF Routing"),
           Map.entry("rf.neural_placement", "Neural RF Placement"),
-          Map.entry("rf.layout_suggestion", "RF Layout Suggestion"));
+          Map.entry("rf.layout_suggestion", "RF Layout Suggestion"),
+          Map.entry("rf.omit_rf_cans", "Omit RF Cans"));
 
   private static final Set<String> READ_ONLY_PATHS = Set.of("validation_warnings");
 

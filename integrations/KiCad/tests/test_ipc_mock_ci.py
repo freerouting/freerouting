@@ -158,6 +158,13 @@ class BoardRectangle:
         self.bottom_right = MockProtoVec2(br[0], br[1])
 
 
+class BoardSegment:
+    def __init__(self, start: tuple[float, float], end: tuple[float, float], layer: int = 44):
+        self.layer = layer
+        self.start = MockProtoVec2.from_xy_mm(start[0], start[1])
+        self.end = MockProtoVec2.from_xy_mm(end[0], end[1])
+
+
 class MockBoard:
     def __init__(self):
         self.name = "mock_board.kicad_pcb"
@@ -335,6 +342,106 @@ class TestMockIpcCi(unittest.TestCase):
             self.assertEqual(board_data["components"][0]["pads"][0]["offset"], {"x": 1.0, "y": 0.0})
             self.assertEqual(board_data["outline"]["clearance"], 0.5)
             self.assertEqual(len(board_data["outline"]["corners"]), 4)
+
+    def _read_mock_board(self, mock_board):
+        mock_kipy = MagicMock()
+        mock_kipy.KiCad.return_value.get_board.return_value = mock_board
+        mock_kipy.KiCad.return_value.get_version.return_value = "10.99.0"
+        mock_kipy.KiCad.return_value.get_api_version.return_value = "1.0.0"
+
+        mock_board_types = MagicMock(spec=["BoardLayer", "Pad"])
+        mock_util_board_layer = MagicMock()
+        mock_util_board_layer.iter_copper_layers = MagicMock(return_value=[0, 31])
+
+        mock_proto_board = MagicMock()
+        mock_proto_board.board_types_pb2.BL_Edge_Cuts = 44
+
+        with patch.dict(sys.modules, {
+            "kipy": mock_kipy,
+            "kipy.board_types": mock_board_types,
+            "kipy.geometry": MagicMock(),
+            "kipy.proto": MagicMock(),
+            "kipy.proto.board": mock_proto_board,
+            "kipy.proto.board.board_types_pb2": mock_proto_board.board_types_pb2,
+            "kipy.util": MagicMock(),
+            "kipy.util.board_layer": mock_util_board_layer,
+        }):
+            from ipc_board_reader import KiCadIpcBoardReader
+            reader = KiCadIpcBoardReader(socket_path="mock://test")
+            return reader.read_board_data()
+
+    def test_edge_cut_segments_keep_usable_board_and_cutout_hole(self):
+        mock_board = MockBoard()
+        notch = [
+            ((0.0, 0.0), (40.0, 0.0)),
+            ((25.0, 12.0), (15.0, 12.0)),
+            ((40.0, 20.0), (25.0, 20.0)),
+            ((0.0, 20.0), (0.0, 0.0)),
+            ((40.0, 0.0), (40.0, 20.0)),
+            ((15.0, 12.0), (15.0, 20.0)),
+            ((25.0, 20.0), (25.0, 12.0)),
+            ((15.0, 20.0), (0.0, 20.0)),
+        ]
+        hole = [
+            ((18.0, 4.0), (22.0, 4.0)),
+            ((22.0, 8.0), (18.0, 8.0)),
+            ((22.0, 4.0), (22.0, 8.0)),
+            ((18.0, 8.0), (18.0, 4.0)),
+        ]
+        for start, end in notch + hole:
+            mock_board.shapes.append(BoardSegment(start, end))
+
+        board_data = self._read_mock_board(mock_board)
+        corners = board_data["outline"]["corners"]
+        holes = board_data["outline"]["holes"]
+        self.assertGreaterEqual(len(corners), 8)
+        self.assertEqual(len(holes), 1)
+        xs = [corner["x"] for corner in corners]
+        ys = [corner["y"] for corner in corners]
+        self.assertEqual(min(xs), 0.0)
+        self.assertEqual(max(xs), 40.0)
+        self.assertEqual(min(ys), 0.0)
+        self.assertEqual(max(ys), 20.0)
+        self.assertTrue(any(abs(corner["x"] - 15.0) < 1e-6 and abs(corner["y"] - 12.0) < 1e-6 for corner in corners))
+        hole_xs = [corner["x"] for corner in holes[0]]
+        hole_ys = [corner["y"] for corner in holes[0]]
+        self.assertEqual(min(hole_xs), 18.0)
+        self.assertEqual(max(hole_xs), 22.0)
+        self.assertEqual(min(hole_ys), 4.0)
+        self.assertEqual(max(hole_ys), 8.0)
+
+    def test_edge_cut_segments_snap_small_endpoint_gaps(self):
+        mock_board = MockBoard()
+        gap = 0.05
+        notch = [
+            ((0.0, 0.0), (40.0, 0.0)),
+            ((25.0, 12.0 + gap), (15.0, 12.0)),
+            ((40.0, 20.0), (25.0, 20.0)),
+            ((0.0, 20.0 + gap), (0.0, 0.0)),
+            ((40.0 + gap, 0.0), (40.0, 20.0)),
+            ((15.0, 12.0), (15.0, 20.0)),
+            ((25.0, 20.0), (25.0, 12.0)),
+            ((15.0, 20.0), (0.0, 20.0)),
+        ]
+        for start, end in notch:
+            mock_board.shapes.append(BoardSegment(start, end))
+
+        board_data = self._read_mock_board(mock_board)
+        corners = board_data["outline"]["corners"]
+        self.assertEqual(len(corners), 8)
+        self.assertEqual(board_data["outline"]["holes"], [])
+        xs = [corner["x"] for corner in corners]
+        ys = [corner["y"] for corner in corners]
+        self.assertLessEqual(min(xs), 0.05)
+        self.assertGreaterEqual(max(xs), 40.0)
+        self.assertLessEqual(min(ys), 0.05)
+        self.assertGreaterEqual(max(ys), 20.0)
+        self.assertTrue(
+            any(
+                abs(corner["x"] - 15.0) < 0.06 and abs(corner["y"] - 12.0) < 0.06
+                for corner in corners
+            )
+        )
 
     def test_mock_ipc_assigns_ordinary_composite_and_default_net_classes(self):
         mock_board = MockBoard()

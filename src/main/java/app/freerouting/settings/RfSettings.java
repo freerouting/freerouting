@@ -126,12 +126,36 @@ public class RfSettings implements Serializable, Cloneable {
   public Boolean placementAllowAll;
 
   /**
-   * When {@code true}, also try a layout-model placement suggestion. Default is {@code false}. The
-   * suggestion is one more candidate and is never used for traces or copper.
+   * When {@code true}, place unlocked components with the trained layout model. Default is {@code
+   * false}. The model is placement only and is never used for traces or copper.
    */
   @SerializedName("layout_suggestion")
-  @Schema(description = "Try a layout-model placement suggestion as one extra neural candidate")
+  @Schema(
+      description =
+          "Place unlocked components with the trained layout model. Placement only; never used for"
+              + " traces or copper.")
   public Boolean layoutSuggestion;
+
+  /**
+   * Directory of the trained layout model. Default is unset. Weights stay outside the repository.
+   */
+  @SerializedName("layout_model")
+  @Schema(description = "Directory of the trained layout placement model. Default is unset.")
+  public String layoutModel;
+
+  /**
+   * Frequency band used as a layout-model feature. Default is unset, which the model treats as UHF.
+   */
+  @SerializedName("layout_band")
+  @Schema(description = "Frequency band used as a layout-model feature. Default is unset.")
+  public String layoutBand;
+
+  /**
+   * When {@code true}, layout placement leaves RF shield cans unmoved. Default is {@code false}.
+   */
+  @SerializedName("omit_rf_cans")
+  @Schema(description = "Leave RF shield cans unmoved during layout placement. Default is false.")
+  public Boolean omitRfCans;
 
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}

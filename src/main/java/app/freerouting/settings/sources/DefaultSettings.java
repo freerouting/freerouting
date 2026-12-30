@@ -303,6 +303,9 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.placementAllow = new String[0];
     settings.rf.placementAllowAll = false;
     settings.rf.layoutSuggestion = false;
+    settings.rf.layoutModel = null;
+    settings.rf.layoutBand = null;
+    settings.rf.omitRfCans = false;
     settings.planeNets = new String[0];
     settings.powerNets = new String[0];
     settings.groundNets = new String[0];

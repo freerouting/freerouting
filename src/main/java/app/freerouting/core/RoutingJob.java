@@ -1050,6 +1050,30 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
   private transient app.freerouting.rules.RfSurrogateModel surrogateModel;
 
   /**
+   * Loads the trained layout placement model named by {@code router.rf.layout_model}. Returns
+   * {@code null} when the setting is absent. A damaged or missing directory throws a clear error.
+   */
+  public app.freerouting.rules.RfLayoutModel loadLayoutModel() {
+    if (routerSettings == null
+        || routerSettings.rf == null
+        || !routerSettings.rf.featuresEnabled()
+        || routerSettings.rf.layoutModel == null
+        || routerSettings.rf.layoutModel.isBlank()) {
+      return null;
+    }
+    if (layoutModel == null) {
+      layoutModel = RfLayoutModelLoader.load(java.nio.file.Path.of(routerSettings.rf.layoutModel));
+      app.freerouting.logger.FRLogger.info(
+          "Loaded layout placement model from "
+              + routerSettings.rf.layoutModel
+              + ". Placement only; the model is never used for traces or copper.");
+    }
+    return layoutModel;
+  }
+
+  private transient app.freerouting.rules.RfLayoutModel layoutModel;
+
+  /**
    * Original measured inputs of each RF chain, captured after optimization and before neural
    * routing. Used as the reference while neural routing scores candidates.
    */

@@ -25,5 +25,8 @@ class RfNeuralSettingsTest {
     assertEquals(0, settings.rf.placementAllow.length);
     assertFalse(settings.rf.placementAllowAll);
     assertFalse(settings.rf.layoutSuggestion);
+    assertNull(settings.rf.layoutModel);
+    assertNull(settings.rf.layoutBand);
+    assertFalse(settings.rf.omitRfCans);
   }
 }

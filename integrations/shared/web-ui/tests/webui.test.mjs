@@ -65,6 +65,16 @@ test("schema-form flattens generated router-settings-schema.json and mutates nes
     ),
     "Expected rf.neural_placement as a basic Neural RF Placement control that defaults off"
   );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.omit_rf_cans" &&
+        f.tier === "basic" &&
+        f.label === "Omit RF Cans" &&
+        f.defaultValue === false
+    ),
+    "Expected rf.omit_rf_cans as a basic Omit RF Cans control that defaults off"
+  );
   for (const path of [
     "rf.derive_widths_from_stackup",
     "rf.apply_voltage_clearance",

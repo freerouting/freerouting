@@ -296,29 +296,10 @@ public final class KiCadJsonReader {
       } else {
         outlineShapes = new ArrayList<>();
         PointOutline outline = new PointOutline();
-        List<KiCadBoardJson.Point2D> corners = new ArrayList<>(boardJson.outline.corners);
-        if (corners.size() > 2) {
-          // Sort corners by polar angle around centroid to ensure simple polygon construction
-          double sumX = 0;
-          double sumY = 0;
-          for (KiCadBoardJson.Point2D pt : corners) {
-            sumX += pt.x;
-            sumY += pt.y;
-          }
-          final double cx = sumX / corners.size();
-          final double cy = sumY / corners.size();
-          corners.sort(
-              (p1, p2) ->
-                  Double.compare(
-                      Math.atan2(p1.y - cy, p1.x - cx), Math.atan2(p2.y - cy, p2.x - cx)));
-        }
-        Point[] points = new Point[corners.size()];
-        for (int i = 0; i < corners.size(); i++) {
-          KiCadBoardJson.Point2D pt = corners.get(i);
-          points[i] =
-              new IntPoint(
-                  (int) Math.round(pt.x * scaleFactor), (int) Math.round(-pt.y * scaleFactor));
-          outline.addPoint(points[i].toFloat());
+        List<KiCadBoardJson.Point2D> corners = orderedOutlineCorners(boardJson.outline.corners);
+        Point[] points = toBoardOutlinePoints(corners, scaleFactor);
+        for (Point point : points) {
+          outline.addPoint(point.toFloat());
         }
         outlineShapes.add(new PolygonShape(points));
         boundingBox = outline.boundingBox().offset(1000);
@@ -376,6 +357,7 @@ public final class KiCadJsonReader {
       if (board.getOutline() != null) {
         board.getOutline().updateSlicesToTraceWidths();
       }
+      insertOutlineHoleKeepouts(board, boardJson, scaleFactor, layerCount, outlineClearanceNo);
 
       // Create via rules and register via padstacks so that the router is allowed to use vias
       double defaultViaDiameter = 0.8;
@@ -1001,6 +983,150 @@ public final class KiCadJsonReader {
       }
     }
     return 1;
+  }
+
+  /**
+   * Keeps an already ordered simple Edge.Cuts contour. Unordered convex corners, such as older JSON
+   * fixtures, still fall back to a polar sort.
+   */
+  static List<KiCadBoardJson.Point2D> orderedOutlineCorners(List<KiCadBoardJson.Point2D> corners) {
+    List<KiCadBoardJson.Point2D> unique = uniqueOutlineCorners(corners);
+    if (isSimplePolygon(unique)) {
+      return unique;
+    }
+    List<KiCadBoardJson.Point2D> sorted = new ArrayList<>(unique);
+    if (sorted.size() > 2) {
+      double sumX = 0;
+      double sumY = 0;
+      for (KiCadBoardJson.Point2D pt : sorted) {
+        sumX += pt.x;
+        sumY += pt.y;
+      }
+      final double cx = sumX / sorted.size();
+      final double cy = sumY / sorted.size();
+      sorted.sort(
+          (p1, p2) ->
+              Double.compare(Math.atan2(p1.y - cy, p1.x - cx), Math.atan2(p2.y - cy, p2.x - cx)));
+    }
+    return uniqueOutlineCorners(sorted);
+  }
+
+  private static List<KiCadBoardJson.Point2D> uniqueOutlineCorners(
+      List<KiCadBoardJson.Point2D> corners) {
+    List<KiCadBoardJson.Point2D> unique = new ArrayList<>();
+    if (corners == null) {
+      return unique;
+    }
+    for (KiCadBoardJson.Point2D corner : corners) {
+      if (corner == null) {
+        continue;
+      }
+      if (unique.isEmpty() || !sameOutlinePoint(unique.get(unique.size() - 1), corner)) {
+        unique.add(corner);
+      }
+    }
+    if (unique.size() >= 2 && sameOutlinePoint(unique.get(0), unique.get(unique.size() - 1))) {
+      unique.remove(unique.size() - 1);
+    }
+    return unique;
+  }
+
+  private static boolean sameOutlinePoint(KiCadBoardJson.Point2D a, KiCadBoardJson.Point2D b) {
+    return Math.abs(a.x - b.x) <= 1.0e-9 && Math.abs(a.y - b.y) <= 1.0e-9;
+  }
+
+  private static boolean isSimplePolygon(List<KiCadBoardJson.Point2D> corners) {
+    int n = corners.size();
+    if (n < 3) {
+      return false;
+    }
+    double area = 0.0;
+    for (int i = 0; i < n; i++) {
+      KiCadBoardJson.Point2D current = corners.get(i);
+      KiCadBoardJson.Point2D next = corners.get((i + 1) % n);
+      area += current.x * next.y - next.x * current.y;
+    }
+    if (Math.abs(area) <= 1.0e-12) {
+      return false;
+    }
+    for (int i = 0; i < n; i++) {
+      KiCadBoardJson.Point2D a1 = corners.get(i);
+      KiCadBoardJson.Point2D a2 = corners.get((i + 1) % n);
+      for (int j = i + 1; j < n; j++) {
+        if (Math.abs(i - j) <= 1 || (i == 0 && j == n - 1)) {
+          continue;
+        }
+        KiCadBoardJson.Point2D b1 = corners.get(j);
+        KiCadBoardJson.Point2D b2 = corners.get((j + 1) % n);
+        if (segmentsIntersect(a1, a2, b1, b2)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static boolean segmentsIntersect(
+      KiCadBoardJson.Point2D a1,
+      KiCadBoardJson.Point2D a2,
+      KiCadBoardJson.Point2D b1,
+      KiCadBoardJson.Point2D b2) {
+    double d1 = cross(a1, a2, b1);
+    double d2 = cross(a1, a2, b2);
+    double d3 = cross(b1, b2, a1);
+    double d4 = cross(b1, b2, a2);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+      return true;
+    }
+    return (Math.abs(d1) <= 1.0e-12 && onSegment(a1, a2, b1))
+        || (Math.abs(d2) <= 1.0e-12 && onSegment(a1, a2, b2))
+        || (Math.abs(d3) <= 1.0e-12 && onSegment(b1, b2, a1))
+        || (Math.abs(d4) <= 1.0e-12 && onSegment(b1, b2, a2));
+  }
+
+  private static double cross(
+      KiCadBoardJson.Point2D a, KiCadBoardJson.Point2D b, KiCadBoardJson.Point2D c) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  }
+
+  private static boolean onSegment(
+      KiCadBoardJson.Point2D a, KiCadBoardJson.Point2D b, KiCadBoardJson.Point2D p) {
+    return p.x >= Math.min(a.x, b.x) - 1.0e-12
+        && p.x <= Math.max(a.x, b.x) + 1.0e-12
+        && p.y >= Math.min(a.y, b.y) - 1.0e-12
+        && p.y <= Math.max(a.y, b.y) + 1.0e-12;
+  }
+
+  private static Point[] toBoardOutlinePoints(
+      List<KiCadBoardJson.Point2D> corners, double scaleFactor) {
+    Point[] points = new Point[corners.size()];
+    for (int i = 0; i < corners.size(); i++) {
+      KiCadBoardJson.Point2D pt = corners.get(i);
+      points[i] =
+          new IntPoint((int) Math.round(pt.x * scaleFactor), (int) Math.round(-pt.y * scaleFactor));
+    }
+    return points;
+  }
+
+  private static void insertOutlineHoleKeepouts(
+      RoutingBoard board,
+      KiCadBoardJson boardJson,
+      double scaleFactor,
+      int layerCount,
+      int outlineClearanceNo) {
+    if (boardJson.outline == null || boardJson.outline.holes == null) {
+      return;
+    }
+    for (List<KiCadBoardJson.Point2D> hole : boardJson.outline.holes) {
+      List<KiCadBoardJson.Point2D> corners = orderedOutlineCorners(hole);
+      if (corners.size() < 3) {
+        continue;
+      }
+      PolygonShape holeShape = new PolygonShape(toBoardOutlinePoints(corners, scaleFactor));
+      for (int layer = 0; layer < layerCount; layer++) {
+        board.insertObstacle(holeShape, layer, outlineClearanceNo, FixedState.SYSTEM_FIXED);
+      }
+    }
   }
 
   /** Helper class to trace bounding outer box. */

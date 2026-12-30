@@ -83,7 +83,10 @@ The primary way to configure Freerouting is through a JSON settings file. This f
       "placement_exclude": [],
       "placement_allow": [],
       "placement_allow_all": false,
-      "layout_suggestion": false
+      "layout_suggestion": false,
+      "layout_model": null,
+      "layout_band": null,
+      "omit_rf_cans": false
     }
   },
   "usage_and_diagnostic_data": {
@@ -243,7 +246,10 @@ The primary way to configure Freerouting is through a JSON settings file. This f
 - **`rf.placement_exclude`**: Component references that neural placement must not move. CLI: `--router.rf.placement_exclude=J1,U2`.
 - **`rf.placement_allow`**: Used only when footprint locks are unknown, as with a plain DSN file. Only these named components may move. Default is empty. CLI: `--router.rf.placement_allow=C1,R2`.
 - **`rf.placement_allow_all`**: Used only when footprint locks are unknown. When `true`, every otherwise movable component may move. Default is `false`. CLI: `--router.rf.placement_allow_all=true`.
-- **`rf.layout_suggestion`**: When `true`, a layout-model placement suggestion may be tried as one more candidate. It is placement only and is never used for traces or copper. Default is `false`. If no layout model is loaded, the suggestion is skipped. The KiCad plugin **Basic Settings** tab exposes this as **RF Layout Suggestion**. CLI: `--router.rf.layout_suggestion=true`.
+- **`rf.layout_suggestion`**: When `true`, unlocked components are placed with the trained layout model named by `rf.layout_model`. Locked components stay where they are. The predicted pose is legalized against the Edge.Cuts outline, milled holes, and other parts. Default is `false`. If no layout model is loaded, placement is skipped. The model is placement only and is never used for traces or copper. The KiCad plugin **Basic Settings** tab exposes this as **RF Layout Suggestion**. CLI: `--router.rf.layout_suggestion=true`.
+- **`rf.layout_model`**: Directory of the trained layout placement model. Default is unset. Weights stay outside the repository. CLI: `--router.rf.layout_model=/path/to/v22_layout`.
+- **`rf.layout_band`**: Frequency band used as a layout-model feature, for example `UHF`. Default is unset, which the model treats as UHF. CLI: `--router.rf.layout_band=UHF`.
+- **`rf.omit_rf_cans`**: When `true`, layout placement leaves RF shield cans unmoved. Default is `false`. The KiCad plugin **Basic Settings** tab exposes this as **Omit RF Cans**. CLI: `--router.rf.omit_rf_cans=true`.
 - The KiCad plugin sends the chosen RF values as nested `rf` fields on the daemon `route` request. Unchanged controls keep the defaults above. Turning **RF Features** off leaves the other RF values stored, but the engine ignores them until RF features are on again.
 - RF impedance, frequency, current, power, SWR and peak voltage can be given in a net-class name or in the last part of a net label. The name format is documented in [RF net classes](rf-net-classes.md).
 - **`layers`**: An array of layer-specific settings (transient, typically set via CLI or loaded from board files). Each element contains:

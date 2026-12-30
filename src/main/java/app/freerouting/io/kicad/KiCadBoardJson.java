@@ -89,6 +89,10 @@ public class KiCadBoardJson {
   /** Board-outline definition in the JSON representation. */
   public static class OutlineJson {
     public List<Point2D> corners = new ArrayList<>();
+
+    /** Closed Edge.Cuts contours inside {@link #corners}, such as milled cutouts. */
+    public List<List<Point2D>> holes = new ArrayList<>();
+
     public double clearance; // Outline/edge clearance class mapping
   }
 

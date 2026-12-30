@@ -38,6 +38,7 @@ public final class RfNeuralPlacement {
 
   /** Runs neural placement when the setting is on. Does nothing when it is off. */
   public static void run(RoutingJob job) {
+    RfLayoutPlacement.run(job);
     if (job == null
         || job.board == null
         || job.routerSettings == null
@@ -69,12 +70,6 @@ public final class RfNeuralPlacement {
                 + String.join(", ", allowedWhenUnknown(job))
                 + ".");
       }
-    }
-    if (Boolean.TRUE.equals(job.routerSettings.rf.layoutSuggestion)) {
-      job.logInfo(
-          "Layout suggestion was requested, but no layout model is loaded. Placement continues"
-              + " without that candidate. A layout suggestion is placement only and is never used"
-              + " for traces or copper.");
     }
     List<RfSurrogateScorer.ScorableChain> chains = RfNeuralScoring.chains(job);
     int limit = candidateLimit(job);

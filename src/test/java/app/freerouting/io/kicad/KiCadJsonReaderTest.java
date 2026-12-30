@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.Freerouting;
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.geometry.planar.IntBox;
+import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.rules.NetClass;
 import app.freerouting.settings.GlobalSettings;
@@ -867,5 +869,57 @@ class KiCadJsonReaderTest {
     assertEquals(16.0, writtenC1.position.y, 1.0e-6);
     assertEquals(90.0, writtenC1.rotation, 1.0e-9);
     assertEquals("B.Cu", writtenC1.layer);
+  }
+
+  @Test
+  void outlineHoleIsInsertedAsKeepout() {
+    String json =
+        """
+        {
+          "designName": "BoardWithCutoutHole",
+          "unit": "MM",
+          "resolution": 1000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 40.0, "y": 0.0},
+              {"x": 40.0, "y": 20.0},
+              {"x": 0.0, "y": 20.0}
+            ],
+            "holes": [
+              [
+                {"x": 15.0, "y": 8.0},
+                {"x": 25.0, "y": 8.0},
+                {"x": 25.0, "y": 12.0},
+                {"x": 15.0, "y": 12.0}
+              ]
+            ],
+            "clearance": 0.5
+          }
+        }
+        """;
+
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    long holeKeepouts =
+        board.getItems().stream()
+            .filter(ObstacleArea.class::isInstance)
+            .filter(item -> item.isOnLayer(0))
+            .count();
+    assertEquals(1, holeKeepouts, "milled cutout hole must become a keepout");
+    ObstacleArea hole =
+        (ObstacleArea)
+            board.getItems().stream()
+                .filter(ObstacleArea.class::isInstance)
+                .filter(item -> item.isOnLayer(0))
+                .findFirst()
+                .orElseThrow();
+    assertFalse(hole.getArea().contains(new IntPoint(5000, -5000)));
+    assertTrue(hole.getArea().contains(new IntPoint(20000, -10000)));
   }
 }

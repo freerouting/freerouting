@@ -26,6 +26,271 @@ for _p in (_plugins_dir, _bridge_dir):
 
 logger = logging.getLogger("freerouting.ipc")
 
+_OUTLINE_EPS_MM = 0.1
+_ARC_STEP_MM = 0.25
+
+
+def _nm_xy(point: Any) -> Dict[str, float]:
+    return {"x": round(point.x / 1e6, 6), "y": round(point.y / 1e6, 6)}
+
+
+def _same_point(a: Dict[str, float], b: Dict[str, float], eps: float = _OUTLINE_EPS_MM) -> bool:
+    return (a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2 <= eps * eps
+
+
+def _point_key(point: Dict[str, float], eps: float = _OUTLINE_EPS_MM) -> tuple[int, int]:
+    return (round(point["x"] / eps), round(point["y"] / eps))
+
+
+def _drop_closing_point(points: List[Dict[str, float]]) -> List[Dict[str, float]]:
+    if len(points) >= 2 and _same_point(points[0], points[-1]):
+        return points[:-1]
+    return points
+
+
+def _contour_area(points: List[Dict[str, float]]) -> float:
+    ring = _drop_closing_point(points)
+    if len(ring) < 3:
+        return 0.0
+    area = 0.0
+    for i, current in enumerate(ring):
+        nxt = ring[(i + 1) % len(ring)]
+        area += current["x"] * nxt["y"] - nxt["x"] * current["y"]
+    return abs(area) * 0.5
+
+
+def _point_in_contour(point: Dict[str, float], contour: List[Dict[str, float]]) -> bool:
+    ring = _drop_closing_point(contour)
+    inside = False
+    j = len(ring) - 1
+    for i, current in enumerate(ring):
+        prev = ring[j]
+        intersects = (current["y"] > point["y"]) != (prev["y"] > point["y"])
+        if intersects:
+            denom = prev["y"] - current["y"]
+            x_at_y = (prev["x"] - current["x"]) * (point["y"] - current["y"]) / (
+                denom if denom != 0.0 else 1e-18
+            ) + current["x"]
+            if point["x"] < x_at_y:
+                inside = not inside
+        j = i
+    return inside
+
+
+def _circle_from_three_points(
+    ax: float, ay: float, bx: float, by: float, cx: float, cy: float
+) -> Optional[tuple[float, float, float]]:
+    determinant = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    if abs(determinant) < 1e-12:
+        return None
+    ux = (
+        (ax * ax + ay * ay) * (by - cy)
+        + (bx * bx + by * by) * (cy - ay)
+        + (cx * cx + cy * cy) * (ay - by)
+    ) / determinant
+    uy = (
+        (ax * ax + ay * ay) * (cx - bx)
+        + (bx * bx + by * by) * (ax - cx)
+        + (cx * cx + cy * cy) * (bx - ax)
+    ) / determinant
+    return ux, uy, math.hypot(ax - ux, ay - uy)
+
+
+def _tessellate_arc(
+    start: Dict[str, float], mid: Dict[str, float], end: Dict[str, float]
+) -> List[Dict[str, float]]:
+    circle = _circle_from_three_points(
+        start["x"], start["y"], mid["x"], mid["y"], end["x"], end["y"]
+    )
+    if circle is None:
+        return [start, end]
+    ux, uy, radius = circle
+    if radius <= 0.0:
+        return [start, end]
+    start_angle = math.atan2(start["y"] - uy, start["x"] - ux)
+    mid_angle = math.atan2(mid["y"] - uy, mid["x"] - ux)
+    end_angle = math.atan2(end["y"] - uy, end["x"] - ux)
+    ccw_span = (end_angle - start_angle) % (2.0 * math.pi)
+    mid_ccw = (mid_angle - start_angle) % (2.0 * math.pi)
+    if mid_ccw <= ccw_span + 1e-9:
+        span = ccw_span
+        direction = 1.0
+    else:
+        span = (start_angle - end_angle) % (2.0 * math.pi)
+        direction = -1.0
+    steps = max(2, int(math.ceil((span * radius) / _ARC_STEP_MM)))
+    points: List[Dict[str, float]] = []
+    for i in range(steps + 1):
+        angle = start_angle + direction * span * i / steps
+        points.append(
+            {
+                "x": round(ux + radius * math.cos(angle), 6),
+                "y": round(uy + radius * math.sin(angle), 6),
+            }
+        )
+    points[0] = start
+    points[-1] = end
+    return points
+
+
+def _tessellate_circle(center: Dict[str, float], radius_mm: float) -> List[Dict[str, float]]:
+    if radius_mm <= 0.0:
+        return []
+    steps = max(12, int(math.ceil((2.0 * math.pi * radius_mm) / _ARC_STEP_MM)))
+    points: List[Dict[str, float]] = []
+    for i in range(steps):
+        angle = 2.0 * math.pi * i / steps
+        points.append(
+            {
+                "x": round(center["x"] + radius_mm * math.cos(angle), 6),
+                "y": round(center["y"] + radius_mm * math.sin(angle), 6),
+            }
+        )
+    return points
+
+
+def _polyline_node_point(node: Any) -> Optional[Dict[str, float]]:
+    if hasattr(node, "has_point") and node.has_point and hasattr(node, "point"):
+        return _nm_xy(node.point)
+    if hasattr(node, "x") and hasattr(node, "y"):
+        return _nm_xy(node)
+    if hasattr(node, "point"):
+        return _nm_xy(node.point)
+    return None
+
+
+def _polygon_contours(shape: Any) -> List[List[Dict[str, float]]]:
+    contours: List[List[Dict[str, float]]] = []
+    polygons = getattr(shape, "polygons", None)
+    if polygons:
+        for polygon in polygons:
+            outline = getattr(polygon, "outline", polygon)
+            nodes = getattr(outline, "nodes", outline)
+            points: List[Dict[str, float]] = []
+            try:
+                iterator = list(nodes)
+            except TypeError:
+                iterator = []
+            for node in iterator:
+                if getattr(node, "has_arc", False) and hasattr(node, "arc"):
+                    arc = node.arc
+                    points.extend(_tessellate_arc(_nm_xy(arc.start), _nm_xy(arc.mid), _nm_xy(arc.end)))
+                else:
+                    point = _polyline_node_point(node)
+                    if point is not None:
+                        points.append(point)
+            points = _drop_closing_point(points)
+            if len(points) >= 3:
+                contours.append(points)
+            for hole in getattr(polygon, "holes", []) or []:
+                hole_nodes = getattr(hole, "nodes", hole)
+                hole_points: List[Dict[str, float]] = []
+                try:
+                    hole_iter = list(hole_nodes)
+                except TypeError:
+                    hole_iter = []
+                for node in hole_iter:
+                    point = _polyline_node_point(node)
+                    if point is not None:
+                        hole_points.append(point)
+                hole_points = _drop_closing_point(hole_points)
+                if len(hole_points) >= 3:
+                    contours.append(hole_points)
+        return contours
+    polygon = getattr(shape, "polygon", None)
+    if polygon is None:
+        return contours
+    points = []
+    for node in polygon:
+        point = _polyline_node_point(node)
+        if point is not None:
+            points.append(point)
+    points = _drop_closing_point(points)
+    if len(points) >= 3:
+        contours.append(points)
+    return contours
+
+
+def _snap_open_polyline_endpoints(
+    polylines: List[List[Dict[str, float]]],
+) -> List[List[Dict[str, float]]]:
+    representatives: List[Dict[str, float]] = []
+
+    def canonical(point: Dict[str, float]) -> Dict[str, float]:
+        for representative in representatives:
+            if _same_point(point, representative):
+                return representative
+        snapped = {"x": point["x"], "y": point["y"]}
+        representatives.append(snapped)
+        return snapped
+
+    snapped_polylines: List[List[Dict[str, float]]] = []
+    for polyline in polylines:
+        if len(polyline) < 2:
+            continue
+        snapped = list(polyline)
+        snapped[0] = canonical(polyline[0])
+        snapped[-1] = canonical(polyline[-1])
+        snapped_polylines.append(snapped)
+    return snapped_polylines
+
+
+def _chain_open_polylines(polylines: List[List[Dict[str, float]]]) -> List[List[Dict[str, float]]]:
+    polylines = _snap_open_polyline_endpoints(polylines)
+    edges: List[tuple[Dict[str, float], Dict[str, float]]] = []
+    for polyline in polylines:
+        for i in range(len(polyline) - 1):
+            if not _same_point(polyline[i], polyline[i + 1]):
+                edges.append((polyline[i], polyline[i + 1]))
+    unused = set(range(len(edges)))
+    adjacency: Dict[tuple[int, int], List[tuple[int, Dict[str, float]]]] = {}
+    for index, (start, end) in enumerate(edges):
+        adjacency.setdefault(_point_key(start), []).append((index, end))
+        adjacency.setdefault(_point_key(end), []).append((index, start))
+
+    contours: List[List[Dict[str, float]]] = []
+    while unused:
+        start_index = next(iter(unused))
+        unused.remove(start_index)
+        first, second = edges[start_index]
+        loop = [first, second]
+        closed = False
+        while True:
+            last = loop[-1]
+            nxt = None
+            for edge_index, candidate in adjacency.get(_point_key(last), []):
+                if edge_index in unused:
+                    nxt = (edge_index, candidate)
+                    break
+            if nxt is None:
+                break
+            unused.remove(nxt[0])
+            if _same_point(nxt[1], loop[0]) and len(loop) >= 3:
+                closed = True
+                break
+            loop.append(nxt[1])
+        if closed and len(_drop_closing_point(loop)) >= 3:
+            contours.append(_drop_closing_point(loop))
+    return contours
+
+
+def _split_outer_and_holes(
+    contours: List[List[Dict[str, float]]],
+) -> tuple[List[Dict[str, float]], List[List[Dict[str, float]]]]:
+    usable = [contour for contour in contours if _contour_area(contour) > 0.0]
+    if not usable:
+        return [], []
+    usable.sort(key=_contour_area, reverse=True)
+    outer = usable[0]
+    holes: List[List[Dict[str, float]]] = []
+    for contour in usable[1:]:
+        sample = contour[0]
+        if _point_in_contour(sample, outer):
+            holes.append(contour)
+    return outer, holes
+
+
+
 
 class KiCadIpcBoardReader:
     """Reads PCB data from KiCad via Protocol Buffers IPC (kipy)."""
@@ -91,7 +356,7 @@ class KiCadIpcBoardReader:
             "nets": [],
             "clearanceRules": [],
             "components": [],
-            "outline": {"corners": [], "clearance": 0.5},
+            "outline": {"corners": [], "holes": [], "clearance": 0.5},
             "traces": [],
             "vias": [],
             "conductionAreas": [],
@@ -362,7 +627,9 @@ class KiCadIpcBoardReader:
         # 2. Extract Edge.Cuts geometry
         from kipy.proto.board.board_types_pb2 import BL_Edge_Cuts
 
-        corners: List[Dict[str, float]] = []
+        closed_contours: List[List[Dict[str, float]]] = []
+        open_polylines: List[List[Dict[str, float]]] = []
+        fallback_points: List[Dict[str, float]] = []
         try:
             shapes = self.board.get_shapes()
             for s in shapes:
@@ -383,26 +650,55 @@ class KiCadIpcBoardReader:
                 if not is_edge_cut:
                     continue
 
-                # Handle different shape types
                 type_name = type(s).__name__
                 if type_name == "BoardRectangle":
-                    tl = s.top_left
-                    br = s.bottom_right
-                    corners.extend([
-                        {"x": round(tl.x / 1e6, 6), "y": round(tl.y / 1e6, 6)},
-                        {"x": round(br.x / 1e6, 6), "y": round(tl.y / 1e6, 6)},
-                        {"x": round(br.x / 1e6, 6), "y": round(br.y / 1e6, 6)},
-                        {"x": round(tl.x / 1e6, 6), "y": round(br.y / 1e6, 6)},
-                    ])
+                    tl = _nm_xy(s.top_left)
+                    br = _nm_xy(s.bottom_right)
+                    closed_contours.append(
+                        [
+                            tl,
+                            {"x": br["x"], "y": tl["y"]},
+                            br,
+                            {"x": tl["x"], "y": br["y"]},
+                        ]
+                    )
                 elif type_name == "BoardSegment":
-                    corners.append({"x": round(s.start.x / 1e6, 6), "y": round(s.start.y / 1e6, 6)})
-                    corners.append({"x": round(s.end.x / 1e6, 6), "y": round(s.end.y / 1e6, 6)})
-                elif hasattr(s, "polygon"):
-                    # Polygon nodes
-                    for node in s.polygon:
-                        corners.append({"x": round(node.x / 1e6, 6), "y": round(node.y / 1e6, 6)})
+                    start = _nm_xy(s.start)
+                    end = _nm_xy(s.end)
+                    open_polylines.append([start, end])
+                    fallback_points.extend([start, end])
+                elif type_name == "BoardArc":
+                    arc_points = _tessellate_arc(_nm_xy(s.start), _nm_xy(s.mid), _nm_xy(s.end))
+                    open_polylines.append(arc_points)
+                    fallback_points.extend(arc_points)
+                elif type_name == "BoardCircle":
+                    radius_mm = 0.0
+                    if hasattr(s, "radius"):
+                        radius_mm = float(s.radius()) / 1e6
+                    elif hasattr(s, "radius_point") and hasattr(s, "center"):
+                        radius_mm = (
+                            math.hypot(
+                                s.radius_point.x - s.center.x, s.radius_point.y - s.center.y
+                            )
+                            / 1e6
+                        )
+                    circle_points = _tessellate_circle(_nm_xy(s.center), radius_mm)
+                    if len(circle_points) >= 3:
+                        closed_contours.append(circle_points)
+                else:
+                    polygon_contours = _polygon_contours(s)
+                    closed_contours.extend(polygon_contours)
+                    for contour in polygon_contours:
+                        fallback_points.extend(contour)
 
-            data["outline"]["corners"] = corners
+            contours = closed_contours + _chain_open_polylines(open_polylines)
+            outer, holes = _split_outer_and_holes(contours)
+            if len(outer) >= 3:
+                data["outline"]["corners"] = outer
+                data["outline"]["holes"] = holes
+            else:
+                data["outline"]["corners"] = fallback_points
+                data["outline"]["holes"] = []
         except Exception as e:
             logger.warning(f"Could not read outline shapes via IPC: {e}")
 

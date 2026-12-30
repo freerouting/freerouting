@@ -55,7 +55,7 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
 
 <!-- TODO: Screenshot — Freerouting Web UI companion window connected to KiCad -->
 
-4. *(Optional)* Adjust **Basic Settings**, **Advanced Settings**, or **Routing Scope** (changes apply immediately for the current session). **Basic Settings** includes **RF Features** (`router.rf.enabled`, default on), **Neural RF Placement** (`router.rf.neural_placement`, default off), and the other RF feature switches. There is no general auto-placer; **Neural RF Placement** turns the experimental neural RF placement step off and on.
+4. *(Optional)* Adjust **Basic Settings**, **Advanced Settings**, or **Routing Scope** (changes apply immediately for the current session). **Basic Settings** includes **RF Features** (`router.rf.enabled`, default on), **Neural RF Placement** (`router.rf.neural_placement`, default off), **RF Layout Suggestion** (`router.rf.layout_suggestion`, default off), **Omit RF Cans** (`router.rf.omit_rf_cans`, default off), and the other RF feature switches. **RF Layout Suggestion** places unlocked components with the trained layout model named by `router.rf.layout_model`. Locked components stay where they are.
 5. Click **Start Routing**:
    - Watch live metrics, logs, and canvas previews as Freerouting routes and optimizes the board.
    - Use **Pause / Resume**, **Stop & Keep Best**, or **Abort** at any time.
