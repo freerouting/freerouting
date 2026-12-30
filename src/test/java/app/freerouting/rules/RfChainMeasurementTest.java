@@ -3,6 +3,7 @@ package app.freerouting.rules;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -73,6 +74,17 @@ class RfChainMeasurementTest {
         assertEquals(left, right, 0.001, key);
       }
     }
+  }
+
+  @Test
+  void aNinetyDegreeCornerAndTheSideBranchAreMeasuredSeparatelyFromTheStub() {
+    RfMeasuredGeometry.Board board = sampleBoard(false);
+    assertEquals(2, RfChainMeasurement.sharpCornerCount(board, "J1.1", "J2.1"));
+    double side = RfChainMeasurement.sideBranchLengthMm(board, "J1.1", "J2.1");
+    assertTrue(side > 1.3 && side < 1.4, "side=" + side);
+    RfChainMeasurement.Result measured =
+        RfChainMeasurement.measureForScoring(board, "J1.1", "J2.1");
+    assertEquals(1.5, measured.inputs().get("stub_length_total_mm"), 1.0e-9);
   }
 
   @Test

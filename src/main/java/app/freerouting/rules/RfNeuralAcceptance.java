@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Decides whether a neural candidate score is a real gain. Both scores use the same original
- * reference and the same joined-trace measurement.
+ * Decides whether a neural candidate score is a real gain. The network is asked both ways, because
+ * a layout scored against itself is not always zero.
  */
 public final class RfNeuralAcceptance {
 
@@ -30,6 +30,80 @@ public final class RfNeuralAcceptance {
   /** Candidate score against the original, minus the original score against itself. */
   public static double gain(double candidateScore, double originalScore) {
     return candidateScore - originalScore;
+  }
+
+  /**
+   * Forward gain, backward gain and their mean. A real improvement has a positive forward gain and
+   * a negative backward gain.
+   */
+  public record BidirectionalGain(
+      double forward, double backward, double combined, boolean signsAgree) {
+
+    /** True when both signs agree and the combined gain is larger than the known error. */
+    public boolean accepted(double knownError) {
+      return signsAgree && combined > knownError;
+    }
+  }
+
+  /**
+   * Forward: candidate against the original, minus the original against itself. Backward: original
+   * against the candidate, minus the candidate against itself.
+   */
+  public static BidirectionalGain bidirectional(
+      double candidateAgainstOriginal,
+      double originalAgainstSelf,
+      double originalAgainstCandidate,
+      double candidateAgainstSelf) {
+    double forward = candidateAgainstOriginal - originalAgainstSelf;
+    double backward = originalAgainstCandidate - candidateAgainstSelf;
+    double combined = 0.5 * (forward - backward);
+    boolean signs = forward > 0.0 && backward < 0.0;
+    return new BidirectionalGain(forward, backward, combined, signs);
+  }
+
+  /**
+   * Lowest combined gain after {@code count} fixed perturbations. The unperturbed candidate is
+   * included. Returns the candidate's forward and backward gains together with that lowest combined
+   * value. {@code signsAgree} is true only when the candidate and every perturbation have a
+   * positive forward gain and a negative backward gain.
+   */
+  public static BidirectionalGain lowestBidirectional(
+      RfSurrogateModel model,
+      int frequencyMhz,
+      Map<String, Double> candidate,
+      Map<String, Double> original,
+      double perturbationMm,
+      int count) {
+    BidirectionalGain first = scoreBidirectional(model, frequencyMhz, candidate, original);
+    double lowest = first.combined();
+    boolean signs = first.signsAgree();
+    int variations = Math.max(count, 0);
+    for (int index = 0; index < variations; index++) {
+      Map<String, Double> perturbed = perturb(candidate, perturbationMm, index);
+      BidirectionalGain next = scoreBidirectional(model, frequencyMhz, perturbed, original);
+      lowest = Math.min(lowest, next.combined());
+      signs = signs && next.signsAgree();
+    }
+    return new BidirectionalGain(first.forward(), first.backward(), lowest, signs);
+  }
+
+  /** Lowest bidirectional combined gain for the shortest-chain test scorer. */
+  public static BidirectionalGain lowestShortestBidirectional(
+      Map<String, Double> candidate,
+      Map<String, Double> original,
+      double perturbationMm,
+      int count) {
+    BidirectionalGain first = shortestBidirectional(candidate, original);
+    double lowest = first.combined();
+    boolean signs = first.signsAgree();
+    int variations = Math.max(count, 0);
+    for (int index = 0; index < variations; index++) {
+      Map<String, Double> perturbed = perturb(candidate, perturbationMm, index);
+      BidirectionalGain next = shortestBidirectional(perturbed, original);
+      lowest = Math.min(lowest, next.combined());
+      signs = signs && next.signsAgree();
+    }
+    return new BidirectionalGain(first.forward(), first.backward(), lowest, signs);
   }
 
   /**
@@ -144,6 +218,25 @@ public final class RfNeuralAcceptance {
       copy.put(key, value + sign * amplitude);
     }
     return copy;
+  }
+
+  private static BidirectionalGain scoreBidirectional(
+      RfSurrogateModel model,
+      int frequencyMhz,
+      Map<String, Double> candidate,
+      Map<String, Double> original) {
+    return bidirectional(
+        score(model, frequencyMhz, candidate, original),
+        score(model, frequencyMhz, original, original),
+        score(model, frequencyMhz, original, candidate),
+        score(model, frequencyMhz, candidate, candidate));
+  }
+
+  private static BidirectionalGain shortestBidirectional(
+      Map<String, Double> candidate, Map<String, Double> original) {
+    double candidateScore = shortestScore(candidate);
+    double originalScore = shortestScore(original);
+    return bidirectional(candidateScore, originalScore, originalScore, candidateScore);
   }
 
   private static double score(

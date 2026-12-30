@@ -151,6 +151,95 @@ public final class RfChainMeasurement {
     return new Result(true, reason, inputs);
   }
 
+  /**
+   * Real side-branch copper of a chain, in millimetres. Unlike {@code stub_length_total_mm}, a
+   * track that is only partly on the signal path contributes only the part that lies off the path.
+   */
+  public static double sideBranchLengthMm(
+      RfMeasuredGeometry.Board board, String startPad, String endPad) {
+    Result measured = measureForScoring(board, startPad, endPad);
+    if (!measured.ok()) {
+      return Double.NaN;
+    }
+    RfMeasuredGeometry.Board joined = joinStraightSegments(board);
+    RfMeasuredGeometry.Pad start = findPad(joined, startPad);
+    RfMeasuredGeometry.Pad end = findPad(joined, endPad);
+    if (start == null || end == null) {
+      return Double.NaN;
+    }
+    ChainWalk walk = walkChain(joined, start, end);
+    if (walk.nets.isEmpty()) {
+      return Double.NaN;
+    }
+    Set<String> nets = new HashSet<>(walk.nets);
+    List<RfMeasuredGeometry.Track> chainTracks = new ArrayList<>();
+    for (RfMeasuredGeometry.Track track : joined.tracks()) {
+      if (nets.contains(track.net())) {
+        chainTracks.add(track);
+      }
+    }
+    Graph graph = buildGraph(joined, nets);
+    Path path = shortestPath(graph, padKeys(graph, start), padKeys(graph, end));
+    List<double[]> pathPoints;
+    if (path != null) {
+      pathPoints = mergePolyline(path.points);
+    } else {
+      pathPoints = mergePolyline(longestTrackPolyline(chainTracks));
+    }
+    if (pathPoints.size() < 2) {
+      return Double.NaN;
+    }
+    double off = 0.0;
+    int samples = 40;
+    for (RfMeasuredGeometry.Track track : chainTracks) {
+      double length = trackLength(track);
+      double tolerance = 0.5 * track.widthMm() + CONTACT_MM;
+      for (int i = 0; i < samples; i++) {
+        double a = i / (double) samples;
+        double b = (i + 1) / (double) samples;
+        double mx = track.x1Mm() + (track.x2Mm() - track.x1Mm()) * 0.5 * (a + b);
+        double my = track.y1Mm() + (track.y2Mm() - track.y1Mm()) * 0.5 * (a + b);
+        if (distanceToPolyline(mx, my, pathPoints) > tolerance) {
+          off += length / samples;
+        }
+      }
+    }
+    return off;
+  }
+
+  /** Corners on the signal path whose heading change is 90 degrees or sharper. */
+  public static int sharpCornerCount(
+      RfMeasuredGeometry.Board board, String startPad, String endPad) {
+    Result measured = measureForScoring(board, startPad, endPad);
+    if (!measured.ok()) {
+      return -1;
+    }
+    RfMeasuredGeometry.Board joined = joinStraightSegments(board);
+    RfMeasuredGeometry.Pad start = findPad(joined, startPad);
+    RfMeasuredGeometry.Pad end = findPad(joined, endPad);
+    if (start == null || end == null) {
+      return -1;
+    }
+    ChainWalk walk = walkChain(joined, start, end);
+    if (walk.nets.isEmpty()) {
+      return -1;
+    }
+    Set<String> nets = new HashSet<>(walk.nets);
+    List<RfMeasuredGeometry.Track> chainTracks = new ArrayList<>();
+    for (RfMeasuredGeometry.Track track : joined.tracks()) {
+      if (nets.contains(track.net())) {
+        chainTracks.add(track);
+      }
+    }
+    Graph graph = buildGraph(joined, nets);
+    Path path = shortestPath(graph, padKeys(graph, start), padKeys(graph, end));
+    List<double[]> pathPoints =
+        path != null
+            ? mergePolyline(path.points)
+            : mergePolyline(longestTrackPolyline(chainTracks));
+    return sharpCorners(pathPoints);
+  }
+
   /** True when the net name is a power or ground net. */
   public static boolean isPowerOrGround(String name) {
     String net = name == null ? "" : name.trim().toUpperCase(Locale.ROOT);
@@ -617,6 +706,24 @@ public final class RfChainMeasurement {
       }
     }
     return bends;
+  }
+
+  private static int sharpCorners(List<double[]> points) {
+    if (points == null || points.size() < 3) {
+      return 0;
+    }
+    List<double[]> merged = mergePolyline(points);
+    int corners = 0;
+    for (int i = 1; i < merged.size() - 1; i++) {
+      double headingIn =
+          heading(merged.get(i - 1)[0], merged.get(i - 1)[1], merged.get(i)[0], merged.get(i)[1]);
+      double headingOut =
+          heading(merged.get(i)[0], merged.get(i)[1], merged.get(i + 1)[0], merged.get(i + 1)[1]);
+      if (angleDelta(headingIn, headingOut) + 1.0e-9 >= 90.0) {
+        corners++;
+      }
+    }
+    return corners;
   }
 
   private static List<double[]> longestTrackPolyline(List<RfMeasuredGeometry.Track> tracks) {

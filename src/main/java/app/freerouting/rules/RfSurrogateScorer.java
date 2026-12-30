@@ -155,7 +155,7 @@ public final class RfSurrogateScorer {
     }
     RfChainMeasurement.Result measured =
         RfChainMeasurement.measureForScoring(
-            RfBoardGeometry.fromBoard(board), wanted.startPad(), wanted.endPad());
+            RfBoardGeometry.fromBoardForScoring(board), wanted.startPad(), wanted.endPad());
     return measured.ok() ? measured.inputs() : null;
   }
 
@@ -169,7 +169,7 @@ public final class RfSurrogateScorer {
     }
     RfChainMeasurement.Result measured =
         RfChainMeasurement.measureForScoring(
-            RfBoardGeometry.fromBoard(board), wanted.startPad(), wanted.endPad());
+            RfBoardGeometry.fromBoardForScoring(board), wanted.startPad(), wanted.endPad());
     return measured.ok() ? measured.inputs() : null;
   }
 
@@ -345,7 +345,7 @@ public final class RfSurrogateScorer {
     }
     RfChainMeasurement.Result measured =
         RfChainMeasurement.measureForScoring(
-            RfBoardGeometry.fromBoard(board), chain.startPad, chain.endPad);
+            RfBoardGeometry.fromBoardForScoring(board), chain.startPad, chain.endPad);
     if (!measured.ok()) {
       return refuse(first, (double) chain.scoredFrequencyMhz, "required input cannot be measured");
     }

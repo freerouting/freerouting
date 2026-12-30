@@ -13,6 +13,7 @@ import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.rules.RfNeuralAcceptance;
+import app.freerouting.rules.RfNeuralRfRules;
 import app.freerouting.settings.LayerSettings;
 import app.freerouting.settings.RouterSettings;
 import java.util.ArrayList;
@@ -67,12 +68,14 @@ public final class RfNeuralRouting {
       return;
     }
     Snapshot before = Snapshot.capture(job, chain.netNumbers());
+    Map<String, RfNeuralRfRules.ChainShape> originalShapes =
+        RfNeuralRfRules.measureAll(job.board, RfNeuralScoring.chains(job));
     double originalScore = original.score();
     double bestScore = originalScore;
     double threshold = original.knownError();
     int kept = 0;
     int tried = 0;
-    double bestLowestGain = 0.0;
+    double bestCombined = 0.0;
     for (int index = 0; index < candidates; index++) {
       if (stopped(job)) {
         job.logInfo(
@@ -121,23 +124,16 @@ public final class RfNeuralRouting {
               originalScore,
               bestScore,
               threshold,
-              chain);
+              chain,
+              originalShapes);
       double changeMm =
           scored.layout() == null
               ? 0.0
               : RfNeuralAcceptance.changeMm(scored.layout(), originalInputs);
       if (reason == null) {
-        double gain = RfNeuralAcceptance.gain(scored.score(), originalScore);
-        double lowest =
-            RfNeuralScoring.lowestGain(
-                job,
-                chain,
-                scored.layout(),
-                originalInputs,
-                originalScore,
-                RfNeuralScoring.perturbationMm(job),
-                RfNeuralScoring.perturbationCount(job));
-        bestLowestGain = lowest;
+        RfNeuralAcceptance.BidirectionalGain gains =
+            RfNeuralScoring.bidirectional(job, chain, scored.layout(), originalInputs);
+        bestCombined = gains.combined();
         bestScore = scored.score();
         before = after;
         kept++;
@@ -150,10 +146,12 @@ public final class RfNeuralRouting {
                 + chain.netNames()
                 + " with predicted score "
                 + scored.score()
-                + ", gain "
-                + gain
-                + ", lowest gain "
-                + lowest
+                + ", forward "
+                + gains.forward()
+                + ", backward "
+                + gains.backward()
+                + ", lowest combined "
+                + gains.combined()
                 + ", threshold "
                 + threshold
                 + ", change "
@@ -182,8 +180,8 @@ public final class RfNeuralRouting {
             + kept
             + " for chain "
             + chain.netNames()
-            + ". Lowest accepted gain "
-            + bestLowestGain
+            + ". Lowest accepted combined gain "
+            + bestCombined
             + ", threshold "
             + threshold
             + ".");
@@ -198,7 +196,8 @@ public final class RfNeuralRouting {
       double originalScore,
       double bestScore,
       double threshold,
-      app.freerouting.rules.RfSurrogateScorer.ScorableChain chain) {
+      app.freerouting.rules.RfSurrogateScorer.ScorableChain chain,
+      Map<String, RfNeuralRfRules.ChainShape> originalShapes) {
     if (scored.refusal() != null || scored.score() == null || scored.layout() == null) {
       return "unrouted";
     }
@@ -215,17 +214,24 @@ public final class RfNeuralRouting {
         || !after.lockedCopper.equals(before.lockedCopper)) {
       return "not legal";
     }
-    double lowest =
-        RfNeuralScoring.lowestGain(
-            job,
-            chain,
-            scored.layout(),
-            originalInputs,
-            originalScore,
-            RfNeuralScoring.perturbationMm(job),
-            RfNeuralScoring.perturbationCount(job));
-    if (!(lowest > threshold) || scored.score() <= bestScore) {
-      return "no better score (lowest gain " + lowest + ", threshold " + threshold + ")";
+    String rfReason = RfNeuralScoring.rfReject(job, chain, originalShapes);
+    if (rfReason != null) {
+      return rfReason;
+    }
+    RfNeuralAcceptance.BidirectionalGain gains =
+        RfNeuralScoring.bidirectional(job, chain, scored.layout(), originalInputs);
+    if (!gains.accepted(threshold)
+        || scored.score() <= bestScore
+        || scored.score() <= originalScore) {
+      return "no better score (forward "
+          + gains.forward()
+          + ", backward "
+          + gains.backward()
+          + ", lowest combined "
+          + gains.combined()
+          + ", threshold "
+          + threshold
+          + ")";
     }
     return null;
   }

@@ -107,6 +107,18 @@ public class Communication implements Serializable {
     return Unit.scale(this.resolution, unit, this.unit);
   }
 
+  /**
+   * Board units in one SES coordinate step. Matches the Specctra session scale: DSN units per SES
+   * unit, converted to board units.
+   */
+  public double sesCoordinateQuantumBoard() {
+    int steps = this.resolution <= 0 ? 1 : this.resolution;
+    if (this.coordinateTransform != null) {
+      return this.coordinateTransform.dsnToBoard(1) / (double) steps;
+    }
+    return 1.0;
+  }
+
   /** Converts a physical distance to internal board coordinates. */
   public double physicalToBoard(double value, Unit unit) {
     if (this.coordinateTransform != null) {

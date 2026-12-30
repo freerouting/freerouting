@@ -19,6 +19,7 @@ class RfNeuralSettingsTest {
     assertEquals(0.02, settings.rf.neuralIdenticalMm);
     assertEquals(0.02, settings.rf.neuralPerturbationMm);
     assertEquals(20, settings.rf.neuralPerturbationCount);
+    assertEquals(0.02, settings.rf.neuralMaxLengthIncrease);
     assertEquals(2.0, settings.rf.placementMaxMoveMm);
     assertFalse(settings.rf.layoutSuggestion);
   }

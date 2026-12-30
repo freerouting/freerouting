@@ -3,6 +3,7 @@ package app.freerouting.autoroute;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.rules.RfNeuralAcceptance;
+import app.freerouting.rules.RfNeuralRfRules;
 import app.freerouting.rules.RfSurrogateModel;
 import app.freerouting.rules.RfSurrogateScorer;
 import java.util.List;
@@ -60,26 +61,39 @@ final class RfNeuralScoring {
     return new Result(scored.score(), error, layout, null);
   }
 
-  static double lowestGain(
+  static RfNeuralAcceptance.BidirectionalGain bidirectional(
       RoutingJob job,
       RfSurrogateScorer.ScorableChain chain,
       Map<String, Double> candidate,
-      Map<String, Double> original,
-      double originalScore,
-      double perturbationMm,
-      int count) {
+      Map<String, Double> original) {
     if (job.usesShortestChainScorer()) {
-      return RfNeuralAcceptance.lowestShortestGain(
-          candidate, original, originalScore, perturbationMm, count);
+      return RfNeuralAcceptance.lowestShortestBidirectional(
+          candidate, original, perturbationMm(job), perturbationCount(job));
     }
-    return RfNeuralAcceptance.lowestGain(
+    return RfNeuralAcceptance.lowestBidirectional(
         job.loadSurrogateModel(),
         chain.frequencyMhz(),
         candidate,
         original,
-        originalScore,
-        perturbationMm,
-        count);
+        perturbationMm(job),
+        perturbationCount(job));
+  }
+
+  static String rfReject(
+      RoutingJob job,
+      RfSurrogateScorer.ScorableChain chain,
+      Map<String, RfNeuralRfRules.ChainShape> originalShapes) {
+    String key = RfSurrogateScorer.chainKey(chain.netNames());
+    RfNeuralRfRules.ChainShape original = originalShapes == null ? null : originalShapes.get(key);
+    RfNeuralRfRules.ChainShape candidate = RfNeuralRfRules.measure(job.board, chain);
+    String reason = RfNeuralRfRules.rejectReason(original, candidate, maxLengthIncrease(job));
+    if (reason != null) {
+      return reason;
+    }
+    Map<String, RfNeuralRfRules.ChainShape> now =
+        RfNeuralRfRules.measureAll(job.board, chains(job));
+    return RfNeuralRfRules.rejectIfOtherChainWorse(
+        originalShapes, now, key, maxLengthIncrease(job));
   }
 
   static double identicalMm(RoutingJob job) {
@@ -95,6 +109,11 @@ final class RfNeuralScoring {
   static int perturbationCount(RoutingJob job) {
     Integer value = job.routerSettings.rf.neuralPerturbationCount;
     return value == null || value < 1 ? 20 : value;
+  }
+
+  static double maxLengthIncrease(RoutingJob job) {
+    Double value = job.routerSettings.rf.neuralMaxLengthIncrease;
+    return value == null || !Double.isFinite(value) || value < 0.0 ? 0.02 : value;
   }
 
   record Result(Double score, double knownError, Map<String, Double> layout, String refusal) {

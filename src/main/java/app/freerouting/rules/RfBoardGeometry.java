@@ -27,6 +27,18 @@ public final class RfBoardGeometry {
 
   /** Reads pads, copper and the board stackup. A missing stackup uses the v23 measurer fallback. */
   public static RfMeasuredGeometry.Board fromBoard(RoutingBoard board) {
+    return fromBoard(board, false);
+  }
+
+  /**
+   * Same geometry as {@link #fromBoard(RoutingBoard)}, with coordinates rounded to the SES
+   * resolution so a live score matches the score of the written session file.
+   */
+  public static RfMeasuredGeometry.Board fromBoardForScoring(RoutingBoard board) {
+    return fromBoard(board, true);
+  }
+
+  private static RfMeasuredGeometry.Board fromBoard(RoutingBoard board, boolean snapToSes) {
     List<RfMeasuredGeometry.Pad> pads = new ArrayList<>();
     Map<String, List<RfMeasuredGeometry.Pad>> byRef = new LinkedHashMap<>();
     for (Pin pin : board.getPins()) {
@@ -42,8 +54,8 @@ public final class RfBoardGeometry {
               component.name,
               pin.name(),
               net,
-              mm(center.x, board),
-              mm(center.y, board),
+              mm(center.x, board, snapToSes),
+              mm(center.y, board, snapToSes),
               size[0],
               size[1]);
       pads.add(pad);
@@ -67,12 +79,12 @@ public final class RfBoardGeometry {
         FloatPoint end = lines.corner(i + 1).toFloat();
         tracks.add(
             new RfMeasuredGeometry.Track(
-                mm(start.x, board),
-                mm(start.y, board),
+                mm(start.x, board, snapToSes),
+                mm(start.y, board, snapToSes),
                 null,
                 null,
-                mm(end.x, board),
-                mm(end.y, board),
+                mm(end.x, board, snapToSes),
+                mm(end.y, board, snapToSes),
                 width,
                 layer,
                 net));
@@ -84,8 +96,8 @@ public final class RfBoardGeometry {
       double size = viaSize(via, board);
       vias.add(
           new RfMeasuredGeometry.Via(
-              mm(center.x, board),
-              mm(center.y, board),
+              mm(center.x, board, snapToSes),
+              mm(center.y, board, snapToSes),
               size,
               netName(board, via.netCount() == 0 ? 0 : via.getNetNumber(0))));
     }
@@ -94,7 +106,7 @@ public final class RfBoardGeometry {
       FloatPoint[] corners = area.getArea().cornerApproxArr();
       List<double[]> outline = new ArrayList<>();
       for (FloatPoint corner : corners) {
-        outline.add(new double[] {mm(corner.x, board), mm(corner.y, board)});
+        outline.add(new double[] {mm(corner.x, board, snapToSes), mm(corner.y, board, snapToSes)});
       }
       zones.add(
           new RfMeasuredGeometry.Zone(
@@ -146,6 +158,17 @@ public final class RfBoardGeometry {
   }
 
   private static double mm(double boardUnits, RoutingBoard board) {
-    return PhysicalLengthUnits.boardToMm(boardUnits, board.communication);
+    return mm(boardUnits, board, false);
+  }
+
+  private static double mm(double boardUnits, RoutingBoard board, boolean snapToSes) {
+    double units = boardUnits;
+    if (snapToSes && board.communication != null) {
+      double quantum = board.communication.sesCoordinateQuantumBoard();
+      if (Double.isFinite(quantum) && quantum > 0.0) {
+        units = Math.rint(boardUnits / quantum) * quantum;
+      }
+    }
+    return PhysicalLengthUnits.boardToMm(units, board.communication);
   }
 }

@@ -76,6 +76,13 @@ public class RfSettings implements Serializable, Cloneable {
   @SerializedName("neural_perturbation_count")
   public Integer neuralPerturbationCount;
 
+  /**
+   * Maximum allowed increase of the signal path or the chain copper, as a fraction. Default is
+   * 0.02, which is 2 percent. Neural candidates only.
+   */
+  @SerializedName("neural_max_length_increase")
+  public Double neuralMaxLengthIncrease;
+
   /** Maximum placement move in millimetres. Default is 2.0. */
   @SerializedName("placement_max_move_mm")
   public Double placementMaxMoveMm;
