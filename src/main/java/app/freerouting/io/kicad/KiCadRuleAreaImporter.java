@@ -70,6 +70,7 @@ public final class KiCadRuleAreaImporter {
           layer = kicadLayers.indexOf(layerName);
         }
         if (layer < 0) {
+          skipped++;
           continue;
         }
         if (ruleArea.tracksNotAllowed()) {
@@ -90,7 +91,7 @@ public final class KiCadRuleAreaImporter {
       }
       if (inserted) {
         ruleAreas++;
-      } else {
+      } else if (resolved.isEmpty()) {
         skipped++;
       }
     }
