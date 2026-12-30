@@ -89,13 +89,22 @@ class GuardCorridorBuilderTest {
           assertFalse(via.getArea().contains(outside));
           checked++;
         }
-      } else if (item instanceof WireObstacleArea wire && "GCPW_SHOULDER_WIRE".equals(wire.name)) {
-        assertFalse(wire.isTraceObstacle(rf.netNumber));
-        assertFalse(wire.isTraceObstacle(gnd.netNumber));
-        assertTrue(wire.isTraceObstacle(dig.netNumber));
-        checked++;
+      } else if (item instanceof WireObstacleArea wire) {
+        if ("GCPW_GAP_WIRE".equals(wire.name)) {
+          assertFalse(wire.isTraceObstacle(rf.netNumber));
+          assertTrue(wire.isTraceObstacle(gnd.netNumber));
+          assertTrue(wire.isTraceObstacle(dig.netNumber));
+          assertTrue(wire.getArea().contains(inGap));
+          assertFalse(wire.getArea().contains(inShoulder));
+          checked++;
+        } else if ("GCPW_SHOULDER_WIRE".equals(wire.name)) {
+          assertFalse(wire.isTraceObstacle(rf.netNumber));
+          assertFalse(wire.isTraceObstacle(gnd.netNumber));
+          assertTrue(wire.isTraceObstacle(dig.netNumber));
+          checked++;
+        }
       }
     }
-    assertEquals(3, checked);
+    assertEquals(4, checked);
   }
 }

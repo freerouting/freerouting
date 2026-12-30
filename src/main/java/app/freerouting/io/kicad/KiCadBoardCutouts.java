@@ -71,6 +71,10 @@ public final class KiCadBoardCutouts {
             lineSegments.add(seg);
           }
         }
+        case "gr_arc" -> {
+          List<double[]> arcSegs = readArc(reader);
+          lineSegments.addAll(arcSegs);
+        }
         default -> reader.skipToEndOfList();
       }
     }
@@ -230,6 +234,53 @@ public final class KiCadBoardCutouts {
       return null;
     }
     return new double[] {start[0], start[1], end[0], end[1]};
+  }
+
+  /** Reads an Edge.Cuts {@code (gr_arc ...)} as chord segments from start through mid to end. */
+  private static List<double[]> readArc(Reader reader) {
+    boolean edgeCuts = false;
+    double[] start = null;
+    double[] mid = null;
+    double[] end = null;
+    while (true) {
+      reader.skipBlanks();
+      if (reader.isFinished() || reader.leaveList()) {
+        break;
+      }
+      if (!reader.enterList()) {
+        reader.readAtom();
+        continue;
+      }
+      String key = reader.readAtom();
+      switch (key) {
+        case "layer" -> {
+          edgeCuts = "Edge.Cuts".equals(reader.readAtom());
+          reader.skipToEndOfList();
+        }
+        case "start" -> {
+          start = new double[] {toUm(reader.readAtom()), toUm(reader.readAtom())};
+          reader.skipToEndOfList();
+        }
+        case "mid" -> {
+          mid = new double[] {toUm(reader.readAtom()), toUm(reader.readAtom())};
+          reader.skipToEndOfList();
+        }
+        case "end" -> {
+          end = new double[] {toUm(reader.readAtom()), toUm(reader.readAtom())};
+          reader.skipToEndOfList();
+        }
+        default -> reader.skipToEndOfList();
+      }
+    }
+    if (!edgeCuts || start == null || end == null) {
+      return List.of();
+    }
+    if (mid == null) {
+      return List.of(new double[] {start[0], start[1], end[0], end[1]});
+    }
+    return List.of(
+        new double[] {start[0], start[1], mid[0], mid[1]},
+        new double[] {mid[0], mid[1], end[0], end[1]});
   }
 
   /** Chains Edge.Cuts gr_line segments into closed loops and returns the largest polygon area. */
