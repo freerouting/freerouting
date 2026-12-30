@@ -243,17 +243,32 @@ def evaluate_copilot_status(
     copilot_reviews = [
         r for r in reviews if ((r.get("author") or {}).get("login") or "") in _COPILOT_LOGINS
     ]
-    head_reviews = [
+    all_head_reviews = [
         r
         for r in copilot_reviews
         if ((r.get("commit") or {}).get("oid") or "") == head_oid
         and str(r.get("state") or "").upper() != "DISMISSED"
-        and (latest_trigger_ts == 0.0 or parse_iso_timestamp(r.get("submittedAt")) >= latest_trigger_ts)
     ]
-    latest_head_review = head_reviews[-1] if head_reviews else None
+    latest_all_head_review = all_head_reviews[-1] if all_head_reviews else None
+    latest_all_head_state = (
+        str(latest_all_head_review.get("state") or "").upper() if latest_all_head_review else ""
+    )
+    latest_all_head_ts = (
+        parse_iso_timestamp(latest_all_head_review.get("submittedAt"))
+        if latest_all_head_review
+        else 0.0
+    )
+    # Never let a later @copilot review trigger hide an outstanding CHANGES_REQUESTED on head_oid.
+    changes_requested = latest_all_head_state == "CHANGES_REQUESTED"
+
+    post_trigger_head_reviews = [
+        r
+        for r in all_head_reviews
+        if latest_trigger_ts == 0.0 or parse_iso_timestamp(r.get("submittedAt")) >= latest_trigger_ts
+    ]
+    latest_head_review = post_trigger_head_reviews[-1] if post_trigger_head_reviews else None
     latest_head_state = str(latest_head_review.get("state") or "").upper() if latest_head_review else ""
-    changes_requested = latest_head_state == "CHANGES_REQUESTED"
-    reviewed_head = latest_head_state in ("APPROVED", "COMMENTED")
+    reviewed_head = (not changes_requested) and latest_head_state in ("APPROVED", "COMMENTED")
 
     matching_comments: list[dict[str, Any]] = []
     for c in comments:
@@ -270,9 +285,14 @@ def evaluate_copilot_status(
     replied_for_head = len(matching_comments) > 0
     latest_comment = matching_comments[-1] if matching_comments else None
     latest_comment_body = str(latest_comment.get("body") or "").strip() if latest_comment else ""
+    latest_comment_ts = (
+        parse_iso_timestamp(latest_comment.get("createdAt")) if latest_comment else 0.0
+    )
 
-    # Fail-closed on comment-only Copilot replies: never infer approval from prose heuristics.
-    has_blocking_comment = replied_for_head and not reviewed_head
+    # Fail-closed on Copilot comments unless superseded by a strictly newer formal review on head_oid.
+    has_blocking_comment = replied_for_head and (
+        not reviewed_head or latest_comment_ts >= latest_all_head_ts
+    )
 
     done = reviewed_head or changes_requested or replied_for_head
 
@@ -581,9 +601,12 @@ def build_pr_digest(
     ms_state = ms_obj.get("state")
     milestone_valid = (
         bool(ms_title)
-        and ms_title != "Future"
         and ms_state == "OPEN"
-        and (expected_milestone is None or ms_title == expected_milestone)
+        and (
+            ms_title == expected_milestone
+            if expected_milestone is not None
+            else parse_version_tuple(str(ms_title)) is not None
+        )
     )
 
     repo_full_name = f"{OWNER}/{REPO}".lower()
@@ -773,6 +796,7 @@ def cmd_status_or_wait(args: argparse.Namespace, *, wait: bool) -> int:
         digest = build_pr_digest(
             pr,
             require_copilot=not args.no_copilot,
+            ack_copilot_comment=args.ack_copilot_comment,
             expected_milestone=args.expected_milestone,
         )
         ci = digest["ci"]
@@ -972,6 +996,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--timeout", type=int, default=1800)
         p.add_argument("--approve-runs", action="store_true")
         p.add_argument("--no-copilot", action="store_true")
+        p.add_argument(
+            "--ack-copilot-comment",
+            action="store_true",
+            help="Acknowledge that a Copilot comment for the current head was inspected and has no open findings.",
+        )
         p.add_argument("--expected-milestone", default=None)
         p.add_argument("--format", choices=["json", "text"], default="json")
 

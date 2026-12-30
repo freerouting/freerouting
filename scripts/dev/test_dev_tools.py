@@ -151,6 +151,108 @@ def test_evaluate_copilot_status_blocks_changes_requested_and_ignores_dismissed(
     assert st_dis["reviewed_current_head"] is False
 
 
+def test_evaluate_copilot_status_preserves_changes_requested_and_later_comment():
+    # Formal COMMENTED review followed by a later Copilot comment on the same head still blocks.
+    reviews_c = [
+        {
+            "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "COMMENTED",
+            "submittedAt": "2026-12-30T12:01:00Z",
+            "commit": {"oid": "bbb222299999"},
+        }
+    ]
+    comments_c = [
+        {
+            "author": {"login": "andrasfuchs"},
+            "body": "@copilot review",
+            "createdAt": "2026-12-30T12:00:00Z",
+            "reactionGroups": [],
+        },
+        {
+            "author": {"login": "copilot-swe-agent"},
+            "body": "Found critical regression in bbb2222.",
+            "createdAt": "2026-12-30T12:02:00Z",
+            "reactionGroups": [],
+        },
+    ]
+    st_c = pr_workflow.evaluate_copilot_status("bbb222299999", reviews_c, comments_c)
+    assert st_c["has_blocking_comment"] is True
+
+    # Pre-trigger CHANGES_REQUESTED on head_oid is never hidden by a later @copilot review trigger.
+    reviews_pre = [
+        {
+            "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "CHANGES_REQUESTED",
+            "submittedAt": "2026-12-30T12:00:00Z",
+            "commit": {"oid": "bbb222299999"},
+        }
+    ]
+    comments_post = [
+        {
+            "author": {"login": "andrasfuchs"},
+            "body": "@copilot review",
+            "createdAt": "2026-12-30T12:05:00Z",
+            "reactionGroups": [],
+        }
+    ]
+    st_pre = pr_workflow.evaluate_copilot_status("bbb222299999", reviews_pre, comments_post)
+    assert st_pre["changes_requested"] is True
+    assert st_pre["reviewed_current_head"] is False
+
+
+def test_build_pr_digest_rejects_non_versioned_open_milestone_like_backlog():
+    pr = {
+        "number": 1385,
+        "title": "Test PR",
+        "url": "https://github.com/freerouting/freerouting/pull/1385",
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefName": "feat/test",
+        "headRefOid": "1234567890abcdef",
+        "baseRefName": "master",
+        "mergeStateStatus": "CLEAN",
+        "milestone": {"title": "Backlog", "state": "OPEN"},
+        "closingIssuesReferences": {"nodes": []},
+        "commits": {
+            "nodes": [
+                {
+                    "commit": {
+                        "statusCheckRollup": {
+                            "contexts": {
+                                "nodes": [
+                                    {
+                                        "__typename": "CheckRun",
+                                        "name": "pre-commit",
+                                        "status": "COMPLETED",
+                                        "conclusion": "SUCCESS",
+                                        "startedAt": "2026-12-30T12:00:00Z",
+                                        "completedAt": "2026-12-30T12:01:00Z",
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "reviews": {
+            "nodes": [
+                {
+                    "author": {"login": "copilot-pull-request-reviewer"},
+                    "state": "APPROVED",
+                    "submittedAt": "2026-12-30T12:01:00Z",
+                    "commit": {"oid": "1234567890abcdef"},
+                }
+            ]
+        },
+        "comments": {"nodes": []},
+        "reviewThreads": {"nodes": []},
+    }
+    digest = pr_workflow.build_pr_digest(pr)
+    assert digest["milestone"]["valid"] is False
+    assert digest["ready_to_merge"] is False
+
+
 def test_evaluate_copilot_status_ignores_comment_for_older_head():
     comments = [
         {
