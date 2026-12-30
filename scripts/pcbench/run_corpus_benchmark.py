@@ -392,9 +392,11 @@ def main() -> int:
         reference_seconds = float(ref_val or 0.0)
 
         if not args.force:
+            target_extra_args = list(args.extra_arg or [])
             is_already_run = any(
                 r.get("fixture", {}).get("relative_path") == f"PCBench/{b_id}/unrouted.dsn"
                 and r.get("binary", {}).get("version_label") == args.version_label
+                and (r.get("extra_args") or []) == target_extra_args
                 and (r.get("quality", {}).get("unrouted_connections") is not None or r.get("quality", {}).get("final_unrouted") is not None)
                 and (not run_is_failure(r) or (r.get("exit") or {}).get("timed_out"))
                 for r in existing_runs.values()

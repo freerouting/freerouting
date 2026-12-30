@@ -70,11 +70,13 @@ def get_live_milestone(kind, num, payload_obj, retry_delay_seconds=5):
 
     subcmd = "pr" if kind == "pr" else "issue"
     fields = "milestone,closingIssuesReferences" if kind == "pr" else "milestone"
+    last_data: dict = {}
 
     for attempt in range(2):
         try:
             raw = run_cmd(["gh", subcmd, "view", str(num), "--json", fields], retries=2, delay=1)
             data = json.loads(raw) if raw else {}
+            last_data = data
         except Exception as exc:
             print(
                 f"[WARN] Could not verify live milestone for {kind} #{num}: {exc}; preserving.",
@@ -86,19 +88,19 @@ def get_live_milestone(kind, num, payload_obj, retry_delay_seconds=5):
         if isinstance(ms, dict) and ms.get("title"):
             return ms["title"]
 
-        if kind == "pr":
-            for ref in data.get("closingIssuesReferences") or []:
-                ref_ms = (ref or {}).get("milestone")
-                if (
-                    isinstance(ref_ms, dict)
-                    and ref_ms.get("state") == "OPEN"
-                    and ref_ms.get("title")
-                    and ref_ms["title"] != "Future"
-                ):
-                    return f"__INHERIT__:{ref_ms['title']}"
-
         if attempt == 0 and retry_delay_seconds > 0:
             time.sleep(retry_delay_seconds)
+
+    if kind == "pr":
+        for ref in last_data.get("closingIssuesReferences") or []:
+            ref_ms = (ref or {}).get("milestone")
+            if (
+                isinstance(ref_ms, dict)
+                and ref_ms.get("state") == "OPEN"
+                and ref_ms.get("title")
+                and ref_ms["title"] != "Future"
+            ):
+                return f"__INHERIT__:{ref_ms['title']}"
 
     return None
 

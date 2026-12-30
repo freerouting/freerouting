@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import sys
+from unittest import mock
 
 _DEV_DIR = Path(__file__).resolve().parent
 
@@ -69,12 +70,37 @@ def test_summarize_checks_deduplicates_cancelled_older_run():
     assert summary["all_passed"] is True
 
 
-def test_evaluate_copilot_status_recognizes_round2_comment_reply():
+def test_summarize_checks_older_success_finishing_later_does_not_mask_newer_pending():
+    rollup = [
+        {
+            "__typename": "CheckRun",
+            "name": "Test & Verify (Linux)",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "startedAt": "2026-12-30T11:30:00Z",
+            "completedAt": "2026-12-30T11:45:00Z",
+        },
+        {
+            "__typename": "CheckRun",
+            "name": "Test & Verify (Linux)",
+            "status": "IN_PROGRESS",
+            "conclusion": "",
+            "startedAt": "2026-12-30T11:40:00Z",
+            "completedAt": None,
+        },
+    ]
+    summary = pr_workflow.summarize_checks(rollup)
+    assert summary["all_passed"] is False
+    assert summary["pending"] == 1
+    assert summary["passed"] == 0
+
+
+def test_evaluate_copilot_status_recognizes_clean_round2_comment_for_head():
     reviews = [
         {
             "author": {"login": "copilot-pull-request-reviewer"},
             "submittedAt": "2026-12-30T11:39:07Z",
-            "commit": {"oid": "aaa111"},
+            "commit": {"oid": "aaa111100000"},
         }
     ]
     comments = [
@@ -86,35 +112,183 @@ def test_evaluate_copilot_status_recognizes_round2_comment_reply():
         },
         {
             "author": {"login": "copilot-swe-agent"},
-            "body": "The regression is addressed by bbb222.",
+            "body": "The regression is addressed by bbb2222.",
             "createdAt": "2026-12-30T11:43:28Z",
             "reactionGroups": [],
         },
     ]
-    status = pr_workflow.evaluate_copilot_status("bbb222", reviews, comments)
+    status = pr_workflow.evaluate_copilot_status("bbb222299999", reviews, comments)
     assert status["done"] is True
-    assert status["replied_after_trigger"] is True
+    assert status["replied_for_head"] is True
+    assert status["has_blocking_comment"] is False
 
 
-def test_evaluate_copilot_status_waits_when_trigger_is_newer():
-    reviews = [
-        {
-            "author": {"login": "copilot-pull-request-reviewer"},
-            "submittedAt": "2026-12-30T11:39:07Z",
-            "commit": {"oid": "aaa111"},
-        }
-    ]
+def test_evaluate_copilot_status_ignores_comment_for_older_head():
     comments = [
         {
             "author": {"login": "andrasfuchs"},
             "body": "@copilot review",
             "createdAt": "2026-12-30T11:42:31Z",
-            "reactionGroups": [{"content": "EYES", "users": {"totalCount": 1}}],
-        }
+            "reactionGroups": [],
+        },
+        {
+            "author": {"login": "copilot-swe-agent"},
+            "body": "Reviewed commit aaa1111 — looks good.",
+            "createdAt": "2026-12-30T11:43:28Z",
+            "reactionGroups": [],
+        },
     ]
-    status = pr_workflow.evaluate_copilot_status("bbb222", reviews, comments)
+    status = pr_workflow.evaluate_copilot_status("bbb222299999", [], comments)
     assert status["done"] is False
-    assert status["in_progress"] is True
+    assert status["replied_for_head"] is False
+
+
+def test_evaluate_copilot_status_flags_blocking_comment_findings():
+    comments = [
+        {
+            "author": {"login": "andrasfuchs"},
+            "body": "@copilot review",
+            "createdAt": "2026-12-30T12:20:19Z",
+            "reactionGroups": [],
+        },
+        {
+            "author": {"login": "copilot-swe-agent"},
+            "body": "I found these issues in `bd1d8c9`:\n- **P1:** Bug here.",
+            "createdAt": "2026-12-30T12:24:19Z",
+            "reactionGroups": [],
+        },
+    ]
+    status = pr_workflow.evaluate_copilot_status("bd1d8c99003c", [], comments)
+    assert status["done"] is True
+    assert status["has_blocking_comment"] is True
+
+
+def test_build_pr_digest_blocks_merge_on_mismatched_closing_issue_milestone():
+    pr = {
+        "number": 1385,
+        "title": "Test PR",
+        "url": "https://github.com/freerouting/freerouting/pull/1385",
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefName": "feat/test",
+        "headRefOid": "1234567890abcdef",
+        "baseRefName": "master",
+        "mergeStateStatus": "CLEAN",
+        "milestone": {"title": "2.7", "state": "OPEN"},
+        "closingIssuesReferences": {
+            "nodes": [
+                {"number": 999, "title": "Linked issue", "state": "OPEN", "milestone": {"title": "Future", "state": "OPEN"}}
+            ]
+        },
+        "commits": {
+            "nodes": [
+                {
+                    "commit": {
+                        "statusCheckRollup": {
+                            "contexts": {
+                                "nodes": [
+                                    {
+                                        "__typename": "CheckRun",
+                                        "name": "pre-commit",
+                                        "status": "COMPLETED",
+                                        "conclusion": "SUCCESS",
+                                        "startedAt": "2026-12-30T12:00:00Z",
+                                        "completedAt": "2026-12-30T12:01:00Z",
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "reviews": {
+            "nodes": [
+                {
+                    "author": {"login": "copilot-pull-request-reviewer"},
+                    "state": "COMMENTED",
+                    "submittedAt": "2026-12-30T12:01:00Z",
+                    "commit": {"oid": "1234567890abcdef"},
+                }
+            ]
+        },
+        "comments": {"nodes": []},
+        "reviewThreads": {"nodes": []},
+    }
+    digest = pr_workflow.build_pr_digest(pr)
+    assert digest["milestone"]["valid"] is True
+    assert digest["milestone"]["mismatched_closing_issues"] == [999]
+    assert digest["ready_to_merge"] is False
+
+
+def test_cmd_merge_pins_head_commit_sha():
+    pr = {
+        "number": 1385,
+        "title": "Test PR",
+        "url": "https://github.com/freerouting/freerouting/pull/1385",
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefName": "feat/test",
+        "headRefOid": "abcdef1234567890abcdef1234567890abcdef12",
+        "baseRefName": "master",
+        "mergeStateStatus": "CLEAN",
+        "milestone": {"title": "2.7", "state": "OPEN"},
+        "closingIssuesReferences": {"nodes": []},
+        "commits": {
+            "nodes": [
+                {
+                    "commit": {
+                        "statusCheckRollup": {
+                            "contexts": {
+                                "nodes": [
+                                    {
+                                        "__typename": "CheckRun",
+                                        "name": "pre-commit",
+                                        "status": "COMPLETED",
+                                        "conclusion": "SUCCESS",
+                                        "startedAt": "2026-12-30T12:00:00Z",
+                                        "completedAt": "2026-12-30T12:01:00Z",
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "reviews": {
+            "nodes": [
+                {
+                    "author": {"login": "copilot-pull-request-reviewer"},
+                    "state": "COMMENTED",
+                    "submittedAt": "2026-12-30T12:01:00Z",
+                    "commit": {"oid": "abcdef1234567890abcdef1234567890abcdef12"},
+                }
+            ]
+        },
+        "comments": {"nodes": []},
+        "reviewThreads": {"nodes": []},
+    }
+    calls = []
+    with (
+        mock.patch.object(pr_workflow, "fetch_pr_snapshot", return_value=pr),
+        mock.patch.object(pr_workflow, "run_cmd", side_effect=lambda cmd, **kw: calls.append(cmd)),
+    ):
+        rc = pr_workflow.main(["merge", "--pr", "1385", "--no-pull"])
+
+    assert rc == 0
+    assert calls == [
+        [
+            "gh",
+            "pr",
+            "merge",
+            "1385",
+            "--merge",
+            "--delete-branch",
+            "--match-head-commit",
+            "abcdef1234567890abcdef1234567890abcdef12",
+        ]
+    ]
 
 
 def test_filter_java_targets_excludes_non_java_and_outside_src(tmp_path: Path):

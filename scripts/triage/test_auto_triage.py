@@ -34,6 +34,30 @@ def test_preserves_live_milestone_after_webhook_race():
     assert ms == "2.7"
 
 
+def test_inherits_open_versioned_milestone_from_closing_issue_only_after_retry():
+    responses = [
+        json.dumps(
+            {
+                "milestone": None,
+                "closingIssuesReferences": [
+                    {"milestone": {"title": "2.6", "state": "OPEN"}},
+                ],
+            }
+        ),
+        json.dumps(
+            {
+                "milestone": {"title": "2.7"},
+                "closingIssuesReferences": [
+                    {"milestone": {"title": "2.6", "state": "OPEN"}},
+                ],
+            }
+        ),
+    ]
+    with mock.patch.object(auto_triage, "run_cmd", side_effect=responses):
+        ms = auto_triage.get_live_milestone("pr", 1384, {"milestone": None}, retry_delay_seconds=0)
+    assert ms == "2.7"
+
+
 def test_inherits_open_versioned_milestone_from_closing_issue():
     payload = json.dumps(
         {

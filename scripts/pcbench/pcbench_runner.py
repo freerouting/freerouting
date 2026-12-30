@@ -574,7 +574,11 @@ def route_single_board(
     b_cad = fixture_meta.get("cad", {})
     tier = fixture_meta.get("tier", "B")
 
-    cache_key = f"{board_id}--unrouted--{version_label}--{git_sha}"
+    extra_suffix = ""
+    if extra_args:
+        args_hash = hashlib.sha256("\0".join(extra_args).encode("utf-8")).hexdigest()[:8]
+        extra_suffix = f"--args-{args_hash}"
+    cache_key = f"{board_id}--unrouted--{version_label}--{git_sha}{extra_suffix}"
 
     run_record = {
         "cache_key": cache_key,
