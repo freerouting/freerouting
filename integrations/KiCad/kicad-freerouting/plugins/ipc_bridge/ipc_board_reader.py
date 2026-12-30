@@ -549,6 +549,10 @@ class KiCadIpcBoardReader:
         pad_rot_deg = self._angle_degrees(padstack_angle, f"pad {pad_num_label}")
         relative_rot = pad_rot_deg - fp_rot_deg
         relative_rot = (relative_rot + 180.0) % 360.0 - 180.0
+        # Java turns the pad, then mirrors it on the back. Negate the local
+        # angle so that mirror restores KiCad's board direction.
+        if is_back:
+            relative_rot = -relative_rot
 
         return {
             "name": pad_num,
