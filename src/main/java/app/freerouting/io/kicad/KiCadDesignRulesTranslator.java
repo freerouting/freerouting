@@ -1065,7 +1065,7 @@ public final class KiCadDesignRulesTranslator {
         }
       }
       int clearance = designPossible ? Math.max(best, base) : best;
-      if (padToPad) {
+      if (padToPad && !FeatureFlagsSettings.isIsolationRulesEnabled()) {
         if (bestCreepage > clearance) {
           padCreepageRules.add(creepageRule);
         }
