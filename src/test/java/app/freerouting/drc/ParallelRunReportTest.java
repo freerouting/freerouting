@@ -65,4 +65,24 @@ class ParallelRunReportTest {
     assertEquals(1, report.violations().size());
     assertEquals(10.0, report.violations().getFirst().parallelLengthMm(), 0.05);
   }
+
+  @Test
+  void ignoresSamePhysicalSegmentAndIsOrderIndependent() {
+    List<Segment> tieTraceCopies =
+        List.of(
+            new Segment(1, "A", "RF", 0, 0, 0, 20000, 0, 100, 7),
+            new Segment(2, "B", "RF", 0, 0, 0, 20000, 0, 100, 7));
+    assertTrue(
+        ParallelRunReport.analyzeSegments(tieTraceCopies, 1000.0, 1.0, null, null)
+            .violations()
+            .isEmpty());
+
+    Segment a = new Segment(1, "A", "RF", 0, 0, 0, 20000, 0, 0);
+    Segment b = new Segment(2, "B", "DIG", 0, 0, 0, 20000, 1600, 0);
+    double forward =
+        ParallelRunReport.analyzeSegments(List.of(a, b), 2000.0, 1.0, null, null).maxObservedMm();
+    double reverse =
+        ParallelRunReport.analyzeSegments(List.of(b, a), 2000.0, 1.0, null, null).maxObservedMm();
+    assertEquals(forward, reverse, 1e-9);
+  }
 }

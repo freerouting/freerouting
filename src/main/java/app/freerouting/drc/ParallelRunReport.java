@@ -39,7 +39,23 @@ public final class ParallelRunReport {
       double ay,
       double bx,
       double by,
-      double halfWidthUm) {}
+      double halfWidthUm,
+      int physicalId) {
+
+    /** Backward-compatible constructor without a shared physical segment ID. */
+    public Segment(
+        int netNumber,
+        String netName,
+        String netClass,
+        int layer,
+        double ax,
+        double ay,
+        double bx,
+        double by,
+        double halfWidthUm) {
+      this(netNumber, netName, netClass, layer, ax, ay, bx, by, halfWidthUm, -1);
+    }
+  }
 
   /** A reported parallel-run violation exceeding {@code maxParallelLengthMm}. */
   public record Violation(
@@ -94,7 +110,9 @@ public final class ParallelRunReport {
       Segment s1 = segments.get(i);
       for (int j = i + 1; j < segments.size(); j++) {
         Segment s2 = segments.get(j);
-        if (s1.layer() != s2.layer() || s1.netNumber() == s2.netNumber()) {
+        if (s1.layer() != s2.layer()
+            || s1.netNumber() == s2.netNumber()
+            || (s1.physicalId() >= 0 && s1.physicalId() == s2.physicalId())) {
           continue;
         }
         if (!matchesClassPair(s1.netClass(), s2.netClass(), classFilterA, classFilterB)) {
@@ -140,7 +158,10 @@ public final class ParallelRunReport {
    * Returns {@code [overlapLengthUm, minEdgeGapUm]} clipped to the sub-interval where {@code s1}
    * and {@code s2} are parallel within {@code maxSpacingUm}, or {@code null} otherwise.
    */
-  static double[] computeParallelOverlapUm(Segment s1, Segment s2, double maxSpacingUm) {
+  static double[] computeParallelOverlapUm(Segment raw1, Segment raw2, double maxSpacingUm) {
+    // Canonicalize segment order so overlap length is independent of input order.
+    Segment s1 = compareGeometry(raw1, raw2) <= 0 ? raw1 : raw2;
+    Segment s2 = s1 == raw1 ? raw2 : raw1;
     double dx1 = s1.bx() - s1.ax();
     double dy1 = s1.by() - s1.ay();
     double len1 = Math.hypot(dx1, dy1);
@@ -204,6 +225,26 @@ public final class ParallelRunReport {
     return new double[] {clipHi - clipLo, edgeGap};
   }
 
+  private static int compareGeometry(Segment a, Segment b) {
+    int cmp = Double.compare(a.ax(), b.ax());
+    if (cmp != 0) {
+      return cmp;
+    }
+    cmp = Double.compare(a.ay(), b.ay());
+    if (cmp != 0) {
+      return cmp;
+    }
+    cmp = Double.compare(a.bx(), b.bx());
+    if (cmp != 0) {
+      return cmp;
+    }
+    cmp = Double.compare(a.by(), b.by());
+    if (cmp != 0) {
+      return cmp;
+    }
+    return Double.compare(a.halfWidthUm(), b.halfWidthUm());
+  }
+
   private static boolean matchesClassPair(
       String class1, String class2, String filterA, String filterB) {
     boolean hasA = filterA != null && !filterA.isBlank();
@@ -229,32 +270,39 @@ public final class ParallelRunReport {
     List<Segment> segments = new ArrayList<>();
     var transform = board.communication.coordinateTransform;
     Unit unit = board.communication.unit;
+    int nextPhysicalId = 0;
     for (Trace trace : traces) {
       if (!(trace instanceof PolylineTrace polylineTrace) || trace.netCount() == 0) {
         continue;
       }
       double halfWidthUm = Unit.scale(transform.boardToDsn(trace.getHalfWidth()), unit, Unit.UM);
       FloatPoint[] corners = polylineTrace.polyline().cornerApproxArr();
-      for (int n = 0; n < trace.netCount(); n++) {
-        int netNo = trace.getNetNumber(n);
-        Net net = board.rules.nets.get(netNo);
-        String netName = net != null ? net.name : "net_" + netNo;
-        String netClass =
-            net != null && net.getNetClass() != null ? net.getNetClass().getName() : "";
-        for (int i = 0; i + 1 < corners.length; i++) {
-          double[] a = transform.boardToDsn(corners[i]);
-          double[] b = transform.boardToDsn(corners[i + 1]);
+      for (int i = 0; i + 1 < corners.length; i++) {
+        int physicalId = nextPhysicalId++;
+        double[] a = transform.boardToDsn(corners[i]);
+        double[] b = transform.boardToDsn(corners[i + 1]);
+        double ax = Unit.scale(a[0], unit, Unit.UM);
+        double ay = Unit.scale(a[1], unit, Unit.UM);
+        double bx = Unit.scale(b[0], unit, Unit.UM);
+        double by = Unit.scale(b[1], unit, Unit.UM);
+        for (int n = 0; n < trace.netCount(); n++) {
+          int netNo = trace.getNetNumber(n);
+          Net net = board.rules.nets.get(netNo);
+          String netName = net != null ? net.name : "net_" + netNo;
+          String netClass =
+              net != null && net.getNetClass() != null ? net.getNetClass().getName() : "";
           segments.add(
               new Segment(
                   netNo,
                   netName,
                   netClass,
                   trace.getLayer(),
-                  Unit.scale(a[0], unit, Unit.UM),
-                  Unit.scale(a[1], unit, Unit.UM),
-                  Unit.scale(b[0], unit, Unit.UM),
-                  Unit.scale(b[1], unit, Unit.UM),
-                  halfWidthUm));
+                  ax,
+                  ay,
+                  bx,
+                  by,
+                  halfWidthUm,
+                  physicalId));
         }
       }
     }
