@@ -55,7 +55,39 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
 
 <!-- TODO: Screenshot — Freerouting Web UI companion window connected to KiCad -->
 
-4. *(Optional)* Adjust **Basic Settings**, **Advanced Settings**, or **Routing Scope** (changes apply immediately for the current session). **Basic Settings** includes **RF Features** (`router.rf.enabled`, default on), **Neural RF Placement** (`router.rf.neural_placement`, default off), **RF Layout Suggestion** (`router.rf.layout_suggestion`, default off), **Omit RF Cans** (`router.rf.omit_rf_cans`, default off), and the other RF feature switches. **RF Layout Suggestion** places unlocked components with the trained layout model named by `router.rf.layout_model`. Locked components stay where they are. Placement stays inside the Edge.Cuts board outline. **Omit RF Cans** leaves RF shield cans unmoved. The model files stay outside the repository. CLI: `--router.rf.layout_suggestion=true`, `--router.rf.layout_model=/path/to/v22_layout`, and `--router.rf.omit_rf_cans=true`.
+4. *(Optional)* Adjust **Basic Settings**, **Advanced Settings**, or **Routing Scope** (changes apply immediately for the current session). The RF and neural controls are listed below. Units, defaults, and the effect of changing each value are in [`docs/settings.md`](../../docs/settings.md). Turning **RF Features** off leaves the other RF values stored, but the engine ignores them until RF features are on again.
+
+   **Basic Settings**
+
+   - **RF Features** (`router.rf.enabled`, default on): Turns RF setup, width derivation, voltage clearance, surrogate scoring, layout suggestion, and the neural RF steps on or off.
+   - **Derive RF Widths From Stackup** (`router.rf.derive_widths_from_stackup`, default off): Sets the width of a net with an RF impedance from the stackup of each supported signal layer.
+   - **Apply RF Voltage Clearance** (`router.rf.apply_voltage_clearance`, default off): Raises clearance from the RF peak voltage. With the control off, the spacing is calculated and reported only.
+   - **Neural RF Routing** (`router.rf.neural_routing`, default off): After optimization, tries legal route alternatives for each scorable RF chain. The network only ranks those candidates. The step needs a surrogate model and stays off when **RF Features** is off.
+   - **Neural RF Placement** (`router.rf.neural_placement`, default off): Before fanout, tries 90-degree rotations and small moves of unlocked RF-chain components, then reroutes the chain. There is no general auto-placer. The step needs a surrogate model and stays off when **RF Features** is off.
+   - **RF Layout Suggestion** (`router.rf.layout_suggestion`, default off): Places unlocked components with the trained layout model named by `router.rf.layout_model`. Locked components stay where they are. Placement stays inside the Edge.Cuts board outline. The model files stay outside the repository.
+   - **Omit RF Cans** (`router.rf.omit_rf_cans`, default off): Leaves RF shield cans unmoved during layout suggestion. Used only when **RF Layout Suggestion** is on.
+
+   **Advanced Settings**
+
+   - **Max Temperature Rise C** (`router.rf.max_temperature_rise_c`, default 20): Temperature rise in degrees Celsius used by the RF current estimate.
+   - **Outer Layer Coating** (`router.rf.outer_layer_coating`, default `none`): Outer-layer coating used by the voltage spacing table. `polymer` means a permanent polymer coating. Ordinary solder mask is not that coating.
+   - **Voltage Clearance Factor** (`router.rf.voltage_clearance_factor`, default 1.0): Multiplier applied to the voltage spacing. Values below 1.0 are treated as 1.0.
+   - **Ground Beside Trace** (`router.rf.ground_beside_trace`, default `auto`): Used only when **Derive RF Widths From Stackup** is on. `ignore` keeps the microstrip width. `auto` uses the coplanar calculation when the board and the fill clearance allow it.
+   - **Surrogate Model** (`router.rf.surrogate_model`, default unset): Path of the RF surrogate model file. With no file, routing is unchanged, and neural routing or neural placement changes nothing. Model files stay outside the repository.
+   - **Neural Candidates** (`router.rf.neural_candidates`, default 8): Maximum alternatives tried for one RF chain during neural routing, or for one placement round during neural placement. Used only when **Neural RF Routing** or **Neural RF Placement** is on.
+   - **Neural Identical (mm)** (`router.rf.neural_identical_mm`, default 0.02): A candidate is rejected as identical when the measured counts match the original and every other measured length or distance differs from the original by less than this many millimetres.
+   - **Neural Perturbation (mm)** (`router.rf.neural_perturbation_mm`, default 0.02): When a neural candidate gain is checked, the candidate length and distance inputs are shifted by up to this many millimetres. A larger value makes that check stricter.
+   - **Neural Perturbation Count** (`router.rf.neural_perturbation_count`, default 20): Number of fixed, repeatable perturbations used to test a candidate gain. The lowest combined gain is compared with the known network error.
+   - **Neural Max Length Increase** (`router.rf.neural_max_length_increase`, default 0.02): Fraction, not millimetres. A neural candidate is rejected when the signal path or the chain copper is longer than the original by more than this fraction. 0.02 is 2 percent. This limit applies only to neural candidates.
+   - **Placement Max Move (mm)** (`router.rf.placement_max_move_mm`, default 2.0): Maximum neural placement move in millimetres. Neural placement tries 0.5 mm steps up to this distance, plus 90-degree rotations.
+   - **Placement Exclude** (`router.rf.placement_exclude`, default empty): Component references that neural placement and RF layout suggestion must not move. Enter a comma-separated list.
+   - **Placement Allow** (`router.rf.placement_allow`, default empty): Used only when footprint locks are unknown. Only these named components may move.
+   - **Placement Allow All** (`router.rf.placement_allow_all`, default off): Used only when footprint locks are unknown. When on, every otherwise movable component may move.
+   - **Layout Model** (`router.rf.layout_model`, default unset): Directory of the trained layout placement model. Used only when **RF Layout Suggestion** is on.
+   - **Layout Band** (`router.rf.layout_band`, default unset): Frequency band used as a layout-model feature, for example `UHF` or `VHF`. Unset is treated as UHF. Used only when **RF Layout Suggestion** is on.
+
+   CLI examples: `--router.rf.layout_suggestion=true`, `--router.rf.layout_model=/path/to/v22_layout`, `--router.rf.omit_rf_cans=true`, `--router.rf.neural_candidates=8`, and `--router.rf.neural_perturbation_mm=0.02`.
+
 5. Click **Start Routing**:
    - Watch live metrics, logs, and canvas previews as Freerouting routes and optimizes the board.
    - Use **Pause / Resume**, **Stop & Keep Best**, or **Abort** at any time.
