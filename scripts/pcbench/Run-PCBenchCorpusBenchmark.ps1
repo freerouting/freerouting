@@ -20,6 +20,11 @@
 
 .PARAMETER VersionLabel
     Version label for the binary (default from manifest: "2.5.0").
+
+.PARAMETER ExtraArgs
+    Optional additional Freerouting CLI arguments forwarded to each board run
+    (e.g. @("--router.length_tuning=true", "--router.coupled_diff_pair_routing=true")).
+    Use a distinct -VersionLabel for A/B comparisons.
 #>
 param(
     [string]$Tier = "All",
@@ -27,6 +32,7 @@ param(
     [int]$MaxBoards = 0,
     [string]$VersionLabel = "",
     [string]$JarPath = "",
+    [string[]]$ExtraArgs = @(),
     [switch]$Force
 )
 
@@ -66,6 +72,11 @@ if ($MaxBoards -gt 0) {
 }
 if ($Force) {
     $pyArgs += @("--force")
+}
+foreach ($extraArg in $ExtraArgs) {
+    if ($extraArg) {
+        $pyArgs += @("--extra-arg=$extraArg")
+    }
 }
 
 python @pyArgs
