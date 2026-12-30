@@ -1055,7 +1055,15 @@ public class GlobalSettings implements Serializable {
               } else if ("debug.single_step_execution".equals(parts[0])) {
                 debugSettings.singleStepExecution = Boolean.parseBoolean(parts[1]);
               } else if ("debug.trace_insertion_delay".equals(parts[0])) {
-                debugSettings.traceInsertionDelay = Integer.parseInt(parts[1]);
+                try {
+                  debugSettings.traceInsertionDelay = Integer.parseInt(parts[1]);
+                } catch (NumberFormatException e) {
+                  FRLogger.warn(
+                      "Invalid integer value for command line argument '"
+                          + parts[0]
+                          + "': "
+                          + parts[1]);
+                }
               } else if ("debug.filter_by_net".equals(parts[0])) {
                 String[] nets = parts[1].split(",");
                 for (String net : nets) {
