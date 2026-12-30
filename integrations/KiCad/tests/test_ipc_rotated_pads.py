@@ -178,6 +178,110 @@ class _Board:
         return {0: "F.Cu", 31: "B.Cu", 44: "Edge.Cuts"}.get(layer_num, "Unknown")
 
 
+# KiCad 10 pcbnew truth for pads whose own rotation is 30 or 45 degrees.
+# Board positions, sizes and absolute pad angles come from pcbnew.
+OWN_ROTATION_TRUTH = [
+    {
+        "ref": "F0",
+        "x": 10.0,
+        "y": 10.0,
+        "rot": 0.0,
+        "back": False,
+        "pads": [
+            {"num": "1", "x": 11.0, "y": 10.0, "sx": 0.8, "sy": 0.4, "rot": 30.0, "net": "NET_A"},
+            {"num": "2", "x": 10.0, "y": 11.0, "sx": 0.8, "sy": 0.4, "rot": 45.0, "net": "NET_B"},
+        ],
+    },
+    {
+        "ref": "F45",
+        "x": 30.0,
+        "y": 10.0,
+        "rot": 45.0,
+        "back": False,
+        "pads": [
+            {
+                "num": "1",
+                "x": 30.707107,
+                "y": 9.292893,
+                "sx": 0.8,
+                "sy": 0.4,
+                "rot": 75.0,
+                "net": "NET_A",
+            },
+            {
+                "num": "2",
+                "x": 30.707107,
+                "y": 10.707107,
+                "sx": 0.8,
+                "sy": 0.4,
+                "rot": 90.0,
+                "net": "NET_B",
+            },
+        ],
+    },
+    {
+        "ref": "F90",
+        "x": 50.0,
+        "y": 10.0,
+        "rot": 90.0,
+        "back": False,
+        "pads": [
+            {"num": "1", "x": 50.0, "y": 9.0, "sx": 0.8, "sy": 0.4, "rot": 120.0, "net": "NET_A"},
+            {"num": "2", "x": 51.0, "y": 10.0, "sx": 0.8, "sy": 0.4, "rot": 135.0, "net": "NET_B"},
+        ],
+    },
+    {
+        "ref": "B0",
+        "x": 10.0,
+        "y": 30.0,
+        "rot": 0.0,
+        "back": True,
+        "pads": [
+            {"num": "1", "x": 11.0, "y": 30.0, "sx": 0.8, "sy": 0.4, "rot": 330.0, "net": "NET_A"},
+            {"num": "2", "x": 10.0, "y": 29.0, "sx": 0.8, "sy": 0.4, "rot": 315.0, "net": "NET_B"},
+        ],
+    },
+    {
+        "ref": "B45",
+        "x": 30.0,
+        "y": 30.0,
+        "rot": 45.0,
+        "back": True,
+        "pads": [
+            {
+                "num": "1",
+                "x": 30.707107,
+                "y": 29.292893,
+                "sx": 0.8,
+                "sy": 0.4,
+                "rot": 15.0,
+                "net": "NET_A",
+            },
+            {
+                "num": "2",
+                "x": 29.292893,
+                "y": 29.292893,
+                "sx": 0.8,
+                "sy": 0.4,
+                "rot": 0.0,
+                "net": "NET_B",
+            },
+        ],
+    },
+    {
+        "ref": "B90",
+        "x": 50.0,
+        "y": 30.0,
+        "rot": 90.0,
+        "back": True,
+        "pads": [
+            {"num": "1", "x": 50.0, "y": 29.0, "sx": 0.8, "sy": 0.4, "rot": 60.0, "net": "NET_A"},
+            {"num": "2", "x": 49.0, "y": 30.0, "sx": 0.8, "sy": 0.4, "rot": 45.0, "net": "NET_B"},
+        ],
+    },
+]
+
+
 # KiCad 10 pcbnew truth. Back parts were flipped left-right, so a front
 # rotation of 0 is stored as 180 on B.Cu.
 KICAD_TRUTH = [
@@ -326,9 +430,9 @@ KICAD_TRUTH = [
 ]
 
 
-def _truth_with_angles(angle_factory):
+def _truth_with_angles(angle_factory, truth=None):
     prepared = []
-    for rec in KICAD_TRUTH:
+    for rec in KICAD_TRUTH if truth is None else truth:
         item = dict(rec)
         item["orientation"] = angle_factory(rec["rot"])
         prepared.append(item)
@@ -385,7 +489,7 @@ class TestIpcRotatedPads(unittest.TestCase):
                 self.assertAlmostEqual(pads["2"]["offset"]["x"], 0.0, places=5)
                 self.assertAlmostEqual(pads["2"]["offset"]["y"], -1.0, places=5)
                 self.assertAlmostEqual(pads["1"].get("rotation", 0.0), 0.0, places=4)
-                self.assertAlmostEqual(pads["2"].get("rotation", 0.0), -90.0, places=4)
+                self.assertAlmostEqual(pads["2"].get("rotation", 0.0), 90.0, places=4)
             else:
                 self.assertAlmostEqual(pads["1"]["offset"]["x"], 1.0, places=5)
                 self.assertAlmostEqual(pads["1"]["offset"]["y"], 0.0, places=5)
@@ -397,6 +501,32 @@ class TestIpcRotatedPads(unittest.TestCase):
         out = Path("/tmp/kicad-pad-proof/reader-from-test.json")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_reader_keeps_own_pad_rotation_of_30_and_45_degrees(self):
+        data = _read_with_mocks(_truth_with_angles(_kipy_angle, OWN_ROTATION_TRUTH))
+        by_ref = {comp["reference"]: comp for comp in data["components"]}
+        self.assertEqual(set(by_ref), {rec["ref"] for rec in OWN_ROTATION_TRUTH})
+        for rec in OWN_ROTATION_TRUTH:
+            comp = by_ref[rec["ref"]]
+            self.assertAlmostEqual(comp["rotation"], rec["rot"], places=4)
+            self.assertEqual(comp["layer"], "B.Cu" if rec["back"] else "F.Cu")
+            pads = {pad["name"]: pad for pad in comp["pads"]}
+            self.assertEqual(pads["1"]["size"], {"x": 0.8, "y": 0.4})
+            self.assertEqual(pads["2"]["size"], {"x": 0.8, "y": 0.4})
+            if rec["back"]:
+                self.assertAlmostEqual(pads["1"]["offset"]["x"], -1.0, places=5)
+                self.assertAlmostEqual(pads["1"]["offset"]["y"], 0.0, places=5)
+                self.assertAlmostEqual(pads["2"]["offset"]["x"], 0.0, places=5)
+                self.assertAlmostEqual(pads["2"]["offset"]["y"], -1.0, places=5)
+                self.assertAlmostEqual(pads["1"].get("rotation", 0.0), 30.0, places=4)
+                self.assertAlmostEqual(pads["2"].get("rotation", 0.0), 45.0, places=4)
+            else:
+                self.assertAlmostEqual(pads["1"]["offset"]["x"], 1.0, places=5)
+                self.assertAlmostEqual(pads["1"]["offset"]["y"], 0.0, places=5)
+                self.assertAlmostEqual(pads["2"]["offset"]["x"], 0.0, places=5)
+                self.assertAlmostEqual(pads["2"]["offset"]["y"], 1.0, places=5)
+                self.assertAlmostEqual(pads["1"].get("rotation", 0.0), 30.0, places=4)
+                self.assertAlmostEqual(pads["2"].get("rotation", 0.0), 45.0, places=4)
 
     def test_reader_accepts_older_value_degrees_name(self):
         class OlderAngle:
