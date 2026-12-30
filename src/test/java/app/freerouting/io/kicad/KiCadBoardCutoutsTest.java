@@ -57,4 +57,23 @@ class KiCadBoardCutoutsTest {
 
     assertEquals(0, slots.size());
   }
+
+  @Test
+  void retainsSlotWhenOuterOutlineMixesGrLineAndGrArc() {
+    List<Slot> slots =
+        KiCadBoardCutouts.parse(
+            "(kicad_pcb (version 20240108)\n"
+                + " (gr_line (start 10 0) (end 90 0) (layer \"Edge.Cuts\"))\n"
+                + " (gr_arc (start 90 0) (mid 97 3) (end 100 10) (layer \"Edge.Cuts\"))\n"
+                + " (gr_line (start 100 10) (end 100 90) (layer \"Edge.Cuts\"))\n"
+                + " (gr_arc (start 100 90) (mid 97 97) (end 90 100) (layer \"Edge.Cuts\"))\n"
+                + " (gr_line (start 90 100) (end 10 100) (layer \"Edge.Cuts\"))\n"
+                + " (gr_arc (start 10 100) (mid 3 97) (end 0 90) (layer \"Edge.Cuts\"))\n"
+                + " (gr_line (start 0 90) (end 0 10) (layer \"Edge.Cuts\"))\n"
+                + " (gr_arc (start 0 10) (mid 3 3) (end 10 0) (layer \"Edge.Cuts\"))\n"
+                + " (gr_rect (start 40 20) (end 42 80) (layer \"Edge.Cuts\")))");
+
+    assertEquals(1, slots.size());
+    assertEquals(40000.0, slots.getFirst().x()[0], 1e-6);
+  }
 }

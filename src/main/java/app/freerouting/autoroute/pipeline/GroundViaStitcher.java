@@ -3,6 +3,7 @@ package app.freerouting.autoroute.pipeline;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.ObstacleArea;
+import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.FixedState;
@@ -172,16 +173,6 @@ public final class GroundViaStitcher {
       }
       Shape checkBox = viaBox.enlarge(maxClearance);
       for (Item item : board.overlappingItems(checkBox, layer)) {
-        // Check obstacle drillability before same-net fast path.
-        if (item instanceof ObstacleArea obstacle) {
-          if (!obstacle.isDrillable(groundNetNumber) && item.boundingBox().intersects(viaBox)) {
-            return false;
-          }
-          continue;
-        }
-        if (item.containsNet(groundNetNumber)) {
-          continue;
-        }
         int required =
             Math.max(
                 board.rules.clearanceMatrix.getValue(
@@ -189,6 +180,24 @@ public final class GroundViaStitcher {
                 board.rules.clearanceMatrix.getValue(
                     clearanceClassIndex, item.clearanceClassIndex(), layer, false));
         Shape expanded = viaBox.enlarge(Math.max(0, required));
+        // Check obstacle drillability and clearance before same-net fast path.
+        if (item instanceof ObstacleArea obstacle) {
+          if (!obstacle.isDrillable(groundNetNumber) && item.boundingBox().intersects(expanded)) {
+            return false;
+          }
+          continue;
+        }
+        if (item instanceof Pin pin
+            && !pin.drillAllowed()
+            && item.boundingBox().intersects(viaBox)) {
+          return false;
+        }
+        if (item instanceof Via existingVia && existingVia.getCenter().equals(location)) {
+          return false;
+        }
+        if (item.containsNet(groundNetNumber)) {
+          continue;
+        }
         if (item.boundingBox().intersects(expanded)) {
           return false;
         }
