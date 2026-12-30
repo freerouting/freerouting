@@ -58,6 +58,8 @@ public final class ParallelRunReport {
     }
   }
 
+  private record PairKey(int netA, int netB, int layer, String nameA, String nameB) {}
+
   /**
    * Analyzes all {@link PolylineTrace} segments on {@code board} and reports unordered net pairs
    * whose cumulative same-layer parallel run within {@code spacingUm} exceeds {@code
@@ -86,8 +88,7 @@ public final class ParallelRunReport {
     if (segments == null || segments.size() < 2) {
       return new Report(List.of(), 0.0);
     }
-    // Group by layer and accumulate per (netA, netB, layer) in deterministic order
-    Map<String, double[]> totals = new LinkedHashMap<>();
+    Map<PairKey, double[]> totals = new LinkedHashMap<>();
     double maxObservedMm = 0.0;
     for (int i = 0; i < segments.size(); i++) {
       Segment s1 = segments.get(i);
@@ -103,9 +104,13 @@ public final class ParallelRunReport {
         if (overlapAndGap == null || overlapAndGap[0] <= EPS) {
           continue;
         }
-        String netA = s1.netName().compareTo(s2.netName()) <= 0 ? s1.netName() : s2.netName();
-        String netB = s1.netName().compareTo(s2.netName()) <= 0 ? s2.netName() : s1.netName();
-        String key = netA + "\u0000" + netB + "\u0000" + s1.layer();
+        boolean swap = s1.netNumber() > s2.netNumber();
+        PairKey key =
+            swap
+                ? new PairKey(
+                    s2.netNumber(), s1.netNumber(), s1.layer(), s2.netName(), s1.netName())
+                : new PairKey(
+                    s1.netNumber(), s2.netNumber(), s1.layer(), s1.netName(), s2.netName());
         double[] acc =
             totals.computeIfAbsent(key, k -> new double[] {0.0, Double.POSITIVE_INFINITY});
         acc[0] += overlapAndGap[0] / 1000.0; // um -> mm
@@ -115,13 +120,13 @@ public final class ParallelRunReport {
     }
 
     List<Violation> violations = new ArrayList<>();
-    for (Map.Entry<String, double[]> entry : totals.entrySet()) {
+    for (Map.Entry<PairKey, double[]> entry : totals.entrySet()) {
       double lengthMm = entry.getValue()[0];
       if (lengthMm > maxParallelLengthMm + EPS) {
-        String[] parts = entry.getKey().split("\u0000");
-        violations.add(
-            new Violation(
-                parts[0], parts[1], Integer.parseInt(parts[2]), lengthMm, entry.getValue()[1]));
+        PairKey key = entry.getKey();
+        String nameA = key.nameA().compareTo(key.nameB()) <= 0 ? key.nameA() : key.nameB();
+        String nameB = key.nameA().compareTo(key.nameB()) <= 0 ? key.nameB() : key.nameA();
+        violations.add(new Violation(nameA, nameB, key.layer(), lengthMm, entry.getValue()[1]));
       }
     }
     violations.sort(
@@ -132,8 +137,8 @@ public final class ParallelRunReport {
   }
 
   /**
-   * Returns {@code [overlapLengthUm, edgeGapUm]} when {@code s1} and {@code s2} are parallel within
-   * {@code maxSpacingUm}, or {@code null} otherwise.
+   * Returns {@code [overlapLengthUm, minEdgeGapUm]} clipped to the sub-interval where {@code s1}
+   * and {@code s2} are parallel within {@code maxSpacingUm}, or {@code null} otherwise.
    */
   static double[] computeParallelOverlapUm(Segment s1, Segment s2, double maxSpacingUm) {
     double dx1 = s1.bx() - s1.ax();
@@ -152,28 +157,51 @@ public final class ParallelRunReport {
       return null;
     }
 
-    // Perpendicular distance between segment s1's line and the endpoints of s2 (average for slight
-    // tilt)
     double nx = -uy;
     double ny = ux;
-    double dA = Math.abs((s2.ax() - s1.ax()) * nx + (s2.ay() - s1.ay()) * ny);
-    double dB = Math.abs((s2.bx() - s1.ax()) * nx + (s2.by() - s1.ay()) * ny);
-    double centerDist = 0.5 * (dA + dB);
-    double edgeGap = Math.max(0.0, centerDist - s1.halfWidthUm() - s2.halfWidthUm());
-    if (edgeGap > maxSpacingUm + EPS) {
-      return null;
-    }
-
-    // Longitudinal projection overlap along s1's axis
     double pA = (s2.ax() - s1.ax()) * ux + (s2.ay() - s1.ay()) * uy;
     double pB = (s2.bx() - s1.ax()) * ux + (s2.by() - s1.ay()) * uy;
     double lo = Math.max(0.0, Math.min(pA, pB));
     double hi = Math.min(len1, Math.max(pA, pB));
-    double overlap = hi - lo;
-    if (overlap <= EPS) {
+    if (hi - lo <= EPS) {
       return null;
     }
-    return new double[] {overlap, edgeGap};
+
+    // Clip [lo, hi] to the sub-interval where signed perpendicular distance stays within limit
+    double dA = (s2.ax() - s1.ax()) * nx + (s2.ay() - s1.ay()) * ny;
+    double dB = (s2.bx() - s1.ax()) * nx + (s2.by() - s1.ay()) * ny;
+    double maxCenterDist = maxSpacingUm + s1.halfWidthUm() + s2.halfWidthUm() + EPS;
+    double span = pB - pA;
+    double clipLo = lo;
+    double clipHi = hi;
+    double minCenterDist;
+    if (Math.abs(span) <= EPS) {
+      minCenterDist = Math.min(Math.abs(dA), Math.abs(dB));
+      if (minCenterDist > maxCenterDist) {
+        return null;
+      }
+    } else {
+      double slope = (dB - dA) / span;
+      if (Math.abs(slope) <= EPS) {
+        minCenterDist = Math.abs(dA);
+        if (minCenterDist > maxCenterDist) {
+          return null;
+        }
+      } else {
+        double t1 = pA + (-maxCenterDist - dA) / slope;
+        double t2 = pA + (maxCenterDist - dA) / slope;
+        clipLo = Math.max(lo, Math.min(t1, t2));
+        clipHi = Math.min(hi, Math.max(t1, t2));
+        if (clipHi - clipLo <= EPS) {
+          return null;
+        }
+        double dLo = dA + slope * (clipLo - pA);
+        double dHi = dA + slope * (clipHi - pA);
+        minCenterDist = dLo * dHi <= 0 ? 0.0 : Math.min(Math.abs(dLo), Math.abs(dHi));
+      }
+    }
+    double edgeGap = Math.max(0.0, minCenterDist - s1.halfWidthUm() - s2.halfWidthUm());
+    return new double[] {clipHi - clipLo, edgeGap};
   }
 
   private static boolean matchesClassPair(
@@ -205,26 +233,29 @@ public final class ParallelRunReport {
       if (!(trace instanceof PolylineTrace polylineTrace) || trace.netCount() == 0) {
         continue;
       }
-      int netNo = trace.getNetNumber(0);
-      Net net = board.rules.nets.get(netNo);
-      String netName = net != null ? net.name : "net_" + netNo;
-      String netClass = net != null && net.getNetClass() != null ? net.getNetClass().getName() : "";
-      double halfWidthUm = Unit.scale(trace.getHalfWidth(), unit, Unit.UM);
+      double halfWidthUm = Unit.scale(transform.boardToDsn(trace.getHalfWidth()), unit, Unit.UM);
       FloatPoint[] corners = polylineTrace.polyline().cornerApproxArr();
-      for (int i = 0; i + 1 < corners.length; i++) {
-        double[] a = transform.boardToDsn(corners[i]);
-        double[] b = transform.boardToDsn(corners[i + 1]);
-        segments.add(
-            new Segment(
-                netNo,
-                netName,
-                netClass,
-                trace.getLayer(),
-                Unit.scale(a[0], unit, Unit.UM),
-                Unit.scale(a[1], unit, Unit.UM),
-                Unit.scale(b[0], unit, Unit.UM),
-                Unit.scale(b[1], unit, Unit.UM),
-                halfWidthUm));
+      for (int n = 0; n < trace.netCount(); n++) {
+        int netNo = trace.getNetNumber(n);
+        Net net = board.rules.nets.get(netNo);
+        String netName = net != null ? net.name : "net_" + netNo;
+        String netClass =
+            net != null && net.getNetClass() != null ? net.getNetClass().getName() : "";
+        for (int i = 0; i + 1 < corners.length; i++) {
+          double[] a = transform.boardToDsn(corners[i]);
+          double[] b = transform.boardToDsn(corners[i + 1]);
+          segments.add(
+              new Segment(
+                  netNo,
+                  netName,
+                  netClass,
+                  trace.getLayer(),
+                  Unit.scale(a[0], unit, Unit.UM),
+                  Unit.scale(a[1], unit, Unit.UM),
+                  Unit.scale(b[0], unit, Unit.UM),
+                  Unit.scale(b[1], unit, Unit.UM),
+                  halfWidthUm));
+        }
       }
     }
     return segments;

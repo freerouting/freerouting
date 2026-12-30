@@ -50,4 +50,19 @@ class ParallelRunReportTest {
     assertTrue(report.violations().isEmpty());
     assertEquals(3.0, report.maxObservedMm(), 1e-6);
   }
+
+  @Test
+  void clipsTiltedSegmentOverlapToSpacingBand() {
+    // s1 along y = 0, x in [0, 20 mm]; s2 rises linearly from y = 0 to y = 1.6 mm (~4.57 deg < 5
+    // deg)
+    // With halfWidth = 0 and maxSpacing = 800 um, only the first 10 mm are inside the band.
+    List<Segment> segments =
+        List.of(
+            new Segment(1, "RF", "RF", 0, 0, 0, 20000, 0, 0),
+            new Segment(2, "CLK", "DIG", 0, 0, 0, 20000, 1600, 0));
+
+    Report report = ParallelRunReport.analyzeSegments(segments, 800.0, 5.0, null, null);
+    assertEquals(1, report.violations().size());
+    assertEquals(10.0, report.violations().getFirst().parallelLengthMm(), 0.05);
+  }
 }
