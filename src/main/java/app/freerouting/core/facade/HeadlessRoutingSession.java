@@ -627,7 +627,9 @@ public final class HeadlessRoutingSession {
                 + result.viaAreas()
                 + " via, "
                 + result.componentAreas()
-                + " component obstacle(s)).");
+                + " component obstacle(s)"
+                + (result.skipped() > 0 ? "; " + result.skipped() + " skipped" : "")
+                + ").");
       }
     }
 

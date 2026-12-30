@@ -537,8 +537,8 @@ public class HeadlessBoardManager implements BoardManager {
   }
 
   /**
-   * Inserts the copper drawings and texts without net of the KiCad board as obstacles: the Specctra
-   * export of KiCad leaves them out of the design.
+   * Inserts polygonal KiCad {@code (keepout ...)} rule areas from the KiCad board as wire, via, and
+   * component obstacle areas when {@code feature_flags.isolation_rules} is enabled.
    */
   private void applyKiCadRuleAreas() {
     if (!FeatureFlagsSettings.isIsolationRulesEnabled()) {
@@ -565,6 +565,10 @@ public class HeadlessBoardManager implements BoardManager {
             + ").");
   }
 
+  /**
+   * Inserts the copper drawings and texts without net of the KiCad board as obstacles: the Specctra
+   * export of KiCad leaves them out of the design.
+   */
   private void applyKiCadNetlessCopper() {
     KiCadBoardDrawings drawings = this.routingJob.kicadBoardDrawings;
     if (drawings == null || this.board == null || drawings.netlessCopper().isEmpty()) {

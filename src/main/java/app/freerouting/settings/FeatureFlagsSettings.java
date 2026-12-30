@@ -80,6 +80,6 @@ public class FeatureFlagsSettings implements Serializable {
    */
   public static boolean isIsolationRulesEnabled() {
     GlobalSettings gs = GlobalSettings.current();
-    return gs != null && gs.featureFlags != null && gs.featureFlags.isolationRules;
+    return gs != null && gs.featureFlags.isolationRules;
   }
 }

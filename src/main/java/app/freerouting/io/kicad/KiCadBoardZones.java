@@ -301,7 +301,7 @@ public final class KiCadBoardZones {
             zones.add(zone);
           }
         }
-        case "footprint", "module" -> readFootprint(reader, version, copperLayers, pads);
+        case "footprint", "module" -> readFootprint(reader, version, copperLayers, pads, ruleAreas);
         case "layers" -> readCopperLayers(reader, copperLayers);
         case "setup" -> minTrackWidthUm = readTraceMin(reader);
         case "version" -> {
@@ -392,7 +392,11 @@ public final class KiCadBoardZones {
 
   /** Reads the rest of a {@code (footprint ...)} and adds its pads. */
   private static void readFootprint(
-      Reader reader, int version, List<String> copperLayers, List<Pad> pads) {
+      Reader reader,
+      int version,
+      List<String> copperLayers,
+      List<Pad> pads,
+      List<RuleArea> ruleAreas) {
     double[] at = new double[3];
     PadConnection connection = PadConnection.INHERITED;
     List<PadDraft> drafts = new ArrayList<>();
@@ -420,6 +424,7 @@ public final class KiCadBoardZones {
           reader.skipToEndOfList();
         }
         case "pad" -> drafts.add(readPad(reader, version));
+        case "zone" -> readZone(reader, ruleAreas);
         default -> reader.skipToEndOfList();
       }
     }

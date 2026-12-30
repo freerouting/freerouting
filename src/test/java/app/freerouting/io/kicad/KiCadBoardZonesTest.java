@@ -282,4 +282,24 @@ class KiCadBoardZonesTest {
     assertTrue(second.isOnLayer("F.Cu"));
     assertFalse(second.isOnLayer("B.Cu"));
   }
+
+  @Test
+  void readsFootprintNestedKeepoutRuleAreas() {
+    KiCadBoardZones board =
+        KiCadBoardZones.parse(
+            "(kicad_pcb (version 20240108)\n"
+                + " (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal))\n"
+                + " (footprint \"RF:Antenna\" (layer \"F.Cu\") (at 10 20 0)\n"
+                + "  (zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (name \"ANT_KO\")\n"
+                + "   (keepout (tracks not_allowed) (vias not_allowed) (copperpour not_allowed))\n"
+                + "   (polygon (pts (xy 10 20) (xy 20 20) (xy 20 30) (xy 10 30))))))",
+            "fp_keepout.kicad_pcb");
+
+    assertEquals(1, board.ruleAreas().size());
+    KiCadBoardZones.RuleArea area = board.ruleAreas().getFirst();
+    assertEquals("ANT_KO", area.name());
+    assertTrue(area.tracksNotAllowed());
+    assertTrue(area.viasNotAllowed());
+    assertTrue(area.copperPourNotAllowed());
+  }
 }

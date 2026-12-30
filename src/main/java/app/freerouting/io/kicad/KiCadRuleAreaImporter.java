@@ -15,6 +15,11 @@ import java.util.List;
  * Inserts polygonal KiCad {@code (keepout ...)} rule areas read from {@code .kicad_pcb} into a
  * {@link RoutingBoard} as {@code WireObstacleArea}, {@code ViaObstacleArea}, and {@code
  * ComponentObstacleArea} items.
+ *
+ * <p>Freerouting has no dedicated pad-only or copper-pour-only {@code ObstacleArea} item types, so
+ * {@code (pads not_allowed)} and {@code (copperpour not_allowed)} flags are preserved on {@link
+ * RuleArea} for rule evaluation while rule areas without track, via, or footprint restrictions are
+ * counted as skipped here.
  */
 public final class KiCadRuleAreaImporter {
 
