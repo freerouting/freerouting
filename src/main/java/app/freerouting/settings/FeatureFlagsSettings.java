@@ -50,6 +50,13 @@ public class FeatureFlagsSettings implements Serializable {
   public boolean diffPairRouting = true;
 
   /**
+   * Whether Pillar 2 isolation, rule-area keepout, and creepage extensions are enabled. Default is
+   * false until verified across PCBench tiers.
+   */
+  @SerializedName("isolation_rules")
+  public boolean isolationRules;
+
+  /**
    * Returns whether the global {@code length_tuning} feature flag is enabled. Returns {@code false}
    * when global settings are unavailable or the flag is off.
    */
@@ -65,5 +72,14 @@ public class FeatureFlagsSettings implements Serializable {
   public static boolean isDiffPairRoutingEnabled() {
     GlobalSettings gs = GlobalSettings.current();
     return gs != null && gs.featureFlags != null && gs.featureFlags.diffPairRouting;
+  }
+
+  /**
+   * Returns whether the global {@code isolation_rules} feature flag is enabled. Returns {@code
+   * false} when global settings are unavailable or the flag is off.
+   */
+  public static boolean isIsolationRulesEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags != null && gs.featureFlags.isolationRules;
   }
 }

@@ -238,4 +238,48 @@ class KiCadBoardZonesTest {
                 "(kicad_pcb (version 20171130) (setup (trace_min 0)))", "zero.kicad_pcb")
             .minTrackWidthUm());
   }
+
+  @Test
+  void readsPolygonalKeepoutRuleAreasWithoutAddingThemToCopperZones() {
+    KiCadBoardZones board =
+        KiCadBoardZones.parse(
+            "(kicad_pcb (version 20240108)\n"
+                + " (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal))\n"
+                + " (zone (net 0) (net_name \"\") (layers \"F.Cu\" \"B.Cu\") (name \"RF_KEEPOUT\")\n"
+                + "  (keepout (tracks not_allowed) (vias not_allowed) (pads allowed)"
+                + " (copperpour not_allowed) (footprints allowed))\n"
+                + "  (polygon (pts (xy 10 20) (xy 30 20) (xy 30 40) (xy 10 40))))\n"
+                + " (zone (net 0) (net_name \"\") (layer \"F.Cu\") (name \"COMP_ONLY\")\n"
+                + "  (keepout (tracks allowed) (vias allowed) (footprints not_allowed))\n"
+                + "  (polygon (pts (xy 0 0) (xy 5 0) (xy 5 5) (xy 0 5))))\n"
+                + " (zone (net 1) (net_name \"GND\") (layer \"B.Cu\")\n"
+                + "  (connect_pads (clearance 0.25)) (min_thickness 0.2)\n"
+                + "  (polygon (pts (xy 0 0) (xy 50 0) (xy 50 50) (xy 0 50)))))",
+            "keepouts.kicad_pcb");
+
+    assertEquals(1, board.zones().size());
+    assertEquals("GND", board.zones().getFirst().netName());
+    assertEquals(2, board.ruleAreas().size());
+
+    KiCadBoardZones.RuleArea first = board.ruleAreas().get(0);
+    assertEquals("RF_KEEPOUT", first.name());
+    assertEquals(4, first.cornerCount());
+    assertEquals(10000.0, first.xUm()[0], 1e-6);
+    assertEquals(20000.0, first.yUm()[0], 1e-6);
+    assertTrue(first.tracksNotAllowed());
+    assertTrue(first.viasNotAllowed());
+    assertTrue(!first.padsNotAllowed());
+    assertTrue(first.copperPourNotAllowed());
+    assertTrue(!first.footprintsNotAllowed());
+    assertTrue(first.isOnLayer("F.Cu"));
+    assertTrue(first.isOnLayer("B.Cu"));
+
+    KiCadBoardZones.RuleArea second = board.ruleAreas().get(1);
+    assertEquals("COMP_ONLY", second.name());
+    assertTrue(!second.tracksNotAllowed());
+    assertTrue(!second.viasNotAllowed());
+    assertTrue(second.footprintsNotAllowed());
+    assertTrue(second.isOnLayer("F.Cu"));
+    assertFalse(second.isOnLayer("B.Cu"));
+  }
 }
