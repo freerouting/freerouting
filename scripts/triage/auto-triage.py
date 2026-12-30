@@ -54,6 +54,55 @@ def run_graphql(query):
     return json.loads(raw) if raw else {}
 
 
+def get_live_milestone(kind, num, payload_obj, retry_delay_seconds=5):
+    """Returns the live milestone title for an issue/PR, or None if genuinely unset.
+
+    When a PR or issue is created with ``gh pr create --milestone ...``, GitHub
+    dispatches the ``opened`` webhook before the CLI's follow-up milestone API
+    call completes, leaving ``payload_obj["milestone"]`` null in the webhook
+    JSON. Re-querying the live resource avoids clobbering an explicit milestone
+    with ``Future``. If the live query fails, returns ``"__UNKNOWN__"`` so the
+    caller preserves whatever milestone may already be set.
+    """
+    existing = payload_obj.get("milestone")
+    if isinstance(existing, dict) and existing.get("title"):
+        return existing["title"]
+
+    subcmd = "pr" if kind == "pr" else "issue"
+    fields = "milestone,closingIssuesReferences" if kind == "pr" else "milestone"
+
+    for attempt in range(2):
+        try:
+            raw = run_cmd(["gh", subcmd, "view", str(num), "--json", fields], retries=2, delay=1)
+            data = json.loads(raw) if raw else {}
+        except Exception as exc:
+            print(
+                f"[WARN] Could not verify live milestone for {kind} #{num}: {exc}; preserving.",
+                file=sys.stderr,
+            )
+            return "__UNKNOWN__"
+
+        ms = data.get("milestone")
+        if isinstance(ms, dict) and ms.get("title"):
+            return ms["title"]
+
+        if kind == "pr":
+            for ref in data.get("closingIssuesReferences") or []:
+                ref_ms = (ref or {}).get("milestone")
+                if (
+                    isinstance(ref_ms, dict)
+                    and ref_ms.get("state") == "OPEN"
+                    and ref_ms.get("title")
+                    and ref_ms["title"] != "Future"
+                ):
+                    return f"__INHERIT__:{ref_ms['title']}"
+
+        if attempt == 0 and retry_delay_seconds > 0:
+            time.sleep(retry_delay_seconds)
+
+    return None
+
+
 def triage_issue(issue):
     """Triages a newly created issue."""
     num = issue["number"]
@@ -122,7 +171,8 @@ def triage_issue(issue):
     # 6. Apply Milestone and Labels via gh issue edit
     new_labels = labels_to_add - existing_labels
     edit_cmd = ["gh", "issue", "edit", str(num)]
-    if not issue.get("milestone"):
+    live_milestone = get_live_milestone("issue", num, issue)
+    if live_milestone is None:
         edit_cmd.extend(["--milestone", "Future"])
     for l in new_labels:
         edit_cmd.extend(["--add-label", l])
@@ -223,8 +273,11 @@ def triage_pull_request(pr):
     # 3. Apply Milestone and Labels via gh pr edit
     new_labels = labels_to_add - existing_labels
     edit_cmd = ["gh", "pr", "edit", str(num)]
-    if not pr.get("milestone"):
+    live_milestone = get_live_milestone("pr", num, pr)
+    if live_milestone is None:
         edit_cmd.extend(["--milestone", "Future"])
+    elif live_milestone.startswith("__INHERIT__:"):
+        edit_cmd.extend(["--milestone", live_milestone.split(":", 1)[1]])
     for l in new_labels:
         edit_cmd.extend(["--add-label", l])
 

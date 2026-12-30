@@ -214,6 +214,7 @@ def route_single_board(
     reference_seconds: float = 0.0,
     queued_ids: list[str] | None = None,
     neck_width_um: float | None = None,
+    extra_args: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Execute Freerouting on a single PCBench board and return a benchmark run record."""
     if cancel_event.is_set() or force_kill_event.is_set():
@@ -284,6 +285,8 @@ def route_single_board(
     ]
     if neck_width_um:
         cmd.append(f"--router.neck_width_um={neck_width_um:g}")
+    if extra_args:
+        cmd.extend(extra_args)
 
     exit_code = 0
     crashed = False
@@ -650,6 +653,7 @@ def route_single_board(
         ),
         "job_timeout": timeout_budget,
         "neck_width_um": neck_width_um,
+        "extra_args": list(extra_args) if extra_args else [],
     }
 
     return run_record

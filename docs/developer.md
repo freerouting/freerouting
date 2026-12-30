@@ -116,12 +116,33 @@ commit.
   ./gradlew spotlessCheck
   ```
 
-- **Format all configured Java sources intentionally**:
+- **Format only modified Java files (recommended for daily development):**
+  ```bash
+  python scripts/dev/format_changed.py
+  ```
+  Applies Spotless strictly to git-modified (or `--files`-specified) `.java` files under
+  `src/main/java` and `src/test/java` using `-PspotlessIdeHook`, avoiding unrelated churn.
+
+- **Format all configured Java sources intentionally:**
   ```bash
   ./gradlew spotlessApply
   ```
   `spotlessApply` can modify hundreds of files. Use it only as a deliberate,
   separately reviewed formatting operation, and inspect the resulting diff.
+
+### PR Lifecycle Helper (`scripts/dev/pr_workflow.py`)
+
+Maintainers and coding agents can automate repetitive GitHub PR steps (creating PRs via
+`--body-file`, assigning the active release milestone, triggering Copilot Lite review,
+waiting for both CI and Copilot to settle, replying/resolving review threads, and merging
+with `--merge --delete-branch`):
+
+```bash
+python scripts/dev/pr_workflow.py open --title "..." --body-file logs/pr.md --label routing-engine --label Java
+python scripts/dev/pr_workflow.py wait --pr <number> --approve-runs --format text
+python scripts/dev/pr_workflow.py resolve --pr <number> --thread-id <PRRT_...> --comment-id <id> --reply "Fixed."
+python scripts/dev/pr_workflow.py merge --pr <number>
+```
 
 - **Run Checkstyle on maintained sources independently**:
   ```bash

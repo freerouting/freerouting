@@ -1,0 +1,749 @@
+#!/usr/bin/env python3
+"""Autonomous PR lifecycle helper for Freerouting.
+
+Consolidates repetitive GitHub CLI operations (creating PRs with --body-file,
+triggering Copilot Lite review, waiting for both CI and Copilot to settle,
+replying/resolving review threads via stdin JSON, enforcing versioned
+milestones, and merging with --merge --delete-branch).
+
+Usage examples:
+  python scripts/dev/pr_workflow.py open --title "..." --body-file logs/pr.md --label routing-engine --label Java
+  python scripts/dev/pr_workflow.py wait --pr 1383 --approve-runs
+  python scripts/dev/pr_workflow.py status --pr 1383 --format text
+  python scripts/dev/pr_workflow.py resolve --pr 1383 --thread-id PRRT_... --comment-id 12345 --reply "Fixed in abc123."
+  python scripts/dev/pr_workflow.py resolve --pr 1383 --batch logs/replies.json --trigger-copilot
+  python scripts/dev/pr_workflow.py merge --pr 1383
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from typing import Any
+
+OWNER = "freerouting"
+REPO = "freerouting"
+
+_SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?$")
+_COPILOT_LOGINS = frozenset(
+    {
+        "copilot-pull-request-reviewer",
+        "copilot-pull-request-reviewer[bot]",
+        "copilot-swe-agent",
+        "copilot-swe-agent[bot]",
+        "Copilot",
+    }
+)
+_PASS_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+_FAIL_CONCLUSIONS = frozenset(
+    {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
+)
+
+
+def run_cmd(
+    cmd: list[str],
+    *,
+    input_text: str | None = None,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command with UTF-8 encoding and return the CompletedProcess."""
+    return subprocess.run(
+        cmd,
+        input=input_text,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=check,
+    )
+
+
+def gh_graphql(query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Execute a GitHub GraphQL query/mutation safely via stdin JSON."""
+    payload: dict[str, Any] = {"query": query}
+    if variables:
+        payload["variables"] = variables
+    res = run_cmd(["gh", "api", "graphql", "--input", "-"], input_text=json.dumps(payload))
+    data = json.loads(res.stdout) if res.stdout.strip() else {}
+    if data.get("errors"):
+        raise RuntimeError(f"GraphQL errors: {json.dumps(data['errors'])}")
+    return data
+
+
+def parse_version_tuple(title: str) -> tuple[int, int, int] | None:
+    """Parse a release milestone title like '2.7' or '2.7.1' into a sortable tuple."""
+    m = _SEMVER_RE.match(title.strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+
+def select_latest_open_versioned_milestone(milestones: list[dict[str, Any]]) -> str | None:
+    """Return the highest semver-numbered open milestone title, or None."""
+    best_tuple: tuple[int, int, int] | None = None
+    best_title: str | None = None
+    for ms in milestones:
+        if ms.get("state") not in ("open", "OPEN"):
+            continue
+        title = str(ms.get("title") or "").strip()
+        ver = parse_version_tuple(title)
+        if ver is not None and (best_tuple is None or ver > best_tuple):
+            best_tuple = ver
+            best_title = title
+    return best_title
+
+
+def fetch_latest_open_milestone() -> str | None:
+    """Query GitHub for the highest open versioned milestone in this repository."""
+    res = run_cmd(["gh", "api", f"repos/{OWNER}/{REPO}/milestones?state=open&per_page=100"])
+    milestones = json.loads(res.stdout) if res.stdout.strip() else []
+    return select_latest_open_versioned_milestone(milestones)
+
+
+def parse_iso_timestamp(ts: str | None) -> float:
+    """Parse an ISO-8601 UTC timestamp string into epoch seconds (0.0 if missing)."""
+    if not ts:
+        return 0.0
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def summarize_checks(rollup: list[dict[str, Any]]) -> dict[str, Any]:
+    """Deduplicate statusCheckRollup entries by check name (keeping latest run) and summarize."""
+    latest_by_name: dict[str, dict[str, Any]] = {}
+    for item in rollup:
+        name = item.get("name") or item.get("context") or "unknown"
+        ts = max(
+            parse_iso_timestamp(item.get("startedAt")),
+            parse_iso_timestamp(item.get("completedAt")),
+        )
+        prev = latest_by_name.get(name)
+        if prev is None or ts >= prev["_ts"]:
+            entry = dict(item)
+            entry["_ts"] = ts
+            latest_by_name[name] = entry
+
+    passed: list[str] = []
+    failed: list[dict[str, str]] = []
+    pending: list[str] = []
+
+    for name, item in sorted(latest_by_name.items()):
+        typename = item.get("__typename", "")
+        if typename == "StatusContext":
+            state = str(item.get("state") or "").upper()
+            if state == "SUCCESS":
+                passed.append(name)
+            elif state in ("FAILURE", "ERROR"):
+                failed.append({"name": name, "conclusion": state, "url": item.get("targetUrl", "")})
+            else:
+                pending.append(name)
+            continue
+
+        status = str(item.get("status") or "").upper()
+        conclusion = str(item.get("conclusion") or "").upper()
+        if status != "COMPLETED":
+            pending.append(name)
+        elif conclusion in _PASS_CONCLUSIONS:
+            passed.append(name)
+        elif conclusion == "CANCELLED":
+            # Cancelled runs only matter if no newer run replaced them.
+            failed.append(
+                {"name": name, "conclusion": conclusion, "url": item.get("detailsUrl", "")}
+            )
+        elif conclusion in _FAIL_CONCLUSIONS:
+            failed.append(
+                {"name": name, "conclusion": conclusion, "url": item.get("detailsUrl", "")}
+            )
+        else:
+            pending.append(name)
+
+    return {
+        "total": len(latest_by_name),
+        "passed": len(passed),
+        "failed": len(failed),
+        "pending": len(pending),
+        "all_passed": len(latest_by_name) > 0 and len(failed) == 0 and len(pending) == 0,
+        "pending_checks": pending,
+        "failed_checks": failed,
+    }
+
+
+def evaluate_copilot_status(
+    head_oid: str,
+    reviews: list[dict[str, Any]],
+    comments: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Determine whether Copilot Lite has finished reviewing the current PR head."""
+    latest_trigger_ts = 0.0
+    trigger_has_eyes = False
+    for comment in comments:
+        body = str(comment.get("body") or "")
+        if "@copilot review" in body.lower():
+            ts = parse_iso_timestamp(comment.get("createdAt"))
+            if ts >= latest_trigger_ts:
+                latest_trigger_ts = ts
+                reactions = (comment.get("reactionGroups") or [])
+                trigger_has_eyes = any(
+                    r.get("content") == "EYES"
+                    and ((r.get("users") or {}).get("totalCount") or 0) > 0
+                    for r in reactions
+                )
+
+    copilot_reviews = [
+        r for r in reviews if ((r.get("author") or {}).get("login") or "") in _COPILOT_LOGINS
+    ]
+    reviewed_head = any(
+        ((r.get("commit") or {}).get("oid") or "") == head_oid
+        and parse_iso_timestamp(r.get("submittedAt")) >= latest_trigger_ts
+        for r in copilot_reviews
+    )
+
+    replied_after_trigger = any(
+        ((c.get("author") or {}).get("login") or "") in _COPILOT_LOGINS
+        and parse_iso_timestamp(c.get("createdAt")) >= latest_trigger_ts
+        and latest_trigger_ts > 0.0
+        for c in comments
+    )
+
+    done = reviewed_head or replied_after_trigger
+    if not done and latest_trigger_ts == 0.0 and len(copilot_reviews) > 0:
+        # Copilot reviewed on initial PR open without an explicit @copilot comment.
+        done = any(((r.get("commit") or {}).get("oid") or "") == head_oid for r in copilot_reviews)
+
+    latest_review_oid = (
+        ((copilot_reviews[-1].get("commit") or {}).get("oid") or "") if copilot_reviews else ""
+    )
+    return {
+        "done": done,
+        "in_progress": (not done) and (latest_trigger_ts > 0.0 or trigger_has_eyes),
+        "review_count": len(copilot_reviews),
+        "latest_review_oid": latest_review_oid,
+        "reviewed_current_head": reviewed_head,
+        "replied_after_trigger": replied_after_trigger,
+    }
+
+
+def fetch_pr_snapshot(pr_number: int) -> dict[str, Any]:
+    """Fetch complete PR state, CI checks, reviews, comments, and review threads in one GraphQL call."""
+    query = """
+    query($owner: String!, $repo: String!, $number: Int!) {
+      repository(owner: $owner, name: $repo) {
+        pullRequest(number: $number) {
+          number
+          title
+          url
+          state
+          isDraft
+          headRefName
+          headRefOid
+          baseRefName
+          mergeStateStatus
+          milestone { title state }
+          closingIssuesReferences(first: 20) {
+            nodes {
+              number
+              title
+              state
+              milestone { title state }
+            }
+          }
+          commits(last: 1) {
+            nodes {
+              commit {
+                statusCheckRollup {
+                  contexts(first: 100) {
+                    nodes {
+                      __typename
+                      ... on CheckRun {
+                        name
+                        status
+                        conclusion
+                        startedAt
+                        completedAt
+                        detailsUrl
+                      }
+                      ... on StatusContext {
+                        context
+                        state
+                        createdAt
+                        targetUrl
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          reviews(last: 50) {
+            nodes {
+              author { login }
+              state
+              submittedAt
+              commit { oid }
+            }
+          }
+          comments(last: 50) {
+            nodes {
+              author { login }
+              body
+              createdAt
+              reactionGroups {
+                content
+                users { totalCount }
+              }
+            }
+          }
+          reviewThreads(first: 100) {
+            nodes {
+              id
+              isResolved
+              isOutdated
+              path
+              line
+              comments(first: 5) {
+                nodes {
+                  databaseId
+                  author { login }
+                  body
+                  createdAt
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+    data = gh_graphql(query, {"owner": OWNER, "repo": REPO, "number": pr_number})
+    pr = data["data"]["repository"]["pullRequest"]
+    if pr is None:
+        raise RuntimeError(f"PR #{pr_number} not found.")
+    return pr
+
+
+def approve_pending_workflow_runs(head_oid: str) -> list[int]:
+    """Approve any workflow runs awaiting maintainer approval for the given commit SHA."""
+    res = run_cmd(
+        [
+            "gh",
+            "run",
+            "list",
+            "--commit",
+            head_oid,
+            "--status",
+            "action_required",
+            "--json",
+            "databaseId,name",
+        ],
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        return []
+    runs = json.loads(res.stdout)
+    approved: list[int] = []
+    for run in runs:
+        run_id = run.get("databaseId")
+        if run_id is not None:
+            approve_res = run_cmd(["gh", "run", "approve", str(run_id)], check=False)
+            if approve_res.returncode == 0:
+                approved.append(int(run_id))
+    return approved
+
+
+def build_pr_digest(
+    pr: dict[str, Any],
+    *,
+    require_copilot: bool = True,
+    expected_milestone: str | None = None,
+) -> dict[str, Any]:
+    """Build a compact machine- and human-readable status digest from raw PR GraphQL data."""
+    head_oid = pr["headRefOid"]
+    commit_nodes = (pr.get("commits") or {}).get("nodes") or []
+    rollup_nodes = (
+        ((((commit_nodes[-1].get("commit") or {}).get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or [])
+        if commit_nodes
+        else []
+    )
+    ci = summarize_checks(rollup_nodes)
+    reviews = (pr.get("reviews") or {}).get("nodes") or []
+    comments = (pr.get("comments") or {}).get("nodes") or []
+    copilot = evaluate_copilot_status(head_oid, reviews, comments)
+
+    unresolved_threads: list[dict[str, Any]] = []
+    all_threads = (pr.get("reviewThreads") or {}).get("nodes") or []
+    for thread in all_threads:
+        if thread.get("isResolved"):
+            continue
+        t_comments = (thread.get("comments") or {}).get("nodes") or []
+        first = t_comments[0] if t_comments else {}
+        body = str(first.get("body") or "").strip()
+        excerpt = re.sub(r"\s+", " ", body)[:280]
+        unresolved_threads.append(
+            {
+                "thread_id": thread.get("id"),
+                "comment_id": first.get("databaseId"),
+                "author": ((first.get("author") or {}).get("login") or "unknown"),
+                "path": thread.get("path") or "",
+                "line": thread.get("line"),
+                "outdated": bool(thread.get("isOutdated")),
+                "excerpt": excerpt,
+            }
+        )
+
+    ms_obj = pr.get("milestone") or {}
+    ms_title = ms_obj.get("title")
+    ms_state = ms_obj.get("state")
+    milestone_valid = (
+        bool(ms_title)
+        and ms_title != "Future"
+        and ms_state == "OPEN"
+        and (expected_milestone is None or ms_title == expected_milestone)
+    )
+
+    merge_state = pr.get("mergeStateStatus") or "UNKNOWN"
+    ready_to_merge = (
+        pr.get("state") == "OPEN"
+        and not pr.get("isDraft")
+        and ci["all_passed"]
+        and (not require_copilot or copilot["done"])
+        and len(unresolved_threads) == 0
+        and milestone_valid
+        and merge_state == "CLEAN"
+    )
+
+    return {
+        "pr": pr["number"],
+        "title": pr["title"],
+        "url": pr["url"],
+        "state": pr["state"],
+        "head_oid": head_oid[:12],
+        "merge_state": merge_state,
+        "milestone": {"title": ms_title, "state": ms_state, "valid": milestone_valid},
+        "closing_issues": (pr.get("closingIssuesReferences") or {}).get("nodes") or [],
+        "ci": ci,
+        "copilot": copilot,
+        "unresolved_thread_count": len(unresolved_threads),
+        "unresolved_threads": unresolved_threads,
+        "ready_to_merge": ready_to_merge,
+    }
+
+
+def format_digest_text(digest: dict[str, Any]) -> str:
+    """Render a compact Markdown/text summary of a PR digest."""
+    ci = digest["ci"]
+    cop = digest["copilot"]
+    ms = digest["milestone"]
+    lines = [
+        f"PR #{digest['pr']} ({digest['head_oid']}) — {digest['title']}",
+        f"  URL: {digest['url']}",
+        f"  State: {digest['state']} | Merge: {digest['merge_state']} | Milestone: {ms['title'] or 'NONE'} ({'OK' if ms['valid'] else 'NEEDS_FIX'})",
+        f"  CI: {ci['passed']}/{ci['total']} passed, {ci['pending']} pending, {ci['failed']} failed",
+        f"  Copilot: {'done' if cop['done'] else ('in_progress' if cop['in_progress'] else 'not_triggered')} (reviews={cop['review_count']})",
+        f"  Unresolved threads: {digest['unresolved_thread_count']} | Ready to merge: {digest['ready_to_merge']}",
+    ]
+    for chk in ci["failed_checks"]:
+        lines.append(f"  [FAIL] {chk['name']}: {chk['conclusion']} ({chk['url']})")
+    for thr in digest["unresolved_threads"]:
+        lines.append(
+            f"  [THREAD {thr['thread_id']} / comment {thr['comment_id']}] "
+            f"{thr['author']} @ {thr['path']}:{thr['line']} — {thr['excerpt']}"
+        )
+    return "\n".join(lines)
+
+
+def ensure_release_milestone(pr_number: int, digest: dict[str, Any], target_milestone: str | None) -> str | None:
+    """Ensure the PR and its open closing issues carry a versioned release milestone."""
+    milestone = target_milestone or fetch_latest_open_milestone()
+    if not milestone:
+        return None
+
+    if not digest["milestone"]["valid"]:
+        run_cmd(["gh", "pr", "edit", str(pr_number), "--milestone", milestone])
+
+    for issue in digest.get("closing_issues") or []:
+        iss_ms = (issue.get("milestone") or {}).get("title")
+        iss_ms_state = (issue.get("milestone") or {}).get("state")
+        if not iss_ms or iss_ms == "Future" or iss_ms_state != "OPEN":
+            run_cmd(["gh", "issue", "edit", str(issue["number"]), "--milestone", milestone])
+
+    return milestone
+
+
+def cmd_open(args: argparse.Namespace) -> int:
+    body_path = Path(args.body_file)
+    if not body_path.is_file() or body_path.stat().st_size == 0:
+        print(f"Error: --body-file '{body_path}' does not exist or is empty.", file=sys.stderr)
+        return 1
+
+    milestone = args.milestone or fetch_latest_open_milestone()
+    cmd = [
+        "gh",
+        "pr",
+        "create",
+        "--title",
+        args.title,
+        "--body-file",
+        str(body_path),
+        "--base",
+        args.base,
+    ]
+    if args.head:
+        cmd.extend(["--head", args.head])
+    if milestone:
+        cmd.extend(["--milestone", milestone])
+    for label in args.label or []:
+        cmd.extend(["--label", label])
+    if args.draft:
+        cmd.append("--draft")
+
+    res = run_cmd(cmd)
+    url = res.stdout.strip().splitlines()[-1].strip()
+    m = re.search(r"/pull/(\d+)$", url)
+    if not m:
+        print(f"Error: could not parse PR number from output: {res.stdout}", file=sys.stderr)
+        return 1
+    pr_num = int(m.group(1))
+
+    copilot_triggered = False
+    if not args.no_copilot and not args.draft:
+        run_cmd(["gh", "pr", "comment", str(pr_num), "--body", "@copilot review"])
+        copilot_triggered = True
+
+    result = {
+        "pr": pr_num,
+        "url": url,
+        "milestone": milestone,
+        "copilot_triggered": copilot_triggered,
+    }
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_status_or_wait(args: argparse.Namespace, *, wait: bool) -> int:
+    deadline = time.monotonic() + (args.timeout if wait else 0)
+    last_summary_line = ""
+    while True:
+        pr = fetch_pr_snapshot(args.pr)
+        if args.approve_runs:
+            approved = approve_pending_workflow_runs(pr["headRefOid"])
+            if approved:
+                print(f"[approved workflow runs: {approved}]", file=sys.stderr, flush=True)
+
+        digest = build_pr_digest(
+            pr,
+            require_copilot=not args.no_copilot,
+            expected_milestone=args.expected_milestone,
+        )
+        ci = digest["ci"]
+        cop = digest["copilot"]
+
+        ci_settled = ci["total"] > 0 and ci["pending"] == 0
+        copilot_settled = (not args.no_copilot and cop["done"]) or args.no_copilot
+
+        if not wait or (ci_settled and copilot_settled):
+            if args.format == "text":
+                print(format_digest_text(digest))
+            else:
+                print(json.dumps(digest, indent=2))
+            return 0 if digest["ready_to_merge"] else 2
+
+        summary_line = (
+            f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z] PR #{args.pr} ({digest['head_oid']}): "
+            f"CI {ci['passed']}/{ci['total']} pass, {ci['pending']} pending, {ci['failed']} fail | "
+            f"Copilot={'done' if cop['done'] else 'waiting'} | "
+            f"Threads={digest['unresolved_thread_count']}"
+        )
+        if summary_line != last_summary_line:
+            print(summary_line, file=sys.stderr, flush=True)
+            last_summary_line = summary_line
+
+        if time.monotonic() >= deadline:
+            if args.format == "text":
+                print(format_digest_text(digest))
+            else:
+                print(json.dumps(digest, indent=2))
+            return 3
+
+        time.sleep(args.poll_interval)
+
+
+def resolve_one_thread(
+    pr_number: int,
+    *,
+    thread_id: str,
+    comment_id: int | None,
+    reply_text: str | None,
+) -> dict[str, Any]:
+    reply_id = None
+    if comment_id is not None and reply_text:
+        res = run_cmd(
+            [
+                "gh",
+                "api",
+                f"repos/{OWNER}/{REPO}/pulls/{pr_number}/comments/{comment_id}/replies",
+                "--input",
+                "-",
+            ],
+            input_text=json.dumps({"body": reply_text}),
+        )
+        reply_data = json.loads(res.stdout) if res.stdout.strip() else {}
+        reply_id = reply_data.get("id")
+
+    mutation = """
+    mutation($threadId: ID!) {
+      resolveReviewThread(input: { threadId: $threadId }) {
+        thread { id isResolved }
+      }
+    }
+    """
+    res_gql = gh_graphql(mutation, {"threadId": thread_id})
+    resolved = (
+        ((res_gql.get("data") or {}).get("resolveReviewThread") or {}).get("thread") or {}
+    ).get("isResolved", False)
+    return {"thread_id": thread_id, "reply_id": reply_id, "resolved": bool(resolved)}
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    results: list[dict[str, Any]] = []
+    if args.batch:
+        items = json.loads(Path(args.batch).read_text(encoding="utf-8"))
+        for item in items:
+            results.append(
+                resolve_one_thread(
+                    args.pr,
+                    thread_id=item["thread_id"],
+                    comment_id=item.get("comment_id"),
+                    reply_text=item.get("reply"),
+                )
+            )
+    else:
+        if not args.thread_id:
+            print("Error: pass --thread-id or --batch.", file=sys.stderr)
+            return 1
+        reply_text = args.reply
+        if args.reply_file:
+            reply_text = Path(args.reply_file).read_text(encoding="utf-8").strip()
+        results.append(
+            resolve_one_thread(
+                args.pr,
+                thread_id=args.thread_id,
+                comment_id=args.comment_id,
+                reply_text=reply_text,
+            )
+        )
+
+    if args.trigger_copilot:
+        run_cmd(["gh", "pr", "comment", str(args.pr), "--body", "@copilot review"])
+
+    print(json.dumps({"pr": args.pr, "resolved": results, "copilot_triggered": bool(args.trigger_copilot)}, indent=2))
+    return 0
+
+
+def cmd_merge(args: argparse.Namespace) -> int:
+    pr = fetch_pr_snapshot(args.pr)
+    digest = build_pr_digest(
+        pr,
+        require_copilot=not args.no_copilot,
+        expected_milestone=args.expected_milestone,
+    )
+
+    if not digest["milestone"]["valid"] and not args.dry_run:
+        fixed_ms = ensure_release_milestone(args.pr, digest, args.expected_milestone)
+        if fixed_ms:
+            pr = fetch_pr_snapshot(args.pr)
+            digest = build_pr_digest(
+                pr,
+                require_copilot=not args.no_copilot,
+                expected_milestone=args.expected_milestone,
+            )
+
+    if not digest["ready_to_merge"]:
+        print("Error: PR is not ready to merge.", file=sys.stderr)
+        print(format_digest_text(digest), file=sys.stderr)
+        return 2
+
+    if args.dry_run:
+        print(format_digest_text(digest))
+        print("[dry-run] Pre-flight checks passed; merge skipped.")
+        return 0
+
+    # Squash merges are disabled on freerouting/freerouting; always use --merge.
+    run_cmd(["gh", "pr", "merge", str(args.pr), "--merge", "--delete-branch"])
+
+    if not args.no_pull:
+        run_cmd(["git", "checkout", pr["baseRefName"]])
+        run_cmd(["git", "pull", "--ff-only", "origin", pr["baseRefName"]])
+
+    print(json.dumps({"pr": args.pr, "merged": True, "milestone": digest["milestone"]["title"]}, indent=2))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_open = sub.add_parser("open", help="Create a PR with --body-file, milestone, and @copilot review.")
+    p_open.add_argument("--title", required=True)
+    p_open.add_argument("--body-file", required=True)
+    p_open.add_argument("--base", default="master")
+    p_open.add_argument("--head", default=None)
+    p_open.add_argument("--milestone", default=None)
+    p_open.add_argument("--label", action="append", default=[])
+    p_open.add_argument("--draft", action="store_true")
+    p_open.add_argument("--no-copilot", action="store_true")
+
+    for name in ("status", "wait"):
+        p = sub.add_parser(name, help=f"{'Inspect' if name == 'status' else 'Wait for'} PR CI & Copilot status.")
+        p.add_argument("--pr", type=int, required=True)
+        p.add_argument("--poll-interval", type=int, default=25)
+        p.add_argument("--timeout", type=int, default=1800)
+        p.add_argument("--approve-runs", action="store_true")
+        p.add_argument("--no-copilot", action="store_true")
+        p.add_argument("--expected-milestone", default=None)
+        p.add_argument("--format", choices=["json", "text"], default="json")
+
+    p_res = sub.add_parser("resolve", help="Reply to and resolve one or more PR review threads.")
+    p_res.add_argument("--pr", type=int, required=True)
+    p_res.add_argument("--thread-id", default=None)
+    p_res.add_argument("--comment-id", type=int, default=None)
+    p_res.add_argument("--reply", default=None)
+    p_res.add_argument("--reply-file", default=None)
+    p_res.add_argument("--batch", default=None, help="JSON file with list of {thread_id, comment_id?, reply?}.")
+    p_res.add_argument("--trigger-copilot", action="store_true")
+
+    p_merge = sub.add_parser("merge", help="Verify gates, fix milestone if needed, and merge (--merge --delete-branch).")
+    p_merge.add_argument("--pr", type=int, required=True)
+    p_merge.add_argument("--expected-milestone", default=None)
+    p_merge.add_argument("--no-copilot", action="store_true")
+    p_merge.add_argument("--no-pull", action="store_true")
+    p_merge.add_argument("--dry-run", action="store_true")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "open":
+        return cmd_open(args)
+    if args.command == "status":
+        return cmd_status_or_wait(args, wait=False)
+    if args.command == "wait":
+        return cmd_status_or_wait(args, wait=True)
+    if args.command == "resolve":
+        return cmd_resolve(args)
+    if args.command == "merge":
+        return cmd_merge(args)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

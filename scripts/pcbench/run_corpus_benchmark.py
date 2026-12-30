@@ -212,6 +212,13 @@ def main() -> int:
         help="Pass each board's KiCad minimum track width as --router.neck_width_um. "
         "Changes the routing: use a separate --version-label.",
     )
+    parser.add_argument(
+        "--extra-arg",
+        action="append",
+        default=[],
+        help="Additional Freerouting CLI argument to append to each routing run (repeatable, "
+        "e.g. --extra-arg=--router.length_tuning=true). Use a separate --version-label for A/B runs.",
+    )
     args = parser.parse_args()
     try:
         tier_order = parse_tier_order(args.tier)
@@ -633,6 +640,7 @@ def main() -> int:
                     reference_seconds=t_ref,
                     queued_ids=queued_ids,
                     neck_width_um=t_neck,
+                    extra_args=args.extra_arg,
                 )
                 result_queue.put((b_name, run_rec, None))
             except Exception as e:
