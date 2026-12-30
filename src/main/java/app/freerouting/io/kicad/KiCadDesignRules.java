@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -70,6 +71,7 @@ public final class KiCadDesignRules {
    * @param otherConstraints the constraints Freerouting does not translate, as written
    * @param warnings what could not be read in the rule
    * @param highSpeedConstraints parsed high-speed constraint bounds keyed by constraint type
+   * @param disallowed targets listed by {@code (constraint disallow ...)} in lowercase
    */
   public record Rule(
       String name,
@@ -81,9 +83,36 @@ public final class KiCadDesignRules {
       boolean ignored,
       List<String> otherConstraints,
       List<String> warnings,
-      Map<String, ConstraintBounds> highSpeedConstraints) {
+      Map<String, ConstraintBounds> highSpeedConstraints,
+      Set<String> disallowed) {
 
-    /** Backward-compatible constructor without high-speed constraints. */
+    /** Backward-compatible constructor without {@code disallowed} constraints. */
+    public Rule(
+        String name,
+        String layer,
+        KiCadRuleCondition condition,
+        Double clearanceUm,
+        Double creepageUm,
+        Integer maxVias,
+        boolean ignored,
+        List<String> otherConstraints,
+        List<String> warnings,
+        Map<String, ConstraintBounds> highSpeedConstraints) {
+      this(
+          name,
+          layer,
+          condition,
+          clearanceUm,
+          creepageUm,
+          maxVias,
+          ignored,
+          otherConstraints,
+          warnings,
+          highSpeedConstraints,
+          Set.of());
+    }
+
+    /** Backward-compatible constructor without high-speed or {@code disallowed} constraints. */
     public Rule(
         String name,
         String layer,
@@ -103,7 +132,13 @@ public final class KiCadDesignRules {
           ignored,
           otherConstraints,
           warnings,
-          Map.of());
+          Map.of(),
+          Set.of());
+    }
+
+    /** Returns true if this rule disallows the given target (case-insensitive). */
+    public boolean disallows(String target) {
+      return target != null && disallowed.contains(target.toLowerCase(Locale.ROOT));
     }
   }
 
@@ -175,6 +210,7 @@ public final class KiCadDesignRules {
     List<String> other = new ArrayList<>();
     List<String> warnings = new ArrayList<>();
     Map<String, ConstraintBounds> highSpeed = new LinkedHashMap<>();
+    Set<String> disallowed = new LinkedHashSet<>();
     for (Object element : list.subList(Math.min(2, list.size()), list.size())) {
       if (!(element instanceof List<?> clause) || clause.isEmpty()) {
         warnings.add("unexpected '" + element + "'");
@@ -196,6 +232,14 @@ public final class KiCadDesignRules {
               maxVias = maxVias == null ? max : Math.min(maxVias, max);
             } else {
               other.add(type);
+            }
+            continue;
+          }
+          if ("disallow".equals(type)) {
+            for (Object arg : clause.subList(Math.min(2, clause.size()), clause.size())) {
+              if (arg instanceof String s && !s.isBlank()) {
+                disallowed.add(s.toLowerCase(Locale.ROOT));
+              }
             }
             continue;
           }
@@ -231,7 +275,8 @@ public final class KiCadDesignRules {
         ignored,
         other,
         warnings,
-        Collections.unmodifiableMap(highSpeed));
+        Collections.unmodifiableMap(highSpeed),
+        Collections.unmodifiableSet(disallowed));
   }
 
   private static ConstraintBounds parseBounds(String type, List<?> clause, List<String> warnings) {
