@@ -66,7 +66,22 @@ public final class RouterSettingsSchemaGenerator {
           "autorouter.max_passes",
           "optimizer.enabled",
           "optimizer.max_passes",
-          "optimizer.patience");
+          "optimizer.patience",
+          "rf.enabled",
+          "rf.derive_widths_from_stackup",
+          "rf.apply_voltage_clearance",
+          "rf.neural_routing",
+          "rf.neural_placement",
+          "rf.layout_suggestion");
+
+  private static final Map<String, String> PATH_LABELS =
+      Map.ofEntries(
+          Map.entry("rf.enabled", "RF Features"),
+          Map.entry("rf.derive_widths_from_stackup", "Derive RF Widths From Stackup"),
+          Map.entry("rf.apply_voltage_clearance", "Apply RF Voltage Clearance"),
+          Map.entry("rf.neural_routing", "Neural RF Routing"),
+          Map.entry("rf.neural_placement", "Neural RF Placement"),
+          Map.entry("rf.layout_suggestion", "RF Layout Suggestion"));
 
   private static final Set<String> READ_ONLY_PATHS = Set.of("validation_warnings");
 
@@ -191,7 +206,7 @@ public final class RouterSettingsSchemaGenerator {
     JsonObject ui = new JsonObject();
     ui.addProperty("tier", BASIC_TIER_PATHS.contains(path) ? "basic" : "advanced");
     ui.addProperty("group", inferGroup(path));
-    ui.addProperty("label", toHumanLabel(jsonName));
+    ui.addProperty("label", PATH_LABELS.getOrDefault(path, toHumanLabel(jsonName)));
     String unit = inferUnit(jsonName);
     if (unit != null) {
       ui.addProperty("unit", unit);

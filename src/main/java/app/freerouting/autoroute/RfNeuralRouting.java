@@ -37,7 +37,7 @@ public final class RfNeuralRouting {
         || job.board == null
         || job.routerSettings == null
         || job.routerSettings.rf == null
-        || !Boolean.TRUE.equals(job.routerSettings.rf.neuralRouting)) {
+        || !job.routerSettings.rf.neuralRoutingEnabled()) {
       return;
     }
     if (!RfNeuralScoring.ready(job)) {

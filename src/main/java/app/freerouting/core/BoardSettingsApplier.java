@@ -88,6 +88,11 @@ public final class BoardSettingsApplier {
     if (board == null || board.rules == null || routingJob == null) {
       return;
     }
+    if (routingJob.routerSettings != null
+        && routingJob.routerSettings.rf != null
+        && !routingJob.routerSettings.rf.featuresEnabled()) {
+      return;
+    }
     boolean derive = false;
     double rise = 20.0;
     if (routingJob.routerSettings != null && routingJob.routerSettings.rf != null) {

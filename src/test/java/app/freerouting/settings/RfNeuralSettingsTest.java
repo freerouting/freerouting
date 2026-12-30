@@ -12,6 +12,7 @@ class RfNeuralSettingsTest {
   @Test
   void neuralFlagsDefaultOffAndSurrogateModelStaysUnset() {
     RouterSettings settings = new DefaultSettings().getSettings();
+    assertEquals(Boolean.TRUE, settings.rf.enabled);
     assertNull(settings.rf.surrogateModel);
     assertFalse(settings.rf.neuralRouting);
     assertFalse(settings.rf.neuralPlacement);

@@ -45,6 +45,43 @@ test("schema-form flattens generated router-settings-schema.json and mutates nes
     !fields.some((f) => f.path === "validation_warnings"),
     "Read-only validation_warnings should be excluded from editable fields"
   );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.enabled" &&
+        f.tier === "basic" &&
+        f.label === "RF Features" &&
+        f.defaultValue === true
+    ),
+    "Expected rf.enabled as a basic RF Features control that defaults on"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.neural_placement" &&
+        f.tier === "basic" &&
+        f.label === "Neural RF Placement" &&
+        f.defaultValue === false
+    ),
+    "Expected rf.neural_placement as a basic Neural RF Placement control that defaults off"
+  );
+  for (const path of [
+    "rf.derive_widths_from_stackup",
+    "rf.apply_voltage_clearance",
+    "rf.neural_routing",
+    "rf.layout_suggestion",
+  ]) {
+    assert.ok(
+      fields.some((f) => f.path === path && f.tier === "basic" && f.defaultValue === false),
+      `Expected ${path} as a basic RF control that defaults off`
+    );
+  }
+
+  const rfValues = {};
+  setNestedValue(rfValues, "rf.enabled", false);
+  setNestedValue(rfValues, "rf.neural_placement", true);
+  assert.equal(getNestedValue(rfValues, "rf.enabled"), false);
+  assert.equal(getNestedValue(rfValues, "rf.neural_placement"), true);
 
   const obj = {};
   setNestedValue(obj, "autorouter.max_passes", 42);

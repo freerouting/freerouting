@@ -38,8 +38,9 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName("autorouter")
   public AutorouterSettings autorouter;
 
-  /** RF width and current-estimate settings. */
+  /** RF width, clearance, scoring, and neural placement settings. */
   @SerializedName("rf")
+  @Schema(description = "RF width, clearance, scoring, and neural placement settings")
   public RfSettings rf;
 
   @SerializedName("optimizer")

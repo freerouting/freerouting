@@ -1025,6 +1025,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
   public app.freerouting.rules.RfSurrogateModel loadSurrogateModel() {
     if (routerSettings == null
         || routerSettings.rf == null
+        || !routerSettings.rf.featuresEnabled()
         || routerSettings.rf.surrogateModel == null
         || routerSettings.rf.surrogateModel.isBlank()) {
       return null;
@@ -1089,6 +1090,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
   public boolean usesShortestChainScorer() {
     return routerSettings != null
         && routerSettings.rf != null
+        && routerSettings.rf.featuresEnabled()
         && "shortest_chain".equals(routerSettings.rf.surrogateModel);
   }
 }

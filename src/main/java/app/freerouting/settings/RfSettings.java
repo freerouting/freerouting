@@ -1,16 +1,33 @@
 package app.freerouting.settings;
 
 import com.google.gson.annotations.SerializedName;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.Serializable;
 
 /**
  * RF setup options. Fields are nullable so {@code SettingsMerger} can tell an explicit value from
  * "no opinion". Defaults live only in {@link app.freerouting.settings.sources.DefaultSettings}.
  */
+@Schema(
+    name = "RfSettings",
+    description = "RF width, clearance, scoring, and neural placement options")
 public class RfSettings implements Serializable, Cloneable {
+
+  /**
+   * When {@code false}, skip RF name setup, width derivation, voltage clearance, surrogate scoring
+   * and the neural RF steps. {@code null} keeps the current behavior, which is the same as {@code
+   * true}.
+   */
+  @SerializedName("enabled")
+  @Schema(
+      description =
+          "Turn RF features on or off. When false, Freerouting skips RF setup, width derivation,"
+              + " voltage clearance, surrogate scoring, and neural RF placement or routing.")
+  public Boolean enabled;
 
   /** When {@code true}, set RF trace widths from the stackup and the net impedance. */
   @SerializedName("derive_widths_from_stackup")
+  @Schema(description = "Set RF trace widths from the stackup and the named impedance")
   public Boolean deriveWidthsFromStackup;
 
   /** Temperature rise in degrees Celsius used by the current estimate. */
@@ -19,6 +36,7 @@ public class RfSettings implements Serializable, Cloneable {
 
   /** When {@code true}, raise clearances from the RF peak voltage. */
   @SerializedName("apply_voltage_clearance")
+  @Schema(description = "Raise RF clearance from the peak voltage")
   public Boolean applyVoltageClearance;
 
   /**
@@ -48,10 +66,12 @@ public class RfSettings implements Serializable, Cloneable {
 
   /** When {@code true}, try neural RF routing after optimization. Default is {@code false}. */
   @SerializedName("neural_routing")
+  @Schema(description = "Try experimental neural RF routing after optimization")
   public Boolean neuralRouting;
 
   /** When {@code true}, try neural RF placement before fanout. Default is {@code false}. */
   @SerializedName("neural_placement")
+  @Schema(description = "Try experimental neural RF placement before fanout")
   public Boolean neuralPlacement;
 
   /** Maximum alternatives tried for one RF chain or one placement round. Default is 8. */
@@ -110,10 +130,29 @@ public class RfSettings implements Serializable, Cloneable {
    * suggestion is one more candidate and is never used for traces or copper.
    */
   @SerializedName("layout_suggestion")
+  @Schema(description = "Try a layout-model placement suggestion as one extra neural candidate")
   public Boolean layoutSuggestion;
 
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}
+
+  /**
+   * Returns {@code true} unless RF features were explicitly turned off. A missing value keeps the
+   * current RF behavior.
+   */
+  public boolean featuresEnabled() {
+    return !Boolean.FALSE.equals(enabled);
+  }
+
+  /** Returns {@code true} when RF features and neural placement are both on. */
+  public boolean neuralPlacementEnabled() {
+    return featuresEnabled() && Boolean.TRUE.equals(neuralPlacement);
+  }
+
+  /** Returns {@code true} when RF features and neural routing are both on. */
+  public boolean neuralRoutingEnabled() {
+    return featuresEnabled() && Boolean.TRUE.equals(neuralRouting);
+  }
 
   /** Creates a shallow copy of these RF settings. */
   @Override

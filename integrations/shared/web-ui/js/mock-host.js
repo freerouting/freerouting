@@ -70,6 +70,47 @@ const SAMPLE_SCHEMA = {
         },
       },
     },
+    rf: {
+      type: "object",
+      properties: {
+        enabled: {
+          type: "boolean",
+          description: "Turn RF features on or off",
+          default: true,
+          "x-ui": { tier: "basic", group: "rf", label: "RF Features" },
+        },
+        derive_widths_from_stackup: {
+          type: "boolean",
+          description: "Set RF trace widths from the stackup and the named impedance",
+          default: false,
+          "x-ui": { tier: "basic", group: "rf", label: "Derive RF Widths From Stackup" },
+        },
+        apply_voltage_clearance: {
+          type: "boolean",
+          description: "Raise RF clearance from the peak voltage",
+          default: false,
+          "x-ui": { tier: "basic", group: "rf", label: "Apply RF Voltage Clearance" },
+        },
+        neural_routing: {
+          type: "boolean",
+          description: "Try experimental neural RF routing after optimization",
+          default: false,
+          "x-ui": { tier: "basic", group: "rf", label: "Neural RF Routing" },
+        },
+        neural_placement: {
+          type: "boolean",
+          description: "Try experimental neural RF placement before fanout",
+          default: false,
+          "x-ui": { tier: "basic", group: "rf", label: "Neural RF Placement" },
+        },
+        layout_suggestion: {
+          type: "boolean",
+          description: "Try a layout-model placement suggestion as one extra neural candidate",
+          default: false,
+          "x-ui": { tier: "basic", group: "rf", label: "RF Layout Suggestion" },
+        },
+      },
+    },
   },
 };
 
@@ -110,6 +151,14 @@ export class MockBridgeHost {
           copper_to_edge_clearance_um: 250.0,
           autorouter: { enabled: true, max_passes: 20, stagnation_pass_limit: 10 },
           optimizer: { enabled: true, patience: "BALANCED" },
+          rf: {
+            enabled: true,
+            derive_widths_from_stackup: false,
+            apply_voltage_clearance: false,
+            neural_routing: false,
+            neural_placement: false,
+            layout_suggestion: false,
+          },
         },
         saved_settings: this.savedSettings,
         plugin_settings: { dev_mode: true, live_preview: true, preview_max_hz: 5 },

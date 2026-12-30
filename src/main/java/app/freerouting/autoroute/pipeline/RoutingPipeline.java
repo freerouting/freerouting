@@ -168,7 +168,7 @@ public final class RoutingPipeline {
         || this.job.rfCapturingReportOriginals
         || this.job.routerSettings == null
         || this.job.routerSettings.rf == null
-        || !Boolean.TRUE.equals(this.job.routerSettings.rf.neuralPlacement)) {
+        || !this.job.routerSettings.rf.neuralPlacementEnabled()) {
       return;
     }
     this.job.rfBoardBeforeNeuralPlacement = this.job.board.deepCopy();
@@ -176,6 +176,9 @@ public final class RoutingPipeline {
 
   private void captureRfOriginals() {
     if (this.job == null || this.job.board == null || this.job.routerSettings == null) {
+      return;
+    }
+    if (this.job.routerSettings.rf != null && !this.job.routerSettings.rf.featuresEnabled()) {
       return;
     }
     if (this.job.usesShortestChainScorer()) {

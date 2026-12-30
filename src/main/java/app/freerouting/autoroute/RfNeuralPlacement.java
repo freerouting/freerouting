@@ -42,7 +42,7 @@ public final class RfNeuralPlacement {
         || job.board == null
         || job.routerSettings == null
         || job.routerSettings.rf == null
-        || !Boolean.TRUE.equals(job.routerSettings.rf.neuralPlacement)) {
+        || !job.routerSettings.rf.neuralPlacementEnabled()) {
       return;
     }
     if (!RfNeuralScoring.ready(job)) {

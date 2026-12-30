@@ -42,6 +42,7 @@ class RouterSettingsSchemaDriftTest {
 
     JsonObject routerProps = routerSchema.getAsJsonObject("properties");
     assertSchemaMatchesClass(AutorouterSettings.class, routerProps.getAsJsonObject("autorouter"));
+    assertSchemaMatchesClass(RfSettings.class, routerProps.getAsJsonObject("rf"));
     assertSchemaMatchesClass(FanoutSettings.class, routerProps.getAsJsonObject("fanout"));
     assertSchemaMatchesClass(OptimizerSettings.class, routerProps.getAsJsonObject("optimizer"));
     assertSchemaMatchesClass(RoutingCostSettings.class, routerProps.getAsJsonObject("scoring"));

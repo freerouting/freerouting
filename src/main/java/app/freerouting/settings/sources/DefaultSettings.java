@@ -284,6 +284,7 @@ public class DefaultSettings implements SettingsSource {
     settings.diffPairTargetImpedanceOhms = DEFAULT_DIFF_PAIR_TARGET_IMPEDANCE_OHMS;
     settings.stackupProfile = DEFAULT_STACKUP_PROFILE;
     settings.rf = new RfSettings();
+    settings.rf.enabled = true;
     settings.rf.deriveWidthsFromStackup = false;
     settings.rf.maxTemperatureRiseC = 20.0;
     settings.rf.applyVoltageClearance = false;

@@ -38,6 +38,16 @@ class BoardSettingsApplierRfLogTest {
   }
 
   @Test
+  void disabledRfFeaturesSkipRfSetup() {
+    RoutingBoard board = load(boardDsn());
+    RoutingJob job = new RoutingJob();
+    job.routerSettings = new DefaultSettings().getSettings();
+    job.routerSettings.rf.enabled = false;
+    new BoardSettingsApplier().applyRfNetSettings(board, job);
+    assertTrue(board.rules.getRfNetResults().isEmpty());
+  }
+
+  @Test
   void defaultSettingsUseTheCoplanarWidth() {
     RoutingBoard board = twoLayerBoard();
     RoutingJob job = groundedJob();
