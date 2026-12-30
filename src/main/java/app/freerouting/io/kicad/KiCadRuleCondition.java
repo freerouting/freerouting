@@ -264,6 +264,9 @@ public final class KiCadRuleCondition {
   private static final Pattern COURTYARD_TEST =
       Pattern.compile("(?i)\\b(intersects|inside)(front|back)?courtyard\\s*\\(");
 
+  /** Whether a condition asks about rule areas an item intersects or lies within. */
+  private static final Pattern AREA_TEST = Pattern.compile("(?i)\\b(intersectsarea|within)\\s*\\(");
+
   private static final Set<String> PROPERTIES =
       Set.of("netclass", "netname", "type", "pad_type", "reference", "parent", "pad_number");
   private static final Set<String> FUNCTIONS =
@@ -329,6 +332,11 @@ public final class KiCadRuleCondition {
    */
   public boolean testsTheCourtyard() {
     return COURTYARD_TEST.matcher(expression).find();
+  }
+
+  /** Whether the condition uses {@code intersectsArea()} or {@code within()}. */
+  public boolean testsTheArea() {
+    return AREA_TEST.matcher(expression).find();
   }
 
   /**

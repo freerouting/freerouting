@@ -446,14 +446,12 @@ public final class KiCadDesignRulesTranslator {
                   + " not yet enforced by routing engine");
         }
       }
-      if (rule.condition() != null
-          && rule.condition().unsupportedParts().isEmpty()
-          && (rule.condition().expression().toLowerCase(Locale.ROOT).contains("intersectsarea(")
-              || rule.condition().expression().toLowerCase(Locale.ROOT).contains("within("))) {
+      if (rule.condition() != null && rule.condition().testsTheArea()) {
         warnings.add(
             prefix
-                + "spatial rule-area predicate evaluated as UNKNOWN"
-                + " (rule-area geometry not attached to translator)");
+                + "intersectsArea/within spatial rule-area predicate evaluated as UNKNOWN"
+                + " (rule-area geometry not attached to translator);"
+                + " the rule may apply conservatively");
       }
       if (rule.clearanceUm() == null && rule.creepageUm() == null) {
         continue;
