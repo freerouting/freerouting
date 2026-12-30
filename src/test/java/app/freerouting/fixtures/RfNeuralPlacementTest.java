@@ -54,19 +54,20 @@ class RfNeuralPlacementTest extends RoutingFixtureTest {
     assertTrue(
         new DesignRulesChecker(job.board, job.drcSettings).getAllClearanceViolations().isEmpty());
     assertEquals(26.0, mm(job, locked.getExactLocation().x), 1.0e-6);
-    assertEquals(10.0, mm(job, locked.getExactLocation().y), 1.0e-6);
+    assertEquals(-10.0, mm(job, locked.getExactLocation().y), 1.0e-6);
     assertEquals(0.0, locked.getRotationInDegree(), 1.0e-9);
     assertEquals(4.0, mm(job, connector.getExactLocation().x), 1.0e-6);
-    assertEquals(10.0, mm(job, connector.getExactLocation().y), 1.0e-6);
-    assertNotEquals(16.0, mm(job, unlocked.getExactLocation().y), 1.0e-6);
+    assertEquals(-10.0, mm(job, connector.getExactLocation().y), 1.0e-6);
+    assertNotEquals(-16.0, mm(job, unlocked.getExactLocation().y), 1.0e-6);
 
     ByteArrayOutputStream ses = new ByteArrayOutputStream();
     SesWriter.write(job.board, ses, "rf-place-chain.dsn");
     String text = ses.toString(StandardCharsets.UTF_8);
     assertTrue(text.contains("(place C1"), "SES does not contain the C1 place");
-    assertTrue(!text.contains("(place C1 150000 160000"), "SES still has the original C1 position");
-    assertTrue(text.contains("(place J1 40000 100000 front 0)"));
-    assertTrue(text.contains("(place J2 260000 100000 front 0)"));
+    assertTrue(
+        !text.contains("(place C1 150000 -160000"), "SES still has the original C1 position");
+    assertTrue(text.contains("(place J1 40000 -100000 front 0)"));
+    assertTrue(text.contains("(place J2 260000 -100000 front 0)"));
   }
 
   @Test
@@ -82,7 +83,7 @@ class RfNeuralPlacementTest extends RoutingFixtureTest {
     runRoutingJob(unknown);
     assertEquals(RoutingJobState.COMPLETED, unknown.state);
     assertEquals(
-        16.0, mm(unknown, unknown.board.components.get("C1").getExactLocation().y), 1.0e-6);
+        -16.0, mm(unknown, unknown.board.components.get("C1").getExactLocation().y), 1.0e-6);
 
     RoutingJob allowed = getRoutingJob("rf-place-chain.dsn", settings);
     allowed.routerSettings.maxThreads = 1;
@@ -93,9 +94,9 @@ class RfNeuralPlacementTest extends RoutingFixtureTest {
     runRoutingJob(allowed);
     assertEquals(RoutingJobState.COMPLETED, allowed.state);
     assertNotEquals(
-        16.0, mm(allowed, allowed.board.components.get("C1").getExactLocation().y), 1.0e-6);
+        -16.0, mm(allowed, allowed.board.components.get("C1").getExactLocation().y), 1.0e-6);
     assertEquals(
-        10.0, mm(allowed, allowed.board.components.get("J2").getExactLocation().y), 1.0e-6);
+        -10.0, mm(allowed, allowed.board.components.get("J2").getExactLocation().y), 1.0e-6);
   }
 
   @Test
@@ -114,9 +115,9 @@ class RfNeuralPlacementTest extends RoutingFixtureTest {
     ByteArrayOutputStream ses = new ByteArrayOutputStream();
     SesWriter.write(job.board, ses, "rf-place-chain.dsn");
     String text = ses.toString(StandardCharsets.UTF_8);
-    assertTrue(text.contains("(place C1 150000 160000"), "SES lost the original C1 position");
-    assertTrue(text.contains("(place J1 40000 100000 front 0)"));
-    assertTrue(text.contains("(place J2 260000 100000 front 0)"));
+    assertTrue(text.contains("(place C1 150000 -160000"), "SES lost the original C1 position");
+    assertTrue(text.contains("(place J1 40000 -100000 front 0)"));
+    assertTrue(text.contains("(place J2 260000 -100000 front 0)"));
   }
 
   @Test
@@ -137,7 +138,7 @@ class RfNeuralPlacementTest extends RoutingFixtureTest {
 
     RoutingJob placed = place("shortest_chain");
     assertNotEquals(
-        16.0, mm(placed, placed.board.components.get("C1").getExactLocation().y), 1.0e-6);
+        -16.0, mm(placed, placed.board.components.get("C1").getExactLocation().y), 1.0e-6);
     assertEquals(expected, placed.rfReportOriginalChainInputs());
   }
 

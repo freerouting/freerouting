@@ -13,7 +13,7 @@
       )
     )
     (boundary
-      (path pcb 0  0 0  30000 0  30000 20000  0 20000  0 0)
+      (path pcb 0  30000 -20000  0 -20000  0 0  30000 0  30000 -20000)
     )
     (rule
       (width 250)
@@ -22,11 +22,11 @@
   )
   (placement
     (component PAD
-      (place J1 4000 10000 front 0)
-      (place J2 26000 10000 front 0)
+      (place J1 4000 -10000 front 0)
+      (place J2 26000 -10000 front 0)
     )
     (component CAP
-      (place C1 15000 16000 front 0)
+      (place C1 15000 -16000 front 0)
     )
   )
   (library
