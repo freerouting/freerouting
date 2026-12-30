@@ -38,6 +38,12 @@ public final class KiCadBoardCutouts {
       throw new IllegalArgumentException("not a KiCad board file: no (kicad_pcb ...)");
     }
     List<Slot> contours = new ArrayList<>();
+    double[] lineBox = {
+      Double.POSITIVE_INFINITY,
+      Double.POSITIVE_INFINITY,
+      Double.NEGATIVE_INFINITY,
+      Double.NEGATIVE_INFINITY
+    };
     while (true) {
       reader.skipBlanks();
       if (reader.isFinished()) {
@@ -64,13 +70,17 @@ public final class KiCadBoardCutouts {
             contours.add(poly);
           }
         }
+        case "gr_line" -> readLineBounds(reader, lineBox);
         default -> reader.skipToEndOfList();
       }
     }
-    if (contours.size() <= 1) {
+    if (contours.isEmpty()) {
       return List.of();
     }
-    // Exclude the largest contour (outer board outline)
+    double lineBoxArea =
+        lineBox[0] < lineBox[2] && lineBox[1] < lineBox[3]
+            ? (lineBox[2] - lineBox[0]) * (lineBox[3] - lineBox[1])
+            : 0.0;
     int outerIndex = 0;
     double maxArea = Math.abs(contours.getFirst().signedArea());
     for (int i = 1; i < contours.size(); i++) {
@@ -79,6 +89,14 @@ public final class KiCadBoardCutouts {
         maxArea = area;
         outerIndex = i;
       }
+    }
+    // If Edge.Cuts gr_line segments enclose a larger area than any gr_rect/gr_poly, those
+    // gr_line segments form the outer outline and all gr_rect/gr_poly contours are inner slots.
+    if (lineBoxArea > maxArea) {
+      return contours;
+    }
+    if (contours.size() <= 1) {
+      return List.of();
     }
     List<Slot> slots = new ArrayList<>(contours.size() - 1);
     for (int i = 0; i < contours.size(); i++) {
@@ -179,5 +197,44 @@ public final class KiCadBoardCutouts {
       y[i] = pts.get(i)[1];
     }
     return new Slot(x, y);
+  }
+
+  private static void readLineBounds(Reader reader, double[] box) {
+    boolean edgeCuts = false;
+    double[] start = null;
+    double[] end = null;
+    while (true) {
+      reader.skipBlanks();
+      if (reader.isFinished() || reader.leaveList()) {
+        break;
+      }
+      if (!reader.enterList()) {
+        reader.readAtom();
+        continue;
+      }
+      String key = reader.readAtom();
+      switch (key) {
+        case "layer" -> {
+          edgeCuts = "Edge.Cuts".equals(reader.readAtom());
+          reader.skipToEndOfList();
+        }
+        case "start" -> {
+          start = new double[] {toUm(reader.readAtom()), toUm(reader.readAtom())};
+          reader.skipToEndOfList();
+        }
+        case "end" -> {
+          end = new double[] {toUm(reader.readAtom()), toUm(reader.readAtom())};
+          reader.skipToEndOfList();
+        }
+        default -> reader.skipToEndOfList();
+      }
+    }
+    if (!edgeCuts || start == null || end == null) {
+      return;
+    }
+    box[0] = Math.min(box[0], Math.min(start[0], end[0]));
+    box[1] = Math.min(box[1], Math.min(start[1], end[1]));
+    box[2] = Math.max(box[2], Math.max(start[0], end[0]));
+    box[3] = Math.max(box[3], Math.max(start[1], end[1]));
   }
 }
