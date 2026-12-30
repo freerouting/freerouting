@@ -2,6 +2,7 @@ package app.freerouting.autoroute.pipeline;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
+import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.FixedState;
@@ -11,9 +12,11 @@ import app.freerouting.geometry.planar.Area;
 import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntPoint;
+import app.freerouting.geometry.planar.Shape;
 import app.freerouting.geometry.planar.TileShape;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -80,6 +83,7 @@ public final class GroundViaStitcher {
     int viasPlaced = 0;
     int skipped = 0;
     List<FenceGap> gaps = new ArrayList<>();
+    Set<Long> visitedCoords = new HashSet<>();
 
     for (Trace trace : traces) {
       if (!(trace instanceof PolylineTrace polylineTrace)) {
@@ -111,6 +115,10 @@ public final class GroundViaStitcher {
           for (int side = -1; side <= 1; side += 2) {
             int vx = (int) Math.round(cx + side * nx * offsetBoardUnits);
             int vy = (int) Math.round(cy + side * ny * offsetBoardUnits);
+            long coordKey = (((long) vx) << 32) | (vy & 0xFFFFFFFFL);
+            if (!visitedCoords.add(coordKey)) {
+              continue;
+            }
             IntPoint loc = new IntPoint(vx, vy);
             if (!canPlaceViaCleanly(
                 board, viaPadstack, loc, groundNetNumber, clearanceClassIndex)) {
@@ -140,34 +148,49 @@ public final class GroundViaStitcher {
       IntPoint location,
       int groundNetNumber,
       int clearanceClassIndex) {
-    if (!board.boundingBox.contains(location)) {
-      return false;
-    }
+    int classCount = board.rules.clearanceMatrix.getClassCount();
     for (int layer = padstack.fromLayer(); layer <= padstack.toLayer(); layer++) {
       ConvexShape viaShape = padstack.getShape(layer);
       if (viaShape == null) {
         continue;
       }
       Area translated = viaShape.translateBy(location.differenceBy(IntPoint.ZERO));
-      int defaultClearance =
-          board.rules.clearanceMatrix.getValue(clearanceClassIndex, 0, layer, false);
-      TileShape checkBox = translated.boundingBox().enlarge(Math.max(0, defaultClearance));
+      TileShape viaBox = translated.boundingBox();
+      if (!board.boundingBox.contains(viaBox)) {
+        return false;
+      }
+      if (board.getOutline() != null
+          && board.getOutline().lineCount() > 0
+          && !board.getOutline().boundingBox().contains(viaBox)) {
+        return false;
+      }
+      int maxClearance = 0;
+      for (int c = 0; c < classCount; c++) {
+        int a = board.rules.clearanceMatrix.getValue(c, clearanceClassIndex, layer, false);
+        int b = board.rules.clearanceMatrix.getValue(clearanceClassIndex, c, layer, false);
+        maxClearance = Math.max(maxClearance, Math.max(a, b));
+      }
+      Shape checkBox = viaBox.enlarge(maxClearance);
       for (Item item : board.overlappingItems(checkBox, layer)) {
+        // Check obstacle drillability before same-net fast path.
+        if (item instanceof ObstacleArea obstacle) {
+          if (!obstacle.isDrillable(groundNetNumber) && item.boundingBox().intersects(viaBox)) {
+            return false;
+          }
+          continue;
+        }
         if (item.containsNet(groundNetNumber)) {
           continue;
         }
         int required =
-            board.rules.clearanceMatrix.getValue(
-                clearanceClassIndex, item.clearanceClassIndex(), layer, false);
-        TileShape expanded = translated.boundingBox().enlarge(Math.max(0, required));
+            Math.max(
+                board.rules.clearanceMatrix.getValue(
+                    item.clearanceClassIndex(), clearanceClassIndex, layer, false),
+                board.rules.clearanceMatrix.getValue(
+                    clearanceClassIndex, item.clearanceClassIndex(), layer, false));
+        Shape expanded = viaBox.enlarge(Math.max(0, required));
         if (item.boundingBox().intersects(expanded)) {
-          if (item instanceof app.freerouting.board.model.items.ObstacleArea obstacle) {
-            if (!obstacle.isDrillable(groundNetNumber)) {
-              return false;
-            }
-          } else {
-            return false;
-          }
+          return false;
         }
       }
     }
