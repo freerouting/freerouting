@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import app.freerouting.io.kicad.KiCadRuleCondition.AreaRelation;
 import app.freerouting.io.kicad.KiCadRuleCondition.Item;
 import app.freerouting.io.kicad.KiCadRuleCondition.ItemType;
 import app.freerouting.io.kicad.KiCadRuleCondition.Tri;
@@ -40,7 +41,7 @@ class KiCadDesignRulesWs2Test {
     assertTrue(intersects.unsupportedParts().isEmpty());
     assertTrue(within.unsupportedParts().isEmpty());
 
-    Item inside =
+    Item boundaryCrossing =
         new Item(
             ItemType.TRACK,
             "RF1",
@@ -52,10 +53,16 @@ class KiCadDesignRulesWs2Test {
             null,
             false,
             null,
-            Map.of("rf_keepout", Tri.TRUE, "hv_zone", Tri.FALSE));
+            Map.of(
+                "rf_keepout",
+                new AreaRelation(Tri.TRUE, Tri.FALSE),
+                "hv_zone",
+                new AreaRelation(Tri.TRUE, Tri.TRUE)));
 
-    assertEquals(Tri.TRUE, intersects.evaluate(inside));
-    assertEquals(Tri.FALSE, within.evaluate(inside));
+    assertEquals(Tri.TRUE, intersects.evaluate(boundaryCrossing));
+    assertEquals(
+        Tri.FALSE, KiCadRuleCondition.parse("A.within('RF_KEEPOUT')").evaluate(boundaryCrossing));
+    assertEquals(Tri.TRUE, within.evaluate(boundaryCrossing));
 
     Item unknownArea =
         new Item(ItemType.TRACK, "RF1", "RF", null, null, false, null, null, false, null, Map.of());
