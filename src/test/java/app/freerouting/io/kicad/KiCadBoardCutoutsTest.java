@@ -40,4 +40,21 @@ class KiCadBoardCutoutsTest {
     assertEquals(1, slots.size());
     assertEquals(40000.0, slots.getFirst().x()[0], 1e-6);
   }
+
+  @Test
+  void doesNotMisclassifyOuterDiamondPolyWhenInnerDiamondUsesGrLine() {
+    // Outer diamond gr_poly area = 5000 mm^2; inner diamond gr_line area = 4050 mm^2
+    // (its bounding box would be 8100 mm^2, larger than the outer polygon's true area).
+    List<Slot> slots =
+        KiCadBoardCutouts.parse(
+            "(kicad_pcb (version 20240108)\n"
+                + " (gr_poly (pts (xy 0 50) (xy 50 0) (xy 100 50) (xy 50 100))"
+                + " (layer \"Edge.Cuts\"))\n"
+                + " (gr_line (start 50 5) (end 95 50) (layer \"Edge.Cuts\"))\n"
+                + " (gr_line (start 95 50) (end 50 95) (layer \"Edge.Cuts\"))\n"
+                + " (gr_line (start 50 95) (end 5 50) (layer \"Edge.Cuts\"))\n"
+                + " (gr_line (start 5 50) (end 50 5) (layer \"Edge.Cuts\")))");
+
+    assertEquals(0, slots.size());
+  }
 }

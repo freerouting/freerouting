@@ -38,12 +38,7 @@ public final class KiCadBoardCutouts {
       throw new IllegalArgumentException("not a KiCad board file: no (kicad_pcb ...)");
     }
     List<Slot> contours = new ArrayList<>();
-    double[] lineBox = {
-      Double.POSITIVE_INFINITY,
-      Double.POSITIVE_INFINITY,
-      Double.NEGATIVE_INFINITY,
-      Double.NEGATIVE_INFINITY
-    };
+    List<double[]> lineSegments = new ArrayList<>();
     while (true) {
       reader.skipBlanks();
       if (reader.isFinished()) {
@@ -70,17 +65,19 @@ public final class KiCadBoardCutouts {
             contours.add(poly);
           }
         }
-        case "gr_line" -> readLineBounds(reader, lineBox);
+        case "gr_line" -> {
+          double[] seg = readLine(reader);
+          if (seg != null) {
+            lineSegments.add(seg);
+          }
+        }
         default -> reader.skipToEndOfList();
       }
     }
     if (contours.isEmpty()) {
       return List.of();
     }
-    double lineBoxArea =
-        lineBox[0] < lineBox[2] && lineBox[1] < lineBox[3]
-            ? (lineBox[2] - lineBox[0]) * (lineBox[3] - lineBox[1])
-            : 0.0;
+    double maxLineLoopArea = maxClosedLoopArea(lineSegments);
     int outerIndex = 0;
     double maxArea = Math.abs(contours.getFirst().signedArea());
     for (int i = 1; i < contours.size(); i++) {
@@ -90,9 +87,9 @@ public final class KiCadBoardCutouts {
         outerIndex = i;
       }
     }
-    // If Edge.Cuts gr_line segments enclose a larger area than any gr_rect/gr_poly, those
-    // gr_line segments form the outer outline and all gr_rect/gr_poly contours are inner slots.
-    if (lineBoxArea > maxArea) {
+    // If closed Edge.Cuts gr_line loops have a larger true polygon area than any gr_rect/gr_poly,
+    // the gr_line loop is the outer outline and all gr_rect/gr_poly contours are inner slots.
+    if (maxLineLoopArea > maxArea) {
       return contours;
     }
     if (contours.size() <= 1) {
@@ -199,7 +196,7 @@ public final class KiCadBoardCutouts {
     return new Slot(x, y);
   }
 
-  private static void readLineBounds(Reader reader, double[] box) {
+  private static double[] readLine(Reader reader) {
     boolean edgeCuts = false;
     double[] start = null;
     double[] end = null;
@@ -230,11 +227,72 @@ public final class KiCadBoardCutouts {
       }
     }
     if (!edgeCuts || start == null || end == null) {
-      return;
+      return null;
     }
-    box[0] = Math.min(box[0], Math.min(start[0], end[0]));
-    box[1] = Math.min(box[1], Math.min(start[1], end[1]));
-    box[2] = Math.max(box[2], Math.max(start[0], end[0]));
-    box[3] = Math.max(box[3], Math.max(start[1], end[1]));
+    return new double[] {start[0], start[1], end[0], end[1]};
+  }
+
+  /** Chains Edge.Cuts gr_line segments into closed loops and returns the largest polygon area. */
+  private static double maxClosedLoopArea(List<double[]> segments) {
+    if (segments.size() < 3) {
+      return 0.0;
+    }
+    boolean[] used = new boolean[segments.size()];
+    double maxArea = 0.0;
+    double tol = 1.0; // 1 um tolerance for KiCad endpoint rounding
+    for (int i = 0; i < segments.size(); i++) {
+      if (used[i]) {
+        continue;
+      }
+      used[i] = true;
+      double[] first = segments.get(i);
+      List<double[]> loop = new ArrayList<>();
+      loop.add(new double[] {first[0], first[1]});
+      double cx = first[2];
+      double cy = first[3];
+      boolean closed = false;
+      while (true) {
+        if (Math.hypot(cx - first[0], cy - first[1]) <= tol && loop.size() >= 3) {
+          closed = true;
+          break;
+        }
+        int next = -1;
+        boolean reverse = false;
+        for (int j = 0; j < segments.size(); j++) {
+          if (used[j]) {
+            continue;
+          }
+          double[] s = segments.get(j);
+          if (Math.hypot(s[0] - cx, s[1] - cy) <= tol) {
+            next = j;
+            reverse = false;
+            break;
+          }
+          if (Math.hypot(s[2] - cx, s[3] - cy) <= tol) {
+            next = j;
+            reverse = true;
+            break;
+          }
+        }
+        if (next < 0) {
+          break;
+        }
+        used[next] = true;
+        double[] s = segments.get(next);
+        loop.add(new double[] {cx, cy});
+        cx = reverse ? s[0] : s[2];
+        cy = reverse ? s[1] : s[3];
+      }
+      if (closed) {
+        double[] x = new double[loop.size()];
+        double[] y = new double[loop.size()];
+        for (int k = 0; k < loop.size(); k++) {
+          x[k] = loop.get(k)[0];
+          y[k] = loop.get(k)[1];
+        }
+        maxArea = Math.max(maxArea, Math.abs(new Slot(x, y).signedArea()));
+      }
+    }
+    return maxArea;
   }
 }
