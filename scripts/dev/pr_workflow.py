@@ -249,17 +249,18 @@ def evaluate_copilot_status(
         if ((r.get("commit") or {}).get("oid") or "") == head_oid
         and str(r.get("state") or "").upper() != "DISMISSED"
     ]
-    latest_all_head_review = all_head_reviews[-1] if all_head_reviews else None
-    latest_all_head_state = (
-        str(latest_all_head_review.get("state") or "").upper() if latest_all_head_review else ""
-    )
-    latest_all_head_ts = (
-        parse_iso_timestamp(latest_all_head_review.get("submittedAt"))
-        if latest_all_head_review
-        else 0.0
-    )
-    # Never let a later @copilot review trigger hide an outstanding CHANGES_REQUESTED on head_oid.
-    changes_requested = latest_all_head_state == "CHANGES_REQUESTED"
+    # A CHANGES_REQUESTED review on head_oid stays active until a strictly later APPROVED review.
+    changes_requested = False
+    latest_all_head_ts = 0.0
+    latest_all_head_state = ""
+    for r in all_head_reviews:
+        st = str(r.get("state") or "").upper()
+        latest_all_head_state = st
+        latest_all_head_ts = max(latest_all_head_ts, parse_iso_timestamp(r.get("submittedAt")))
+        if st == "CHANGES_REQUESTED":
+            changes_requested = True
+        elif st == "APPROVED":
+            changes_requested = False
 
     post_trigger_head_reviews = [
         r
@@ -268,7 +269,9 @@ def evaluate_copilot_status(
     ]
     latest_head_review = post_trigger_head_reviews[-1] if post_trigger_head_reviews else None
     latest_head_state = str(latest_head_review.get("state") or "").upper() if latest_head_review else ""
-    reviewed_head = (not changes_requested) and latest_head_state in ("APPROVED", "COMMENTED")
+    latest_review_body = str(latest_head_review.get("body") or "").strip() if latest_head_review else ""
+    approved_head = (not changes_requested) and latest_head_state == "APPROVED"
+    commented_head = (not changes_requested) and latest_head_state == "COMMENTED"
 
     matching_comments: list[dict[str, Any]] = []
     for c in comments:
@@ -289,12 +292,16 @@ def evaluate_copilot_status(
         parse_iso_timestamp(latest_comment.get("createdAt")) if latest_comment else 0.0
     )
 
-    # Fail-closed on Copilot comments unless superseded by a strictly newer formal review on head_oid.
-    has_blocking_comment = replied_for_head and (
-        not reviewed_head or latest_comment_ts >= latest_all_head_ts
+    # Fail-closed whenever Copilot leaves a non-empty review summary (COMMENTED) or an issue
+    # comment not superseded by a strictly newer APPROVED review on head_oid.
+    comment_needs_ack = (commented_head and bool(latest_review_body)) or (
+        replied_for_head and (not approved_head or latest_comment_ts >= latest_all_head_ts)
     )
+    has_blocking_comment = comment_needs_ack
 
-    done = reviewed_head or changes_requested or replied_for_head
+    # Wait for post-trigger activity whenever an explicit @copilot review trigger exists.
+    done = bool(post_trigger_head_reviews) or replied_for_head
+    reviewed_head = approved_head or (commented_head and not latest_review_body)
 
     latest_review_oid = (
         ((copilot_reviews[-1].get("commit") or {}).get("oid") or "") if copilot_reviews else ""
@@ -304,7 +311,8 @@ def evaluate_copilot_status(
         "in_progress": (not done) and (latest_trigger_ts > 0.0 or trigger_has_eyes),
         "review_count": len(copilot_reviews),
         "latest_review_oid": latest_review_oid,
-        "latest_head_review_state": latest_head_state,
+        "latest_head_review_state": latest_all_head_state,
+        "latest_review_body": latest_review_body,
         "reviewed_current_head": reviewed_head,
         "changes_requested": changes_requested,
         "replied_for_head": replied_for_head,
@@ -375,6 +383,7 @@ def fetch_pr_snapshot(pr_number: int) -> dict[str, Any]:
             nodes {
               author { login }
               state
+              body
               submittedAt
               commit { oid }
             }
@@ -602,11 +611,8 @@ def build_pr_digest(
     milestone_valid = (
         bool(ms_title)
         and ms_state == "OPEN"
-        and (
-            ms_title == expected_milestone
-            if expected_milestone is not None
-            else parse_version_tuple(str(ms_title)) is not None
-        )
+        and parse_version_tuple(str(ms_title)) is not None
+        and (expected_milestone is None or ms_title == expected_milestone)
     )
 
     repo_full_name = f"{OWNER}/{REPO}".lower()
@@ -702,6 +708,10 @@ def format_digest_text(digest: dict[str, Any]) -> str:
             f"  [THREAD {thr['thread_id']} / comment {thr['comment_id']}] "
             f"{thr['author']} @ {thr['path']}:{thr['line']} — {thr['excerpt']}"
         )
+    if cop.get("latest_review_body"):
+        lines.append("  [COPILOT REVIEW SUMMARY]")
+        for rline in cop["latest_review_body"].splitlines()[:25]:
+            lines.append(f"    {rline}")
     if cop.get("latest_comment"):
         lines.append("  [COPILOT COMMENT]")
         for cline in cop["latest_comment"].splitlines():

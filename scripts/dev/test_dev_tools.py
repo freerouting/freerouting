@@ -197,7 +197,40 @@ def test_evaluate_copilot_status_preserves_changes_requested_and_later_comment()
     ]
     st_pre = pr_workflow.evaluate_copilot_status("bbb222299999", reviews_pre, comments_post)
     assert st_pre["changes_requested"] is True
-    assert st_pre["reviewed_current_head"] is False
+    assert st_pre["done"] is False
+
+    # A later COMMENTED review does NOT clear an earlier CHANGES_REQUESTED on head_oid.
+    reviews_sticky = [
+        {
+            "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "CHANGES_REQUESTED",
+            "submittedAt": "2026-12-30T12:00:00Z",
+            "commit": {"oid": "bbb222299999"},
+        },
+        {
+            "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "COMMENTED",
+            "body": "Follow-up note",
+            "submittedAt": "2026-12-30T12:06:00Z",
+            "commit": {"oid": "bbb222299999"},
+        },
+    ]
+    st_sticky = pr_workflow.evaluate_copilot_status("bbb222299999", reviews_sticky, [])
+    assert st_sticky["changes_requested"] is True
+    assert st_sticky["reviewed_current_head"] is False
+
+    # A COMMENTED review with a non-empty summary body requires acknowledgment.
+    reviews_summary = [
+        {
+            "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "COMMENTED",
+            "body": "Found a summary-only issue with no inline thread.",
+            "submittedAt": "2026-12-30T12:06:00Z",
+            "commit": {"oid": "bbb222299999"},
+        }
+    ]
+    st_summary = pr_workflow.evaluate_copilot_status("bbb222299999", reviews_summary, [])
+    assert st_summary["has_blocking_comment"] is True
 
 
 def test_build_pr_digest_rejects_non_versioned_open_milestone_like_backlog():
@@ -251,6 +284,10 @@ def test_build_pr_digest_rejects_non_versioned_open_milestone_like_backlog():
     digest = pr_workflow.build_pr_digest(pr)
     assert digest["milestone"]["valid"] is False
     assert digest["ready_to_merge"] is False
+    # Even with --expected-milestone Backlog, non-versioned milestones are rejected.
+    digest_exp = pr_workflow.build_pr_digest(pr, expected_milestone="Backlog")
+    assert digest_exp["milestone"]["valid"] is False
+    assert digest_exp["ready_to_merge"] is False
 
 
 def test_evaluate_copilot_status_ignores_comment_for_older_head():
