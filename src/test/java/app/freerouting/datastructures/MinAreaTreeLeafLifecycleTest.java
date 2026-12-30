@@ -48,8 +48,8 @@ class MinAreaTreeLeafLifecycleTest {
 
                 assertAll(
                     () -> assertSame(object, localLeaf.object),
-                    () -> assertNotNull(localLeaf.boundingShape),
-                    () -> assertTrue(localLeaf.boundingShape.intersects(QUERY_SHAPE)));
+                    () -> assertNotNull(localLeaf.getBoundingShape()),
+                    () -> assertTrue(localLeaf.getBoundingShape().intersects(QUERY_SHAPE)));
               });
 
       final Future<?> writer =

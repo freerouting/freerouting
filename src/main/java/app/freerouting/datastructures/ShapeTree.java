@@ -250,7 +250,7 @@ public abstract class ShapeTree {
   /** Common functionality of inner nodes and leaf nodes. */
   protected static class TreeNode {
 
-    public RegularTileShape boundingShape;
+    private RegularTileShape boundingShape;
     InnerNode parent;
 
     /**
@@ -262,6 +262,15 @@ public abstract class ShapeTree {
     /** Whether this subtree has a shape on one of layers. */
     public final boolean hasShapesOn(long layers) {
       return (this.layers & layers) != 0;
+    }
+
+    /** Returns the bounding shape of the shapes in this subtree. */
+    public final RegularTileShape getBoundingShape() {
+      return boundingShape;
+    }
+
+    final void setBoundingShape(RegularTileShape shape) {
+      this.boundingShape = shape;
     }
   }
 
@@ -275,7 +284,7 @@ public abstract class ShapeTree {
 
     /** Creates an inner node with boundingShape and parent. */
     public InnerNode(RegularTileShape boundingShape, InnerNode parent) {
-      this.boundingShape = boundingShape;
+      setBoundingShape(boundingShape);
       this.parent = parent;
       firstChild = null;
       secondChild = null;
@@ -296,7 +305,7 @@ public abstract class ShapeTree {
     /** Creates a leaf node for object at index with parent and boundingShape. */
     public Leaf(
         ShapeTree.Storable object, int index, InnerNode parent, RegularTileShape boundingShape) {
-      this.boundingShape = boundingShape;
+      setBoundingShape(boundingShape);
       this.parent = parent;
       this.object = object;
       this.shapeIndexInObject = index;
