@@ -35,4 +35,15 @@ class CreepageCheckerTest {
     assertEquals(1, violations.size());
     assertEquals("HV2", violations.getFirst().labelA());
   }
+
+  @Test
+  void detectsDiagonalCrossingSlotInteriorThroughVerticesWhenMidpointIsOutside() {
+    // Slot spanning x in [0, 2], y in [0, 2]; long segment from (-1, -1) to (10, 10)
+    // crosses through vertices (0, 0) and (2, 2), while midpoint (4.5, 4.5) lies outside.
+    Slot slot = new Slot(new double[] {0, 2, 2, 0}, new double[] {0, 0, 2, 2});
+
+    double d = CreepageChecker.surfaceDistance(-1, -1, 10, 10, List.of(slot));
+    double straight = Math.hypot(11, 11);
+    assertTrue(d > straight + 0.1, "expected detour around slot, got " + d + " vs " + straight);
+  }
 }

@@ -80,23 +80,19 @@ public final class CreepageChecker {
     double[] dist = new double[n];
     Arrays.fill(dist, Double.POSITIVE_INFINITY);
     dist[0] = 0.0;
-    PriorityQueue<int[]> pq =
-        new PriorityQueue<>(
-            (u, v) -> {
-              int cmp = Double.compare(dist[u[0]], dist[v[0]]);
-              return cmp != 0 ? cmp : Integer.compare(u[0], v[0]);
-            });
-    pq.add(new int[] {0});
+    PriorityQueue<QueueNode> pq = new PriorityQueue<>();
+    pq.add(new QueueNode(0, 0.0));
     boolean[] visited = new boolean[n];
 
     while (!pq.isEmpty()) {
-      int u = pq.poll()[0];
+      QueueNode current = pq.poll();
+      int u = current.index();
       if (visited[u]) {
         continue;
       }
       visited[u] = true;
       if (u == 1) {
-        return dist[1];
+        return current.distance();
       }
       double[] pu = vertices.get(u);
       for (int v = 0; v < n; v++) {
@@ -107,14 +103,22 @@ public final class CreepageChecker {
         if (crossesAnySlot(pu[0], pu[1], pv[0], pv[1], slots)) {
           continue;
         }
-        double cand = dist[u] + Math.hypot(pv[0] - pu[0], pv[1] - pu[1]);
+        double cand = current.distance() + Math.hypot(pv[0] - pu[0], pv[1] - pu[1]);
         if (cand < dist[v]) {
           dist[v] = cand;
-          pq.add(new int[] {v});
+          pq.add(new QueueNode(v, cand));
         }
       }
     }
     return Math.hypot(bx - ax, by - ay);
+  }
+
+  private record QueueNode(int index, double distance) implements Comparable<QueueNode> {
+    @Override
+    public int compareTo(QueueNode other) {
+      int cmp = Double.compare(this.distance, other.distance);
+      return cmp != 0 ? cmp : Integer.compare(this.index, other.index);
+    }
   }
 
   /** Evaluates all pairs and returns those whose surface creepage is below their requirement. */
@@ -152,19 +156,42 @@ public final class CreepageChecker {
     int n = slot.vertexCount();
     double[] sx = slot.x();
     double[] sy = slot.y();
+    double dx = bx - ax;
+    double dy = by - ay;
+    double lenSq = dx * dx + dy * dy;
+    if (lenSq <= EPS) {
+      return false;
+    }
 
-    // Check proper crossings with any slot edge
+    // Collect split parameters along [0, 1] at every edge intersection and slot vertex on segment
+    List<Double> params = new ArrayList<>();
+    params.add(0.0);
+    params.add(1.0);
     for (int i = 0; i < n; i++) {
       int j = (i + 1) % n;
       if (properIntersect(ax, ay, bx, by, sx[i], sy[i], sx[j], sy[j])) {
         return true;
       }
+      if (pointOnSegment(sx[i], sy[i], ax, ay, bx, by)) {
+        double t = ((sx[i] - ax) * dx + (sy[i] - ay) * dy) / lenSq;
+        if (t > EPS && t < 1.0 - EPS) {
+          params.add(t);
+        }
+      }
     }
-
-    // Check midpoint strictly inside (handles diagonals connecting two vertices of the same slot)
-    double mx = 0.5 * (ax + bx);
-    double my = 0.5 * (ay + by);
-    return pointStrictlyInside(mx, my, sx, sy);
+    params.sort(Double::compare);
+    for (int i = 0; i + 1 < params.size(); i++) {
+      double t0 = params.get(i);
+      double t1 = params.get(i + 1);
+      if (t1 - t0 <= EPS) {
+        continue;
+      }
+      double tm = 0.5 * (t0 + t1);
+      if (pointStrictlyInside(ax + tm * dx, ay + tm * dy, sx, sy)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean properIntersect(
