@@ -44,14 +44,6 @@ _COPILOT_PROGRESS_RE = re.compile(
     r"(still reviewing|reviewing your|working on|in progress|analyzing)",
     re.IGNORECASE,
 )
-_COPILOT_CLEAN_RE = re.compile(
-    r"(no issues found|no open issues|looks good|addressed by|lgtm)",
-    re.IGNORECASE,
-)
-_COPILOT_FINDING_RE = re.compile(
-    r"(\*\*P[012]:\*\*|found these issues|changes recommended|open issue|^\s*-\s+\*\*)",
-    re.IGNORECASE | re.MULTILINE,
-)
 _PASS_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 _FAIL_CONCLUSIONS = frozenset(
     {"FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
@@ -221,14 +213,16 @@ def evaluate_copilot_status(
 ) -> dict[str, Any]:
     """Determine whether Copilot Lite has finished reviewing the current PR head.
 
-    Completion rules:
-    1. A formal ``PullRequestReview`` from Copilot targeting exact ``head_oid`` (submitted on or
-       after the latest ``@copilot review`` trigger) counts as completed without blocking comment.
-    2. A Copilot issue comment posted after the latest ``@copilot review`` trigger that mentions
-       ``head_oid[:7]``:
-       - If it looks like a progress notice (e.g. "still reviewing"), stays ``done=False``.
-       - Otherwise marks ``done=True``, and sets ``has_blocking_comment=True`` unless the comment
-         contains an explicit clean-approval phrase AND no finding markers (fail-closed by default).
+    Fail-closed review gate rules:
+    1. Only formal ``PullRequestReview`` records targeting exact ``head_oid`` with state
+       ``APPROVED`` or ``COMMENTED`` (excluding ``DISMISSED`` and ``CHANGES_REQUESTED``)
+       can satisfy the automatic merge gate without manual acknowledgment.
+    2. A latest formal review on ``head_oid`` with state ``CHANGES_REQUESTED`` marks
+       ``changes_requested=True`` and blocks merge even if there are zero inline threads.
+    3. A comment-only Copilot reply mentioning ``head_oid[:7]`` after the latest
+       ``@copilot review`` trigger wakes up ``wait`` (unless it is a progress notice),
+       prints verbatim, and always sets ``has_blocking_comment=True`` so callers must inspect
+       the comment and pass ``--ack-copilot-comment`` to ``merge`` if it is clean.
     """
     short_head = head_oid[:7].lower()
     latest_trigger_ts = 0.0
@@ -249,11 +243,17 @@ def evaluate_copilot_status(
     copilot_reviews = [
         r for r in reviews if ((r.get("author") or {}).get("login") or "") in _COPILOT_LOGINS
     ]
-    reviewed_head = any(
-        ((r.get("commit") or {}).get("oid") or "") == head_oid
-        and parse_iso_timestamp(r.get("submittedAt")) >= latest_trigger_ts
+    head_reviews = [
+        r
         for r in copilot_reviews
-    )
+        if ((r.get("commit") or {}).get("oid") or "") == head_oid
+        and str(r.get("state") or "").upper() != "DISMISSED"
+        and (latest_trigger_ts == 0.0 or parse_iso_timestamp(r.get("submittedAt")) >= latest_trigger_ts)
+    ]
+    latest_head_review = head_reviews[-1] if head_reviews else None
+    latest_head_state = str(latest_head_review.get("state") or "").upper() if latest_head_review else ""
+    changes_requested = latest_head_state == "CHANGES_REQUESTED"
+    reviewed_head = latest_head_state in ("APPROVED", "COMMENTED")
 
     matching_comments: list[dict[str, Any]] = []
     for c in comments:
@@ -263,7 +263,7 @@ def evaluate_copilot_status(
         ts = parse_iso_timestamp(c.get("createdAt"))
         body = str(c.get("body") or "")
         if latest_trigger_ts > 0.0 and ts >= latest_trigger_ts and short_head and short_head in body.lower():
-            if _COPILOT_PROGRESS_RE.search(body) and not _COPILOT_FINDING_RE.search(body):
+            if _COPILOT_PROGRESS_RE.search(body):
                 continue
             matching_comments.append(c)
 
@@ -271,18 +271,10 @@ def evaluate_copilot_status(
     latest_comment = matching_comments[-1] if matching_comments else None
     latest_comment_body = str(latest_comment.get("body") or "").strip() if latest_comment else ""
 
-    # Fail-closed on comment-only Copilot replies: any comment without an explicit clean phrase
-    # (or containing any finding marker) blocks automatic merge until reviewed/acknowledged.
-    if latest_comment_body:
-        has_finding = bool(_COPILOT_FINDING_RE.search(latest_comment_body))
-        explicitly_clean = bool(_COPILOT_CLEAN_RE.search(latest_comment_body)) and not has_finding
-        has_blocking_comment = not explicitly_clean
-    else:
-        has_blocking_comment = False
+    # Fail-closed on comment-only Copilot replies: never infer approval from prose heuristics.
+    has_blocking_comment = replied_for_head and not reviewed_head
 
-    done = reviewed_head or replied_for_head
-    if not done and latest_trigger_ts == 0.0 and len(copilot_reviews) > 0:
-        done = any(((r.get("commit") or {}).get("oid") or "") == head_oid for r in copilot_reviews)
+    done = reviewed_head or changes_requested or replied_for_head
 
     latest_review_oid = (
         ((copilot_reviews[-1].get("commit") or {}).get("oid") or "") if copilot_reviews else ""
@@ -292,7 +284,9 @@ def evaluate_copilot_status(
         "in_progress": (not done) and (latest_trigger_ts > 0.0 or trigger_has_eyes),
         "review_count": len(copilot_reviews),
         "latest_review_oid": latest_review_oid,
+        "latest_head_review_state": latest_head_state,
         "reviewed_current_head": reviewed_head,
+        "changes_requested": changes_requested,
         "replied_for_head": replied_for_head,
         "has_blocking_comment": has_blocking_comment,
         "latest_comment": latest_comment_body,
@@ -545,6 +539,7 @@ def build_pr_digest(
     pr: dict[str, Any],
     *,
     require_copilot: bool = True,
+    ack_copilot_comment: bool = False,
     expected_milestone: str | None = None,
 ) -> dict[str, Any]:
     """Build a compact machine- and human-readable status digest from raw PR GraphQL data."""
@@ -614,7 +609,11 @@ def build_pr_digest(
             mismatched_closing_issues.append(int(issue["number"]))
 
     merge_state = pr.get("mergeStateStatus") or "UNKNOWN"
-    copilot_ok = (not require_copilot) or (copilot["done"] and not copilot["has_blocking_comment"])
+    copilot_ok = (not require_copilot) or (
+        copilot["done"]
+        and not copilot["changes_requested"]
+        and (not copilot["has_blocking_comment"] or ack_copilot_comment)
+    )
     ready_to_merge = (
         pr.get("state") == "OPEN"
         and not pr.get("isDraft")
@@ -655,9 +654,13 @@ def format_digest_text(digest: dict[str, Any]) -> str:
     cop = digest["copilot"]
     ms = digest["milestone"]
     cop_state = (
-        "blocking_comment"
-        if cop.get("has_blocking_comment")
-        else ("done" if cop["done"] else ("in_progress" if cop["in_progress"] else "not_triggered"))
+        "changes_requested"
+        if cop.get("changes_requested")
+        else (
+            "comment_needs_review"
+            if cop.get("has_blocking_comment")
+            else ("done" if cop["done"] else ("in_progress" if cop["in_progress"] else "not_triggered"))
+        )
     )
     lines = [
         f"PR #{digest['pr']} ({digest['head_oid']}) — {digest['title']}",
@@ -888,6 +891,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
     digest = build_pr_digest(
         pr,
         require_copilot=not args.no_copilot,
+        ack_copilot_comment=args.ack_copilot_comment,
         expected_milestone=args.expected_milestone,
     )
 
@@ -901,6 +905,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
             digest = build_pr_digest(
                 pr,
                 require_copilot=not args.no_copilot,
+                ack_copilot_comment=args.ack_copilot_comment,
                 expected_milestone=args.expected_milestone,
             )
 
@@ -986,6 +991,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_merge.add_argument("--pr", type=int, required=True)
     p_merge.add_argument("--expected-milestone", default=None)
     p_merge.add_argument("--no-copilot", action="store_true")
+    p_merge.add_argument(
+        "--ack-copilot-comment",
+        action="store_true",
+        help="Acknowledge that a comment-only Copilot reply for the current head was inspected and has no open findings.",
+    )
     p_merge.add_argument("--no-pull", action="store_true")
     p_merge.add_argument("--dry-run", action="store_true")
 

@@ -354,21 +354,20 @@ def main() -> int:
         existing_runs[cache_key] = journal_run
 
     target_extra_args = list(args.extra_arg or [])
-    if not args.force:
-        conflicting_args = [
-            r.get("extra_args") or []
-            for r in existing_runs.values()
-            if (r.get("binary") or {}).get("version_label") == args.version_label
-            and (r.get("extra_args") or []) != target_extra_args
-        ]
-        if conflicting_args:
-            print(
-                f"Error: version label '{args.version_label}' already has benchmark runs with "
-                f"different --extra-arg values ({conflicting_args[0]} vs {target_extra_args}). "
-                f"Use a distinct --version-label for A/B comparisons (or pass --force).",
-                file=sys.stderr,
-            )
-            return 1
+    conflicting_args = [
+        r.get("extra_args") or []
+        for r in existing_runs.values()
+        if (r.get("binary") or {}).get("version_label") == args.version_label
+        and (r.get("extra_args") or []) != target_extra_args
+    ]
+    if conflicting_args:
+        print(
+            f"Error: version label '{args.version_label}' already has benchmark runs with "
+            f"different --extra-arg values ({conflicting_args[0]} vs {target_extra_args}). "
+            f"Use a distinct --version-label for A/B comparisons so per-version results are not mixed.",
+            file=sys.stderr,
+        )
+        return 1
 
     tasks = []
     board_reference: dict[str, tuple[str, float]] = {}

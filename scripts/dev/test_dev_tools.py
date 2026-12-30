@@ -95,10 +95,11 @@ def test_summarize_checks_older_success_finishing_later_does_not_mask_newer_pend
     assert summary["passed"] == 0
 
 
-def test_evaluate_copilot_status_recognizes_clean_round2_comment_for_head():
+def test_evaluate_copilot_status_comment_reply_for_head_requires_ack():
     reviews = [
         {
             "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "COMMENTED",
             "submittedAt": "2026-12-30T11:39:07Z",
             "commit": {"oid": "aaa111100000"},
         }
@@ -112,7 +113,7 @@ def test_evaluate_copilot_status_recognizes_clean_round2_comment_for_head():
         },
         {
             "author": {"login": "copilot-swe-agent"},
-            "body": "The regression is addressed by bbb2222.",
+            "body": "The regression is addressed by bbb2222, but introduces a new crash.",
             "createdAt": "2026-12-30T11:43:28Z",
             "reactionGroups": [],
         },
@@ -120,7 +121,34 @@ def test_evaluate_copilot_status_recognizes_clean_round2_comment_for_head():
     status = pr_workflow.evaluate_copilot_status("bbb222299999", reviews, comments)
     assert status["done"] is True
     assert status["replied_for_head"] is True
-    assert status["has_blocking_comment"] is False
+    assert status["has_blocking_comment"] is True
+
+
+def test_evaluate_copilot_status_blocks_changes_requested_and_ignores_dismissed():
+    reviews_cr = [
+        {
+            "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "CHANGES_REQUESTED",
+            "submittedAt": "2026-12-30T12:00:00Z",
+            "commit": {"oid": "bbb222299999"},
+        }
+    ]
+    st_cr = pr_workflow.evaluate_copilot_status("bbb222299999", reviews_cr, [])
+    assert st_cr["done"] is True
+    assert st_cr["changes_requested"] is True
+    assert st_cr["reviewed_current_head"] is False
+
+    reviews_dismissed = [
+        {
+            "author": {"login": "copilot-pull-request-reviewer"},
+            "state": "DISMISSED",
+            "submittedAt": "2026-12-30T12:00:00Z",
+            "commit": {"oid": "bbb222299999"},
+        }
+    ]
+    st_dis = pr_workflow.evaluate_copilot_status("bbb222299999", reviews_dismissed, [])
+    assert st_dis["done"] is False
+    assert st_dis["reviewed_current_head"] is False
 
 
 def test_evaluate_copilot_status_ignores_comment_for_older_head():
