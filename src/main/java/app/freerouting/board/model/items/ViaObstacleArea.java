@@ -101,6 +101,12 @@ public class ViaObstacleArea extends ObstacleArea {
     return false;
   }
 
+  /** Vias belonging to exempted nets on this keepout area are permitted; others are blocked. */
+  @Override
+  public boolean isDrillable(int netNumber) {
+    return containsNet(netNumber);
+  }
+
   @Override
   public boolean isSelectedByFilter(ItemSelectionFilter filter) {
     if (!this.isSelectedByFixedFilter(filter)) {
