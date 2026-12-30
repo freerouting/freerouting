@@ -2,6 +2,7 @@ package app.freerouting.io.specctra.parser;
 
 import app.freerouting.board.facade.BasicBoard;
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.items.ComponentObstacleArea;
 import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.items.ViaObstacleArea;
@@ -258,6 +259,8 @@ public class Structure extends ScopeKeyword {
       scopeParameter.file.write("via_keepout");
     } else if (keepout instanceof WireObstacleArea) {
       scopeParameter.file.write("wire_keepout");
+    } else if (keepout instanceof ComponentObstacleArea) {
+      scopeParameter.file.write("place_keepout");
     } else {
       scopeParameter.file.write("keepout");
     }

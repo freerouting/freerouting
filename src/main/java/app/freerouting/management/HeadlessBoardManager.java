@@ -39,6 +39,7 @@ import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
+import app.freerouting.io.kicad.KiCadRuleAreaImporter;
 import app.freerouting.io.specctra.DsnReadOptions;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.DsnWriter;
@@ -48,6 +49,7 @@ import app.freerouting.management.jobs.ThreadActionListener;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import app.freerouting.rules.DifferentialPairDetector;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -535,6 +537,35 @@ public class HeadlessBoardManager implements BoardManager {
   }
 
   /**
+   * Inserts polygonal KiCad {@code (keepout ...)} rule areas from the KiCad board as wire, via, and
+   * component obstacle areas when {@code feature_flags.isolation_rules} is enabled.
+   */
+  private void applyKiCadRuleAreas() {
+    if (!FeatureFlagsSettings.isIsolationRulesEnabled()) {
+      return;
+    }
+    KiCadBoardZones boardZones = this.routingJob.kicadBoardZones;
+    if (boardZones == null || this.board == null || boardZones.ruleAreas().isEmpty()) {
+      return;
+    }
+    KiCadRuleAreaImporter.Result result = KiCadRuleAreaImporter.insert(this.board, boardZones);
+    this.routingJob.logInfo(
+        "KiCad board '"
+            + boardZones.sourceName()
+            + "': inserted "
+            + result.ruleAreas()
+            + " rule area(s) ("
+            + result.wireAreas()
+            + " wire, "
+            + result.viaAreas()
+            + " via, "
+            + result.componentAreas()
+            + " component obstacle(s)"
+            + (result.skipped() > 0 ? "; " + result.skipped() + " skipped" : "")
+            + ").");
+  }
+
+  /**
    * Inserts the copper drawings and texts without net of the KiCad board as obstacles: the Specctra
    * export of KiCad leaves them out of the design.
    */
@@ -841,6 +872,7 @@ public class HeadlessBoardManager implements BoardManager {
       applyKiCadDesignRules();
       applyKiCadProjectMinTrackWidth();
       applyKiCadZoneFillRules();
+      applyKiCadRuleAreas();
       applyKiCadNetlessCopper();
       this.settingsApplier.applyAll(this.board, this.routingJob);
     }
