@@ -64,6 +64,13 @@ public class FeatureFlagsSettings implements Serializable {
   public boolean rfPlaneConstraints;
 
   /**
+   * Whether post-route ground via fencing/stitching along RF nets is enabled. Default is false
+   * until verified across PCBench tiers.
+   */
+  @SerializedName("ground_via_stitching")
+  public boolean groundViaStitching;
+
+  /**
    * Returns whether the global {@code length_tuning} feature flag is enabled. Returns {@code false}
    * when global settings are unavailable or the flag is off.
    */
@@ -97,5 +104,14 @@ public class FeatureFlagsSettings implements Serializable {
   public static boolean isRfPlaneConstraintsEnabled() {
     GlobalSettings gs = GlobalSettings.current();
     return gs != null && gs.featureFlags.rfPlaneConstraints;
+  }
+
+  /**
+   * Returns whether the global {@code ground_via_stitching} feature flag is enabled. Returns {@code
+   * false} when global settings are unavailable.
+   */
+  public static boolean isGroundViaStitchingEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags.groundViaStitching;
   }
 }
