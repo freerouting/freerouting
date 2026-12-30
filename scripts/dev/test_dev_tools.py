@@ -291,6 +291,162 @@ def test_cmd_merge_pins_head_commit_sha():
     ]
 
 
+def test_summarize_checks_queued_null_started_at_beats_older_success():
+    rollup = [
+        {
+            "__typename": "CheckRun",
+            "name": "Test & Verify (Linux)",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "startedAt": "2026-12-30T11:30:00Z",
+            "completedAt": "2026-12-30T11:45:00Z",
+        },
+        {
+            "__typename": "CheckRun",
+            "name": "Test & Verify (Linux)",
+            "status": "QUEUED",
+            "conclusion": None,
+            "startedAt": None,
+            "completedAt": None,
+        },
+    ]
+    summary = pr_workflow.summarize_checks(rollup)
+    assert summary["all_passed"] is False
+    assert summary["pending"] == 1
+
+
+def test_summarize_checks_keeps_same_name_from_different_workflows_distinct():
+    rollup = [
+        {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "FAILURE",
+            "startedAt": "2026-12-30T11:30:00Z",
+            "completedAt": "2026-12-30T11:31:00Z",
+            "checkSuite": {"workflowRun": {"workflow": {"name": "Workflow A"}}},
+        },
+        {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "startedAt": "2026-12-30T11:32:00Z",
+            "completedAt": "2026-12-30T11:33:00Z",
+            "checkSuite": {"workflowRun": {"workflow": {"name": "Workflow B"}}},
+        },
+    ]
+    summary = pr_workflow.summarize_checks(rollup)
+    assert summary["total"] == 2
+    assert summary["failed"] == 1
+    assert summary["passed"] == 1
+    assert summary["all_passed"] is False
+
+
+def test_evaluate_copilot_status_progress_comment_keeps_waiting():
+    comments = [
+        {
+            "author": {"login": "andrasfuchs"},
+            "body": "@copilot review",
+            "createdAt": "2026-12-30T12:00:00Z",
+            "reactionGroups": [],
+        },
+        {
+            "author": {"login": "copilot-swe-agent"},
+            "body": "I am still reviewing commit abcdef1.",
+            "createdAt": "2026-12-30T12:01:00Z",
+            "reactionGroups": [],
+        },
+    ]
+    status = pr_workflow.evaluate_copilot_status("abcdef123456", [], comments)
+    assert status["done"] is False
+    assert status["in_progress"] is True
+
+
+def test_evaluate_copilot_status_fails_closed_on_ambiguous_comment():
+    comments = [
+        {
+            "author": {"login": "andrasfuchs"},
+            "body": "@copilot review",
+            "createdAt": "2026-12-30T12:00:00Z",
+            "reactionGroups": [],
+        },
+        {
+            "author": {"login": "copilot-swe-agent"},
+            "body": "Commit abcdef1 has a subtle edge case in retry logic.",
+            "createdAt": "2026-12-30T12:01:00Z",
+            "reactionGroups": [],
+        },
+    ]
+    status = pr_workflow.evaluate_copilot_status("abcdef123456", [], comments)
+    assert status["done"] is True
+    assert status["has_blocking_comment"] is True
+
+
+def test_build_pr_digest_ignores_cross_repo_closing_issues():
+    pr = {
+        "number": 1385,
+        "title": "Test PR",
+        "url": "https://github.com/freerouting/freerouting/pull/1385",
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefName": "feat/test",
+        "headRefOid": "1234567890abcdef",
+        "baseRefName": "master",
+        "mergeStateStatus": "CLEAN",
+        "milestone": {"title": "2.7", "state": "OPEN"},
+        "closingIssuesReferences": {
+            "nodes": [
+                {
+                    "number": 42,
+                    "title": "External issue",
+                    "state": "OPEN",
+                    "repository": {"nameWithOwner": "otherorg/otherrepo"},
+                    "milestone": {"title": "Future", "state": "OPEN"},
+                }
+            ]
+        },
+        "commits": {
+            "nodes": [
+                {
+                    "commit": {
+                        "statusCheckRollup": {
+                            "contexts": {
+                                "nodes": [
+                                    {
+                                        "__typename": "CheckRun",
+                                        "name": "pre-commit",
+                                        "status": "COMPLETED",
+                                        "conclusion": "SUCCESS",
+                                        "startedAt": "2026-12-30T12:00:00Z",
+                                        "completedAt": "2026-12-30T12:01:00Z",
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "reviews": {
+            "nodes": [
+                {
+                    "author": {"login": "copilot-pull-request-reviewer"},
+                    "state": "COMMENTED",
+                    "submittedAt": "2026-12-30T12:01:00Z",
+                    "commit": {"oid": "1234567890abcdef"},
+                }
+            ]
+        },
+        "comments": {"nodes": []},
+        "reviewThreads": {"nodes": []},
+    }
+    digest = pr_workflow.build_pr_digest(pr)
+    assert digest["closing_issues"] == []
+    assert digest["milestone"]["mismatched_closing_issues"] == []
+    assert digest["ready_to_merge"] is True
+
+
 def test_filter_java_targets_excludes_non_java_and_outside_src(tmp_path: Path):
     main_java = tmp_path / "src/main/java/app/Foo.java"
     test_java = tmp_path / "src/test/java/app/FooTest.java"

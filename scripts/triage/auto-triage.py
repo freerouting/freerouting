@@ -60,23 +60,41 @@ def get_live_milestone(kind, num, payload_obj, retry_delay_seconds=5):
     When a PR or issue is created with ``gh pr create --milestone ...``, GitHub
     dispatches the ``opened`` webhook before the CLI's follow-up milestone API
     call completes, leaving ``payload_obj["milestone"]`` null in the webhook
-    JSON. Re-querying the live resource avoids clobbering an explicit milestone
-    with ``Future``. If the live query fails, returns ``"__UNKNOWN__"`` so the
-    caller preserves whatever milestone may already be set.
+    JSON. Re-querying the live resource via GraphQL avoids clobbering an explicit
+    milestone with ``Future`` and lets PRs inherit an open versioned milestone
+    from same-repo ``closingIssuesReferences`` (which ``gh pr view`` omits).
+    If the live query fails, returns ``"__UNKNOWN__"`` so the caller preserves
+    whatever milestone may already be set.
     """
     existing = payload_obj.get("milestone")
     if isinstance(existing, dict) and existing.get("title"):
         return existing["title"]
 
-    subcmd = "pr" if kind == "pr" else "issue"
-    fields = "milestone,closingIssuesReferences" if kind == "pr" else "milestone"
-    last_data: dict = {}
+    repo_full = os.environ.get("GITHUB_REPOSITORY", "freerouting/freerouting")
+    owner, repo = (repo_full.split("/", 1) + ["freerouting"])[:2]
+    last_node = {}
+
+    if kind == "pr":
+        query = (
+            f'query {{ repository(owner: "{owner}", name: "{repo}") {{ '
+            f'pullRequest(number: {int(num)}) {{ '
+            f'milestone {{ title state }} '
+            f'closingIssuesReferences(first: 20) {{ nodes {{ '
+            f'repository {{ nameWithOwner }} milestone {{ title state }} }} }} '
+            f'}} }} }}'
+        )
+    else:
+        query = (
+            f'query {{ repository(owner: "{owner}", name: "{repo}") {{ '
+            f'issue(number: {int(num)}) {{ milestone {{ title state }} }} }} }}'
+        )
 
     for attempt in range(2):
         try:
-            raw = run_cmd(["gh", subcmd, "view", str(num), "--json", fields], retries=2, delay=1)
-            data = json.loads(raw) if raw else {}
-            last_data = data
+            data = run_graphql(query)
+            repo_data = (data.get("data") or {}).get("repository") or {}
+            node = repo_data.get("pullRequest" if kind == "pr" else "issue") or {}
+            last_node = node
         except Exception as exc:
             print(
                 f"[WARN] Could not verify live milestone for {kind} #{num}: {exc}; preserving.",
@@ -84,7 +102,7 @@ def get_live_milestone(kind, num, payload_obj, retry_delay_seconds=5):
             )
             return "__UNKNOWN__"
 
-        ms = data.get("milestone")
+        ms = node.get("milestone")
         if isinstance(ms, dict) and ms.get("title"):
             return ms["title"]
 
@@ -92,7 +110,11 @@ def get_live_milestone(kind, num, payload_obj, retry_delay_seconds=5):
             time.sleep(retry_delay_seconds)
 
     if kind == "pr":
-        for ref in last_data.get("closingIssuesReferences") or []:
+        refs = (last_node.get("closingIssuesReferences") or {}).get("nodes") or []
+        for ref in refs:
+            ref_repo = ((ref or {}).get("repository") or {}).get("nameWithOwner")
+            if ref_repo and ref_repo.lower() != repo_full.lower():
+                continue
             ref_ms = (ref or {}).get("milestone")
             if (
                 isinstance(ref_ms, dict)

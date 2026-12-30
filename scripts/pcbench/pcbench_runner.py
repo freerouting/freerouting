@@ -222,9 +222,13 @@ def route_single_board(
 
     board_id = board_dir.name
     dsn_path = board_dir / "unrouted.dsn"
-    ses_path = output_dir / f"{board_id}--unrouted--{version_label}.ses"
-    manifest_path = output_dir / f"{board_id}--unrouted--{version_label}-result.json"
-    log_path = log_dir / f"{board_id}--unrouted--{version_label}.log"
+    extra_suffix = ""
+    if extra_args:
+        args_hash = hashlib.sha256("\0".join(extra_args).encode("utf-8")).hexdigest()[:8]
+        extra_suffix = f"--args-{args_hash}"
+    ses_path = output_dir / f"{board_id}--unrouted--{version_label}{extra_suffix}.ses"
+    manifest_path = output_dir / f"{board_id}--unrouted--{version_label}{extra_suffix}-result.json"
+    log_path = log_dir / f"{board_id}--unrouted--{version_label}{extra_suffix}.log"
 
     t0 = time.perf_counter()
 
@@ -574,10 +578,6 @@ def route_single_board(
     b_cad = fixture_meta.get("cad", {})
     tier = fixture_meta.get("tier", "B")
 
-    extra_suffix = ""
-    if extra_args:
-        args_hash = hashlib.sha256("\0".join(extra_args).encode("utf-8")).hexdigest()[:8]
-        extra_suffix = f"--args-{args_hash}"
     cache_key = f"{board_id}--unrouted--{version_label}--{git_sha}{extra_suffix}"
 
     run_record = {

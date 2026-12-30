@@ -40,9 +40,17 @@ _COPILOT_LOGINS = frozenset(
         "Copilot",
     }
 )
-_COPILOT_FINDING_RE = re.compile(
-    r"(\*\*P[012]:\*\*|found these issues|changes recommended|open issue)",
+_COPILOT_PROGRESS_RE = re.compile(
+    r"(still reviewing|reviewing your|working on|in progress|analyzing)",
     re.IGNORECASE,
+)
+_COPILOT_CLEAN_RE = re.compile(
+    r"(no issues found|no open issues|looks good|addressed by|lgtm)",
+    re.IGNORECASE,
+)
+_COPILOT_FINDING_RE = re.compile(
+    r"(\*\*P[012]:\*\*|found these issues|changes recommended|open issue|^\s*-\s+\*\*)",
+    re.IGNORECASE | re.MULTILINE,
 )
 _PASS_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 _FAIL_CONCLUSIONS = frozenset(
@@ -120,67 +128,87 @@ def parse_iso_timestamp(ts: str | None) -> float:
         return 0.0
 
 
-def _check_rank_key(item: dict[str, Any]) -> tuple[float, int, float]:
-    """Rank check runs by start time first so a finishing older run never masks a newer pending run."""
+def _check_identity(item: dict[str, Any]) -> tuple[str, str]:
+    """Identify a check by both its source (workflow/app) and name so distinct apps never collide."""
     typename = item.get("__typename", "")
     if typename == "StatusContext":
-        started = parse_iso_timestamp(item.get("createdAt"))
+        return ("StatusContext", str(item.get("context") or "unknown"))
+
+    name = str(item.get("name") or "unknown")
+    suite = item.get("checkSuite") or {}
+    wf_name = (((suite.get("workflowRun") or {}).get("workflow") or {}).get("name") or "").strip()
+    app_slug = ((suite.get("app") or {}).get("slug") or "").strip()
+    source = wf_name or app_slug or "CheckRun"
+    return (source, name)
+
+
+def _check_rank_key(item: dict[str, Any]) -> tuple[float, int, float]:
+    """Rank check runs by start time; queued runs with null startedAt always outrank older runs."""
+    typename = item.get("__typename", "")
+    if typename == "StatusContext":
+        created = parse_iso_timestamp(item.get("createdAt"))
         state = str(item.get("state") or "").upper()
         is_pending = 1 if state not in ("SUCCESS", "FAILURE", "ERROR") else 0
-        return (started, is_pending, started)
+        rank_ts = float("inf") if (is_pending and created == 0.0) else created
+        return (rank_ts, is_pending, created)
 
     started = parse_iso_timestamp(item.get("startedAt"))
     completed = parse_iso_timestamp(item.get("completedAt"))
     status = str(item.get("status") or "").upper()
     is_pending = 1 if status != "COMPLETED" else 0
-    return (started, is_pending, completed)
+    # Queued checks in GitHub GraphQL can have startedAt == null; never let an older completed run hide them.
+    rank_ts = float("inf") if (is_pending and started == 0.0) else started
+    return (rank_ts, is_pending, completed)
 
 
 def summarize_checks(rollup: list[dict[str, Any]]) -> dict[str, Any]:
-    """Deduplicate statusCheckRollup entries by check name (keeping newest started run)."""
-    latest_by_name: dict[str, tuple[tuple[float, int, float], dict[str, Any]]] = {}
+    """Deduplicate statusCheckRollup entries by (source, name), keeping the newest started/queued run."""
+    latest_by_key: dict[tuple[str, str], tuple[tuple[float, int, float], dict[str, Any]]] = {}
     for item in rollup:
-        name = item.get("name") or item.get("context") or "unknown"
+        key = _check_identity(item)
         rank = _check_rank_key(item)
-        prev = latest_by_name.get(name)
+        prev = latest_by_key.get(key)
         if prev is None or rank >= prev[0]:
-            latest_by_name[name] = (rank, dict(item))
+            latest_by_key[key] = (rank, dict(item))
 
     passed: list[str] = []
     failed: list[dict[str, str]] = []
     pending: list[str] = []
 
-    for name, (_, item) in sorted(latest_by_name.items()):
+    for (source, name), (_, item) in sorted(latest_by_key.items()):
+        display_name = name if source in ("CheckRun", "StatusContext") else f"{source} / {name}"
         typename = item.get("__typename", "")
         if typename == "StatusContext":
             state = str(item.get("state") or "").upper()
             if state == "SUCCESS":
-                passed.append(name)
+                passed.append(display_name)
             elif state in ("FAILURE", "ERROR"):
-                failed.append({"name": name, "conclusion": state, "url": item.get("targetUrl", "")})
+                failed.append(
+                    {"name": display_name, "conclusion": state, "url": item.get("targetUrl", "")}
+                )
             else:
-                pending.append(name)
+                pending.append(display_name)
             continue
 
         status = str(item.get("status") or "").upper()
         conclusion = str(item.get("conclusion") or "").upper()
         if status != "COMPLETED":
-            pending.append(name)
+            pending.append(display_name)
         elif conclusion in _PASS_CONCLUSIONS:
-            passed.append(name)
+            passed.append(display_name)
         elif conclusion == "CANCELLED" or conclusion in _FAIL_CONCLUSIONS:
             failed.append(
-                {"name": name, "conclusion": conclusion, "url": item.get("detailsUrl", "")}
+                {"name": display_name, "conclusion": conclusion, "url": item.get("detailsUrl", "")}
             )
         else:
-            pending.append(name)
+            pending.append(display_name)
 
     return {
-        "total": len(latest_by_name),
+        "total": len(latest_by_key),
         "passed": len(passed),
         "failed": len(failed),
         "pending": len(pending),
-        "all_passed": len(latest_by_name) > 0 and len(failed) == 0 and len(pending) == 0,
+        "all_passed": len(latest_by_key) > 0 and len(failed) == 0 and len(pending) == 0,
         "pending_checks": pending,
         "failed_checks": failed,
     }
@@ -191,16 +219,16 @@ def evaluate_copilot_status(
     reviews: list[dict[str, Any]],
     comments: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Determine whether Copilot Lite has reviewed the current PR head and whether findings remain.
+    """Determine whether Copilot Lite has finished reviewing the current PR head.
 
-    A Copilot review counts for ``head_oid`` only when either:
-    1. A formal ``PullRequestReview`` from Copilot targets ``head_oid`` (submitted on or after
-       the latest ``@copilot review`` trigger), OR
-    2. A Copilot issue comment posted after the latest ``@copilot review`` trigger explicitly
-       references ``head_oid[:7]``.
-
-    When a comment-only Copilot reply reports findings (e.g. ``**P1:**`` or ``found these issues``),
-    ``has_blocking_comment`` is set to ``True`` so the merge gate stays blocked until addressed.
+    Completion rules:
+    1. A formal ``PullRequestReview`` from Copilot targeting exact ``head_oid`` (submitted on or
+       after the latest ``@copilot review`` trigger) counts as completed without blocking comment.
+    2. A Copilot issue comment posted after the latest ``@copilot review`` trigger that mentions
+       ``head_oid[:7]``:
+       - If it looks like a progress notice (e.g. "still reviewing"), stays ``done=False``.
+       - Otherwise marks ``done=True``, and sets ``has_blocking_comment=True`` unless the comment
+         contains an explicit clean-approval phrase AND no finding markers (fail-closed by default).
     """
     short_head = head_oid[:7].lower()
     latest_trigger_ts = 0.0
@@ -235,14 +263,22 @@ def evaluate_copilot_status(
         ts = parse_iso_timestamp(c.get("createdAt"))
         body = str(c.get("body") or "")
         if latest_trigger_ts > 0.0 and ts >= latest_trigger_ts and short_head and short_head in body.lower():
+            if _COPILOT_PROGRESS_RE.search(body) and not _COPILOT_FINDING_RE.search(body):
+                continue
             matching_comments.append(c)
 
     replied_for_head = len(matching_comments) > 0
     latest_comment = matching_comments[-1] if matching_comments else None
     latest_comment_body = str(latest_comment.get("body") or "").strip() if latest_comment else ""
-    has_blocking_comment = bool(
-        latest_comment_body and _COPILOT_FINDING_RE.search(latest_comment_body)
-    )
+
+    # Fail-closed on comment-only Copilot replies: any comment without an explicit clean phrase
+    # (or containing any finding marker) blocks automatic merge until reviewed/acknowledged.
+    if latest_comment_body:
+        has_finding = bool(_COPILOT_FINDING_RE.search(latest_comment_body))
+        explicitly_clean = bool(_COPILOT_CLEAN_RE.search(latest_comment_body)) and not has_finding
+        has_blocking_comment = not explicitly_clean
+    else:
+        has_blocking_comment = False
 
     done = reviewed_head or replied_for_head
     if not done and latest_trigger_ts == 0.0 and len(copilot_reviews) > 0:
@@ -285,6 +321,7 @@ def fetch_pr_snapshot(pr_number: int) -> dict[str, Any]:
               number
               title
               state
+              repository { nameWithOwner }
               milestone { title state }
             }
           }
@@ -303,6 +340,10 @@ def fetch_pr_snapshot(pr_number: int) -> dict[str, Any]:
                         startedAt
                         completedAt
                         detailsUrl
+                        checkSuite {
+                          app { slug }
+                          workflowRun { workflow { name } }
+                        }
                       }
                       ... on StatusContext {
                         context
@@ -382,6 +423,10 @@ def fetch_pr_snapshot(pr_number: int) -> dict[str, Any]:
                               __typename
                               ... on CheckRun {
                                 name status conclusion startedAt completedAt detailsUrl
+                                checkSuite {
+                                  app { slug }
+                                  workflowRun { workflow { name } }
+                                }
                               }
                               ... on StatusContext {
                                 context state createdAt targetUrl
@@ -448,6 +493,7 @@ def fetch_pr_snapshot(pr_number: int) -> dict[str, Any]:
                 pageInfo { hasNextPage endCursor }
                 nodes {
                   number title state
+                  repository { nameWithOwner }
                   milestone { title state }
                 }
               }
@@ -545,7 +591,14 @@ def build_pr_digest(
         and (expected_milestone is None or ms_title == expected_milestone)
     )
 
-    closing_issues = (pr.get("closingIssuesReferences") or {}).get("nodes") or []
+    repo_full_name = f"{OWNER}/{REPO}".lower()
+    raw_closing_issues = (pr.get("closingIssuesReferences") or {}).get("nodes") or []
+    closing_issues = [
+        iss
+        for iss in raw_closing_issues
+        if not iss.get("repository")
+        or str((iss.get("repository") or {}).get("nameWithOwner") or "").lower() == repo_full_name
+    ]
     target_issue_ms = expected_milestone or (ms_title if milestone_valid else None)
     mismatched_closing_issues: list[int] = []
     for issue in closing_issues:
