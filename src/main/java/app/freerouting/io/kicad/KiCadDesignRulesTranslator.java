@@ -597,10 +597,9 @@ public final class KiCadDesignRulesTranslator {
       KiCadRuleCondition.Item via =
           new KiCadRuleCondition.Item(
               ItemType.VIA, net.name, kicadClassName(net.getNetClass()), null, null, false);
-      boolean noVia =
-          evaluateNoVia(via, viaCountRules, matching, unknown)
-              || evaluateNoVia(via, disallowViaRules, matching, unknown);
-      if (noVia) {
+      boolean noViaCount = evaluateNoVia(via, viaCountRules, matching, unknown);
+      boolean noDisallowVia = evaluateNoVia(via, disallowViaRules, matching, unknown);
+      if (noViaCount || noDisallowVia) {
         result.add(net);
       }
     }
@@ -719,7 +718,7 @@ public final class KiCadDesignRulesTranslator {
         warnings.add(
             "net '"
                 + net.name
-                + "' may have no via (via_count max 0), but the design already has "
+                + "' may have no via (via_count max 0 / disallow via), but the design already has "
                 + count
                 + ": they are kept");
       }
