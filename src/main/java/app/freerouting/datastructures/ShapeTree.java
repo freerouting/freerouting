@@ -1,5 +1,6 @@
 package app.freerouting.datastructures;
 
+import app.freerouting.geometry.planar.IntOctagon;
 import app.freerouting.geometry.planar.RegularTileShape;
 import app.freerouting.geometry.planar.Shape;
 import app.freerouting.geometry.planar.ShapeBoundingDirections;
@@ -250,7 +251,20 @@ public abstract class ShapeTree {
   /** Common functionality of inner nodes and leaf nodes. */
   protected static class TreeNode {
 
+    /** Written only by {@link #setBoundingShape}, which keeps the inline octagon in step. */
     private RegularTileShape boundingShape;
+
+    // The bounding octagon inline, so that a walk reads it from the node itself.
+    private boolean octagonBounds;
+    private int leftX;
+    private int rightX;
+    private int bottomY;
+    private int topY;
+    private int lowerLeftDiagonalX;
+    private int upperRightDiagonalX;
+    private int upperLeftDiagonalX;
+    private int lowerRightDiagonalX;
+
     InnerNode parent;
 
     /**
@@ -271,6 +285,37 @@ public abstract class ShapeTree {
 
     final void setBoundingShape(RegularTileShape shape) {
       this.boundingShape = shape;
+      this.octagonBounds = shape instanceof IntOctagon;
+      if (shape instanceof IntOctagon octagon) {
+        leftX = octagon.leftX;
+        rightX = octagon.rightX;
+        bottomY = octagon.bottomY;
+        topY = octagon.topY;
+        lowerLeftDiagonalX = octagon.lowerLeftDiagonalX;
+        upperRightDiagonalX = octagon.upperRightDiagonalX;
+        upperLeftDiagonalX = octagon.upperLeftDiagonalX;
+        lowerRightDiagonalX = octagon.lowerRightDiagonalX;
+      }
+    }
+
+    /** Whether the bounding shape of this node intersects shape. */
+    public final boolean boundsIntersect(IntOctagon shape) {
+      if (!octagonBounds) {
+        return boundingShape.intersects(shape);
+      }
+      return Math.max(shape.leftX, leftX) <= Math.min(shape.rightX, rightX)
+          && Math.max(shape.bottomY, bottomY) <= Math.min(shape.topY, topY)
+          && Math.max(shape.lowerLeftDiagonalX, lowerLeftDiagonalX)
+              <= Math.min(shape.upperRightDiagonalX, upperRightDiagonalX)
+          && Math.max(shape.upperLeftDiagonalX, upperLeftDiagonalX)
+              <= Math.min(shape.lowerRightDiagonalX, lowerRightDiagonalX);
+    }
+
+    /** Whether the bounding shape of this node intersects shape. */
+    public final boolean boundsIntersect(RegularTileShape shape) {
+      return shape instanceof IntOctagon octagon
+          ? boundsIntersect(octagon)
+          : boundingShape.intersects(shape);
     }
   }
 

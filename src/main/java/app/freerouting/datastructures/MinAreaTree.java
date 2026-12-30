@@ -131,7 +131,7 @@ public class MinAreaTree extends ShapeTree {
       TreeNode currentNode;
       while ((currentNode = stack.pop()) != null) {
         onNodeVisited();
-        if (currentNode.hasShapesOn(layers) && currentNode.getBoundingShape().intersects(shape)) {
+        if (currentNode.hasShapesOn(layers) && currentNode.boundsIntersect(shape)) {
           if (currentNode instanceof Leaf leaf) {
             result.add(leaf);
           } else {
@@ -220,7 +220,7 @@ public class MinAreaTree extends ShapeTree {
       onNodeVisited();
       if (currentNode == null
           || !currentNode.hasShapesOn(layers)
-          || !currentNode.getBoundingShape().intersects(overallBounds)) {
+          || !currentNode.boundsIntersect(overallBounds)) {
         continue;
       }
       long activeMask = 0L;
@@ -228,7 +228,7 @@ public class MinAreaTree extends ShapeTree {
       while (m != 0L) {
         int b = Long.numberOfTrailingZeros(m);
         m &= m - 1L;
-        if (currentNode.getBoundingShape().intersects(bucketBounds[b])) {
+        if (currentNode.boundsIntersect(bucketBounds[b])) {
           activeMask |= (1L << b);
         }
       }
@@ -245,7 +245,7 @@ public class MinAreaTree extends ShapeTree {
             int b = Long.numberOfTrailingZeros(lm);
             lm &= lm - 1L;
             for (int i = bucketStarts[b]; i < bucketStarts[b + 1]; i++) {
-              if (shapes[i] != null && leaf.getBoundingShape().intersects(shapes[i])) {
+              if (shapes[i] != null && leaf.boundsIntersect(shapes[i])) {
                 result.add(leaf);
                 matched = true;
                 break;
