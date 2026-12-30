@@ -434,14 +434,7 @@ class KiCadIpcBoardWriter:
                 float(position.get("x", 0.0)), float(position.get("y", 0.0))
             )
             rotation = float(target.get("rotation", 0.0))
-            current_degrees = getattr(fp.orientation, "degrees", None)
-            current_value_degrees = getattr(fp.orientation, "value_degrees", None)
-            if isinstance(current_degrees, (int, float)):
-                fp.orientation.degrees = rotation
-            elif isinstance(current_value_degrees, (int, float)):
-                fp.orientation.value_degrees = rotation
-            else:
-                fp.orientation = rotation
+            self._set_rotation(fp, rotation, reference)
             updated = self.board.update_items(fp)
             if updated is None:
                 raise ValueError(
@@ -469,14 +462,11 @@ class KiCadIpcBoardWriter:
             layer_name = self.board.get_layer_name(fp.layer)
         except Exception:
             layer_name = "F.Cu"
-        rotation = 0.0
-        if hasattr(fp, "orientation"):
-            degrees = getattr(fp.orientation, "degrees", None)
-            value_degrees = getattr(fp.orientation, "value_degrees", None)
-            if isinstance(degrees, (int, float)):
-                rotation = float(degrees)
-            elif isinstance(value_degrees, (int, float)):
-                rotation = float(value_degrees)
+        from ipc_board_reader import KiCadIpcBoardReader
+
+        rotation = KiCadIpcBoardReader._angle_degrees(
+            getattr(fp, "orientation", None), f"footprint {reference}"
+        )
         return {
             "reference": reference,
             "position": {
@@ -487,6 +477,52 @@ class KiCadIpcBoardWriter:
             "layer": layer_name,
             "locked": bool(getattr(fp, "locked", False)),
         }
+
+    @staticmethod
+    def _set_rotation(fp: Any, rotation: float, reference: str) -> None:
+        """Writes a footprint rotation in KiCad degrees.
+
+        kipy returns a copied Angle from the orientation getter, so assigning
+        ``fp.orientation.degrees`` does not change the footprint. The new angle
+        must be assigned back through the setter.
+        """
+        orientation = getattr(fp, "orientation", None)
+        if orientation is None:
+            raise ValueError(
+                f"Cannot rotate component {reference}: orientation is missing."
+                " Nothing was written."
+            )
+        angle_type = type(orientation)
+        from_degrees = getattr(angle_type, "from_degrees", None)
+        if angle_type.__name__ == "Angle" and callable(from_degrees):
+            fp.orientation = from_degrees(rotation)
+        else:
+            degrees = getattr(orientation, "degrees", None)
+            value_degrees = getattr(orientation, "value_degrees", None)
+            if isinstance(degrees, (int, float)) and not isinstance(degrees, bool):
+                orientation.degrees = float(rotation)
+                fp.orientation = orientation
+            elif isinstance(value_degrees, (int, float)) and not isinstance(
+                value_degrees, bool
+            ):
+                orientation.value_degrees = float(rotation)
+                fp.orientation = orientation
+            else:
+                raise ValueError(
+                    f"Cannot rotate component {reference}: angle has no numeric degrees."
+                    " Nothing was written."
+                )
+        from ipc_board_reader import KiCadIpcBoardReader
+
+        written = KiCadIpcBoardReader._angle_degrees(
+            getattr(fp, "orientation", None), f"footprint {reference}"
+        )
+        delta = abs((written % 360.0) - (float(rotation) % 360.0))
+        if min(delta, 360.0 - delta) > _ROT_EPS_DEG:
+            raise ValueError(
+                f"Cannot rotate component {reference}: KiCad kept {written} degrees"
+                f" instead of {rotation}. Nothing was written."
+            )
 
     @staticmethod
     def _reference_of(fp: Any) -> str:

@@ -751,6 +751,84 @@ class TestMockIpcCi(unittest.TestCase):
         self.assertEqual(fp.orientation.value_degrees, 90.0)
         self.assertEqual(len(mock_board.tracks), 1)
 
+    def test_kipy_angle_copy_is_written_back_through_the_setter(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        class CopyingAngle:
+            def __init__(self, degrees: float):
+                self.degrees = float(degrees)
+
+            @classmethod
+            def from_degrees(cls, degrees: float):
+                return cls(degrees)
+
+        class CopyingFootprint(MockFootprint):
+            def __init__(self):
+                super().__init__("fp_copy", "C1", "100n", (15000000, 16000000), layer=0)
+                self._orientation = CopyingAngle(0.0)
+
+            @property
+            def orientation(self):
+                return CopyingAngle(self._orientation.degrees)
+
+            @orientation.setter
+            def orientation(self, value):
+                self._orientation = CopyingAngle(value.degrees)
+
+        fp = CopyingFootprint()
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 17.0, "y": 16.0},
+                "rotation": 90.0,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            writer.write_routed_board(payload, original_components=original)
+        self.assertEqual(fp._orientation.degrees, 90.0)
+        self.assertEqual(fp.position.x, 17000000)
+
+    def test_unreadable_rotation_is_not_written_as_zero(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_bad", "C1", "100n", (15000000, 16000000), layer=0)
+        fp.orientation = object()
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 16.0, "y": 16.0},
+                "rotation": 90.0,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            with self.assertRaises((RuntimeError, ValueError)):
+                writer.write_routed_board(payload, original_components=original)
+        self.assertEqual(fp.position.x, 15000000)
+
     def test_back_side_component_is_written(self):
         from ipc_board_writer import KiCadIpcBoardWriter
 
