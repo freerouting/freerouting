@@ -19,13 +19,18 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Reserves net-exempt grounded coplanar waveguide (GCPW) guard-corridor halos around traces of
+ * Reserves two-ring grounded coplanar waveguide (GCPW) guard-corridor halos around traces of
  * selected nets (#1250).
  *
- * <p>Each corridor emits a {@link WireObstacleArea} and a {@link ViaObstacleArea} spanning {@code
- * halfWidth + cpwGap + cpwShoulder} from the trace centerline, exempting both the trace's own
- * net(s) and the configured reference net(s) (e.g., GND) so reference copper and stitching vias may
- * occupy the shoulder while foreign signals and vias are excluded.
+ * <p>For each trace segment:
+ *
+ * <ul>
+ *   <li><b>Inner gap ring</b> ({@code halfWidth + cpwGap}): exempts only the trace's own net(s),
+ *       keeping both reference copper/vias and foreign nets out of the coplanar gap.
+ *   <li><b>Outer shoulder ring</b> ({@code halfWidth + cpwGap + cpwShoulder}): exempts both the
+ *       trace's own net(s) and the configured reference net(s) (e.g., GND), allowing reference
+ *       ground copper and stitching vias while blocking foreign signals and vias.
+ * </ul>
  */
 public final class GuardCorridorBuilder {
 
@@ -37,26 +42,20 @@ public final class GuardCorridorBuilder {
   public record Result(int wireCorridors, int viaCorridors) {}
 
   /**
-   * Inserts net-exempt GCPW guard corridors around all {@link PolylineTrace} segments belonging to
+   * Inserts two-ring GCPW guard corridors around all {@link PolylineTrace} segments belonging to
    * {@code targetNetNumbers}.
-   *
-   * @param board target routing board
-   * @param targetNetNumbers net numbers whose traces receive a guard corridor
-   * @param referenceNetNumbers net numbers permitted inside the corridor (e.g., GND)
-   * @param corridorMarginBoardUnits additional margin beyond {@code trace.getHalfWidth()} (i.e.
-   *     {@code cpwGap + cpwShoulder}) in board units
-   * @param clearanceClassIndex clearance class index for the obstacle areas
    */
   public static Result insertCorridors(
       RoutingBoard board,
       Set<Integer> targetNetNumbers,
       Set<Integer> referenceNetNumbers,
-      double corridorMarginBoardUnits,
+      double cpwGapBoardUnits,
+      double cpwShoulderBoardUnits,
       int clearanceClassIndex) {
     if (board == null
         || targetNetNumbers == null
         || targetNetNumbers.isEmpty()
-        || corridorMarginBoardUnits <= 0.0) {
+        || (cpwGapBoardUnits <= 0.0 && cpwShoulderBoardUnits <= 0.0)) {
       return new Result(0, 0);
     }
     List<Trace> traces = new ArrayList<>();
@@ -76,55 +75,93 @@ public final class GuardCorridorBuilder {
       if (!(trace instanceof PolylineTrace polylineTrace)) {
         continue;
       }
-      TreeSet<Integer> allowed = new TreeSet<>();
+      TreeSet<Integer> ownNets = new TreeSet<>();
       for (int i = 0; i < trace.netCount(); i++) {
-        allowed.add(trace.getNetNumber(i));
+        ownNets.add(trace.getNetNumber(i));
       }
+      TreeSet<Integer> shoulderNets = new TreeSet<>(ownNets);
       if (referenceNetNumbers != null) {
-        allowed.addAll(referenceNetNumbers);
+        shoulderNets.addAll(referenceNetNumbers);
       }
-      int[] allowedNets = allowed.stream().mapToInt(Integer::intValue).toArray();
-      double radius = trace.getHalfWidth() + corridorMarginBoardUnits;
+      int[] ownArr = ownNets.stream().mapToInt(Integer::intValue).toArray();
+      int[] shoulderArr = shoulderNets.stream().mapToInt(Integer::intValue).toArray();
       int layer = trace.getLayer();
       FloatPoint[] corners = polylineTrace.polyline().cornerApproxArr();
-      for (int i = 0; i + 1 < corners.length; i++) {
-        PolygonShape shape = capsule(corners[i], corners[i + 1], radius);
-        if (shape == null) {
-          continue;
-        }
-        WireObstacleArea wireObs =
-            new WireObstacleArea(
-                shape,
-                layer,
-                Vector.ZERO,
-                0,
-                false,
-                allowedNets,
-                clearanceClassIndex,
-                0,
-                0,
-                "GCPW_WIRE",
-                FixedState.SYSTEM_FIXED,
-                board);
-        board.insertItem(wireObs);
-        wireCount++;
 
-        ViaObstacleArea viaObs =
-            new ViaObstacleArea(
-                shape,
-                layer,
-                Vector.ZERO,
-                0,
-                false,
-                allowedNets,
-                clearanceClassIndex,
-                0,
-                0,
-                "GCPW_VIA",
-                FixedState.SYSTEM_FIXED,
-                board);
-        board.insertItem(viaObs);
-        viaCount++;
+      double gapRadius = trace.getHalfWidth() + Math.max(0.0, cpwGapBoardUnits);
+      double shoulderRadius = gapRadius + Math.max(0.0, cpwShoulderBoardUnits);
+
+      for (int i = 0; i + 1 < corners.length; i++) {
+        if (cpwGapBoardUnits > 0.0) {
+          PolygonShape gapShape = capsule(corners[i], corners[i + 1], gapRadius);
+          if (gapShape != null) {
+            board.insertItem(
+                new WireObstacleArea(
+                    gapShape,
+                    layer,
+                    Vector.ZERO,
+                    0,
+                    false,
+                    ownArr,
+                    clearanceClassIndex,
+                    0,
+                    0,
+                    "GCPW_GAP_WIRE",
+                    FixedState.SYSTEM_FIXED,
+                    board));
+            wireCount++;
+            board.insertItem(
+                new ViaObstacleArea(
+                    gapShape,
+                    layer,
+                    Vector.ZERO,
+                    0,
+                    false,
+                    ownArr,
+                    clearanceClassIndex,
+                    0,
+                    0,
+                    "GCPW_GAP_VIA",
+                    FixedState.SYSTEM_FIXED,
+                    board));
+            viaCount++;
+          }
+        }
+        if (cpwShoulderBoardUnits > 0.0) {
+          PolygonShape shoulderShape = capsule(corners[i], corners[i + 1], shoulderRadius);
+          if (shoulderShape != null) {
+            board.insertItem(
+                new WireObstacleArea(
+                    shoulderShape,
+                    layer,
+                    Vector.ZERO,
+                    0,
+                    false,
+                    shoulderArr,
+                    clearanceClassIndex,
+                    0,
+                    0,
+                    "GCPW_SHOULDER_WIRE",
+                    FixedState.SYSTEM_FIXED,
+                    board));
+            wireCount++;
+            board.insertItem(
+                new ViaObstacleArea(
+                    shoulderShape,
+                    layer,
+                    Vector.ZERO,
+                    0,
+                    false,
+                    shoulderArr,
+                    clearanceClassIndex,
+                    0,
+                    0,
+                    "GCPW_SHOULDER_VIA",
+                    FixedState.SYSTEM_FIXED,
+                    board));
+            viaCount++;
+          }
+        }
       }
     }
     return new Result(wireCount, viaCount);
