@@ -76,13 +76,20 @@ public final class ReferencePlaneChecker {
       if (!(trace instanceof PolylineTrace polylineTrace) || trace.netCount() == 0) {
         continue;
       }
-      int netNo = trace.getNetNumber(0);
-      Net net = board.rules.nets.get(netNo);
-      String netName = net != null ? net.name : "net_" + netNo;
-      String netClass = net != null && net.getNetClass() != null ? net.getNetClass().getName() : "";
-      if (targetNetClasses != null
-          && !targetNetClasses.isEmpty()
-          && !targetNetClasses.contains(netClass)) {
+      List<String> matchingNetNames = new ArrayList<>();
+      for (int n = 0; n < trace.netCount(); n++) {
+        int netNo = trace.getNetNumber(n);
+        Net net = board.rules.nets.get(netNo);
+        String netName = net != null ? net.name : "net_" + netNo;
+        String netClass =
+            net != null && net.getNetClass() != null ? net.getNetClass().getName() : "";
+        if (targetNetClasses == null
+            || targetNetClasses.isEmpty()
+            || targetNetClasses.contains(netClass)) {
+          matchingNetNames.add(netName);
+        }
+      }
+      if (matchingNetNames.isEmpty()) {
         continue;
       }
       double lateralMargin = 2.0 * trace.getHalfWidth() * marginFactor;
@@ -98,7 +105,9 @@ public final class ReferencePlaneChecker {
         weightedCoverage += cov * segLen;
         totalLength += segLen;
         if (cov < 1.0 - 1e-6) {
-          gaps.add(new Gap(netName, signalLayer, referenceLayer, cov));
+          for (String netName : matchingNetNames) {
+            gaps.add(new Gap(netName, signalLayer, referenceLayer, cov));
+          }
         }
       }
     }

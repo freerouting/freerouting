@@ -15,6 +15,8 @@ import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.state.BoardObserverAdaptor;
 import app.freerouting.board.state.Communication;
 import app.freerouting.geometry.planar.IntBox;
+import app.freerouting.geometry.planar.IntPoint;
+import app.freerouting.geometry.planar.Polyline;
 import app.freerouting.geometry.planar.PolylineShape;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.io.CoordinateTransform;
@@ -22,6 +24,7 @@ import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.ClearanceMatrix;
 import app.freerouting.rules.Net;
 import app.freerouting.settings.GlobalSettings;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** Unit tests for reference-plane continuity queries (#1249). */
@@ -65,6 +68,30 @@ class ReferencePlaneCheckerTest {
 
     double crossing = grid.segmentCoverageFraction(500, 5000, 9500, 5000, 0.0);
     assertTrue(crossing < 0.9 && crossing > 0.5, "expected partial coverage, got " + crossing);
+
+    // Exercise ReferencePlaneChecker.check(...) directly with real traces on the board.
+    Net rf = board.rules.nets.add("RF_IN", 1, false);
+    board.insertTrace(
+        new Polyline(new IntPoint[] {new IntPoint(500, 2000), new IntPoint(3500, 2000)}),
+        0,
+        100,
+        new int[] {rf.netNumber},
+        0,
+        FixedState.UNFIXED);
+    board.insertTrace(
+        new Polyline(new IntPoint[] {new IntPoint(500, 5000), new IntPoint(9500, 5000)}),
+        0,
+        100,
+        new int[] {rf.netNumber},
+        0,
+        FixedState.UNFIXED);
+
+    ReferencePlaneChecker.Report report =
+        ReferencePlaneChecker.check(board, 0, 0, grid, Set.of(rf.getNetClass().getName()), 0.0);
+    assertEquals(1, report.gaps().size());
+    assertEquals("RF_IN", report.gaps().getFirst().netName());
+    assertTrue(report.overallCoverageFraction() < 1.0);
+    assertTrue(report.formatSummary().contains("1 gap(s)"));
   }
 
   @Test
