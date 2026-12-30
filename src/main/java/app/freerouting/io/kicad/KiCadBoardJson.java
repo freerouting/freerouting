@@ -80,6 +80,7 @@ public class KiCadBoardJson {
     public Point2D size = new Point2D();
     public Point2D offset = new Point2D(); // Relative offset from component origin.
     public Point2D position; // Absolute position on the board.
+    public double rotation; // Pad rotation relative to the footprint, in degrees. Default 0.
     public double drill;
     public List<String> layers = new ArrayList<>(); // Layers this pad exists on.
   }
