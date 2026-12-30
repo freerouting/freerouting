@@ -4,10 +4,64 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import threading
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+
+def _drop_inherited_kicad_pythonpath() -> None:
+    """Keep plugin-venv packages ahead of KiCad's inherited PYTHONPATH.
+
+    On Linux, KiCad sets PYTHONPATH to its SWIG scripting directory, typically
+    ``/usr/lib/python3/dist-packages``, and the IPC plugin process inherits that
+    value. ``google.protobuf`` is a namespace package, so the distro protobuf
+    then shadows the venv copy required by kipy and import fails with
+    ``cannot import name 'runtime_version'``.
+    """
+    raw = os.environ.pop("PYTHONPATH", "")
+    if not raw:
+        return
+
+    drop: set[str] = set()
+    for part in raw.split(os.pathsep):
+        if not part:
+            continue
+        try:
+            drop.add(str(Path(part).resolve()))
+        except OSError:
+            drop.add(part)
+
+    keep: set[str] = set()
+    venv = os.environ.get("VIRTUAL_ENV")
+    if venv:
+        root = Path(venv)
+        try:
+            keep.add(str(root.resolve()))
+        except OSError:
+            keep.add(str(root))
+        for site in root.glob("lib/python*/site-packages"):
+            try:
+                keep.add(str(site.resolve()))
+            except OSError:
+                keep.add(str(site))
+
+    drop -= keep
+    if not drop:
+        return
+
+    cleaned: list[str] = []
+    for entry in sys.path:
+        resolved = entry
+        if entry:
+            try:
+                resolved = str(Path(entry).resolve())
+            except OSError:
+                resolved = entry
+        if entry not in drop and resolved not in drop:
+            cleaned.append(entry)
+    sys.path[:] = cleaned
 
 
 def _hide_windows_console() -> None:
@@ -50,10 +104,9 @@ def _resolve_paths(here: Path) -> Tuple[Path, Path]:
 
 def main(argv: Optional[list[str]] = None) -> int:
     _hide_windows_console()
+    _drop_inherited_kicad_pythonpath()
     here = Path(__file__).resolve().parent
     plugin_root, web_ui_dir = _resolve_paths(here)
-
-    import os
 
     log_dir = (
         Path(os.environ.get("LOCALAPPDATA", Path.home())) / "freerouting" / "logs" / "kicad"
@@ -106,10 +159,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     store = ProjectSettingsStore(project_dir)
     plugin_settings = store.load_plugin_settings()
     plugins_dir = here / "plugins" if (here / "plugins").is_dir() else here
-    cli_binary = resolve_cli_binary(
-        plugin_root=plugins_dir,
-        explicit_path=plugin_settings.get("cli_path"),
-    )
+    try:
+        cli_binary = resolve_cli_binary(
+            plugin_root=plugins_dir,
+            explicit_path=plugin_settings.get("cli_path"),
+        )
+    except Exception:
+        logger.exception("Could not locate the Freerouting CLI binary.")
+        raise
 
     stop_event = threading.Event()
     controller_ref: list[SessionController] = []
@@ -219,4 +276,10 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception:
+        logging.getLogger("freerouting.kicad_entry").exception("Plugin startup failed")
+        raise

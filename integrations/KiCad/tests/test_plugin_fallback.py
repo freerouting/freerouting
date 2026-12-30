@@ -18,6 +18,7 @@ for p in (plugins_dir, plugins_dir / "ipc_bridge", shared_py):
     if p.is_dir() and str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
+from entry import _drop_inherited_kicad_pythonpath  # noqa: E402
 from kicad_adapter import KiCadBoardAdapter, KiCadIpcDisabledError  # noqa: E402
 
 
@@ -85,6 +86,30 @@ class TestPureIpcKiCadPlugin(unittest.TestCase):
 
             res = adapter.apply_final("kicad_json", '{"traces": [], "vias": []}')
             self.assertEqual(res["created_tracks"], 3)
+
+    def test_drop_inherited_kicad_pythonpath_removes_dist_packages_shadow(self):
+        dist_packages = "/usr/lib/python3/dist-packages"
+        original_path = list(sys.path)
+        original_pythonpath = sys.modules["os"].environ.get("PYTHONPATH")
+        original_venv = sys.modules["os"].environ.get("VIRTUAL_ENV")
+        try:
+            sys.path[:] = [dist_packages, "/tmp/plugin-venv/lib/python3.12/site-packages"]
+            sys.modules["os"].environ["PYTHONPATH"] = dist_packages
+            sys.modules["os"].environ["VIRTUAL_ENV"] = "/tmp/plugin-venv"
+            _drop_inherited_kicad_pythonpath()
+            self.assertNotIn(dist_packages, sys.path)
+            self.assertIn("/tmp/plugin-venv/lib/python3.12/site-packages", sys.path)
+            self.assertNotIn("PYTHONPATH", sys.modules["os"].environ)
+        finally:
+            sys.path[:] = original_path
+            if original_pythonpath is None:
+                sys.modules["os"].environ.pop("PYTHONPATH", None)
+            else:
+                sys.modules["os"].environ["PYTHONPATH"] = original_pythonpath
+            if original_venv is None:
+                sys.modules["os"].environ.pop("VIRTUAL_ENV", None)
+            else:
+                sys.modules["os"].environ["VIRTUAL_ENV"] = original_venv
 
     def test_adapter_raises_clear_error_when_ipc_disabled(self):
         adapter = KiCadBoardAdapter(socket_path="ipc:///nonexistent/kicad-test.sock")
