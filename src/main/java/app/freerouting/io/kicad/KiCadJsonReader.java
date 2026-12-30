@@ -592,7 +592,7 @@ public final class KiCadJsonReader {
           }
           FloatPoint exactRel =
               new FloatPoint(pad.offset.x * scaleFactor, -pad.offset.y * scaleFactor);
-          packagePins.add(new Package.Pin(pad.name, padstack.id, exactRel, 0.0));
+          packagePins.add(new Package.Pin(pad.name, padstack.id, exactRel, pad.rotation));
         }
 
         boolean isFront = !"B.Cu".equalsIgnoreCase(comp.layer);

@@ -74,12 +74,18 @@ class MockPadStackCopperLayer:
         self.size = size or MockProtoVec2(1000000, 1000000)
 
 
+class MockPadAngle:
+    def __init__(self, degrees: float = 0.0):
+        self.degrees = float(degrees)
+
+
 class MockPadStack:
     def __init__(self, layers=None, shape="RECTANGLE", size=None):
         self.drill = MagicMock()
         self.drill.diameter = MockProtoVec2(0, 0)
         self.copper_layers = [MockPadStackCopperLayer(shape, size)]
         self.layers = layers or [0]
+        self.angle = MockPadAngle(0.0)
 
 
 class MockPad:
@@ -271,8 +277,8 @@ class TestMockIpcCi(unittest.TestCase):
         # Add footprint and pad rotated 90 degrees
         fp = MockFootprint("fp_1", "R1", "10k", (10000000, 20000000), layer=0)
         fp.orientation.value_degrees = 90.0
-        # Pad at (10mm, 21mm) has global offset (0, 1)mm; under -90deg rotation, local offset is (1, 0)mm
-        pad = MockPad("fp_1", "1", (10000000, 21000000), mock_board.nets[2])
+        # KiCad 90 degrees maps a local (1, 0) mm pad to board offset (0, -1) mm.
+        pad = MockPad("fp_1", "1", (10000000, 19000000), mock_board.nets[2])
         mock_board.footprints.append(fp)
         mock_board.pads.append(pad)
 
