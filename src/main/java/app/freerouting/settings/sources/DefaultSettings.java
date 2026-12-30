@@ -293,6 +293,9 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.neuralRouting = false;
     settings.rf.neuralPlacement = false;
     settings.rf.neuralCandidates = 8;
+    settings.rf.neuralIdenticalMm = 0.02;
+    settings.rf.neuralPerturbationMm = 0.02;
+    settings.rf.neuralPerturbationCount = 20;
     settings.rf.placementMaxMoveMm = 2.0;
     settings.rf.placementExclude = new String[0];
     settings.rf.layoutSuggestion = false;

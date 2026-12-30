@@ -1029,6 +1029,9 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         || routerSettings.rf.surrogateModel.isBlank()) {
       return null;
     }
+    if (usesShortestChainScorer()) {
+      return null;
+    }
     if (surrogateModel == null) {
       surrogateModel =
           RfSurrogateModelLoader.load(java.nio.file.Path.of(routerSettings.rf.surrogateModel));
@@ -1044,4 +1047,48 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
   }
 
   private transient app.freerouting.rules.RfSurrogateModel surrogateModel;
+
+  /**
+   * Original measured inputs of each RF chain, captured after optimization and before neural
+   * routing. Used as the reference while neural routing scores candidates.
+   */
+  public transient java.util.Map<String, java.util.Map<String, Double>> rfOriginalChainInputs;
+
+  /**
+   * Copy of the loaded board before neural placement. Used to route the original placement when a
+   * component was moved, so the end-of-job report can score against that original layout.
+   */
+  public transient app.freerouting.board.facade.RoutingBoard rfBoardBeforeNeuralPlacement;
+
+  /**
+   * Originals used by the end-of-job report. When neural placement moved a component, these inputs
+   * come from routing the original placement. Otherwise they are the inputs captured after
+   * optimization.
+   */
+  public transient java.util.Map<String, java.util.Map<String, Double>>
+      rfEndReportOriginalChainInputs;
+
+  /**
+   * When {@code true}, the pipeline is routing the original placement only to measure the original
+   * layout for the end-of-job report. Neural placement and neural routing stay off for that pass.
+   */
+  public transient boolean rfCapturingReportOriginals;
+
+  /**
+   * Originals used by the end-of-job report. The finished layout is scored against the original
+   * layout, not against itself.
+   */
+  public java.util.Map<String, java.util.Map<String, Double>> rfReportOriginalChainInputs() {
+    if (rfEndReportOriginalChainInputs != null && !rfEndReportOriginalChainInputs.isEmpty()) {
+      return rfEndReportOriginalChainInputs;
+    }
+    return rfOriginalChainInputs;
+  }
+
+  /** Returns {@code true} when the job uses the built-in shortest-chain test scorer. */
+  public boolean usesShortestChainScorer() {
+    return routerSettings != null
+        && routerSettings.rf != null
+        && "shortest_chain".equals(routerSettings.rf.surrogateModel);
+  }
 }

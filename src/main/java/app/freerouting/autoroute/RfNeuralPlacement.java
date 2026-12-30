@@ -17,7 +17,7 @@ import app.freerouting.geometry.planar.IntVector;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.io.FileFormat;
 import app.freerouting.rules.PhysicalLengthUnits;
-import app.freerouting.rules.RfSurrogateModel;
+import app.freerouting.rules.RfNeuralAcceptance;
 import app.freerouting.rules.RfSurrogateScorer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,8 +50,7 @@ public final class RfNeuralPlacement {
           "Neural placement refused: the KiCad plugin does not write component positions back.");
       return;
     }
-    RfSurrogateModel model = job.loadSurrogateModel();
-    if (model == null) {
+    if (!RfNeuralScoring.ready(job)) {
       job.logInfo(
           "Neural placement is on, but router.rf.surrogate_model is not set. Nothing changed.");
       return;
@@ -68,20 +67,18 @@ public final class RfNeuralPlacement {
               + " without that candidate. A layout suggestion is placement only and is never used"
               + " for traces or copper.");
     }
-    List<RfSurrogateScorer.ScorableChain> chains =
-        RfSurrogateScorer.scorableChains(job.board, model);
+    List<RfSurrogateScorer.ScorableChain> chains = RfNeuralScoring.chains(job);
     int limit = candidateLimit(job);
     for (RfSurrogateScorer.ScorableChain chain : chains) {
       if (stopped(job)) {
         job.logInfo("Neural placement stopped between chains. Later chains were left unchanged.");
         return;
       }
-      placeChain(job, model, chain, limit);
+      placeChain(job, chain, limit);
     }
   }
 
-  private static void placeChain(
-      RoutingJob job, RfSurrogateModel model, RfSurrogateScorer.ScorableChain chain, int limit) {
+  private static void placeChain(RoutingJob job, RfSurrogateScorer.ScorableChain chain, int limit) {
     RoutingBoard saved = job.board;
     RoutingBoard probe = saved.deepCopy();
     if (probe == null) {
@@ -93,8 +90,9 @@ public final class RfNeuralPlacement {
     }
     job.board = probe;
     reroute(job, chain.netNumbers());
-    Map<String, Double> originalInputs = RfSurrogateScorer.measuredInputs(job.board, model, chain);
-    RfSurrogateScorer.ChainScore original = scoreOf(job.board, model, chain, originalInputs);
+    Map<String, Double> originalInputs = RfNeuralScoring.measured(job.board, job, chain);
+    RfNeuralScoring.Result original =
+        RfNeuralScoring.score(job.board, job, chain, Map.of(), originalInputs);
     job.board = saved;
     if (original.refusal() != null || original.score() == null) {
       job.logInfo(
@@ -107,64 +105,121 @@ public final class RfNeuralPlacement {
       return;
     }
     Map<String, double[]> start = positions(job.board);
-    double best = original.score();
+    double originalScore = original.score();
+    double bestScore = originalScore;
+    double threshold = original.knownError();
     Snapshot accepted = Snapshot.capture(job);
     int tried = 0;
     int kept = 0;
-    for (Component component : movable) {
-      for (Candidate candidate : candidates(job, component)) {
-        if (tried >= limit) {
-          break;
-        }
-        if (stopped(job)) {
-          job.logInfo(
-              "Neural placement reached the time limit or a cancel between candidates. The last"
-                  + " accepted placement was kept.");
-          return;
-        }
-        tried++;
-        // Undo cannot restore a pristine board after a move and a reroute.
-        RoutingBoard beforeCandidate = job.board;
-        RoutingBoard trial = beforeCandidate.deepCopy();
-        if (trial == null) {
-          job.logInfo(
-              "Neural placement skipped a candidate because the board could not be copied.");
-          continue;
-        }
-        job.board = trial;
-        Component trialComponent = job.board.components.get(component.id);
-        boolean applied =
-            trialComponent != null && apply(job, chain.netNumbers(), trialComponent, candidate);
-        if (!applied || trialComponent == null || !legal(job, trialComponent)) {
-          job.board = beforeCandidate;
-          continue;
-        }
-        Map<String, double[]> moves = movesFrom(start, positions(job.board));
-        reroute(job, chain.netNumbers());
-        RfSurrogateScorer.ChainScore scored =
-            scoreWithMoves(job.board, model, chain, moves, originalInputs);
-        Snapshot after = Snapshot.capture(job);
-        boolean improved =
-            scored.refusal() == null
-                && scored.score() != null
-                && scored.score() > best + original.knownError()
-                && after.unrouted <= accepted.unrouted
-                && after.violations <= accepted.violations;
-        if (improved) {
-          best = scored.score();
-          accepted = after;
-          kept++;
-          job.logInfo(
-              "Neural placement kept "
-                  + candidate.describe()
-                  + " of "
-                  + trialComponent.name
-                  + " with predicted score "
-                  + scored.score()
-                  + ".");
-        } else {
-          job.board = beforeCandidate;
-        }
+    double bestLowestGain = 0.0;
+    List<PlacementTrial> trials = roundRobin(job, movable);
+    RoutingBoard keptBoard = job.board;
+    for (PlacementTrial trialSpec : trials) {
+      if (tried >= limit) {
+        break;
+      }
+      if (stopped(job)) {
+        job.board = keptBoard;
+        job.logInfo(
+            "Neural placement reached the time limit or a cancel between candidates. The last"
+                + " accepted placement was kept.");
+        return;
+      }
+      tried++;
+      Candidate candidate = trialSpec.candidate();
+      Component component = trialSpec.component();
+      double moveMm = candidate.moveMm();
+      // A rejected candidate is discarded. The next candidate starts from the last kept board so
+      // an earlier accepted move is not lost. Undo cannot restore a move and a reroute.
+      RoutingBoard trial = keptBoard.deepCopy();
+      if (trial == null) {
+        job.logInfo("Neural placement skipped a candidate because the board could not be copied.");
+        continue;
+      }
+      job.board = trial;
+      Component trialComponent = job.board.components.get(component.id);
+      boolean applied =
+          trialComponent != null && apply(job, chain.netNumbers(), trialComponent, candidate);
+      if (!applied || trialComponent == null || !legal(job, trialComponent)) {
+        job.board = keptBoard;
+        job.logInfo(
+            "Neural placement rejected "
+                + candidate.describe()
+                + " of "
+                + component.name
+                + " on chain "
+                + chain.netNames()
+                + ": not legal, change "
+                + moveMm
+                + " mm.");
+        continue;
+      }
+      Map<String, double[]> moves = movesFrom(start, positions(job.board));
+      reroute(job, chain.netNumbers());
+      RfNeuralScoring.Result scored =
+          RfNeuralScoring.score(job.board, job, chain, moves, originalInputs);
+      Snapshot after = Snapshot.capture(job);
+      String reason =
+          rejectReason(
+              job,
+              originalInputs,
+              scored,
+              accepted,
+              after,
+              originalScore,
+              bestScore,
+              threshold,
+              chain);
+      double changeMm =
+          scored.layout() == null
+              ? moveMm
+              : Math.max(moveMm, RfNeuralAcceptance.changeMm(scored.layout(), originalInputs));
+      if (reason == null) {
+        double gain = RfNeuralAcceptance.gain(scored.score(), originalScore);
+        double lowest =
+            RfNeuralScoring.lowestGain(
+                job,
+                chain,
+                scored.layout(),
+                originalInputs,
+                originalScore,
+                RfNeuralScoring.perturbationMm(job),
+                RfNeuralScoring.perturbationCount(job));
+        bestLowestGain = lowest;
+        bestScore = scored.score();
+        accepted = after;
+        keptBoard = job.board;
+        kept++;
+        job.logInfo(
+            "Neural placement kept "
+                + candidate.describe()
+                + " of "
+                + trialComponent.name
+                + " with predicted score "
+                + scored.score()
+                + ", gain "
+                + gain
+                + ", lowest gain "
+                + lowest
+                + ", threshold "
+                + threshold
+                + ", change "
+                + changeMm
+                + " mm.");
+      } else {
+        job.board = keptBoard;
+        job.logInfo(
+            "Neural placement rejected "
+                + candidate.describe()
+                + " of "
+                + component.name
+                + " on chain "
+                + chain.netNames()
+                + ": "
+                + reason
+                + ", change "
+                + changeMm
+                + " mm.");
       }
     }
     job.logInfo(
@@ -174,7 +229,70 @@ public final class RfNeuralPlacement {
             + kept
             + " for chain "
             + chain.netNames()
+            + ". Lowest accepted gain "
+            + bestLowestGain
+            + ", threshold "
+            + threshold
             + ".");
+    job.board = keptBoard;
+  }
+
+  private static String rejectReason(
+      RoutingJob job,
+      Map<String, Double> originalInputs,
+      RfNeuralScoring.Result scored,
+      Snapshot accepted,
+      Snapshot after,
+      double originalScore,
+      double bestScore,
+      double threshold,
+      RfSurrogateScorer.ScorableChain chain) {
+    if (scored.refusal() != null || scored.score() == null || scored.layout() == null) {
+      return "unrouted";
+    }
+    if (RfNeuralAcceptance.nearlyIdentical(
+        scored.layout(), originalInputs, RfNeuralScoring.identicalMm(job))) {
+      return "identical";
+    }
+    if (after.unrouted > accepted.unrouted) {
+      return "unrouted";
+    }
+    if (after.violations > accepted.violations) {
+      return "not legal";
+    }
+    double lowest =
+        RfNeuralScoring.lowestGain(
+            job,
+            chain,
+            scored.layout(),
+            originalInputs,
+            originalScore,
+            RfNeuralScoring.perturbationMm(job),
+            RfNeuralScoring.perturbationCount(job));
+    if (!(lowest > threshold) || scored.score() <= bestScore) {
+      return "no better score (lowest gain " + lowest + ", threshold " + threshold + ")";
+    }
+    return null;
+  }
+
+  private static List<PlacementTrial> roundRobin(RoutingJob job, List<Component> movable) {
+    List<List<Candidate>> perComponent = new ArrayList<>();
+    int longest = 0;
+    for (Component component : movable) {
+      List<Candidate> list = candidates(job, component);
+      perComponent.add(list);
+      longest = Math.max(longest, list.size());
+    }
+    List<PlacementTrial> trials = new ArrayList<>();
+    for (int index = 0; index < longest; index++) {
+      for (int componentIndex = 0; componentIndex < movable.size(); componentIndex++) {
+        List<Candidate> list = perComponent.get(componentIndex);
+        if (index < list.size()) {
+          trials.add(new PlacementTrial(movable.get(componentIndex), list.get(index)));
+        }
+      }
+    }
+    return trials;
   }
 
   private static List<Component> movableComponents(
@@ -254,15 +372,31 @@ public final class RfNeuralPlacement {
             : job.routerSettings.rf.placementMaxMoveMm;
     List<Candidate> result = new ArrayList<>();
     int steps = (int) Math.floor(maxMove / GRID_MM);
-    int[] signs = {-1, 1};
-    for (int step = 1; step <= steps; step++) {
-      for (int sign : signs) {
-        result.add(new Candidate(sign * step * GRID_MM, 0.0, 0));
-        result.add(new Candidate(0.0, sign * step * GRID_MM, 0));
-      }
-    }
+    // Rotations and a 1 mm move come first so a chain with several unlocked parts still
+    // tries them inside the candidate limit.
     result.add(new Candidate(0.0, 0.0, 1));
     result.add(new Candidate(0.0, 0.0, 3));
+    if (maxMove >= 1.0) {
+      result.add(new Candidate(-1.0, 0.0, 0));
+      result.add(new Candidate(1.0, 0.0, 0));
+      result.add(new Candidate(0.0, -1.0, 0));
+      result.add(new Candidate(0.0, 1.0, 0));
+    }
+    int[] signs = {-1, 1};
+    for (int step = 1; step <= steps; step++) {
+      double distance = step * GRID_MM;
+      if (distance == 1.0) {
+        continue;
+      }
+      for (int sign : signs) {
+        result.add(new Candidate(sign * distance, 0.0, 0));
+        result.add(new Candidate(0.0, sign * distance, 0));
+      }
+    }
+    result.add(new Candidate(GRID_MM, 0.0, 1));
+    result.add(new Candidate(-GRID_MM, 0.0, 1));
+    result.add(new Candidate(0.0, GRID_MM, 3));
+    result.add(new Candidate(0.0, -GRID_MM, 3));
     return result;
   }
 
@@ -277,7 +411,9 @@ public final class RfNeuralPlacement {
     if (candidate.quarterTurns != 0) {
       job.board.components.turn90Degree(component.id, candidate.quarterTurns, pole);
       for (Item item : job.board.getComponentItems(component.id)) {
+        job.board.searchTreeManager.remove(item);
         item.turn90Degree(candidate.quarterTurns, pole);
+        job.board.searchTreeManager.insert(item);
       }
     }
     if (candidate.dxMm != 0.0 || candidate.dyMm != 0.0) {
@@ -286,7 +422,7 @@ public final class RfNeuralPlacement {
       IntVector vector = new IntVector(dx, dy);
       job.board.components.move(component.id, vector);
       for (Item item : job.board.getComponentItems(component.id)) {
-        item.translateBy(vector);
+        item.moveBy(vector);
       }
     }
     return true;
@@ -388,23 +524,6 @@ public final class RfNeuralPlacement {
     return moves;
   }
 
-  private static RfSurrogateScorer.ChainScore scoreOf(
-      RoutingBoard board,
-      RfSurrogateModel model,
-      RfSurrogateScorer.ScorableChain chain,
-      Map<String, Double> referenceInputs) {
-    return scoreWithMoves(board, model, chain, Map.of(), referenceInputs);
-  }
-
-  private static RfSurrogateScorer.ChainScore scoreWithMoves(
-      RoutingBoard board,
-      RfSurrogateModel model,
-      RfSurrogateScorer.ScorableChain chain,
-      Map<String, double[]> moves,
-      Map<String, Double> referenceInputs) {
-    return RfSurrogateScorer.scoreScorableChain(board, model, chain, moves, referenceInputs);
-  }
-
   private static boolean onChain(Item item, Set<Integer> nets) {
     for (int net : nets) {
       if (item.containsNet(net)) {
@@ -464,12 +583,21 @@ public final class RfNeuralPlacement {
     return job.thread != null && job.thread.isStopRequested();
   }
 
+  private record PlacementTrial(Component component, Candidate candidate) {}
+
   private record Candidate(double dxMm, double dyMm, int quarterTurns) {
     String describe() {
-      if (quarterTurns != 0) {
+      if (quarterTurns != 0 && dxMm == 0.0 && dyMm == 0.0) {
         return "rotation " + (quarterTurns * 90);
       }
+      if (quarterTurns != 0) {
+        return "rotation " + (quarterTurns * 90) + " and move " + dxMm + " mm, " + dyMm + " mm";
+      }
       return "move " + dxMm + " mm, " + dyMm + " mm";
+    }
+
+    double moveMm() {
+      return Math.hypot(dxMm, dyMm);
     }
   }
 

@@ -351,7 +351,11 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
     app.freerouting.rules.RfRoutedSummary.report(job.board);
     app.freerouting.rules.RfSurrogateModel surrogate = job.loadSurrogateModel();
     if (surrogate != null) {
-      app.freerouting.rules.RfSurrogateScorer.report(job.board, surrogate);
+      app.freerouting.rules.RfSurrogateScorer.report(
+          job.board, surrogate, job.rfReportOriginalChainInputs());
+    } else if (job.usesShortestChainScorer()) {
+      app.freerouting.logger.FRLogger.info(
+          "Shortest-chain scorer finished against the original layout.");
     }
   }
 

@@ -122,6 +122,7 @@ public final class RoutingPipeline {
   public void run() {
     if (this.job != null && this.job.board != null) {
       this.job.board.awaitPostLoad();
+      snapshotBoardBeforeNeuralPlacement();
       String chosen = TwoLayerBga.apply(this.job.routerSettings, this.job.board);
       if (chosen != null) {
         this.job.logInfo(chosen);
@@ -138,12 +139,14 @@ public final class RoutingPipeline {
     runDecouplingStage();
     runRoutingStage();
     runOptimizationStage();
+    captureRfOriginals();
     app.freerouting.autoroute.RfNeuralRouting.run(this.job);
     runViaDemotionStage();
     runLengthTuningStage();
     runSignalIntegrityStage();
     releaseExitStubs();
     removeDanglingCopper();
+    prepareRfReportOriginals();
     this.job.stage = RoutingStage.IDLE;
   }
 
@@ -157,6 +160,92 @@ public final class RoutingPipeline {
     }
     Integer maxPasses = settings.autorouter == null ? null : settings.autorouter.maxPasses;
     return maxPasses == null || maxPasses >= 0;
+  }
+
+  private void snapshotBoardBeforeNeuralPlacement() {
+    if (this.job == null
+        || this.job.board == null
+        || this.job.rfCapturingReportOriginals
+        || this.job.routerSettings == null
+        || this.job.routerSettings.rf == null
+        || !Boolean.TRUE.equals(this.job.routerSettings.rf.neuralPlacement)) {
+      return;
+    }
+    this.job.rfBoardBeforeNeuralPlacement = this.job.board.deepCopy();
+  }
+
+  private void captureRfOriginals() {
+    if (this.job == null || this.job.board == null || this.job.routerSettings == null) {
+      return;
+    }
+    if (this.job.usesShortestChainScorer()) {
+      this.job.rfOriginalChainInputs =
+          app.freerouting.rules.RfSurrogateScorer.captureOriginals(this.job.board);
+      return;
+    }
+    app.freerouting.rules.RfSurrogateModel model = this.job.loadSurrogateModel();
+    if (model == null) {
+      return;
+    }
+    this.job.rfOriginalChainInputs =
+        app.freerouting.rules.RfSurrogateScorer.captureOriginals(this.job.board, model);
+  }
+
+  /**
+   * The end-of-job report scores the finished layout against the original layout. When neural
+   * placement moved a component, the original layout is obtained by routing the saved original
+   * placement with neural placement and neural routing off. The finished board is restored after
+   * that measurement.
+   */
+  private void prepareRfReportOriginals() {
+    if (this.job == null || this.job.rfCapturingReportOriginals) {
+      return;
+    }
+    this.job.rfEndReportOriginalChainInputs = this.job.rfOriginalChainInputs;
+    if (!neuralPlacementMovedAComponent()) {
+      return;
+    }
+    app.freerouting.board.facade.RoutingBoard finished = this.job.board;
+    Boolean placement = this.job.routerSettings.rf.neuralPlacement;
+    Boolean routing = this.job.routerSettings.rf.neuralRouting;
+    this.job.logInfo(
+        "Routing the original placement to score the finished layout against the original layout.");
+    this.job.rfCapturingReportOriginals = true;
+    this.job.routerSettings.rf.neuralPlacement = false;
+    this.job.routerSettings.rf.neuralRouting = false;
+    try {
+      this.job.board = this.job.rfBoardBeforeNeuralPlacement;
+      RoutingPipeline.create(this.job).run();
+      this.job.rfEndReportOriginalChainInputs = this.job.rfOriginalChainInputs;
+    } finally {
+      this.job.board = finished;
+      this.job.routerSettings.rf.neuralPlacement = placement;
+      this.job.routerSettings.rf.neuralRouting = routing;
+      this.job.rfCapturingReportOriginals = false;
+    }
+  }
+
+  private boolean neuralPlacementMovedAComponent() {
+    if (this.job == null
+        || this.job.board == null
+        || this.job.rfBoardBeforeNeuralPlacement == null) {
+      return false;
+    }
+    for (app.freerouting.board.model.structure.Component component :
+        this.job.rfBoardBeforeNeuralPlacement.components.getAll()) {
+      app.freerouting.board.model.structure.Component placed =
+          this.job.board.components.get(component.id);
+      if (placed == null) {
+        return true;
+      }
+      if (component.getExactLocation().distance(placed.getExactLocation()) > 1.0e-6) {
+        return true;
+      }
+      if (Math.abs(component.getRotationInDegree() - placed.getRotationInDegree()) > 1.0e-9) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void removeDanglingCopper() {

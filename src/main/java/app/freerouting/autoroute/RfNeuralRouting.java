@@ -10,11 +10,13 @@ import app.freerouting.core.RoutingJob;
 import app.freerouting.core.scoring.BoardStatistics;
 import app.freerouting.datastructures.TimeLimit;
 import app.freerouting.drc.DesignRulesChecker;
-import app.freerouting.rules.RfSurrogateModel;
-import app.freerouting.rules.RfSurrogateScorer;
+import app.freerouting.rules.Net;
+import app.freerouting.rules.NetClass;
+import app.freerouting.rules.RfNeuralAcceptance;
 import app.freerouting.settings.LayerSettings;
 import app.freerouting.settings.RouterSettings;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,40 +39,40 @@ public final class RfNeuralRouting {
         || !Boolean.TRUE.equals(job.routerSettings.rf.neuralRouting)) {
       return;
     }
-    RfSurrogateModel model = job.loadSurrogateModel();
-    if (model == null) {
+    if (!RfNeuralScoring.ready(job)) {
       job.logInfo(
           "Neural routing is on, but router.rf.surrogate_model is not set. Nothing changed.");
       return;
     }
     int candidates = candidateLimit(job.routerSettings);
-    List<RfSurrogateScorer.ScorableChain> chains =
-        RfSurrogateScorer.scorableChains(job.board, model);
-    for (RfSurrogateScorer.ScorableChain chain : chains) {
+    List<app.freerouting.rules.RfSurrogateScorer.ScorableChain> chains =
+        RfNeuralScoring.chains(job);
+    for (app.freerouting.rules.RfSurrogateScorer.ScorableChain chain : chains) {
       if (stopped(job)) {
         job.logInfo("Neural routing stopped between chains. Later chains were left unchanged.");
         return;
       }
-      improveChain(job, model, chain, candidates);
+      improveChain(job, chain, candidates);
     }
   }
 
   private static void improveChain(
-      RoutingJob job,
-      RfSurrogateModel model,
-      RfSurrogateScorer.ScorableChain chain,
-      int candidates) {
-    Map<String, Double> originalInputs = RfSurrogateScorer.measuredInputs(job.board, model, chain);
-    RfSurrogateScorer.ChainScore original = scoreOf(job.board, model, chain, originalInputs);
+      RoutingJob job, app.freerouting.rules.RfSurrogateScorer.ScorableChain chain, int candidates) {
+    Map<String, Double> originalInputs = originalInputs(job, chain);
+    RfNeuralScoring.Result original =
+        RfNeuralScoring.score(job.board, job, chain, Map.of(), originalInputs);
     if (original.refusal() != null || original.score() == null) {
       job.logInfo(
           "Neural routing skipped chain " + chain.netNames() + ": " + original.refusal() + ".");
       return;
     }
     Snapshot before = Snapshot.capture(job, chain.netNumbers());
-    double bestScore = original.score();
+    double originalScore = original.score();
+    double bestScore = originalScore;
+    double threshold = original.knownError();
     int kept = 0;
     int tried = 0;
+    double bestLowestGain = 0.0;
     for (int index = 0; index < candidates; index++) {
       if (stopped(job)) {
         job.logInfo(
@@ -78,8 +80,19 @@ public final class RfNeuralRouting {
                 + " accepted route was kept.");
         return;
       }
-      // Undo cannot restore a pristine board after a reroute, so a rejected candidate is
-      // discarded by putting the previous board back.
+      String variation = variationName(job, chain.netNumbers(), index);
+      if (variation.startsWith("skip:")) {
+        tried++;
+        job.logInfo(
+            "Neural routing rejected candidate "
+                + index
+                + " for chain "
+                + chain.netNames()
+                + ": not legal ("
+                + variation.substring(5)
+                + "), change 0.0 mm.");
+        continue;
+      }
       RoutingBoard saved = job.board;
       RoutingBoard trial = saved.deepCopy();
       if (trial == null) {
@@ -89,37 +102,77 @@ public final class RfNeuralRouting {
       job.board = trial;
       SettingsBackup backup = SettingsBackup.capture(job.routerSettings, job.board);
       try {
-        applyVariation(job, index);
-        reroute(job, chain.netNumbers());
+        applyVariation(job, chain.netNumbers(), index);
+        reroute(job, chain.netNumbers(), reversePins(index));
       } finally {
         backup.restore(job.routerSettings, job.board);
       }
       tried++;
-      RfSurrogateScorer.ChainScore scored = scoreOf(job.board, model, chain, originalInputs);
+      RfNeuralScoring.Result scored =
+          RfNeuralScoring.score(job.board, job, chain, Map.of(), originalInputs);
       Snapshot after = Snapshot.capture(job, chain.netNumbers());
-      boolean improved =
-          scored.refusal() == null
-              && scored.score() != null
-              && scored.score() > bestScore + original.knownError()
-              && after.unrouted <= before.unrouted
-              && after.violations <= before.violations
-              && after.widthOk(before)
-              && after.otherCopper.equals(before.otherCopper)
-              && after.lockedCopper.equals(before.lockedCopper);
-      if (improved) {
+      String reason =
+          rejectReason(
+              job,
+              originalInputs,
+              scored,
+              before,
+              after,
+              originalScore,
+              bestScore,
+              threshold,
+              chain);
+      double changeMm =
+          scored.layout() == null
+              ? 0.0
+              : RfNeuralAcceptance.changeMm(scored.layout(), originalInputs);
+      if (reason == null) {
+        double gain = RfNeuralAcceptance.gain(scored.score(), originalScore);
+        double lowest =
+            RfNeuralScoring.lowestGain(
+                job,
+                chain,
+                scored.layout(),
+                originalInputs,
+                originalScore,
+                RfNeuralScoring.perturbationMm(job),
+                RfNeuralScoring.perturbationCount(job));
+        bestLowestGain = lowest;
         bestScore = scored.score();
         before = after;
         kept++;
         job.logInfo(
             "Neural routing kept candidate "
                 + index
-                + " for chain "
+                + " ("
+                + variation
+                + ") for chain "
                 + chain.netNames()
                 + " with predicted score "
                 + scored.score()
-                + ".");
+                + ", gain "
+                + gain
+                + ", lowest gain "
+                + lowest
+                + ", threshold "
+                + threshold
+                + ", change "
+                + changeMm
+                + " mm.");
       } else {
         job.board = saved;
+        job.logInfo(
+            "Neural routing rejected candidate "
+                + index
+                + " ("
+                + variation
+                + ") for chain "
+                + chain.netNames()
+                + ": "
+                + reason
+                + ", change "
+                + changeMm
+                + " mm.");
       }
     }
     job.logInfo(
@@ -129,10 +182,64 @@ public final class RfNeuralRouting {
             + kept
             + " for chain "
             + chain.netNames()
+            + ". Lowest accepted gain "
+            + bestLowestGain
+            + ", threshold "
+            + threshold
             + ".");
   }
 
-  private static void reroute(RoutingJob job, Set<Integer> nets) {
+  private static String rejectReason(
+      RoutingJob job,
+      Map<String, Double> originalInputs,
+      RfNeuralScoring.Result scored,
+      Snapshot before,
+      Snapshot after,
+      double originalScore,
+      double bestScore,
+      double threshold,
+      app.freerouting.rules.RfSurrogateScorer.ScorableChain chain) {
+    if (scored.refusal() != null || scored.score() == null || scored.layout() == null) {
+      return "unrouted";
+    }
+    if (RfNeuralAcceptance.nearlyIdentical(
+        scored.layout(), originalInputs, RfNeuralScoring.identicalMm(job))) {
+      return "identical";
+    }
+    if (after.unrouted > before.unrouted) {
+      return "unrouted";
+    }
+    if (after.violations > before.violations
+        || !after.widthOk(before)
+        || !after.otherCopper.equals(before.otherCopper)
+        || !after.lockedCopper.equals(before.lockedCopper)) {
+      return "not legal";
+    }
+    double lowest =
+        RfNeuralScoring.lowestGain(
+            job,
+            chain,
+            scored.layout(),
+            originalInputs,
+            originalScore,
+            RfNeuralScoring.perturbationMm(job),
+            RfNeuralScoring.perturbationCount(job));
+    if (!(lowest > threshold) || scored.score() <= bestScore) {
+      return "no better score (lowest gain " + lowest + ", threshold " + threshold + ")";
+    }
+    return null;
+  }
+
+  private static Map<String, Double> originalInputs(
+      RoutingJob job, app.freerouting.rules.RfSurrogateScorer.ScorableChain chain) {
+    String key = app.freerouting.rules.RfSurrogateScorer.chainKey(chain.netNames());
+    if (job.rfOriginalChainInputs != null && job.rfOriginalChainInputs.get(key) != null) {
+      return job.rfOriginalChainInputs.get(key);
+    }
+    return RfNeuralScoring.measured(job.board, job, chain);
+  }
+
+  private static void reroute(RoutingJob job, Set<Integer> nets, boolean reverse) {
     List<Item> remove = new ArrayList<>();
     for (Trace trace : job.board.getTraces()) {
       if (onChain(trace, nets) && !trace.isUserFixed()) {
@@ -154,6 +261,9 @@ public final class RfNeuralRouting {
       }
     }
     pins.sort((a, b) -> Integer.compare(a.getId(), b.getId()));
+    if (reverse) {
+      Collections.reverse(pins);
+    }
     int viaCosts = job.routerSettings.getViaCosts();
     for (Pin pin : pins) {
       if (pin.getUnconnectedSet(pin.getNetNumber(0)).isEmpty()) {
@@ -163,21 +273,71 @@ public final class RfNeuralRouting {
     }
   }
 
-  private static void applyVariation(RoutingJob job, int index) {
+  private static void applyVariation(RoutingJob job, Set<Integer> nets, int index) {
     RouterSettings settings = job.routerSettings;
     int viaCosts = settings.getViaCosts();
     switch (index % 8) {
       case 1 -> settings.setViaCosts(Math.max(1, viaCosts * 2));
       case 2 -> settings.setViaCosts(Math.max(1, viaCosts / 2));
-      case 3 -> preferLayer(settings, 0);
-      case 4 -> preferLayer(settings, job.board.getLayerCount() - 1);
+      case 3 -> preferLayer(settings, firstAllowedLayer(job, nets, 0));
+      case 4 -> preferLayer(settings, firstAllowedLayer(job, nets, job.board.getLayerCount() - 1));
       case 5 -> job.board.rules.setTraceAngleRestriction(AngleRestriction.NINETY_DEGREE);
       case 6 -> job.board.rules.setTraceAngleRestriction(AngleRestriction.FORTYFIVE_DEGREE);
-      case 7 -> preferLayer(settings, Math.min(1, job.board.getLayerCount() - 1));
+      case 7 ->
+          preferLayer(
+              settings, firstAllowedLayer(job, nets, Math.min(1, job.board.getLayerCount() - 1)));
       default -> {
-        // Candidate 0 repeats the current costs and only changes the route order of the pins.
+        // Candidate 0 repeats the current costs and routes the pins in reverse order.
       }
     }
+  }
+
+  private static boolean reversePins(int index) {
+    return index % 2 == 0;
+  }
+
+  private static String variationName(RoutingJob job, Set<Integer> nets, int index) {
+    return switch (index % 8) {
+      case 1 -> "via cost x2";
+      case 2 -> "via cost /2";
+      case 3 -> layerName(job, nets, 0);
+      case 4 -> layerName(job, nets, job.board.getLayerCount() - 1);
+      case 5 -> "90 degree corners";
+      case 6 -> "45 degree corners";
+      case 7 -> layerName(job, nets, Math.min(1, job.board.getLayerCount() - 1));
+      default -> "reverse pin order";
+    };
+  }
+
+  private static String layerName(RoutingJob job, Set<Integer> nets, int preferred) {
+    int layer = firstAllowedLayer(job, nets, preferred);
+    if (layer < 0) {
+      return "skip:net class forbids layer " + preferred;
+    }
+    return "prefer layer " + layer;
+  }
+
+  private static int firstAllowedLayer(RoutingJob job, Set<Integer> nets, int preferred) {
+    if (preferred >= 0
+        && preferred < job.board.getLayerCount()
+        && layerAllowed(job, nets, preferred)) {
+      return preferred;
+    }
+    return -1;
+  }
+
+  private static boolean layerAllowed(RoutingJob job, Set<Integer> nets, int layer) {
+    for (int netNumber : nets) {
+      Net net = job.board.rules.nets.get(netNumber);
+      if (net == null) {
+        return false;
+      }
+      NetClass netClass = net.getNetClass();
+      if (netClass != null && !netClass.isActiveRoutingLayer(layer)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static void preferLayer(RouterSettings settings, int layer) {
@@ -190,15 +350,6 @@ public final class RfNeuralRouting {
       }
       settings.layers[i].routable = i == layer;
     }
-  }
-
-  private static RfSurrogateScorer.ChainScore scoreOf(
-      RoutingBoard board,
-      RfSurrogateModel model,
-      RfSurrogateScorer.ScorableChain chain,
-      java.util.Map<String, Double> referenceInputs) {
-    return RfSurrogateScorer.scoreScorableChain(
-        board, model, chain, java.util.Map.of(), referenceInputs);
   }
 
   private static boolean onChain(Item item, Set<Integer> nets) {

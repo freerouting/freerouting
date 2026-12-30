@@ -69,6 +69,30 @@ public final class RfSurrogateScorer {
     return result;
   }
 
+  /**
+   * Returns scorable chains using the four surrogate frequencies, without a loaded model. Used by
+   * the shortest-chain test scorer.
+   */
+  public static List<ScorableChain> scorableChains(RoutingBoard board) {
+    List<ScorableChain> result = new ArrayList<>();
+    if (board == null || board.rules == null) {
+      return result;
+    }
+    for (Chain chain : buildChains(board, null)) {
+      if (chain.refusal == null && chain.scoredFrequencyMhz != null) {
+        result.add(
+            new ScorableChain(
+                chain.netNames,
+                chain.netNumbers,
+                chain.scoredFrequencyMhz,
+                chain.startPad,
+                chain.endPad));
+      }
+    }
+    result.sort((a, b) -> Integer.compare(minNet(a.netNumbers()), minNet(b.netNumbers())));
+    return result;
+  }
+
   private static int minNet(Set<Integer> nets) {
     int min = Integer.MAX_VALUE;
     for (int net : nets) {
@@ -135,6 +159,20 @@ public final class RfSurrogateScorer {
     return measured.ok() ? measured.inputs() : null;
   }
 
+  /** Measured layout inputs of one scorable chain, without a loaded model. */
+  public static Map<String, Double> measuredInputs(RoutingBoard board, ScorableChain wanted) {
+    if (board == null || wanted == null) {
+      return null;
+    }
+    if (wanted.startPad() == null || wanted.endPad() == null) {
+      return null;
+    }
+    RfChainMeasurement.Result measured =
+        RfChainMeasurement.measureForScoring(
+            RfBoardGeometry.fromBoard(board), wanted.startPad(), wanted.endPad());
+    return measured.ok() ? measured.inputs() : null;
+  }
+
   /** Scores every RF net. Nets in the same chain share one result. */
   public static List<ChainScore> scoreBoard(RoutingBoard board, RfSurrogateModel model) {
     return scoreBoard(board, model, Map.of());
@@ -143,6 +181,18 @@ public final class RfSurrogateScorer {
   /** Scores every RF net, using placement moves relative to the starting positions. */
   public static List<ChainScore> scoreBoard(
       RoutingBoard board, RfSurrogateModel model, Map<String, double[]> movesMm) {
+    return scoreBoard(board, model, movesMm, null);
+  }
+
+  /**
+   * Scores every RF net against the stored original inputs of each chain. A missing original uses
+   * the current layout as the reference.
+   */
+  public static List<ChainScore> scoreBoard(
+      RoutingBoard board,
+      RfSurrogateModel model,
+      Map<String, double[]> movesMm,
+      Map<String, Map<String, Double>> originalInputs) {
     List<ChainScore> results = new ArrayList<>();
     if (board == null || board.rules == null || model == null) {
       return results;
@@ -150,7 +200,9 @@ public final class RfSurrogateScorer {
     List<Chain> chains = buildChains(board, model);
     Map<String, ChainScore> byNet = new LinkedHashMap<>();
     for (Chain chain : chains) {
-      ChainScore scored = scoreChain(board, model, chain, movesMm, null);
+      Map<String, Double> reference =
+          originalInputs == null ? null : originalInputs.get(chainKey(chain.netNames));
+      ChainScore scored = scoreChain(board, model, chain, movesMm, reference);
       for (String netName : chain.netNames) {
         byNet.put(netName, scored.withNet(netName));
       }
@@ -167,9 +219,54 @@ public final class RfSurrogateScorer {
     return results;
   }
 
+  /** Measured inputs of every scorable chain, keyed by the chain net names. */
+  public static Map<String, Map<String, Double>> captureOriginals(
+      RoutingBoard board, RfSurrogateModel model) {
+    Map<String, Map<String, Double>> originals = new LinkedHashMap<>();
+    if (board == null || model == null) {
+      return originals;
+    }
+    for (ScorableChain chain : scorableChains(board, model)) {
+      Map<String, Double> inputs = measuredInputs(board, model, chain);
+      if (inputs != null) {
+        originals.put(chainKey(chain.netNames()), inputs);
+      }
+    }
+    return originals;
+  }
+
+  /** Measured inputs of every scorable chain, without a loaded model. */
+  public static Map<String, Map<String, Double>> captureOriginals(RoutingBoard board) {
+    Map<String, Map<String, Double>> originals = new LinkedHashMap<>();
+    if (board == null) {
+      return originals;
+    }
+    for (ScorableChain chain : scorableChains(board)) {
+      Map<String, Double> inputs = measuredInputs(board, chain);
+      if (inputs != null) {
+        originals.put(chainKey(chain.netNames()), inputs);
+      }
+    }
+    return originals;
+  }
+
+  /** Stable key for one chain. */
+  public static String chainKey(List<String> netNames) {
+    return netNames == null ? "" : String.join(",", netNames);
+  }
+
   /** Logs each score or refusal. Routing is not changed. */
   public static void report(RoutingBoard board, RfSurrogateModel model) {
-    for (ChainScore score : scoreBoard(board, model)) {
+    report(board, model, null);
+  }
+
+  /**
+   * Logs each score or refusal against the original layout of the same chain. A {@code null}
+   * original map scores each layout against itself.
+   */
+  public static void report(
+      RoutingBoard board, RfSurrogateModel model, Map<String, Map<String, Double>> originalInputs) {
+    for (ChainScore score : scoreBoard(board, model, Map.of(), originalInputs)) {
       if (score.refusal() != null) {
         FRLogger.info(
             "RF surrogate refused net '"
@@ -182,6 +279,8 @@ public final class RfSurrogateScorer {
             score.outsideTrainingRange() == null || score.outsideTrainingRange().isBlank()
                 ? ""
                 : " outside training range: " + score.outsideTrainingRange() + ".";
+        String against =
+            originalInputs == null ? " against itself" : " against the original layout";
         FRLogger.info(
             "RF surrogate score for net '"
                 + score.netName()
@@ -189,7 +288,9 @@ public final class RfSurrogateScorer {
                 + score.score()
                 + " at "
                 + score.frequencyMhz()
-                + " MHz."
+                + " MHz"
+                + against
+                + "."
                 + outside
                 + " The score is an estimate and does not replace simulation or measurement.");
       }
@@ -374,13 +475,31 @@ public final class RfSurrogateScorer {
     if (ends.size() != 2) {
       return new Chain(names, numbers, frequency, null, "chain ends are unclear", null, null);
     }
-    Integer scored = model.nearestFrequencyMhz(frequency);
+    Integer scored =
+        model == null ? nearestDefaultFrequency(frequency) : model.nearestFrequencyMhz(frequency);
     if (scored == null) {
       return new Chain(names, numbers, frequency, null, "frequency is unsupported", null, null);
     }
     String startPad = padOnNet(board, endNets.get(0));
     String endPad = padOnNet(board, endNets.get(1));
     return new Chain(names, numbers, frequency, scored, null, startPad, endPad);
+  }
+
+  private static Integer nearestDefaultFrequency(double frequencyMhz) {
+    int[] supported = {145, 435, 870, 1296};
+    Integer best = null;
+    double bestDelta = Double.POSITIVE_INFINITY;
+    for (int frequency : supported) {
+      double delta = StrictMath.abs(frequencyMhz - frequency) / frequency;
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        best = frequency;
+      }
+    }
+    if (best == null || bestDelta > 0.05) {
+      return null;
+    }
+    return best;
   }
 
   private static String padOnNet(RoutingBoard board, int netNumber) {

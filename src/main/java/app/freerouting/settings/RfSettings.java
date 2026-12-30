@@ -58,6 +58,24 @@ public class RfSettings implements Serializable, Cloneable {
   @SerializedName("neural_candidates")
   public Integer neuralCandidates;
 
+  /**
+   * A candidate whose measured lengths and distances all stay within this many millimetres of the
+   * original is treated as identical. Default is 0.02.
+   */
+  @SerializedName("neural_identical_mm")
+  public Double neuralIdenticalMm;
+
+  /**
+   * Length and distance inputs of a candidate are varied by up to this many millimetres when the
+   * gain is checked. Default is 0.02.
+   */
+  @SerializedName("neural_perturbation_mm")
+  public Double neuralPerturbationMm;
+
+  /** Number of fixed perturbations used to test a candidate gain. Default is 20. */
+  @SerializedName("neural_perturbation_count")
+  public Integer neuralPerturbationCount;
+
   /** Maximum placement move in millimetres. Default is 2.0. */
   @SerializedName("placement_max_move_mm")
   public Double placementMaxMoveMm;
