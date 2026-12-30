@@ -63,6 +63,23 @@ public final class PlannedConnection {
         segments);
   }
 
+  /** Creates a single-segment direct same-layer plan with corners ordered target to start. */
+  public static PlannedConnection direct(
+      int netNumber,
+      int startItemId,
+      int targetItemId,
+      int layer,
+      IntPoint[] cornersTargetToStart) {
+    return new PlannedConnection(
+        netNumber,
+        startItemId,
+        targetItemId,
+        layer,
+        layer,
+        new int[0],
+        new Segment[] {new Segment(copy(cornersTargetToStart), layer)});
+  }
+
   private static IntPoint[] copy(IntPoint[] corners) {
     if (corners == null) {
       return new IntPoint[0];
