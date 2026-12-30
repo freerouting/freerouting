@@ -84,5 +84,12 @@ class ParallelRunReportTest {
     double reverse =
         ParallelRunReport.analyzeSegments(List.of(b, a), 2000.0, 1.0, null, null).maxObservedMm();
     assertEquals(forward, reverse, 1e-9);
+
+    // Reversing a segment's endpoints must also produce the exact same overlap length.
+    Segment aReversed = new Segment(1, "A", "RF", 0, 20000, 0, 0, 0, 0);
+    double reversedEnd =
+        ParallelRunReport.analyzeSegments(List.of(aReversed, b), 2000.0, 1.0, null, null)
+            .maxObservedMm();
+    assertEquals(forward, reversedEnd, 1e-9);
   }
 }

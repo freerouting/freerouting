@@ -159,9 +159,12 @@ public final class ParallelRunReport {
    * and {@code s2} are parallel within {@code maxSpacingUm}, or {@code null} otherwise.
    */
   static double[] computeParallelOverlapUm(Segment raw1, Segment raw2, double maxSpacingUm) {
-    // Canonicalize segment order so overlap length is independent of input order.
-    Segment s1 = compareGeometry(raw1, raw2) <= 0 ? raw1 : raw2;
-    Segment s2 = s1 == raw1 ? raw2 : raw1;
+    // Normalize each segment's endpoint direction and canonicalize pair order so the projection
+    // axis is invariant under both endpoint reversal and input-order swaps.
+    Segment norm1 = normalizeEndpoints(raw1);
+    Segment norm2 = normalizeEndpoints(raw2);
+    Segment s1 = compareGeometry(norm1, norm2) <= 0 ? norm1 : norm2;
+    Segment s2 = s1 == norm1 ? norm2 : norm1;
     double dx1 = s1.bx() - s1.ax();
     double dy1 = s1.by() - s1.ay();
     double len1 = Math.hypot(dx1, dy1);
@@ -225,6 +228,27 @@ public final class ParallelRunReport {
     return new double[] {clipHi - clipLo, edgeGap};
   }
 
+  private static Segment normalizeEndpoints(Segment s) {
+    int cmp = Double.compare(s.ax(), s.bx());
+    if (cmp == 0) {
+      cmp = Double.compare(s.ay(), s.by());
+    }
+    if (cmp <= 0) {
+      return s;
+    }
+    return new Segment(
+        s.netNumber(),
+        s.netName(),
+        s.netClass(),
+        s.layer(),
+        s.bx(),
+        s.by(),
+        s.ax(),
+        s.ay(),
+        s.halfWidthUm(),
+        s.physicalId());
+  }
+
   private static int compareGeometry(Segment a, Segment b) {
     int cmp = Double.compare(a.ax(), b.ax());
     if (cmp != 0) {
@@ -270,15 +294,14 @@ public final class ParallelRunReport {
     List<Segment> segments = new ArrayList<>();
     var transform = board.communication.coordinateTransform;
     Unit unit = board.communication.unit;
-    int nextPhysicalId = 0;
     for (Trace trace : traces) {
       if (!(trace instanceof PolylineTrace polylineTrace) || trace.netCount() == 0) {
         continue;
       }
+      int traceId = trace.getId();
       double halfWidthUm = Unit.scale(transform.boardToDsn(trace.getHalfWidth()), unit, Unit.UM);
       FloatPoint[] corners = polylineTrace.polyline().cornerApproxArr();
       for (int i = 0; i + 1 < corners.length; i++) {
-        int physicalId = nextPhysicalId++;
         double[] a = transform.boardToDsn(corners[i]);
         double[] b = transform.boardToDsn(corners[i + 1]);
         double ax = Unit.scale(a[0], unit, Unit.UM);
@@ -302,7 +325,7 @@ public final class ParallelRunReport {
                   bx,
                   by,
                   halfWidthUm,
-                  physicalId));
+                  traceId));
         }
       }
     }
