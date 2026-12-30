@@ -57,6 +57,13 @@ public class FeatureFlagsSettings implements Serializable {
   public boolean isolationRules;
 
   /**
+   * Whether RF reference-plane continuity checks and GCPW guard-corridor rules are enabled. Default
+   * is false until verified across PCBench tiers.
+   */
+  @SerializedName("rf_plane_constraints")
+  public boolean rfPlaneConstraints;
+
+  /**
    * Returns whether the global {@code length_tuning} feature flag is enabled. Returns {@code false}
    * when global settings are unavailable or the flag is off.
    */
@@ -81,5 +88,14 @@ public class FeatureFlagsSettings implements Serializable {
   public static boolean isIsolationRulesEnabled() {
     GlobalSettings gs = GlobalSettings.current();
     return gs != null && gs.featureFlags.isolationRules;
+  }
+
+  /**
+   * Returns whether the global {@code rf_plane_constraints} feature flag is enabled. Returns {@code
+   * false} when global settings are unavailable.
+   */
+  public static boolean isRfPlaneConstraintsEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags.rfPlaneConstraints;
   }
 }
