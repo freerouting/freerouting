@@ -94,6 +94,8 @@ public final class KiCadRuleCondition {
    * @param courtyards the courtyards the item may touch, every other courtyard of the board missed
    *     for sure; null where they are unknown: without the courtyards of the board, or for copper
    *     the router may add, move or remove
+   * @param areas optional map of rule-area names (lowercase) to containment/intersection results
+   *     for {@code intersectsArea()} and {@code within()} evaluation; empty/null when unknown
    */
   public record Item(
       ItemType type,
@@ -105,7 +107,34 @@ public final class KiCadRuleCondition {
       String libraryId,
       String renamedFrom,
       boolean inDiffPair,
-      List<Courtyard> courtyards) {
+      List<Courtyard> courtyards,
+      Map<String, Tri> areas) {
+
+    /** Backward-compatible constructor without spatial rule-area map. */
+    public Item(
+        ItemType type,
+        String netName,
+        String netClass,
+        String footprint,
+        String padNumber,
+        boolean smd,
+        String libraryId,
+        String renamedFrom,
+        boolean inDiffPair,
+        List<Courtyard> courtyards) {
+      this(
+          type,
+          netName,
+          netClass,
+          footprint,
+          padNumber,
+          smd,
+          libraryId,
+          renamedFrom,
+          inDiffPair,
+          courtyards,
+          null);
+    }
 
     /** An item whose courtyards are unknown. */
     public Item(
@@ -203,7 +232,8 @@ public final class KiCadRuleCondition {
           libraryId,
           null,
           inDiffPair,
-          courtyards);
+          courtyards,
+          areas);
     }
   }
 
@@ -239,7 +269,9 @@ public final class KiCadRuleCondition {
           "intersectsbackcourtyard",
           "insidecourtyard",
           "insidefrontcourtyard",
-          "insidebackcourtyard");
+          "insidebackcourtyard",
+          "intersectsarea",
+          "within");
 
   private final String expression;
   private final Node root;
@@ -794,6 +826,13 @@ public final class KiCadRuleCondition {
                 courtyard(item, arg, true, false);
             case "intersectsbackcourtyard", "insidebackcourtyard" ->
                 courtyard(item, arg, false, true);
+            case "intersectsarea", "within" -> {
+              if (item.areas() == null || item.areas().isEmpty()) {
+                yield Tri.UNKNOWN;
+              }
+              Tri result = item.areas().get(arg.toLowerCase(Locale.ROOT));
+              yield result != null ? result : Tri.UNKNOWN;
+            }
             default -> Tri.UNKNOWN;
           });
     }

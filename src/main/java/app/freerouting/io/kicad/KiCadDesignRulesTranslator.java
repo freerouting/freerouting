@@ -19,6 +19,7 @@ import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -427,6 +428,24 @@ public final class KiCadDesignRulesTranslator {
       if (rule.maxVias() != null) {
         addViaCountRule(rule, prefix);
       }
+      if (!rule.disallowed().isEmpty()) {
+        if (FeatureFlagsSettings.isIsolationRulesEnabled() && rule.disallows("via")) {
+          viaCountRules.add(new ViaCountRule(rule.name(), rule.condition(), !rule.ignored()));
+        }
+        List<String> unsupportedDisallow = new ArrayList<>();
+        for (String target : rule.disallowed()) {
+          if (!FeatureFlagsSettings.isIsolationRulesEnabled() || !"via".equals(target)) {
+            unsupportedDisallow.add(target);
+          }
+        }
+        if (!unsupportedDisallow.isEmpty()) {
+          warnings.add(
+              prefix
+                  + "constraint disallow "
+                  + String.join(" ", unsupportedDisallow)
+                  + " not yet enforced by routing engine");
+        }
+      }
       if (rule.clearanceUm() == null && rule.creepageUm() == null) {
         continue;
       }
@@ -690,6 +709,9 @@ public final class KiCadDesignRulesTranslator {
    * circular netless pad keepouts.
    */
   private void warnImageKeepouts() {
+    if (FeatureFlagsSettings.isIsolationRulesEnabled()) {
+      return;
+    }
     int keepoutCount = 0;
     for (Item item : board.getItems()) {
       if (item instanceof ObstacleArea && item.getComponentId() > 0 && !isPadKeepout(item)) {
@@ -821,7 +843,10 @@ public final class KiCadDesignRulesTranslator {
         kind = Kind.VIA;
       } else if (item instanceof ConductionArea && item.netCount() > 0) {
         kind = Kind.AREA;
-      } else if (isPadKeepout(item)) {
+      } else if (isPadKeepout(item)
+          || (FeatureFlagsSettings.isIsolationRulesEnabled()
+              && item instanceof ObstacleArea
+              && item.getComponentId() > 0)) {
         kind = Kind.PAD_KEEPOUT;
         Component component = board.components.get(item.getComponentId());
         if (component != null) {
