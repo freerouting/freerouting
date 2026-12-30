@@ -8,7 +8,6 @@ with a second pad that has its own 90 degree rotation and a different net.
 
 from __future__ import annotations
 
-import json
 import sys
 import unittest
 from pathlib import Path
@@ -393,10 +392,6 @@ class TestIpcRotatedPads(unittest.TestCase):
                 self.assertAlmostEqual(pads["2"]["offset"]["y"], 1.0, places=5)
                 self.assertAlmostEqual(pads["1"].get("rotation", 0.0), 0.0, places=4)
                 self.assertAlmostEqual(pads["2"].get("rotation", 0.0), 90.0, places=4)
-
-        out = Path("/tmp/kicad-pad-proof/reader-from-test.json")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(data), encoding="utf-8")
 
     def test_reader_accepts_older_value_degrees_name(self):
         class OlderAngle:
