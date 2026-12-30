@@ -5,10 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.logger.FRLogger;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class GlobalSettingsTest {
 
@@ -191,5 +196,38 @@ class GlobalSettingsTest {
     assertFalse(new GlobalSettings().featureFlags.loadAdjacentFiles, "off by default");
     assertEquals(0, FRLogger.getLogEntries().getWarningCount());
     assertEquals(0, FRLogger.getLogEntries().getErrorCount());
+  }
+
+  @Test
+  void loadWithMigrationPreservesExplicitFalseHighSpeedFeatureFlags(@TempDir Path tempDir)
+      throws IOException {
+    try {
+      GlobalSettings.resetForTesting();
+      GlobalSettings.setUserDataPath(tempDir);
+
+      // Explicit false values must survive merging into defaults that are true.
+      Files.writeString(
+          tempDir.resolve("freerouting.json"),
+          "{\"version\": \""
+              + GlobalSettings.getReleaseSafeVersion()
+              + "\", \"feature_flags\": {\"length_tuning\": false, \"diff_pair_routing\": false}}",
+          StandardCharsets.UTF_8);
+
+      GlobalSettings loaded = GlobalSettings.loadWithMigration(false, null);
+      assertFalse(loaded.featureFlags.lengthTuning);
+      assertFalse(loaded.featureFlags.diffPairRouting);
+
+      // Omitted keys must still inherit the true defaults.
+      Files.writeString(
+          tempDir.resolve("freerouting.json"),
+          "{\"version\": \"" + GlobalSettings.getReleaseSafeVersion() + "\"}",
+          StandardCharsets.UTF_8);
+
+      GlobalSettings defaultsLoaded = GlobalSettings.loadWithMigration(false, null);
+      assertTrue(defaultsLoaded.featureFlags.lengthTuning);
+      assertTrue(defaultsLoaded.featureFlags.diffPairRouting);
+    } finally {
+      GlobalSettings.resetForTesting();
+    }
   }
 }

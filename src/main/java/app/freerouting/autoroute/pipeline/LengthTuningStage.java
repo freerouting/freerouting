@@ -7,6 +7,7 @@ import app.freerouting.core.RoutingJob;
 import app.freerouting.drc.DesignRulesChecker;
 import app.freerouting.settings.DesignRulesCheckerSettings;
 import app.freerouting.settings.FeatureFlagsSettings;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -51,6 +52,7 @@ public final class LengthTuningStage {
         || groupReport.totalMeandersInserted() > 0) {
       job.logInfo(
           String.format(
+              Locale.ROOT,
               "Length tuning completed: inserted %d single-net meander(s) (%.3f mm), "
                   + "%d matched-group meander(s) (%.3f mm), and %d diff-pair skew bump(s) (%.3f"
                   + " mm).",
@@ -71,9 +73,12 @@ public final class LengthTuningStage {
     if (remainingLength > 0 || remainingSkew > 0 || remainingMatched > 0) {
       job.logWarning(
           String.format(
+              Locale.ROOT,
               "Length tuning finished with remaining high-speed rule violations: %d length, "
                   + "%d diff-pair skew, %d matched-group.",
-              remainingLength, remainingSkew, remainingMatched));
+              remainingLength,
+              remainingSkew,
+              remainingMatched));
     }
     return true;
   }

@@ -594,6 +594,7 @@ public class GlobalSettings implements Serializable {
 
       // Apply all the loaded settings to the result if they are not null
       ReflectionUtil.copyFields(loadedSettings, defaultSettings);
+      applyExplicitFeatureFlags(rawJson, defaultSettings);
       migrateLegacyTelemetryOptOut(rawJson, defaultSettings);
       defaultSettings.version = currentVersion;
 
@@ -604,6 +605,26 @@ public class GlobalSettings implements Serializable {
     }
 
     return loadedSettings;
+  }
+
+  private static void applyExplicitFeatureFlags(JsonObject rawJson, GlobalSettings target) {
+    if (rawJson == null || target == null || target.featureFlags == null) {
+      return;
+    }
+    if (!rawJson.has("feature_flags") || !rawJson.get("feature_flags").isJsonObject()) {
+      return;
+    }
+    JsonObject flagsObj = rawJson.getAsJsonObject("feature_flags");
+    if (flagsObj.has("length_tuning")
+        && flagsObj.get("length_tuning").isJsonPrimitive()
+        && flagsObj.get("length_tuning").getAsJsonPrimitive().isBoolean()) {
+      target.featureFlags.lengthTuning = flagsObj.get("length_tuning").getAsBoolean();
+    }
+    if (flagsObj.has("diff_pair_routing")
+        && flagsObj.get("diff_pair_routing").isJsonPrimitive()
+        && flagsObj.get("diff_pair_routing").getAsJsonPrimitive().isBoolean()) {
+      target.featureFlags.diffPairRouting = flagsObj.get("diff_pair_routing").getAsBoolean();
+    }
   }
 
   private static void migrateLegacyTelemetryOptOut(JsonObject rawJson, GlobalSettings target) {
