@@ -21,6 +21,8 @@ class RfNeuralSettingsTest {
     assertEquals(20, settings.rf.neuralPerturbationCount);
     assertEquals(0.02, settings.rf.neuralMaxLengthIncrease);
     assertEquals(2.0, settings.rf.placementMaxMoveMm);
+    assertEquals(0, settings.rf.placementAllow.length);
+    assertFalse(settings.rf.placementAllowAll);
     assertFalse(settings.rf.layoutSuggestion);
   }
 }

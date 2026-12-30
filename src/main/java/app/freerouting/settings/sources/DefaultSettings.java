@@ -299,6 +299,8 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.neuralMaxLengthIncrease = 0.02;
     settings.rf.placementMaxMoveMm = 2.0;
     settings.rf.placementExclude = new String[0];
+    settings.rf.placementAllow = new String[0];
+    settings.rf.placementAllowAll = false;
     settings.rf.layoutSuggestion = false;
     settings.planeNets = new String[0];
     settings.powerNets = new String[0];

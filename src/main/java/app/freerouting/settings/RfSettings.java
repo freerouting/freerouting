@@ -92,6 +92,20 @@ public class RfSettings implements Serializable, Cloneable {
   public String[] placementExclude;
 
   /**
+   * When footprint locks are unknown, only these named components may move. Ignored when locks are
+   * known.
+   */
+  @SerializedName("placement_allow")
+  public String[] placementAllow;
+
+  /**
+   * When {@code true} and footprint locks are unknown, every otherwise movable component may move.
+   * Default is {@code false}.
+   */
+  @SerializedName("placement_allow_all")
+  public Boolean placementAllowAll;
+
+  /**
    * When {@code true}, also try a layout-model placement suggestion. Default is {@code false}. The
    * suggestion is one more candidate and is never used for traces or copper.
    */

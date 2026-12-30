@@ -654,7 +654,7 @@ public final class KiCadJsonReader {
                 isFront,
                 componentPackage,
                 componentPackage,
-                true,
+                Boolean.TRUE.equals(comp.locked),
                 comp.value);
 
         // Insert actual pin items mapped to nets

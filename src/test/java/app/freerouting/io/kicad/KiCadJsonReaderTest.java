@@ -780,4 +780,92 @@ class KiCadJsonReaderTest {
     assertEquals(
         3, pin.lastLayer(), "Non-drilled pad on back component should be on layer 3 (B.Cu)");
   }
+
+  @Test
+  void lockedJsonComponentsStayFixedAndUnlockedOnesCanMove() {
+    String json =
+        """
+        {
+          "designName": "LockBoard",
+          "unit": "MM",
+          "resolution": 10000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "nets": [{"id": 1, "name": "N1", "className": "default"}],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 20.0, "y": 0.0},
+              {"x": 20.0, "y": 20.0},
+              {"x": 0.0, "y": 20.0}
+            ],
+            "clearance": 0.5
+          },
+          "components": [
+            {
+              "reference": "J1",
+              "value": "PAD",
+              "footprint": "PAD",
+              "position": {"x": 4.0, "y": 10.0},
+              "rotation": 0.0,
+              "layer": "F.Cu",
+              "locked": true,
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "N1",
+                  "shape": "circle",
+                  "size": {"x": 0.8, "y": 0.8},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "layers": ["F.Cu"]
+                }
+              ]
+            },
+            {
+              "reference": "C1",
+              "value": "CAP",
+              "footprint": "CAP",
+              "position": {"x": 15.0, "y": 16.0},
+              "rotation": 90.0,
+              "layer": "B.Cu",
+              "locked": false,
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "N1",
+                  "shape": "circle",
+                  "size": {"x": 0.8, "y": 0.8},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "layers": ["B.Cu"]
+                }
+              ]
+            }
+          ]
+        }
+        """;
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    assertTrue(board.components.get("J1").positionFixed);
+    assertFalse(board.components.get("C1").positionFixed);
+    assertFalse(board.components.get("C1").placedOnFront());
+    assertEquals(90.0, board.components.get("C1").getRotationInDegree(), 1.0e-9);
+
+    String written = KiCadJsonWriter.write(board, "LockBoard");
+    assertTrue(
+        written.contains("\"reference\": \"C1\"") || written.contains("\"reference\":\"C1\""));
+    KiCadBoardJson roundTrip =
+        app.freerouting.util.gson.GsonProvider.GSON.fromJson(written, KiCadBoardJson.class);
+    KiCadBoardJson.ComponentJson writtenC1 =
+        roundTrip.components.stream()
+            .filter(c -> "C1".equals(c.reference))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(15.0, writtenC1.position.x, 1.0e-6);
+    assertEquals(16.0, writtenC1.position.y, 1.0e-6);
+    assertEquals(90.0, writtenC1.rotation, 1.0e-9);
+    assertEquals("B.Cu", writtenC1.layer);
+  }
 }

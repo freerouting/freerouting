@@ -15,7 +15,6 @@ import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.geometry.planar.IntVector;
 import app.freerouting.geometry.planar.Point;
-import app.freerouting.io.FileFormat;
 import app.freerouting.rules.PhysicalLengthUnits;
 import app.freerouting.rules.RfNeuralAcceptance;
 import app.freerouting.rules.RfNeuralRfRules;
@@ -28,8 +27,8 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Optional RF neural placement. It runs before fanout. Unknown lock state moves nothing. The plugin
- * path is refused because the plugin does not write component positions back.
+ * Optional RF neural placement. It runs before fanout. Unknown lock state moves nothing unless the
+ * user names the components that may move, or allows every component.
  */
 public final class RfNeuralPlacement {
 
@@ -46,21 +45,30 @@ public final class RfNeuralPlacement {
         || !Boolean.TRUE.equals(job.routerSettings.rf.neuralPlacement)) {
       return;
     }
-    if (job.input != null && job.input.format == FileFormat.KICAD_DESIGN_JSON) {
-      job.logInfo(
-          "Neural placement refused: the KiCad plugin does not write component positions back.");
-      return;
-    }
     if (!RfNeuralScoring.ready(job)) {
       job.logInfo(
           "Neural placement is on, but router.rf.surrogate_model is not set. Nothing changed.");
       return;
     }
-    if (job.kicadFootprintLocks == null) {
+    if (job.kicadFootprintLocks == null && !unknownLocksMayMove(job)) {
       job.logInfo(
-          "Neural placement moved nothing: the footprint lock state is unknown, so every component"
-              + " is treated as locked.");
+          "Neural placement moved nothing: the footprint lock state is unknown. Name the components"
+              + " that may move with router.rf.placement_allow, or set"
+              + " router.rf.placement_allow_all=true.");
       return;
+    }
+    if (job.kicadFootprintLocks == null) {
+      if (Boolean.TRUE.equals(job.routerSettings.rf.placementAllowAll)) {
+        job.logInfo(
+            "Neural placement: the footprint lock state is unknown. Every otherwise movable"
+                + " component may move because router.rf.placement_allow_all is true.");
+      } else {
+        job.logInfo(
+            "Neural placement: the footprint lock state is unknown. Only these named components may"
+                + " move: "
+                + String.join(", ", allowedWhenUnknown(job))
+                + ".");
+      }
     }
     if (Boolean.TRUE.equals(job.routerSettings.rf.layoutSuggestion)) {
       job.logInfo(
@@ -317,8 +325,7 @@ public final class RfNeuralPlacement {
       if (component.positionFixed || excluded.contains(component.name)) {
         continue;
       }
-      Boolean locked = job.kicadFootprintLocks.locked(component.name);
-      if (locked == null || locked) {
+      if (!mayMoveByLock(job, component)) {
         continue;
       }
       if (isConnector(component)
@@ -557,6 +564,36 @@ public final class RfNeuralPlacement {
         || box.ll.y - outline.ll.y < margin
         || outline.ur.x - box.ur.x < margin
         || outline.ur.y - box.ur.y < margin;
+  }
+
+  private static boolean unknownLocksMayMove(RoutingJob job) {
+    if (Boolean.TRUE.equals(job.routerSettings.rf.placementAllowAll)) {
+      return true;
+    }
+    return !allowedWhenUnknown(job).isEmpty();
+  }
+
+  private static boolean mayMoveByLock(RoutingJob job, Component component) {
+    if (job.kicadFootprintLocks != null) {
+      Boolean locked = job.kicadFootprintLocks.locked(component.name);
+      return locked != null && !locked;
+    }
+    if (Boolean.TRUE.equals(job.routerSettings.rf.placementAllowAll)) {
+      return true;
+    }
+    return allowedWhenUnknown(job).contains(component.name);
+  }
+
+  private static Set<String> allowedWhenUnknown(RoutingJob job) {
+    Set<String> names = new TreeSet<>();
+    if (job.routerSettings.rf.placementAllow != null) {
+      for (String name : job.routerSettings.rf.placementAllow) {
+        if (name != null) {
+          names.add(name);
+        }
+      }
+    }
+    return names;
   }
 
   private static Set<String> excluded(RoutingJob job) {

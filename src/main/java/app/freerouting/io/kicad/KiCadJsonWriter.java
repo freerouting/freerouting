@@ -5,6 +5,7 @@ import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.BoardOutline;
+import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.library.Padstack;
@@ -121,7 +122,29 @@ public final class KiCadJsonWriter {
       boardJson.netClasses.add(ncJson);
     }
 
-    // 4. Outline
+    // 4. Components
+    for (int i = 1; i <= board.components.count(); i++) {
+      Component component = board.components.get(i);
+      if (component == null || !component.isPlaced()) {
+        continue;
+      }
+      KiCadBoardJson.ComponentJson componentJson = new KiCadBoardJson.ComponentJson();
+      componentJson.reference = component.name;
+      componentJson.value = component.getPartNumber();
+      if (component.getPackage() != null) {
+        componentJson.footprint = component.getPackage().name;
+      }
+      FloatPoint origin = component.getExactLocation();
+      componentJson.position =
+          new KiCadBoardJson.Point2D(origin.x / scaleFactor, -origin.y / scaleFactor);
+      componentJson.rotation = component.getRotationInDegree();
+      int layerIndex = component.placedOnFront() ? 0 : board.getLayerCount() - 1;
+      componentJson.layer = board.layerStructure.layers[layerIndex].name;
+      componentJson.locked = component.positionFixed;
+      boardJson.components.add(componentJson);
+    }
+
+    // 5. Outline
     BoardOutline outline = board.getOutline();
     if (outline != null) {
       boardJson.outline = new KiCadBoardJson.OutlineJson();
@@ -141,7 +164,7 @@ public final class KiCadJsonWriter {
       }
     }
 
-    // 5. Traces
+    // 6. Traces
     int traceId = 1;
     for (Trace trace : board.getTraces()) {
       if (trace instanceof PolylineTrace polyTrace) {
@@ -165,7 +188,7 @@ public final class KiCadJsonWriter {
       }
     }
 
-    // 6. Vias
+    // 7. Vias
     int viaId = 1;
     for (Via via : board.getVias()) {
       KiCadBoardJson.ViaJson viaJson = new KiCadBoardJson.ViaJson();
@@ -204,7 +227,7 @@ public final class KiCadJsonWriter {
       boardJson.vias.add(viaJson);
     }
 
-    // 7. Conduction Areas
+    // 8. Conduction Areas
     int areaId = 1;
     for (ConductionArea area : board.getConductionAreas()) {
       KiCadBoardJson.ConductionAreaJson areaJson = new KiCadBoardJson.ConductionAreaJson();

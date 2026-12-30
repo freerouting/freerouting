@@ -2,6 +2,7 @@ package app.freerouting.io.kicad;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -29,5 +30,18 @@ class KiCadFootprintLocksTest {
     assertEquals(null, locks.locked("U9"));
     assertTrue(locks.covers(List.of("R1", "C1")));
     assertFalse(locks.covers(List.of("R1", "U9")));
+  }
+
+  @Test
+  void jsonLocksAreUsedOnlyWhenEveryComponentReportsLocked() {
+    KiCadFootprintLocks complete =
+        KiCadFootprintLocks.fromJson(
+            "{\"components\":[{\"reference\":\"J1\",\"locked\":true},"
+                + "{\"reference\":\"C1\",\"locked\":false}]}");
+    assertEquals(Boolean.TRUE, complete.locked("J1"));
+    assertEquals(Boolean.FALSE, complete.locked("C1"));
+    assertNull(
+        KiCadFootprintLocks.fromJson(
+            "{\"components\":[{\"reference\":\"C1\",\"position\":{\"x\":1,\"y\":2}}]}"));
   }
 }

@@ -470,7 +470,13 @@ class KiCadIpcBoardReader:
                     # Layer name lookup failed; default to F.Cu
                     pass
 
-                rotation_deg = fp.orientation.value_degrees if hasattr(fp.orientation, "value_degrees") else 0.0
+                rotation_deg = 0.0
+                degrees = getattr(fp.orientation, "degrees", None)
+                value_degrees = getattr(fp.orientation, "value_degrees", None)
+                if isinstance(degrees, (int, float)):
+                    rotation_deg = float(degrees)
+                elif isinstance(value_degrees, (int, float)):
+                    rotation_deg = float(value_degrees)
 
                 comp_dict: Dict[str, Any] = {
                     "reference": ref,
@@ -482,6 +488,7 @@ class KiCadIpcBoardReader:
                     },
                     "rotation": round(rotation_deg, 4),
                     "layer": layer_name,
+                    "locked": bool(getattr(fp, "locked", False)),
                     "pads": [],
                 }
 

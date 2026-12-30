@@ -439,6 +439,10 @@ public final class HeadlessRoutingSession {
         } catch (Exception e) {
           throw new SessionSetupException("JSON IO error: " + e.getMessage(), e);
         }
+        KiCadFootprintLocks jsonLocks = KiCadFootprintLocks.fromJson(designBytes);
+        if (jsonLocks != null) {
+          job.kicadFootprintLocks = jsonLocks;
+        }
       } else {
         readResult =
             DsnReader.readBoard(

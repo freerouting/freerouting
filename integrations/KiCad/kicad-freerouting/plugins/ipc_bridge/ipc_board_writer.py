@@ -1,24 +1,27 @@
 """
 ipc_board_writer.py — KiCad Protobuf IPC Board Writer for Freerouting
 ----------------------------------------------------------------------
-Writes routed tracks and vias back into the live KiCad board using
-KiCad's official Protocol Buffers IPC API (kipy).
+Writes routed tracks, vias, and moved footprints back into the live KiCad
+board using KiCad's official Protocol Buffers IPC API (kipy).
 All modifications are wrapped in an atomic commit transaction
-(begin_commit / create_items / push_commit) ensuring single-step
-undo support (Ctrl+Z) in the KiCad GUI and automatic rollback on error.
+(begin_commit / update_items / create_items / push_commit) ensuring
+single-step undo support (Ctrl+Z) in the KiCad GUI and automatic
+rollback on error.
 """
 
 from __future__ import annotations
 
-import json
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("freerouting.ipc_writer")
 
+_POSE_EPS_MM = 1.0e-4
+_ROT_EPS_DEG = 0.01
+
 
 class KiCadIpcBoardWriter:
-    """Applies routed traces and vias to KiCad via Protocol Buffers IPC (kipy)."""
+    """Applies routed traces, vias, and moved footprints to KiCad via IPC."""
 
     def __init__(
         self,
@@ -42,6 +45,7 @@ class KiCadIpcBoardWriter:
             self.kicad = kipy.KiCad(socket_path=socket_path, timeout_ms=timeout_ms)
             self.board = self.kicad.get_board()
         self._preview_items: List[Any] = []
+        self._preview_component_restore: List[Dict[str, Any]] = []
 
     def write_routed_board(
         self,
@@ -49,15 +53,21 @@ class KiCadIpcBoardWriter:
         replace_unfixed: bool = True,
         commit_message: str = "Freerouting Autoroute",
         scoped_net_names: Optional[set[str]] = None,
+        original_components: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, int]:
-        """Applies routed traces and vias to the board in an atomic commit.
+        """Applies moved footprints, traces, and vias in an atomic commit.
 
         Args:
             board_data: Dictionary conforming to KiCadBoardJson schema,
-                containing "traces", "vias", and "layers".
+                containing "traces", "vias", "layers", and optionally
+                "components".
             replace_unfixed: If True, existing unlocked tracks and vias
                 are deleted before creating the new routed items.
             commit_message: Message for KiCad's undo history.
+            original_components: Component poses captured when the board
+                was read. Required to detect a component the user moved
+                in the meantime.
+            scoped_net_names: Optional set of net names to write.
 
         Returns:
             Dictionary with counts of created and removed items.
@@ -65,6 +75,11 @@ class KiCadIpcBoardWriter:
         from kipy.board_types import Track, Via, ViaType
         from kipy.geometry import Vector2
         from kipy.proto.board.board_types_pb2 import BL_F_Cu, BL_B_Cu
+
+        moves, refusal = self._planned_component_moves(board_data, original_components)
+        if refusal is not None:
+            logger.error(refusal)
+            raise ValueError(refusal)
 
         # 1. Map net names to Net objects
         net_map: Dict[str, Any] = {}
@@ -110,8 +125,17 @@ class KiCadIpcBoardWriter:
         removed_vias_count = 0
         created_tracks_count = 0
         created_vias_count = 0
+        moved_components_count = 0
 
         try:
+            if moves:
+                self._apply_component_moves(moves)
+                moved_components_count = len(moves)
+                if not replace_unfixed:
+                    self._preview_component_restore = [
+                        dict(move["original"]) for move in moves
+                    ]
+
             # 4. Remove existing unfixed tracks and vias if requested
             if replace_unfixed:
                 to_remove: List[Any] = []
@@ -159,7 +183,9 @@ class KiCadIpcBoardWriter:
                     if not net_name:
                         net_obj = unassigned_net or net_map.get("") or net_map.get("<no net>")
                     if not net_obj:
-                        raise ValueError(f"Net '{net_name}' from routed trace does not exist on board; aborting write-back.")
+                        raise ValueError(
+                            f"Net '{net_name}' from routed trace does not exist on board; aborting write-back."
+                        )
                 layer_idx = tr.get("layerIndex", 0)
                 layer_enum = index_to_layer_enum.get(layer_idx, BL_F_Cu)
                 width_mm = float(tr.get("width", 0.25))
@@ -191,7 +217,9 @@ class KiCadIpcBoardWriter:
                     if not net_name:
                         net_obj = unassigned_net or net_map.get("") or net_map.get("<no net>")
                     if not net_obj:
-                        raise ValueError(f"Net '{net_name}' for via does not exist on board; aborting write-back.")
+                        raise ValueError(
+                            f"Net '{net_name}' for via does not exist on board; aborting write-back."
+                        )
                 pos = vj.get("position", {})
                 dia_mm = float(vj.get("diameter", 0.6))
                 drill_mm = float(vj.get("drill", 0.3))
@@ -240,6 +268,7 @@ class KiCadIpcBoardWriter:
                 )
             else:
                 self._preview_items = []
+                self._preview_component_restore = []
             logger.info(f"Successfully committed changes: '{commit_message}'")
 
             return {
@@ -247,6 +276,7 @@ class KiCadIpcBoardWriter:
                 "created_vias": created_vias_count,
                 "removed_tracks": removed_tracks_count,
                 "removed_vias": removed_vias_count,
+                "moved_components": moved_components_count,
             }
 
         except Exception as e:
@@ -257,26 +287,47 @@ class KiCadIpcBoardWriter:
                     self.board.drop_commit(commit)
                 except Exception as drop_err:
                     logger.warning(f"Could not drop commit: {drop_err}")
+            if not replace_unfixed:
+                self._preview_component_restore = []
             raise
 
-    def apply_preview(self, board_data: Dict[str, Any]) -> Dict[str, int]:
+    def apply_preview(
+        self,
+        board_data: Dict[str, Any],
+        original_components: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, int]:
         """Applies a live preview checkpoint after clearing any prior preview items."""
         self.discard_preview()
         return self.write_routed_board(
             board_data,
             replace_unfixed=False,
             commit_message="Freerouting Live Preview",
+            original_components=original_components,
         )
 
     def discard_preview(self) -> int:
-        """Removes any items created during live preview without touching user copper."""
-        if not self._preview_items:
-            return 0
+        """Removes any items created during live preview and restores moved footprints."""
         items = list(self._preview_items)
+        restore = list(self._preview_component_restore)
         self._preview_items.clear()
+        self._preview_component_restore.clear()
+        if not items and not restore:
+            return 0
         commit = self.board.begin_commit()
         try:
-            self.board.remove_items(items)
+            if restore:
+                self._apply_component_moves(
+                    [
+                        {
+                            "reference": pose["reference"],
+                            "original": self._live_pose(pose["reference"]),
+                            "target": pose,
+                        }
+                        for pose in restore
+                    ]
+                )
+            if items:
+                self.board.remove_items(items)
             self.board.push_commit(commit, message="Discard Freerouting Preview")
             return len(items)
         except Exception:
@@ -286,3 +337,177 @@ class KiCadIpcBoardWriter:
                 # Best-effort rollback before re-raising the original commit failure.
                 logger.debug("Failed to drop preview discard commit: %s", drop_exc)
             raise
+
+    def snapshot_components(self) -> List[Dict[str, Any]]:
+        """Captures each footprint pose and lock state from the live board."""
+        poses: List[Dict[str, Any]] = []
+        for fp in self.board.get_footprints():
+            pose = self._pose_of(fp)
+            if pose is not None:
+                poses.append(pose)
+        return poses
+
+    def _planned_component_moves(
+        self,
+        board_data: Dict[str, Any],
+        original_components: Optional[List[Dict[str, Any]]],
+    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        targets = board_data.get("components") or []
+        if not targets:
+            return [], None
+        originals = original_components
+        if originals is None:
+            originals = self.snapshot_components()
+        original_by_ref = {
+            str(item.get("reference")): item for item in originals if item.get("reference")
+        }
+        live_by_ref = {pose["reference"]: pose for pose in self.snapshot_components()}
+        moves: List[Dict[str, Any]] = []
+        for target in targets:
+            reference = str(target.get("reference") or "")
+            if not reference:
+                continue
+            original = original_by_ref.get(reference)
+            if original is None:
+                continue
+            if self._same_pose(original, target):
+                continue
+            live = live_by_ref.get(reference)
+            if live is None:
+                return [], (
+                    f"Cannot write the routed board: component {reference} no longer exists."
+                    " Nothing was written."
+                )
+            if live.get("locked"):
+                return [], (
+                    f"Cannot write the routed board: component {reference} is locked."
+                    " Nothing was written."
+                )
+            if not self._same_pose(live, original):
+                return [], (
+                    f"Cannot write the routed board: component {reference} is no longer where it"
+                    " was when the board was read. Nothing was written."
+                )
+            moves.append({"reference": reference, "original": original, "target": target})
+        return moves, None
+
+    def _apply_component_moves(self, moves: List[Dict[str, Any]]) -> None:
+        from kipy.geometry import Vector2
+
+        footprints = {}
+        for fp in self.board.get_footprints():
+            reference = self._reference_of(fp)
+            if reference:
+                footprints[reference] = fp
+        for move in moves:
+            reference = move["reference"]
+            target = move["target"]
+            fp = footprints.get(reference)
+            if fp is None:
+                raise ValueError(
+                    f"Cannot move component {reference}: it no longer exists. Nothing was written."
+                )
+            if bool(getattr(fp, "locked", False)):
+                raise ValueError(
+                    f"Cannot move component {reference}: it is locked. Nothing was written."
+                )
+            target_layer_name = str(target.get("layer") or "F.Cu")
+            current_layer_name = self.board.get_layer_name(fp.layer)
+            if target_layer_name != current_layer_name:
+                if not hasattr(self.board, "flip_items"):
+                    raise ValueError(
+                        f"Cannot move component {reference} to {target_layer_name}."
+                        " Nothing was written."
+                    )
+                flipped = self.board.flip_items(fp)
+                if isinstance(flipped, list) and flipped:
+                    fp = flipped[0]
+                    footprints[reference] = fp
+                current_layer_name = self.board.get_layer_name(fp.layer)
+                if target_layer_name != current_layer_name:
+                    raise ValueError(
+                        f"Cannot move component {reference} to {target_layer_name}."
+                        " Nothing was written."
+                    )
+            position = target.get("position") or {}
+            fp.position = Vector2.from_xy_mm(
+                float(position.get("x", 0.0)), float(position.get("y", 0.0))
+            )
+            rotation = float(target.get("rotation", 0.0))
+            current_degrees = getattr(fp.orientation, "degrees", None)
+            current_value_degrees = getattr(fp.orientation, "value_degrees", None)
+            if isinstance(current_degrees, (int, float)):
+                fp.orientation.degrees = rotation
+            elif isinstance(current_value_degrees, (int, float)):
+                fp.orientation.value_degrees = rotation
+            else:
+                fp.orientation = rotation
+            updated = self.board.update_items(fp)
+            if updated is None:
+                raise ValueError(
+                    f"Cannot move component {reference}: KiCad did not apply the new position."
+                    " Nothing was written."
+                )
+            if isinstance(updated, list) and not updated:
+                raise ValueError(
+                    f"Cannot move component {reference}: KiCad did not apply the new position."
+                    " Nothing was written."
+                )
+
+    def _live_pose(self, reference: str) -> Dict[str, Any]:
+        for fp in self.board.get_footprints():
+            pose = self._pose_of(fp)
+            if pose is not None and pose["reference"] == reference:
+                return pose
+        return {"reference": reference}
+
+    def _pose_of(self, fp: Any) -> Optional[Dict[str, Any]]:
+        reference = self._reference_of(fp)
+        if not reference:
+            return None
+        try:
+            layer_name = self.board.get_layer_name(fp.layer)
+        except Exception:
+            layer_name = "F.Cu"
+        rotation = 0.0
+        if hasattr(fp, "orientation"):
+            degrees = getattr(fp.orientation, "degrees", None)
+            value_degrees = getattr(fp.orientation, "value_degrees", None)
+            if isinstance(degrees, (int, float)):
+                rotation = float(degrees)
+            elif isinstance(value_degrees, (int, float)):
+                rotation = float(value_degrees)
+        return {
+            "reference": reference,
+            "position": {
+                "x": round(fp.position.x / 1e6, 6),
+                "y": round(fp.position.y / 1e6, 6),
+            },
+            "rotation": round(rotation, 4),
+            "layer": layer_name,
+            "locked": bool(getattr(fp, "locked", False)),
+        }
+
+    @staticmethod
+    def _reference_of(fp: Any) -> str:
+        field = getattr(fp, "reference_field", None)
+        text = getattr(field, "text", None) if field is not None else None
+        value = getattr(text, "value", None) if text is not None else None
+        return str(value) if value else ""
+
+    @staticmethod
+    def _same_pose(left: Dict[str, Any], right: Dict[str, Any]) -> bool:
+        left_pos = left.get("position") or {}
+        right_pos = right.get("position") or {}
+        if abs(float(left_pos.get("x", 0.0)) - float(right_pos.get("x", 0.0))) > _POSE_EPS_MM:
+            return False
+        if abs(float(left_pos.get("y", 0.0)) - float(right_pos.get("y", 0.0))) > _POSE_EPS_MM:
+            return False
+        left_rot = float(left.get("rotation", 0.0)) % 360.0
+        right_rot = float(right.get("rotation", 0.0)) % 360.0
+        delta = abs(left_rot - right_rot)
+        if min(delta, 360.0 - delta) > _ROT_EPS_DEG:
+            return False
+        left_layer = str(left.get("layer") or "F.Cu")
+        right_layer = str(right.get("layer") or "F.Cu")
+        return left_layer == right_layer

@@ -70,6 +70,56 @@ class RfNeuralPlacementTest extends RoutingFixtureTest {
   }
 
   @Test
+  void unknownLocksMoveNothingUnlessTheUserAllowsIt() throws Exception {
+    TestingSettings settings = new TestingSettings();
+    settings.setMaxPasses(2);
+    settings.setJobTimeoutString("00:01:00");
+    RoutingJob unknown = getRoutingJob("rf-place-chain.dsn", settings);
+    unknown.routerSettings.maxThreads = 1;
+    unknown.routerSettings.rf.surrogateModel = "shortest_chain";
+    unknown.routerSettings.rf.neuralPlacement = true;
+    unknown.routerSettings.rf.neuralRouting = false;
+    runRoutingJob(unknown);
+    assertEquals(RoutingJobState.COMPLETED, unknown.state);
+    assertEquals(
+        16.0, mm(unknown, unknown.board.components.get("C1").getExactLocation().y), 1.0e-6);
+
+    RoutingJob allowed = getRoutingJob("rf-place-chain.dsn", settings);
+    allowed.routerSettings.maxThreads = 1;
+    allowed.routerSettings.rf.surrogateModel = "shortest_chain";
+    allowed.routerSettings.rf.neuralPlacement = true;
+    allowed.routerSettings.rf.neuralRouting = false;
+    allowed.routerSettings.rf.placementAllow = new String[] {"C1"};
+    runRoutingJob(allowed);
+    assertEquals(RoutingJobState.COMPLETED, allowed.state);
+    assertNotEquals(
+        16.0, mm(allowed, allowed.board.components.get("C1").getExactLocation().y), 1.0e-6);
+    assertEquals(
+        10.0, mm(allowed, allowed.board.components.get("J2").getExactLocation().y), 1.0e-6);
+  }
+
+  @Test
+  void neuralOffLeavesTheOriginalPlacementInTheSes() throws Exception {
+    TestingSettings settings = new TestingSettings();
+    settings.setMaxPasses(2);
+    settings.setJobTimeoutString("00:01:00");
+    RoutingJob job = getRoutingJob("rf-place-chain.dsn", settings);
+    job.routerSettings.maxThreads = 1;
+    job.routerSettings.rf.surrogateModel = "shortest_chain";
+    job.routerSettings.rf.neuralPlacement = false;
+    job.routerSettings.rf.neuralRouting = false;
+    assertTrue(
+        job.loadKiCadBoardZones(TestFixtures.resolvePath("rf-place-chain.kicad_pcb").toString()));
+    runRoutingJob(job);
+    ByteArrayOutputStream ses = new ByteArrayOutputStream();
+    SesWriter.write(job.board, ses, "rf-place-chain.dsn");
+    String text = ses.toString(StandardCharsets.UTF_8);
+    assertTrue(text.contains("(place C1 150000 160000"), "SES lost the original C1 position");
+    assertTrue(text.contains("(place J1 40000 100000 front 0)"));
+    assertTrue(text.contains("(place J2 260000 100000 front 0)"));
+  }
+
+  @Test
   void finishedPlacementIsScoredAgainstTheOriginalRoutedLayout() throws Exception {
     TestingSettings settings = new TestingSettings();
     settings.setMaxPasses(2);

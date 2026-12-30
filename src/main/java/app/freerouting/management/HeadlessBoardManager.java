@@ -36,6 +36,7 @@ import app.freerouting.io.kicad.KiCadBoardDrawings;
 import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
+import app.freerouting.io.kicad.KiCadFootprintLocks;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
@@ -966,10 +967,22 @@ public class HeadlessBoardManager implements BoardManager {
           "Loading board file" + (inputFilename != null ? " '" + inputFilename + "'" : "") + "...");
     }
 
-    try (java.io.Reader reader =
-        new java.io.InputStreamReader(inputStream, java.nio.charset.StandardCharsets.UTF_8)) {
-      BoardReadResult dsnResult = KiCadJsonReader.readBoard(reader, boardObservers, idGenerator);
+    try {
+      byte[] jsonBytes = inputStream.readAllBytes();
+      inputStream.close();
+      BoardReadResult dsnResult;
+      try (java.io.Reader reader =
+          new java.io.InputStreamReader(
+              new ByteArrayInputStream(jsonBytes), java.nio.charset.StandardCharsets.UTF_8)) {
+        dsnResult = KiCadJsonReader.readBoard(reader, boardObservers, idGenerator);
+      }
       applyParsedBoardResult(dsnResult, inputFilename, "KICAD_JSON");
+      if (this.routingJob != null) {
+        KiCadFootprintLocks jsonLocks = KiCadFootprintLocks.fromJson(jsonBytes);
+        if (jsonLocks != null) {
+          this.routingJob.kicadFootprintLocks = jsonLocks;
+        }
+      }
       return dsnResult;
 
     } catch (Exception e) {

@@ -1,5 +1,6 @@
 package app.freerouting.io.kicad;
 
+import app.freerouting.util.gson.GsonProvider;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -50,6 +51,37 @@ public final class KiCadFootprintLocks {
       starts.region(end, text.length());
     }
     return new KiCadFootprintLocks(locks);
+  }
+
+  /**
+   * Reads lock state from KiCad JSON. Returns {@code null} unless every component reports {@code
+   * locked}. A complete JSON lock map is the live plugin state and can replace a sidecar board
+   * file.
+   */
+  public static KiCadFootprintLocks fromJson(byte[] json) {
+    if (json == null || json.length == 0) {
+      return null;
+    }
+    return fromJson(new String(json, StandardCharsets.UTF_8));
+  }
+
+  /** Same as {@link #fromJson(byte[])} for a JSON string. */
+  public static KiCadFootprintLocks fromJson(String json) {
+    if (json == null || json.isBlank()) {
+      return null;
+    }
+    KiCadBoardJson board = GsonProvider.GSON.fromJson(json, KiCadBoardJson.class);
+    if (board == null || board.components == null || board.components.isEmpty()) {
+      return null;
+    }
+    Map<String, Boolean> locks = new LinkedHashMap<>();
+    for (KiCadBoardJson.ComponentJson component : board.components) {
+      if (component == null || component.reference == null || component.locked == null) {
+        return null;
+      }
+      locks.put(component.reference, component.locked);
+    }
+    return locks.isEmpty() ? null : new KiCadFootprintLocks(locks);
   }
 
   /** Returns the lock state, or {@code null} when the reference was not in the file. */

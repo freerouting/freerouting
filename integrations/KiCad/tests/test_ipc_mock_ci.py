@@ -110,6 +110,7 @@ class MockFootprint:
         self.layer = layer
         self.orientation = MagicMock()
         self.orientation.value_degrees = 0.0
+        self.locked = False
 
 
 class MockNetClass:
@@ -231,6 +232,20 @@ class MockBoard:
             elif isinstance(it, MockVia):
                 self.vias.append(it)
 
+    def update_items(self, items):
+        if getattr(self, "fail_update", False):
+            raise RuntimeError("simulated footprint update failure")
+        if not isinstance(items, list):
+            items = [items]
+        return list(items)
+
+    def flip_items(self, items):
+        if not isinstance(items, list):
+            items = [items]
+        for item in items:
+            item.layer = 31 if item.layer == 0 else 0
+        return list(items)
+
     def remove_items(self, items):
         for it in items:
             if it in self.tracks:
@@ -308,6 +323,7 @@ class TestMockIpcCi(unittest.TestCase):
 
             self.assertEqual(len(board_data["components"]), 1)
             self.assertEqual(board_data["components"][0]["reference"], "R1")
+            self.assertFalse(board_data["components"][0]["locked"])
             self.assertEqual(len(board_data["components"][0]["pads"]), 1)
             # Verify pad un-rotation: local offset must be (1.0, 0.0) mm
             self.assertEqual(board_data["components"][0]["pads"][0]["offset"], {"x": 1.0, "y": 0.0})
@@ -605,6 +621,219 @@ class TestMockIpcCi(unittest.TestCase):
 
             self.assertEqual(len(mock_board.commits_dropped), 1)
             self.assertEqual(len(mock_board.commits_pushed), 0)
+
+    def _writer_with_footprint(self, footprint):
+        mock_board = MockBoard()
+        mock_board.footprints.append(footprint)
+        mock_board_types = MagicMock()
+        mock_board_types.Track = MockTrack
+        mock_board_types.Via = MockVia
+        mock_board_types.ViaType = MagicMock()
+        mock_geometry = MagicMock()
+        mock_geometry.Vector2 = MockProtoVec2
+        return mock_board, {
+            "kipy": MagicMock(),
+            "kipy.board_types": mock_board_types,
+            "kipy.geometry": mock_geometry,
+            "kipy.proto": MagicMock(),
+            "kipy.proto.board": MagicMock(),
+            "kipy.proto.board.board_types_pb2": MagicMock(),
+        }
+
+    def _routed_payload(self, component):
+        return {
+            "layers": [{"index": 0, "name": "F.Cu"}, {"index": 1, "name": "B.Cu"}],
+            "components": [component],
+            "traces": [
+                {
+                    "netName": "+3V3",
+                    "width": 0.25,
+                    "layerIndex": 0,
+                    "points": [{"x": 10.0, "y": 20.0}, {"x": 15.0, "y": 20.0}],
+                }
+            ],
+            "vias": [],
+        }
+
+    def test_moved_component_is_written_with_traces(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_1", "C1", "100n", (15000000, 16000000), layer=0)
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 14.5},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            result = writer.write_routed_board(payload, original_components=original)
+        self.assertEqual(result["moved_components"], 1)
+        self.assertEqual(fp.position.y, 14500000)
+        self.assertEqual(len(mock_board.tracks), 1)
+        self.assertEqual(len(mock_board.commits_pushed), 1)
+
+    def test_locked_component_is_not_moved(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_2", "J2", "PAD", (26000000, 10000000), layer=0)
+        fp.locked = True
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "J2",
+                "position": {"x": 26.0, "y": 10.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": True,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "J2",
+                "position": {"x": 26.0, "y": 9.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            with self.assertRaises(ValueError) as raised:
+                writer.write_routed_board(payload, original_components=original)
+        self.assertIn("locked", str(raised.exception))
+        self.assertEqual(fp.position.y, 10000000)
+        self.assertEqual(len(mock_board.tracks), 0)
+        self.assertEqual(len(mock_board.commits_pushed), 0)
+
+    def test_rotated_component_is_written(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_3", "C1", "100n", (15000000, 16000000), layer=0)
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 90.0,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            writer.write_routed_board(payload, original_components=original)
+        self.assertEqual(fp.orientation.value_degrees, 90.0)
+        self.assertEqual(len(mock_board.tracks), 1)
+
+    def test_back_side_component_is_written(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_4", "C1", "100n", (15000000, 16000000), layer=0)
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "B.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            writer.write_routed_board(payload, original_components=original)
+        self.assertEqual(fp.layer, 31)
+        self.assertEqual(len(mock_board.tracks), 1)
+
+    def test_user_moved_component_meantime_writes_nothing(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_5", "C1", "100n", (16000000, 16000000), layer=0)
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 14.5},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            with self.assertRaises(ValueError) as raised:
+                writer.write_routed_board(payload, original_components=original)
+        self.assertIn("no longer where it was", str(raised.exception))
+        self.assertEqual(fp.position.x, 16000000)
+        self.assertEqual(len(mock_board.tracks), 0)
+        self.assertEqual(len(mock_board.commits_pushed), 0)
+
+    def test_failed_component_write_writes_no_traces(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_6", "C1", "100n", (15000000, 16000000), layer=0)
+        mock_board, modules = self._writer_with_footprint(fp)
+        mock_board.fail_update = True
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 14.5},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            with self.assertRaises(RuntimeError):
+                writer.write_routed_board(payload, original_components=original)
+        self.assertEqual(len(mock_board.tracks), 0)
+        self.assertEqual(len(mock_board.commits_pushed), 0)
+        self.assertEqual(len(mock_board.commits_dropped), 1)
 
 
 class TestPureIpcEntryAndPreview(unittest.TestCase):

@@ -69,6 +69,7 @@ public class KiCadBoardJson {
     public Point2D position = new Point2D();
     public double rotation; // In degrees.
     public String layer; // "F.Cu" or "B.Cu".
+    public Boolean locked; // Null when the host did not report the lock state.
     public List<PadJson> pads = new ArrayList<>();
   }
 

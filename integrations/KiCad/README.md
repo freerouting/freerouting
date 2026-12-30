@@ -3,7 +3,7 @@
 This integration connects **KiCad 9 / 10 / 11+** PCB Editor directly with the **Freerouting** autorouter over KiCad's native Protobuf IPC API (`kipy`).
 
 - **Zero Java prerequisite:** Bundles the native `freerouting-cli` daemon for Windows, Linux, and macOS.
-- **No DSN/SES round-trip:** Reads board geometry, `.kicad_pro`, and `.kicad_dru` rules directly in memory and writes tracks/vias back atomically (`Ctrl+Z` undoes the entire route in one step).
+- **No DSN/SES round-trip:** Reads board geometry, footprint locks, `.kicad_pro`, and `.kicad_dru` rules directly in memory and writes tracks, vias, and moved footprints back atomically (`Ctrl+Z` undoes the entire route in one step). Before writing a moved footprint, the plugin checks that it still exists, is still unlocked, and is still where it was when the board was read. If a check fails, nothing is written.
 - **Live progress & rollback:** Streams live pass previews onto the KiCad canvas and supports **Pause**, **Resume**, **Stop & Keep Best**, **Abort**, and **Reload** (to restore the pre-routing board).
 
 > For building from source, local development linking, or running automated tests, see [`integrations/README.md`](../README.md).
