@@ -170,7 +170,14 @@ public final class ComponentTyper {
 
     // Find the first distinct point from p0 to establish line direction
     int secondIdx = 1;
-    while (secondIdx < pins.size() && pins.get(secondIdx).getCenter().equals(p0)) {
+    while (secondIdx < pins.size()) {
+      Point center = pins.get(secondIdx).getCenter();
+      if (center == null) {
+        return false;
+      }
+      if (!center.equals(p0)) {
+        break;
+      }
       secondIdx++;
     }
     if (secondIdx >= pins.size()) {

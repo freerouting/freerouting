@@ -379,7 +379,11 @@ public class NetClass implements Serializable, ItemInfoPrinter.Printable {
       printer.append(", " + tm.getText("shoveFixed"));
     }
     printer.append(", " + tm.getText("viaRule") + " ");
-    printer.append(viaRule.name, tm.getText("via_rule_2"), viaRule);
+    if (viaRule != null) {
+      printer.append(viaRule.name, tm.getText("via_rule_2"), viaRule);
+    } else {
+      printer.append("none");
+    }
     if (traceWidthIsLayerDependent()) {
       for (int i = 0; i < traceHalfWidthArr.length; i++) {
         printer.newline();

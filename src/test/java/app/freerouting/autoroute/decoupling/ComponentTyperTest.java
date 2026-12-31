@@ -95,4 +95,15 @@ class ComponentTyperTest {
     ComponentTyper.TypingResult result = ComponentTyper.classify(List.of(p0, p1, p2, p3));
     assertTrue(result.isXtalLike());
   }
+
+  @Test
+  void testCoincidentFirstPinsWithNullLaterPinCenterDoesNotThrow() {
+    Pin p0 = createMockPin(1, 0, true, 1, 0, 0, 50, 50);
+    Pin p1 = createMockPin(2, 0, true, 2, 0, 0, 50, 50);
+    Pin p2 = createMockPin(3, 0, true, 3, 100, 0, 50, 50);
+    when(p2.getCenter()).thenReturn(null);
+
+    ComponentTyper.TypingResult result = ComponentTyper.classify(List.of(p0, p1, p2));
+    assertEquals(ComponentType.IC, result.type());
+  }
 }
