@@ -121,6 +121,26 @@ namespace Freerouting.Altium.Extension.BackAnnotation
                 // B. Add Vias
                 if (sesResult.Vias != null)
                 {
+                    bool hasLayerSpan = false;
+                    Basic.TV7_Layer topSignalLayer = default;
+                    Basic.TV7_Layer bottomSignalLayer = default;
+                    try
+                    {
+                        var layerStack = board.GetState_LayerStack();
+                        if (layerStack != null)
+                        {
+                            topSignalLayer = layerStack.GetState_TopSignalLayer();
+                            bottomSignalLayer = layerStack.GetState_BottomSignalLayer();
+                            hasLayerSpan =
+                                !topSignalLayer.Equals(default(Basic.TV7_Layer)) &&
+                                !bottomSignalLayer.Equals(default(Basic.TV7_Layer));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        FreeroutingServerModule.LogError("Error querying layer stack for via span; falling back to default via layers", ex);
+                    }
+
                     foreach (var viaItem in sesResult.Vias)
                     {
                         IPCB_Net net = null;
@@ -142,8 +162,11 @@ namespace Freerouting.Altium.Extension.BackAnnotation
                             via.SetState_YLocation(viaItem.Y);
                             via.SetState_Size(viaItem.Diameter > 0 ? viaItem.Diameter : 240000);
                             via.SetState_HoleSize(viaItem.HoleSize > 0 ? viaItem.HoleSize : 120000);
-                            via.SetState_LowLayer(TV6_Layer.eV6_TopLayer);
-                            via.SetState_HighLayer(TV6_Layer.eV6_BottomLayer);
+                            if (hasLayerSpan)
+                            {
+                                via.SetState_LowLayer(topSignalLayer);
+                                via.SetState_HighLayer(bottomSignalLayer);
+                            }
                             if (net != null) via.SetState_Net(net);
                             via.SetState_UserRouted(true);
 

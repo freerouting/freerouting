@@ -131,6 +131,7 @@ function initApp() {
   document.getElementById("btn-reset-settings").addEventListener("click", () => {
     state.values = {};
     rerenderSettings();
+    scopePicker.setBoard(state.board);
     transport.send("settings.reset", {});
   });
 
@@ -168,8 +169,16 @@ function initApp() {
         state.values = structuredClone(payload.saved_settings || {});
         state.supportsRollback = payload.supports_rollback !== false;
         state.rollbackUnavailableReason = payload.rollback_unavailable_reason || "";
-        scopePicker.setBoard(state.board);
-        rerenderSettings();
+        try {
+          scopePicker.setBoard(state.board);
+        } catch (err) {
+          dashboard.appendLog("ERROR", `Failed to render routing scope: ${err?.message || err}`);
+        }
+        try {
+          rerenderSettings();
+        } catch (err) {
+          dashboard.appendLog("ERROR", `Failed to render settings form: ${err?.message || err}`);
+        }
         dashboard.setState(
           payload.state || "idle",
           state.supportsRollback ? undefined : state.rollbackUnavailableReason,
