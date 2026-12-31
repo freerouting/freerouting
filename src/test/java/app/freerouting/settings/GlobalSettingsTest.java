@@ -230,4 +230,21 @@ class GlobalSettingsTest {
       GlobalSettings.resetForTesting();
     }
   }
+
+  @Test
+  void applyCommandLineArgumentsInvalidDebugTraceInsertionDelayWarnsInsteadOfThrowing() {
+    GlobalSettings settings = new GlobalSettings();
+    int previousDelay = settings.debugSettings.traceInsertionDelay;
+
+    settings.applyCommandLineArguments(new String[] {"--debug.trace_insertion_delay=abc"});
+
+    assertEquals(previousDelay, settings.debugSettings.traceInsertionDelay);
+    assertEquals(
+        1,
+        FRLogger.getLogEntries().getWarningCount(),
+        "Invalid --debug.trace_insertion_delay should log a warning");
+    assertTrue(
+        Arrays.stream(FRLogger.getLogEntries().get())
+            .anyMatch(s -> s.contains("debug.trace_insertion_delay")));
+  }
 }

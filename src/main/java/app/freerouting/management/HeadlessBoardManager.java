@@ -823,7 +823,11 @@ public class HeadlessBoardManager implements BoardManager {
       return dsnResult;
 
     } catch (Exception e) {
-      routingJob.logError("There was an error while reading DSN file.", e);
+      if (routingJob != null) {
+        routingJob.logError("There was an error while reading DSN file.", e);
+      } else {
+        FRLogger.error("There was an error while reading DSN file.", e);
+      }
       return new BoardReadResult.IoError(new java.io.IOException("Error reading DSN file", e));
     }
   }
@@ -1525,6 +1529,7 @@ public class HeadlessBoardManager implements BoardManager {
         String pinName =
             (comp != null
                     && comp.getPackage() != null
+                    && pin.pinIndex >= 0
                     && pin.pinIndex < comp.getPackage().pinCount())
                 ? comp.getPackage().getPin(pin.pinIndex).name
                 : String.valueOf(pin.pinIndex);
