@@ -3850,4 +3850,64 @@ public class FastPlaneConnectivityGrid {
   public int getCellSize() {
     return cellSize;
   }
+
+  /** Returns grid origin X coordinate in board units. */
+  public int getOriginX() {
+    return originX;
+  }
+
+  /** Returns grid origin Y coordinate in board units. */
+  public int getOriginY() {
+    return originY;
+  }
+
+  /** Returns true if conductive reference copper exists at the given board coordinates. */
+  public boolean hasCopperAt(double worldX, double worldY) {
+    if (cellSize <= 0) {
+      return false;
+    }
+    int col = (int) Math.floor((worldX - originX) / cellSize);
+    int row = (int) Math.floor((worldY - originY) / cellSize);
+    return isConductive(col, row);
+  }
+
+  /**
+   * Computes the fraction {@code [0.0, 1.0]} of sampled points along a segment (including optional
+   * perpendicular lateral margins) that are backed by conductive reference copper.
+   */
+  public double segmentCoverageFraction(
+      double ax, double ay, double bx, double by, double lateralMargin) {
+    if (cellSize <= 0) {
+      return 0.0;
+    }
+    double dx = bx - ax;
+    double dy = by - ay;
+    double len = Math.hypot(dx, dy);
+    double step = Math.max(1.0, cellSize * 0.5);
+    int steps = Math.max(1, (int) Math.ceil(len / step));
+    double nx = len > 0 ? -dy / len : 0.0;
+    double ny = len > 0 ? dx / len : 0.0;
+    double margin = Math.max(0.0, lateralMargin);
+    int total = 0;
+    int covered = 0;
+    for (int i = 0; i <= steps; i++) {
+      double t = (double) i / steps;
+      double px = ax + t * dx;
+      double py = ay + t * dy;
+      total++;
+      if (hasCopperAt(px, py)) {
+        covered++;
+      }
+      if (margin > 0.0) {
+        total += 2;
+        if (hasCopperAt(px + nx * margin, py + ny * margin)) {
+          covered++;
+        }
+        if (hasCopperAt(px - nx * margin, py - ny * margin)) {
+          covered++;
+        }
+      }
+    }
+    return total == 0 ? 0.0 : (double) covered / total;
+  }
 }

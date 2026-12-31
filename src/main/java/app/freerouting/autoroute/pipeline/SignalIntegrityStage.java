@@ -1,6 +1,7 @@
 package app.freerouting.autoroute.pipeline;
 
 import app.freerouting.core.RoutingJob;
+import app.freerouting.settings.FeatureFlagsSettings;
 
 /**
  * Stage 6 ({@link app.freerouting.core.RoutingStage#SIGNAL_INTEGRITY}): improves electrical signal
@@ -31,6 +32,9 @@ public final class SignalIntegrityStage {
    */
   public static boolean run(RoutingJob job) {
     if (job == null || job.thread.isStopRequested()) {
+      return false;
+    }
+    if (!FeatureFlagsSettings.isGroundViaStitchingEnabled()) {
       return false;
     }
     return false;

@@ -30,6 +30,7 @@ import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
+import app.freerouting.io.kicad.KiCadRuleAreaImporter;
 import app.freerouting.io.specctra.DsnReadOptions;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.RulesReader;
@@ -37,6 +38,7 @@ import app.freerouting.io.specctra.SesReader;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.DifferentialPairDetector;
 import app.freerouting.rules.Net;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.RouterSettings;
 import app.freerouting.settings.SettingsMerger;
 import app.freerouting.settings.sources.ApiSettings;
@@ -610,6 +612,25 @@ public final class HeadlessRoutingSession {
 
     if (job.kicadBoardZones != null) {
       applyKiCadZoneFillRules(job, board, job.kicadBoardZones);
+      if (FeatureFlagsSettings.isIsolationRulesEnabled()
+          && !job.kicadBoardZones.ruleAreas().isEmpty()) {
+        KiCadRuleAreaImporter.Result result =
+            KiCadRuleAreaImporter.insert(board, job.kicadBoardZones);
+        job.logInfo(
+            "KiCad board '"
+                + job.kicadBoardZones.sourceName()
+                + "': inserted "
+                + result.ruleAreas()
+                + " rule area(s) ("
+                + result.wireAreas()
+                + " wire, "
+                + result.viaAreas()
+                + " via, "
+                + result.componentAreas()
+                + " component obstacle(s)"
+                + (result.skipped() > 0 ? "; " + result.skipped() + " skipped" : "")
+                + ").");
+      }
     }
 
     if (job.kicadBoardDrawings != null && !job.kicadBoardDrawings.netlessCopper().isEmpty()) {

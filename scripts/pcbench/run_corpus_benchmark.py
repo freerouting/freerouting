@@ -212,6 +212,13 @@ def main() -> int:
         help="Pass each board's KiCad minimum track width as --router.neck_width_um. "
         "Changes the routing: use a separate --version-label.",
     )
+    parser.add_argument(
+        "--extra-arg",
+        action="append",
+        default=[],
+        help="Additional Freerouting CLI argument to append to each routing run (repeatable, "
+        "e.g. --extra-arg=--router.length_tuning=true). Use a separate --version-label for A/B runs.",
+    )
     args = parser.parse_args()
     try:
         tier_order = parse_tier_order(args.tier)
@@ -346,6 +353,22 @@ def main() -> int:
     for cache_key, journal_run in read_jsonl_records(journal_file).items():
         existing_runs[cache_key] = journal_run
 
+    target_extra_args = list(args.extra_arg or [])
+    conflicting_args = [
+        r.get("extra_args") or []
+        for r in existing_runs.values()
+        if (r.get("binary") or {}).get("version_label") == args.version_label
+        and (r.get("extra_args") or []) != target_extra_args
+    ]
+    if conflicting_args:
+        print(
+            f"Error: version label '{args.version_label}' already has benchmark runs with "
+            f"different --extra-arg values ({conflicting_args[0]} vs {target_extra_args}). "
+            f"Use a distinct --version-label for A/B comparisons so per-version results are not mixed.",
+            file=sys.stderr,
+        )
+        return 1
+
     tasks = []
     board_reference: dict[str, tuple[str, float]] = {}
     board_neck_width: dict[str, float | None] = {}
@@ -385,9 +408,11 @@ def main() -> int:
         reference_seconds = float(ref_val or 0.0)
 
         if not args.force:
+            target_extra_args = list(args.extra_arg or [])
             is_already_run = any(
                 r.get("fixture", {}).get("relative_path") == f"PCBench/{b_id}/unrouted.dsn"
                 and r.get("binary", {}).get("version_label") == args.version_label
+                and (r.get("extra_args") or []) == target_extra_args
                 and (r.get("quality", {}).get("unrouted_connections") is not None or r.get("quality", {}).get("final_unrouted") is not None)
                 and (not run_is_failure(r) or (r.get("exit") or {}).get("timed_out"))
                 for r in existing_runs.values()
@@ -633,6 +658,7 @@ def main() -> int:
                     reference_seconds=t_ref,
                     queued_ids=queued_ids,
                     neck_width_um=t_neck,
+                    extra_args=args.extra_arg,
                 )
                 result_queue.put((b_name, run_rec, None))
             except Exception as e:

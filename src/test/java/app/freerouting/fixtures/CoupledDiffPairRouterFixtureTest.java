@@ -375,6 +375,179 @@ class CoupledDiffPairRouterFixtureTest {
         "DrcSummaryResponse must detect cross-layer split via diffPairCouplingViolationsCount");
   }
 
+  @Test
+  @DisplayName(
+      "Routes inter-component coupled trunk first on 3-pin USB-C dual-pin pair with 0 violations")
+  void routesMainInterComponentTrunkOnThreePinUsbCPair(@TempDir Path tempDir) throws IOException {
+    String usbCDsn =
+        """
+        (pcb usbc_3pin.dsn
+          (parser (string_quote ") (space_in_quoted_tokens on))
+          (resolution um 10)
+          (unit um)
+          (structure
+            (layer F.Cu (type signal) (property (index 0) (z_mm 0.0)))
+            (layer B.Cu (type signal) (property (index 1) (z_mm 1.6)))
+            (boundary (path pcb 0  0 0  60000 0  60000 40000  0 40000  0 0))
+            (via ViaDefault)
+            (rule (width 200) (clearance 150) (effective_via_length 1600))
+          )
+          (placement
+            (component USBC_J
+              (place J1 10000 20000 front 0)
+            )
+            (component MCU_U
+              (place U1 50000 22000 front 0)
+            )
+          )
+          (library
+            (image USBC_J
+              (pin PAD_S A6 0 -500)
+              (pin PAD_S A7 0 500)
+              (pin PAD_S B6 -1500 -500)
+              (pin PAD_S B7 -1500 500)
+            )
+            (image MCU_U
+              (pin PAD_S 1 0 -500)
+              (pin PAD_S 2 0 500)
+            )
+            (padstack PAD_S
+              (shape (circle F.Cu 400))
+              (attach off)
+            )
+            (padstack ViaDefault
+              (shape (circle F.Cu 500))
+              (shape (circle B.Cu 500))
+              (attach off)
+            )
+          )
+          (network
+            (pair (nets DP DN (gap 200) (max_skew 1000) (max_uncoupled_length 5000)))
+            (net DP (pins J1-A6 J1-B6 U1-1))
+            (net DN (pins J1-A7 J1-B7 U1-2))
+          )
+          (wiring)
+        )
+        """;
+    Path dsnPath = tempDir.resolve("usbc_3pin.dsn");
+    Files.writeString(dsnPath, usbCDsn, StandardCharsets.UTF_8);
+
+    RoutingJob job = runTempDsnJob(dsnPath, 1, false, true);
+    assertEquals(RoutingJobState.COMPLETED, job.state);
+    RoutingBoard board = job.board;
+    assertNotNull(board);
+    DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+    drc.calculateAllIncompletes();
+    assertEquals(0, drc.getAllClearanceViolations().size());
+    assertEquals(
+        0,
+        drc.getAllUnconnectedItems().size(),
+        "All 3 pins on both DP and DN must be fully routed");
+    Net dp = board.rules.nets.get("DP", 1);
+    Net dn = board.rules.nets.get("DN", 1);
+    assertNotNull(dp);
+    assertNotNull(dn);
+    assertTrue(
+        !job.coupledFallbackNets.contains(dp.netNumber)
+            && !job.coupledFallbackNets.contains(dn.netNumber),
+        "3-pin USB-C pair should route coupled without falling back: fallbackNets="
+            + job.coupledFallbackNets);
+    assertEquals(
+        0,
+        drc.getAllDiffPairCouplingViolations().size(),
+        "3-pin USB-C pair must have zero diff-pair coupling violations");
+  }
+
+  @Test
+  @DisplayName(
+      "Routes coupled trunk when seed and goal anchors are horizontal, vertical, or 45-degree")
+  void routesCollinearEndpointsWithoutFallback(@TempDir Path tempDir) throws Exception {
+    record Case(String name, int j1x, int j1y, int u1x, int u1y, int pinDx, int pinDy) {}
+    List<Case> cases =
+        List.of(
+            new Case("horizontal", 10000, 20000, 50000, 20000, 0, 500),
+            new Case("vertical", 25000, 10000, 25000, 50000, 500, 0),
+            new Case("diagonal45", 10000, 10000, 40000, 40000, 350, -350));
+
+    for (Case c : cases) {
+      String collinearDsn =
+          """
+          (pcb collinear_%s.dsn
+            (parser (string_quote ") (space_in_quoted_tokens on))
+            (resolution um 10)
+            (unit um)
+            (structure
+              (layer F.Cu (type signal) (property (index 0) (z_mm 0.0)))
+              (layer B.Cu (type signal) (property (index 1) (z_mm 1.6)))
+              (boundary (path pcb 0  0 0  60000 0  60000 60000  0 60000  0 0))
+              (via ViaDefault)
+              (rule (width 200) (clearance 200) (effective_via_length 1600))
+            )
+            (placement
+              (component C_PAIR
+                (place J1 %d %d front 0)
+                (place U1 %d %d front 0)
+              )
+            )
+            (library
+              (image C_PAIR
+                (pin PAD_S 1 %d %d)
+                (pin PAD_S 2 %d %d)
+              )
+              (padstack PAD_S
+                (shape (circle F.Cu 400))
+                (attach off)
+              )
+              (padstack ViaDefault
+                (shape (circle F.Cu 500))
+                (shape (circle B.Cu 500))
+                (attach off)
+              )
+            )
+            (network
+              (pair (nets DP DN (gap 200) (max_skew 1000) (max_uncoupled_length 5000)))
+              (net DP (pins J1-1 U1-1))
+              (net DN (pins J1-2 U1-2))
+            )
+            (wiring)
+          )
+          """
+              .formatted(
+                  c.name(),
+                  c.j1x(),
+                  c.j1y(),
+                  c.u1x(),
+                  c.u1y(),
+                  -c.pinDx(),
+                  -c.pinDy(),
+                  c.pinDx(),
+                  c.pinDy());
+      Path dsnPath = tempDir.resolve("collinear_" + c.name() + ".dsn");
+      Files.writeString(dsnPath, collinearDsn, StandardCharsets.UTF_8);
+
+      RoutingJob job = runTempDsnJob(dsnPath, 1, false, true);
+      assertEquals(RoutingJobState.COMPLETED, job.state, "Case " + c.name());
+      RoutingBoard board = job.board;
+      assertNotNull(board);
+      DesignRulesChecker drc = new DesignRulesChecker(board, new DesignRulesCheckerSettings());
+      drc.calculateAllIncompletes();
+      assertEquals(0, drc.getAllClearanceViolations().size(), "Case " + c.name());
+      assertEquals(0, drc.getAllUnconnectedItems().size(), "Case " + c.name());
+      Net dp = board.rules.nets.get("DP", 1);
+      Net dn = board.rules.nets.get("DN", 1);
+      assertNotNull(dp);
+      assertNotNull(dn);
+      assertTrue(
+          !job.coupledFallbackNets.contains(dp.netNumber)
+              && !job.coupledFallbackNets.contains(dn.netNumber),
+          "Case "
+              + c.name()
+              + " should route coupled without falling back: fallbackNets="
+              + job.coupledFallbackNets);
+      assertEquals(0, drc.getAllDiffPairCouplingViolations().size(), "Case " + c.name());
+    }
+  }
+
   private static double measureMedianRailDistance(RoutingBoard board, int posNetNo, int negNetNo) {
     List<Point> negSamplePoints = new ArrayList<>();
     for (var item : board.getConnectableItems(negNetNo)) {

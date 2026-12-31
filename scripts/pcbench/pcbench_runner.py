@@ -214,6 +214,7 @@ def route_single_board(
     reference_seconds: float = 0.0,
     queued_ids: list[str] | None = None,
     neck_width_um: float | None = None,
+    extra_args: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Execute Freerouting on a single PCBench board and return a benchmark run record."""
     if cancel_event.is_set() or force_kill_event.is_set():
@@ -221,9 +222,13 @@ def route_single_board(
 
     board_id = board_dir.name
     dsn_path = board_dir / "unrouted.dsn"
-    ses_path = output_dir / f"{board_id}--unrouted--{version_label}.ses"
-    manifest_path = output_dir / f"{board_id}--unrouted--{version_label}-result.json"
-    log_path = log_dir / f"{board_id}--unrouted--{version_label}.log"
+    extra_suffix = ""
+    if extra_args:
+        args_hash = hashlib.sha256("\0".join(extra_args).encode("utf-8")).hexdigest()[:8]
+        extra_suffix = f"--args-{args_hash}"
+    ses_path = output_dir / f"{board_id}--unrouted--{version_label}{extra_suffix}.ses"
+    manifest_path = output_dir / f"{board_id}--unrouted--{version_label}{extra_suffix}-result.json"
+    log_path = log_dir / f"{board_id}--unrouted--{version_label}{extra_suffix}.log"
 
     t0 = time.perf_counter()
 
@@ -284,6 +289,8 @@ def route_single_board(
     ]
     if neck_width_um:
         cmd.append(f"--router.neck_width_um={neck_width_um:g}")
+    if extra_args:
+        cmd.extend(extra_args)
 
     exit_code = 0
     crashed = False
@@ -571,7 +578,7 @@ def route_single_board(
     b_cad = fixture_meta.get("cad", {})
     tier = fixture_meta.get("tier", "B")
 
-    cache_key = f"{board_id}--unrouted--{version_label}--{git_sha}"
+    cache_key = f"{board_id}--unrouted--{version_label}--{git_sha}{extra_suffix}"
 
     run_record = {
         "cache_key": cache_key,
@@ -650,6 +657,7 @@ def route_single_board(
         ),
         "job_timeout": timeout_budget,
         "neck_width_um": neck_width_um,
+        "extra_args": list(extra_args) if extra_args else [],
     }
 
     return run_record

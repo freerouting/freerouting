@@ -54,6 +54,79 @@ def run_graphql(query):
     return json.loads(raw) if raw else {}
 
 
+def get_live_milestone(kind, num, payload_obj, retry_delay_seconds=5):
+    """Returns the live milestone title for an issue/PR, or None if genuinely unset.
+
+    When a PR or issue is created with ``gh pr create --milestone ...``, GitHub
+    dispatches the ``opened`` webhook before the CLI's follow-up milestone API
+    call completes, leaving ``payload_obj["milestone"]`` null in the webhook
+    JSON. Re-querying the live resource via GraphQL avoids clobbering an explicit
+    milestone with ``Future`` and lets PRs inherit an open versioned milestone
+    from same-repo ``closingIssuesReferences`` (which ``gh pr view`` omits).
+    If the live query fails, returns ``"__UNKNOWN__"`` so the caller preserves
+    whatever milestone may already be set.
+    """
+    existing = payload_obj.get("milestone")
+    if isinstance(existing, dict) and existing.get("title"):
+        return existing["title"]
+
+    repo_full = os.environ.get("GITHUB_REPOSITORY", "freerouting/freerouting")
+    owner, repo = (repo_full.split("/", 1) + ["freerouting"])[:2]
+    last_node = {}
+
+    if kind == "pr":
+        query = (
+            f'query {{ repository(owner: "{owner}", name: "{repo}") {{ '
+            f'pullRequest(number: {int(num)}) {{ '
+            f'milestone {{ title state }} '
+            f'closingIssuesReferences(first: 20) {{ nodes {{ '
+            f'repository {{ nameWithOwner }} milestone {{ title state }} }} }} '
+            f'}} }} }}'
+        )
+    else:
+        query = (
+            f'query {{ repository(owner: "{owner}", name: "{repo}") {{ '
+            f'issue(number: {int(num)}) {{ milestone {{ title state }} }} }} }}'
+        )
+
+    for attempt in range(2):
+        try:
+            data = run_graphql(query)
+            repo_data = (data.get("data") or {}).get("repository") or {}
+            node = repo_data.get("pullRequest" if kind == "pr" else "issue") or {}
+            last_node = node
+        except Exception as exc:
+            print(
+                f"[WARN] Could not verify live milestone for {kind} #{num}: {exc}; preserving.",
+                file=sys.stderr,
+            )
+            return "__UNKNOWN__"
+
+        ms = node.get("milestone")
+        if isinstance(ms, dict) and ms.get("title"):
+            return ms["title"]
+
+        if attempt == 0 and retry_delay_seconds > 0:
+            time.sleep(retry_delay_seconds)
+
+    if kind == "pr":
+        refs = (last_node.get("closingIssuesReferences") or {}).get("nodes") or []
+        for ref in refs:
+            ref_repo = ((ref or {}).get("repository") or {}).get("nameWithOwner")
+            if ref_repo and ref_repo.lower() != repo_full.lower():
+                continue
+            ref_ms = (ref or {}).get("milestone")
+            if (
+                isinstance(ref_ms, dict)
+                and ref_ms.get("state") == "OPEN"
+                and ref_ms.get("title")
+                and ref_ms["title"] != "Future"
+            ):
+                return f"__INHERIT__:{ref_ms['title']}"
+
+    return None
+
+
 def triage_issue(issue):
     """Triages a newly created issue."""
     num = issue["number"]
@@ -122,7 +195,8 @@ def triage_issue(issue):
     # 6. Apply Milestone and Labels via gh issue edit
     new_labels = labels_to_add - existing_labels
     edit_cmd = ["gh", "issue", "edit", str(num)]
-    if not issue.get("milestone"):
+    live_milestone = get_live_milestone("issue", num, issue)
+    if live_milestone is None:
         edit_cmd.extend(["--milestone", "Future"])
     for l in new_labels:
         edit_cmd.extend(["--add-label", l])
@@ -223,8 +297,11 @@ def triage_pull_request(pr):
     # 3. Apply Milestone and Labels via gh pr edit
     new_labels = labels_to_add - existing_labels
     edit_cmd = ["gh", "pr", "edit", str(num)]
-    if not pr.get("milestone"):
+    live_milestone = get_live_milestone("pr", num, pr)
+    if live_milestone is None:
         edit_cmd.extend(["--milestone", "Future"])
+    elif live_milestone.startswith("__INHERIT__:"):
+        edit_cmd.extend(["--milestone", live_milestone.split(":", 1)[1]])
     for l in new_labels:
         edit_cmd.extend(["--add-label", l])
 
