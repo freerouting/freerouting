@@ -40,6 +40,6 @@ namespace Basic
 
     public struct TV7_Layer
     {
-        public uint ID;
+        public System.UInt32 ID;
     }
 }
