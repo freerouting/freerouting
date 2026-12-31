@@ -173,6 +173,15 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    */
   public transient KiCadFootprintLocks kicadFootprintLocks;
 
+  /** Plugin git commit sent with a daemon job. Null when the job was not started by the plugin. */
+  public transient String pluginCommit;
+
+  /**
+   * Component poses at the moment KiCad courtyards were captured. Each value is {@code {x, y,
+   * rotationDegrees}} in board units. Used to transform courtyards after placement.
+   */
+  public transient java.util.Map<String, double[]> layoutCourtyardOrigins;
+
   @SerializedName("initial_session")
   @Schema(description = "Details of the initial session (.ses or .json) file to import")
   public BoardFileDetails initialSession;
@@ -436,6 +445,7 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     this.kicadBoardDrawings = null;
     this.kicadCourtyards = null;
     this.kicadFootprintLocks = null;
+    this.layoutCourtyardOrigins = null;
   }
 
   /**

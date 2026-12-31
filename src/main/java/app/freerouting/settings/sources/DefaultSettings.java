@@ -306,6 +306,9 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.layoutModel = null;
     settings.rf.layoutBand = null;
     settings.rf.omitRfCans = false;
+    settings.rf.layoutCircuitFollow = true;
+    settings.rf.layoutPlaceSeed = 1;
+    settings.rf.layoutPlaceTimeout = "00:00:30";
     settings.planeNets = new String[0];
     settings.powerNets = new String[0];
     settings.groundNets = new String[0];

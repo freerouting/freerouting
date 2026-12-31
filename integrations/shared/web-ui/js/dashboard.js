@@ -25,6 +25,7 @@ export class DashboardController {
       statusLine: doc.getElementById("status-line"),
       spinner: doc.getElementById("status-spinner"),
       btnStart: doc.getElementById("btn-start"),
+      btnPlace: doc.getElementById("btn-place"),
       btnPause: doc.getElementById("btn-pause"),
       btnStopKeep: doc.getElementById("btn-stop-keep"),
       btnAbort: doc.getElementById("btn-abort"),
@@ -55,6 +56,9 @@ export class DashboardController {
 
     const btns = computeButtonStates(this.state, flags);
     this.el.btnStart.disabled = btns.startDisabled;
+    if (this.el.btnPlace) {
+      this.el.btnPlace.disabled = btns.startDisabled;
+    }
     this.el.btnPause.disabled = btns.pauseDisabled;
     this.el.btnPause.textContent = btns.pauseLabel;
     this.el.btnStopKeep.disabled = btns.stopKeepDisabled;

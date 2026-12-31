@@ -858,6 +858,33 @@ class TestMockIpcCi(unittest.TestCase):
         self.assertEqual(fp.orientation.value_degrees, 90.0)
         self.assertEqual(len(mock_board.tracks), 1)
 
+    def test_free_rotation_is_snapped_to_a_ninety_degree_step(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        fp = MockFootprint("fp_3", "C1", "100n", (15000000, 16000000), layer=0)
+        mock_board, modules = self._writer_with_footprint(fp)
+        original = [
+            {
+                "reference": "C1",
+                "position": {"x": 15.0, "y": 16.0},
+                "rotation": 0.0,
+                "layer": "F.Cu",
+                "locked": False,
+            }
+        ]
+        payload = self._routed_payload(
+            {
+                "reference": "C1",
+                "position": {"x": 16.0, "y": 16.0},
+                "rotation": 18.3,
+                "layer": "F.Cu",
+            }
+        )
+        with patch.dict(sys.modules, modules):
+            writer = KiCadIpcBoardWriter(board=mock_board)
+            writer.write_routed_board(payload, original_components=original)
+        self.assertEqual(fp.orientation.value_degrees, 0.0)
+
     def test_kipy_angle_copy_is_written_back_through_the_setter(self):
         from ipc_board_writer import KiCadIpcBoardWriter
 

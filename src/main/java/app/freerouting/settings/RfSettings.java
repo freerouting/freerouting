@@ -157,6 +157,33 @@ public class RfSettings implements Serializable, Cloneable {
   @Schema(description = "Leave RF shield cans unmoved during layout placement. Default is false.")
   public Boolean omitRfCans;
 
+  /**
+   * When {@code false}, skip the circuit-following placement step that follows the layout model.
+   * Default is {@code true} when layout suggestion is on.
+   */
+  @SerializedName("layout_circuit_follow")
+  @Schema(
+      description =
+          "After the layout model, shorten connections, keep RF order and place decoupling"
+              + " capacitors. Default is true.")
+  public Boolean layoutCircuitFollow;
+
+  /** Fixed seed for circuit-following placement. Default is 1. */
+  @SerializedName("layout_place_seed")
+  @Schema(description = "Fixed seed for circuit-following placement. Default is 1.")
+  public Integer layoutPlaceSeed;
+
+  /**
+   * Time limit for circuit-following placement, as {@code HH:MM:SS}. Default is {@code 00:00:30}. A
+   * timeout only stops the search; it does not change the trial order.
+   */
+  @SerializedName("layout_place_timeout")
+  @Schema(
+      description =
+          "Time limit for circuit-following placement as HH:MM:SS. Default is 00:00:30. A timeout"
+              + " only stops the search.")
+  public String layoutPlaceTimeout;
+
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}
 

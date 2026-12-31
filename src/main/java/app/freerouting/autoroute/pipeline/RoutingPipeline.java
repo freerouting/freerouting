@@ -120,6 +120,7 @@ public final class RoutingPipeline {
 
   /** Runs the configured stages in order. */
   public void run() {
+    app.freerouting.core.JobBuildIdentity.logJobStart(this.job);
     if (this.job != null && this.job.board != null) {
       this.job.board.awaitPostLoad();
       snapshotBoardBeforeNeuralPlacement();

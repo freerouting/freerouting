@@ -247,6 +247,6 @@ public final class KiCadJsonWriter {
       boardJson.conductionAreas.add(areaJson);
     }
 
-    return GsonProvider.GSON.toJson(boardJson);
+    return GsonProvider.KICAD_JSON.toJson(boardJson);
   }
 }

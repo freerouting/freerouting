@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import subprocess
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from .adapter import BoardContext, EdaBoardAdapter, ExtractedDesign
@@ -117,6 +119,25 @@ class SessionController:
                 settings=payload.get("settings") or {},
                 routing_scope=payload.get("routing_scope"),
             )
+        elif msg_type == "route.place":
+            place_settings = dict(payload.get("settings") or {})
+            place_settings["fanout"] = {**(place_settings.get("fanout") or {}), "enabled": False}
+            place_settings["autorouter"] = {
+                **(place_settings.get("autorouter") or {}),
+                "enabled": False,
+            }
+            place_settings["optimizer"] = {
+                **(place_settings.get("optimizer") or {}),
+                "enabled": False,
+            }
+            place_settings["decoupling"] = {
+                **(place_settings.get("decoupling") or {}),
+                "enabled": False,
+            }
+            self.start_route(
+                settings=place_settings,
+                routing_scope=payload.get("routing_scope"),
+            )
         elif msg_type == "route.pause":
             self.pause_route()
         elif msg_type == "route.resume":
@@ -224,6 +245,68 @@ class SessionController:
                 route_req["kicad_design_rules"] = extracted.kicad_design_rules
             if extracted.kicad_board:
                 route_req["kicad_board"] = extracted.kicad_board
+            else:
+                self._emit(
+                    "host.log",
+                    {
+                        "level": "WARN",
+                        "message": (
+                            "The KiCad board file was not sent. Courtyards cannot be checked"
+                            " unless the .kicad_pcb is saved next to the project."
+                        ),
+                    },
+                )
+            rf_settings = settings.get("rf") if isinstance(settings.get("rf"), dict) else {}
+            autorouter = settings.get("autorouter") if isinstance(settings.get("autorouter"), dict) else {}
+            fanout = settings.get("fanout") if isinstance(settings.get("fanout"), dict) else {}
+            place_only = autorouter.get("enabled") is False and fanout.get("enabled") is False
+            if place_only:
+                if rf_settings.get("enabled") is False:
+                    reason = (
+                        "Layout placement cannot run: RF Features are off."
+                    )
+                    self._emit("host.log", {"level": "WARN", "message": reason})
+                    self._set_state("routing", reason)
+                elif not rf_settings.get("layout_suggestion"):
+                    reason = (
+                        "Layout placement cannot run: RF Layout Suggestion is off."
+                    )
+                    self._emit("host.log", {"level": "WARN", "message": reason})
+                    self._set_state("routing", reason)
+                elif not rf_settings.get("layout_model"):
+                    reason = (
+                        "Layout placement cannot run: no layout model is loaded."
+                    )
+                    self._emit("host.log", {"level": "WARN", "message": reason})
+                    self._set_state("routing", reason)
+            plugin_commit = plugin_git_commit()
+            jar_commit = str((self.daemon.ready_info or {}).get("jar_commit") or "unknown")
+            jar_path = str(
+                (self.daemon.ready_info or {}).get("jar_path")
+                or getattr(self.daemon, "cli_path", "unknown")
+            )
+            route_req["plugin_commit"] = plugin_commit
+            self._emit(
+                "host.log",
+                {
+                    "level": "INFO",
+                    "message": (
+                        f"Job start: plugin commit {plugin_commit}, JAR commit {jar_commit},"
+                        f" JAR path {jar_path}"
+                    ),
+                },
+            )
+            if (
+                plugin_commit not in ("", "unknown")
+                and jar_commit not in ("", "unknown")
+                and plugin_commit != jar_commit
+            ):
+                warning = (
+                    f"Plugin commit {plugin_commit} differs from JAR commit {jar_commit}."
+                    " Use the plugin and the JAR from the same Freerouting checkout."
+                )
+                self._emit("host.log", {"level": "WARN", "message": warning})
+                self._set_state("routing", warning)
 
             if routing_scope and routing_scope.get("mode") == "selected":
                 route_req["routing_scope"] = {
@@ -370,7 +453,22 @@ class SessionController:
         )
 
     def handle_daemon_log(self, level: str, message: str) -> None:
-        self._emit("host.log", {"level": level, "message": message})
+        parsed_level = level
+        upper = message.upper()
+        if " WARN " in f" {upper} " or upper.startswith("WARN"):
+            parsed_level = "WARN"
+        elif " ERROR " in f" {upper} " or upper.startswith("ERROR"):
+            parsed_level = "ERROR"
+        self._emit("host.log", {"level": parsed_level, "message": message})
+        lowered = message.lower()
+        if parsed_level == "WARN" and (
+            "layout" in lowered
+            or "placement" in lowered
+            or "courtyard" in lowered
+            or "plugin commit" in lowered
+            or "unplaced" in lowered
+        ):
+            self._set_state(self.state, message)
 
     def pause_route(self) -> None:
         if self.active_job_id:
@@ -439,3 +537,21 @@ class SessionController:
         self._restore_or_discard()
         self._emit("host.log", {"level": "INFO", "message": "Restored original board."})
         self._set_state("idle", "Restored original board.", can_discard=False)
+
+
+def plugin_git_commit() -> str:
+    """Returns the git commit of the plugin checkout, or unknown."""
+    start = Path(__file__).resolve()
+    for parent in [start.parent, *start.parents]:
+        git_dir = parent / ".git"
+        if git_dir.exists():
+            try:
+                output = subprocess.check_output(
+                    ["git", "-C", str(parent), "rev-parse", "HEAD"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                )
+                return output.strip() or "unknown"
+            except (OSError, subprocess.CalledProcessError):
+                return "unknown"
+    return "unknown"

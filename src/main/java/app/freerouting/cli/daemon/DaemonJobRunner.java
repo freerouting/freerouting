@@ -52,6 +52,7 @@ public final class DaemonJobRunner {
       Runnable onBeforeTerminalFrame) {
     RoutingJob routingJob = new RoutingJob(UUID.randomUUID());
     routingJob.startedAt = Instant.now();
+    routingJob.pluginCommit = cmd.pluginCommit();
     routingJob.drcSettings =
         globalSettings != null
             ? globalSettings.drcSettings.clone()

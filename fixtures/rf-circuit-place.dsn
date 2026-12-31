@@ -1,0 +1,79 @@
+(pcb rf-circuit-place.dsn
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer F.Cu
+      (type signal)
+      (property
+        (index 0)
+      )
+    )
+    (boundary
+      (path pcb 0  50000 -30000  0 -30000  0 0  50000 0  50000 -30000)
+    )
+    (rule
+      (width 250)
+      (clearance 200)
+    )
+  )
+  (placement
+    (component PAD
+      (place J1 5000 -15000 front 0)
+    )
+    (component RES
+      (place R1 8000 -8000 front 0)
+      (place R2 42000 -22000 front 0)
+    )
+    (component CAP
+      (place C10 20000 -15000 front 0)
+      (place C11 21000 -15000 front 0)
+      (place C2 40000 -8000 front 0)
+    )
+    (component IC
+      (place U1 28000 -10000 front 0)
+    )
+  )
+  (library
+    (image PAD
+      (outline (path signal 150  -600 -600  600 -600  600 600  -600 600  -600 -600))
+      (pin CirclePad_F_800_um 1 0 0)
+    )
+    (image RES
+      (outline (path signal 150  -1600 -800  1600 -800  1600 800  -1600 800  -1600 -800))
+      (pin CirclePad_F_800_um 1 -1000 0)
+      (pin CirclePad_F_800_um 2 1000 0)
+    )
+    (image CAP
+      (outline (path signal 150  -1600 -800  1600 -800  1600 800  -1600 800  -1600 -800))
+      (pin CirclePad_F_800_um 1 -1000 0)
+      (pin CirclePad_F_800_um 2 1000 0)
+    )
+    (image IC
+      (outline (path signal 150  -2500 -2500  2500 -2500  2500 2500  -2500 2500  -2500 -2500))
+      (pin CirclePad_F_800_um 1 -1500 1500)
+      (pin CirclePad_F_800_um 2 1500 1500)
+      (pin CirclePad_F_800_um 3 1500 -1500)
+      (pin CirclePad_F_800_um 4 -1500 -1500)
+      (pin CirclePad_F_800_um 5 0 1500)
+    )
+    (padstack CirclePad_F_800_um
+      (shape (circle F.Cu 800))
+      (attach off)
+    )
+  )
+  (network
+    (net RF_IN (pins J1-1 R1-1))
+    (net SIG (pins R1-2 R2-1))
+    (net RF_OUT (pins R2-2 U1-2))
+    (net VCC (pins U1-1 U1-5 C2-1))
+    (net GND (pins U1-4 C2-2 C10-2 C11-2))
+    (net N_C10 (pins C10-1 U1-3))
+    (net N_C11 (pins C11-1))
+    (class RF_145MHz_50R RF_IN RF_OUT
+    )
+  )
+)

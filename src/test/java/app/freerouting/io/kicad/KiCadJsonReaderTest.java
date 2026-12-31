@@ -872,6 +872,65 @@ class KiCadJsonReaderTest {
   }
 
   @Test
+  void writeKeepsMicrometrePlacementPrecision() {
+    String json =
+        """
+        {
+          "designName": "PrecisionBoard",
+          "unit": "MM",
+          "resolution": 10000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 50.0, "y": 0.0},
+              {"x": 50.0, "y": 50.0},
+              {"x": 0.0, "y": 50.0}
+            ],
+            "clearance": 0.5
+          },
+          "components": [
+            {
+              "reference": "FB4",
+              "value": "Ferrite",
+              "footprint": "R_0805",
+              "position": {"x": 41.2875, "y": 24.6},
+              "rotation": 0.0,
+              "layer": "F.Cu",
+              "locked": true,
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "VCC",
+                  "shape": "rect",
+                  "size": {"x": 1.0, "y": 1.2},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "layers": ["F.Cu"]
+                }
+              ]
+            }
+          ]
+        }
+        """;
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    String written = KiCadJsonWriter.write(board, "PrecisionBoard");
+    KiCadBoardJson roundTrip =
+        app.freerouting.util.gson.GsonProvider.KICAD_JSON.fromJson(written, KiCadBoardJson.class);
+    KiCadBoardJson.ComponentJson writtenFb4 =
+        roundTrip.components.stream()
+            .filter(c -> "FB4".equals(c.reference))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(41.2875, writtenFb4.position.x, 1.0e-6);
+    assertEquals(24.6, writtenFb4.position.y, 1.0e-6);
+  }
+
+  @Test
   void outlineHoleIsInsertedAsKeepout() {
     String json =
         """

@@ -12,6 +12,7 @@ rollback on error.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("freerouting.ipc_writer")
@@ -388,7 +389,16 @@ class KiCadIpcBoardWriter:
                     f"Cannot write the routed board: component {reference} is no longer where it"
                     " was when the board was read. Nothing was written."
                 )
-            moves.append({"reference": reference, "original": original, "target": target})
+            snapped_target = dict(target)
+            snapped_target["rotation"] = self._snap_rotation_degrees(
+                float(target.get("rotation", 0.0)),
+                float(original.get("rotation", 0.0)),
+            )
+            if self._same_pose(original, snapped_target):
+                continue
+            moves.append(
+                {"reference": reference, "original": original, "target": snapped_target}
+            )
         return moves, None
 
     def _apply_component_moves(self, moves: List[Dict[str, Any]]) -> None:
@@ -433,7 +443,10 @@ class KiCadIpcBoardWriter:
             fp.position = Vector2.from_xy_mm(
                 float(position.get("x", 0.0)), float(position.get("y", 0.0))
             )
-            rotation = float(target.get("rotation", 0.0))
+            rotation = self._snap_rotation_degrees(
+                float(target.get("rotation", 0.0)),
+                float(move["original"].get("rotation", 0.0)),
+            )
             self._set_rotation(fp, rotation, reference)
             updated = self.board.update_items(fp)
             if updated is None:
@@ -530,6 +543,19 @@ class KiCadIpcBoardWriter:
         text = getattr(field, "text", None) if field is not None else None
         value = getattr(text, "value", None) if text is not None else None
         return str(value) if value else ""
+
+    @staticmethod
+    def _snap_rotation_degrees(predicted: float, start: float) -> float:
+        """Snaps a written rotation to the nearest 90-degree step from the start pose."""
+        start_n = float(start) % 360.0
+        predicted_n = float(predicted) % 360.0
+        delta = predicted_n - start_n
+        while delta > 180.0:
+            delta -= 360.0
+        while delta < -180.0:
+            delta += 360.0
+        snapped = start_n + math.floor(delta / 90.0 + 0.5) * 90.0
+        return snapped % 360.0
 
     @staticmethod
     def _same_pose(left: Dict[str, Any], right: Dict[str, Any]) -> bool:

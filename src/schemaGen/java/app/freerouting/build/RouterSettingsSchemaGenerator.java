@@ -73,7 +73,8 @@ public final class RouterSettingsSchemaGenerator {
           "rf.neural_routing",
           "rf.neural_placement",
           "rf.layout_suggestion",
-          "rf.omit_rf_cans");
+          "rf.omit_rf_cans",
+          "rf.layout_circuit_follow");
 
   private static final Map<String, String> PATH_LABELS =
       Map.ofEntries(
@@ -83,7 +84,8 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("rf.neural_routing", "Neural RF Routing"),
           Map.entry("rf.neural_placement", "Neural RF Placement"),
           Map.entry("rf.layout_suggestion", "RF Layout Suggestion"),
-          Map.entry("rf.omit_rf_cans", "Omit RF Cans"));
+          Map.entry("rf.omit_rf_cans", "Omit RF Cans"),
+          Map.entry("rf.layout_circuit_follow", "Follow Circuit After Layout"));
 
   private static final Set<String> READ_ONLY_PATHS = Set.of("validation_warnings");
 
@@ -130,11 +132,7 @@ public final class RouterSettingsSchemaGenerator {
   }
 
   private static JsonObject buildObjectSchema(
-      Class<?> clazz,
-      String title,
-      String description,
-      String prefix,
-      JsonObject defaultsObj) {
+      Class<?> clazz, String title, String description, String prefix, JsonObject defaultsObj) {
     JsonObject obj = new JsonObject();
     obj.addProperty("type", "object");
     if (title != null && !title.isBlank()) {
@@ -149,8 +147,7 @@ public final class RouterSettingsSchemaGenerator {
       if (Modifier.isStatic(field.getModifiers())) {
         continue;
       }
-      boolean isRouterLayers =
-          clazz == RouterSettings.class && "layers".equals(field.getName());
+      boolean isRouterLayers = clazz == RouterSettings.class && "layers".equals(field.getName());
       if (Modifier.isTransient(field.getModifiers()) && !isRouterLayers) {
         continue;
       }

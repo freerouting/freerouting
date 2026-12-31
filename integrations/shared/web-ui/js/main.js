@@ -112,6 +112,17 @@ function initApp() {
     });
   });
 
+  const placeButton = document.getElementById("btn-place");
+  if (placeButton) {
+    placeButton.addEventListener("click", () => {
+      document.getElementById("error-banner").classList.add("hidden");
+      transport.send("route.place", {
+        settings: state.values,
+        routing_scope: scopePicker.getScopePayload(),
+      });
+    });
+  }
+
   document.getElementById("btn-pause").addEventListener("click", () => {
     transport.send(dashboard.state === "paused" ? "route.resume" : "route.pause", {});
   });
@@ -212,6 +223,16 @@ function initApp() {
       }
       case "host.log":
         dashboard.appendLog(payload.level, payload.message);
+        if (
+          payload.level === "WARN" &&
+          payload.message &&
+          /layout|placement|courtyard|plugin commit|unplaced/i.test(payload.message)
+        ) {
+          const status = document.getElementById("status-line");
+          if (status) {
+            status.textContent = payload.message;
+          }
+        }
         break;
       case "host.error": {
         const banner = document.getElementById("error-banner");

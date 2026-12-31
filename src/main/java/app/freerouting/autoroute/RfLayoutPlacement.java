@@ -3,9 +3,9 @@ package app.freerouting.autoroute;
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.ObstacleArea;
-import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.structure.BoardOutline;
 import app.freerouting.board.model.structure.Component;
+import app.freerouting.board.model.structure.Unit;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
@@ -20,7 +20,8 @@ import java.util.TreeSet;
 
 /**
  * Places unlocked components with the trained layout model. Locked components stay where they are.
- * The predicted pose is legalized against the Edge.Cuts outline, milled holes, and other parts.
+ * Predicted rotations snap to 90-degree steps from the starting orientation. The predicted pose is
+ * legalized against the Edge.Cuts outline, milled holes, and other parts.
  */
 public final class RfLayoutPlacement {
 
@@ -36,36 +37,50 @@ public final class RfLayoutPlacement {
         || !job.routerSettings.rf.featuresEnabled()) {
       return;
     }
+    job.layoutCourtyardOrigins = RfPlacementGeometry.snapshotPoses(job.board);
+    if (job.kicadCourtyards == null) {
+      job.logWarning(
+          "Courtyard data is missing. Layout placement used pad bounding boxes. Send the KiCad"
+              + " board so courtyards can be checked.");
+    }
+    boolean modelReady = true;
     if (job.routerSettings.rf.layoutModel == null || job.routerSettings.rf.layoutModel.isBlank()) {
-      job.logInfo(
-          "Layout suggestion was requested, but no layout model is loaded. Placement continues"
-              + " without that candidate. A layout suggestion is placement only and is never used"
-              + " for traces or copper.");
-      return;
+      job.logWarning(
+          "Layout suggestion was requested, but no layout model is loaded. The model step was"
+              + " skipped. A layout suggestion is placement only and is never used for traces or"
+              + " copper.");
+      modelReady = false;
     }
     if (job.kicadFootprintLocks == null && !unknownLocksMayMove(job)) {
-      job.logInfo(
+      job.logWarning(
           "Layout placement moved nothing: the footprint lock state is unknown. Name the components"
               + " that may move with router.rf.placement_allow, or set"
               + " router.rf.placement_allow_all=true.");
       return;
     }
+    if (modelReady) {
+      placeWithModel(job);
+    }
+    RfCircuitPlacement.run(job);
+  }
+
+  private static void placeWithModel(RoutingJob job) {
     RfLayoutModel model;
     try {
       model = job.loadLayoutModel();
     } catch (RuntimeException e) {
-      job.logInfo("Layout placement stopped: " + e.getMessage());
+      job.logWarning("Layout placement stopped: " + e.getMessage());
       return;
     }
     if (model == null) {
-      job.logInfo("Layout placement stopped: the layout model could not be loaded.");
+      job.logWarning("Layout placement stopped: the layout model could not be loaded.");
       return;
     }
     logGroundPlanes(job);
     List<Component> parts = orderedComponents(job.board);
     double[] bbox = outlineBboxMm(job.board);
     if (bbox == null) {
-      job.logInfo("Layout placement stopped: Edge.Cuts has no usable bounding box.");
+      job.logWarning("Layout placement stopped: Edge.Cuts has no usable bounding box.");
       return;
     }
     int moved = 0;
@@ -107,7 +122,7 @@ public final class RfLayoutPlacement {
       RfLayoutModel.Pose pose = model.predict(features, bbox[0], bbox[1], bbox[2], bbox[3]);
       if (applyLegalPose(job, component, pose, bbox)) {
         moved++;
-        double scale = job.board.communication.resolution;
+        double scale = job.board.communication.getResolution(Unit.MM);
         job.logInfo(
             "Layout placement moved "
                 + component.name
@@ -118,7 +133,7 @@ public final class RfLayoutPlacement {
                 + " mm.");
       } else {
         failed++;
-        job.logInfo(
+        job.logWarning(
             "Layout placement left "
                 + component.name
                 + " unmoved: no legal pose inside Edge.Cuts was found.");
@@ -159,8 +174,16 @@ public final class RfLayoutPlacement {
   private static boolean applyLegalPose(
       RoutingJob job, Component component, RfLayoutModel.Pose pose, double[] bbox) {
     PoseSnapshot original = PoseSnapshot.capture(job.board, component);
-    double[] rotations = {pose.rotationDegrees(), 0.0, 90.0, 180.0, 270.0};
-    if (tryPose(job, component, pose.xmm(), pose.ymm(), pose.rotationDegrees())) {
+    double snapped =
+        RfPlacementGeometry.snapRotationDegrees(pose.rotationDegrees(), original.rotation);
+    double[] rotations = {
+      snapped,
+      original.rotation,
+      original.rotation + 90.0,
+      original.rotation + 180.0,
+      original.rotation + 270.0
+    };
+    if (tryPose(job, component, pose.xmm(), pose.ymm(), snapped)) {
       return true;
     }
     for (double rotation : rotations) {
@@ -195,7 +218,7 @@ public final class RfLayoutPlacement {
     return legal(job, component);
   }
 
-  private static void applyPose(
+  static void applyPose(
       RoutingBoard board, Component component, double xmm, double ymm, double rotationDegrees) {
     FloatPoint now = component.getExactLocation();
     if (now == null) {
@@ -218,7 +241,7 @@ public final class RfLayoutPlacement {
         board.searchTreeManager.insert(item);
       }
     }
-    double scale = board.communication.resolution;
+    double scale = board.communication.getResolution(Unit.MM);
     FloatPoint target = new FloatPoint(xmm * scale, -ymm * scale);
     FloatPoint after = component.getExactLocation();
     int dx = (int) Math.round(target.x - after.x);
@@ -233,35 +256,7 @@ public final class RfLayoutPlacement {
   }
 
   private static boolean legal(RoutingJob job, Component moved) {
-    BoardOutline outline = job.board.getOutline();
-    if (outline == null || moved.getExactLocation() == null) {
-      return false;
-    }
-    if (!outline.contains(moved.getExactLocation())) {
-      return false;
-    }
-    for (Pin pin : job.board.getComponentPins(moved.id)) {
-      FloatPoint center = pin.getCenter().toFloat();
-      if (!outline.contains(center)) {
-        return false;
-      }
-    }
-    IntBox box = componentBox(job.board, moved);
-    if (overlapsHole(job.board, moved)) {
-      return false;
-    }
-    for (Component other : job.board.components.getAll()) {
-      if (other.id == moved.id || !other.isPlaced()) {
-        continue;
-      }
-      if (!outline.contains(other.getExactLocation())) {
-        continue;
-      }
-      if (box.intersects(componentBox(job.board, other))) {
-        return false;
-      }
-    }
-    return true;
+    return RfPlacementGeometry.legal(job, moved, job.layoutCourtyardOrigins);
   }
 
   private static boolean overlapsHole(RoutingBoard board, Component component) {
@@ -320,7 +315,7 @@ public final class RfLayoutPlacement {
     if (outline.boundingBox() != null && !outline.boundingBox().equals(IntBox.EMPTY)) {
       box = outline.boundingBox();
     }
-    double scale = board.communication.resolution;
+    double scale = board.communication.getResolution(Unit.MM);
     double x0 = box.ll.x / scale;
     double x1 = box.ur.x / scale;
     double y0 = -box.ur.y / scale;
@@ -343,7 +338,7 @@ public final class RfLayoutPlacement {
     }
   }
 
-  private static boolean mayMove(RoutingJob job, Component component) {
+  static boolean mayMove(RoutingJob job, Component component) {
     if (component.positionFixed) {
       return false;
     }
@@ -370,7 +365,7 @@ public final class RfLayoutPlacement {
     return false;
   }
 
-  private static boolean unknownLocksMayMove(RoutingJob job) {
+  static boolean unknownLocksMayMove(RoutingJob job) {
     if (Boolean.TRUE.equals(job.routerSettings.rf.placementAllowAll)) {
       return true;
     }
@@ -416,7 +411,7 @@ public final class RfLayoutPlacement {
     }
 
     void restore(RoutingBoard board, Component component) {
-      double scale = board.communication.resolution;
+      double scale = board.communication.getResolution(Unit.MM);
       applyPose(board, component, x / scale, -y / scale, rotation);
     }
   }
