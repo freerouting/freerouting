@@ -49,8 +49,9 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
         _daemon.OnProgress += msg =>
         {
             _ = _webUiHost.BroadcastAsync("host.progress", msg);
-            var message = msg["message"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(message))
+            if (msg["message"] is JsonValue msgValue &&
+                msgValue.TryGetValue<string>(out var message) &&
+                !string.IsNullOrWhiteSpace(message))
             {
                 AppendLog(message);
                 _ = _webUiHost.BroadcastAsync("host.log", new JsonObject
@@ -181,13 +182,16 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
                 }
                 await _webUiHost.BroadcastAsync("host.diagnostics", new JsonObject
                 {
-                    ["host_eda"] = "Altium Designer",
-                    ["host_version"] = _boardBridge.HostVersion,
-                    ["freerouting_version"] = _freeroutingVersion ?? "",
-                    ["state"] = _state,
-                    ["plugin_settings"] = ReadPluginSettingsFromEnv(),
-                    ["saved_settings"] = _sessionSettings.DeepClone(),
-                    ["recent_logs"] = logsCopy,
+                    ["bundle"] = new JsonObject
+                    {
+                        ["host_eda"] = "Altium Designer",
+                        ["host_version"] = _boardBridge.HostVersion,
+                        ["freerouting_version"] = _freeroutingVersion ?? "",
+                        ["state"] = _state,
+                        ["plugin_settings"] = ReadPluginSettingsFromEnv(),
+                        ["saved_settings"] = _sessionSettings.DeepClone(),
+                        ["recent_logs"] = logsCopy,
+                    },
                 }).ConfigureAwait(false);
                 break;
             }

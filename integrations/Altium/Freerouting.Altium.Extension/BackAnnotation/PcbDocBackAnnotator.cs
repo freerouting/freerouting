@@ -121,10 +121,25 @@ namespace Freerouting.Altium.Extension.BackAnnotation
                 // B. Add Vias
                 if (sesResult.Vias != null)
                 {
-                    var layerStack = board.GetState_LayerStack();
-                    bool hasLayerSpan = layerStack != null;
-                    Basic.TV7_Layer topSignalLayer = hasLayerSpan ? layerStack.GetState_TopSignalLayer() : default;
-                    Basic.TV7_Layer bottomSignalLayer = hasLayerSpan ? layerStack.GetState_BottomSignalLayer() : default;
+                    bool hasLayerSpan = false;
+                    Basic.TV7_Layer topSignalLayer = default;
+                    Basic.TV7_Layer bottomSignalLayer = default;
+                    try
+                    {
+                        var layerStack = board.GetState_LayerStack();
+                        if (layerStack != null)
+                        {
+                            topSignalLayer = layerStack.GetState_TopSignalLayer();
+                            bottomSignalLayer = layerStack.GetState_BottomSignalLayer();
+                            hasLayerSpan =
+                                !topSignalLayer.Equals(default(Basic.TV7_Layer)) &&
+                                !bottomSignalLayer.Equals(default(Basic.TV7_Layer));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        FreeroutingServerModule.LogError("Error querying layer stack for via span; falling back to default via layers", ex);
+                    }
 
                     foreach (var viaItem in sesResult.Vias)
                     {

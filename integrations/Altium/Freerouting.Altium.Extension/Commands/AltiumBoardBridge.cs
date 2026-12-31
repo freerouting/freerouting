@@ -127,7 +127,14 @@ namespace Freerouting.Altium.Extension.Commands
                             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                             "freerouting", "logs", "altium");
                         Directory.CreateDirectory(dumpDir);
-                        var dumpPath = Path.Combine(dumpDir, $"{model.Name}_last_extracted.dsn");
+                        var invalidChars = Path.GetInvalidFileNameChars();
+                        var safeName = string.Concat(
+                            (model.Name ?? "board").Select(c => Array.IndexOf(invalidChars, c) >= 0 ? '_' : c));
+                        if (string.IsNullOrWhiteSpace(safeName))
+                        {
+                            safeName = "board";
+                        }
+                        var dumpPath = Path.Combine(dumpDir, $"{safeName}_last_extracted.dsn");
                         File.WriteAllText(dumpPath, dsn);
                         FreeroutingServerModule.LogTrace($"Dumped extracted DSN to '{dumpPath}' ({dsn.Length} bytes).");
                     }
