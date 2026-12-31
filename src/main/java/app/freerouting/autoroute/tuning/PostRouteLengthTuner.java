@@ -178,7 +178,7 @@ public final class PostRouteLengthTuner {
         tunedNetNumbers.add(net.netNumber);
         meandersInserted += insertedForNet;
         double endLength = net.getEffectiveLengthBoardUnits();
-        double added = endLength - startLength;
+        double added = Math.max(0.0, endLength - startLength);
         totalAddedLength += added;
         if (lengthConstraint.isSatisfied(endLength) || endLength >= targetLength) {
           success++;

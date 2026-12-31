@@ -137,8 +137,8 @@ public record DifferentialPair(
         || this.negativeNet.equals(net)
         || this.positiveNet.netNumber == net.netNumber
         || this.negativeNet.netNumber == net.netNumber
-        || this.positiveNet.name.equalsIgnoreCase(net.name)
-        || this.negativeNet.name.equalsIgnoreCase(net.name);
+        || (this.positiveNet.name != null && this.positiveNet.name.equalsIgnoreCase(net.name))
+        || (this.negativeNet.name != null && this.negativeNet.name.equalsIgnoreCase(net.name));
   }
 
   /**
