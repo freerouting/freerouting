@@ -62,11 +62,11 @@ class KiCadRuleAreaImporterTest extends RoutingFixtureTest {
   }
 
   @Test
-  void isolationRulesFeatureFlagDefaultsToFalse() {
+  void isolationRulesFeatureFlagDefaultsToTrue() {
     GlobalSettings gs = new GlobalSettings();
-    assertFalse(gs.featureFlags.isolationRules);
-    gs.featureFlags.isolationRules = true;
     assertTrue(gs.featureFlags.isolationRules);
+    gs.featureFlags.isolationRules = false;
+    assertFalse(gs.featureFlags.isolationRules);
   }
 
   private static int countOf(RoutingBoard board, Class<? extends Item> type) {

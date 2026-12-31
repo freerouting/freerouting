@@ -625,6 +625,11 @@ public class GlobalSettings implements Serializable {
         && flagsObj.get("diff_pair_routing").getAsJsonPrimitive().isBoolean()) {
       target.featureFlags.diffPairRouting = flagsObj.get("diff_pair_routing").getAsBoolean();
     }
+    if (flagsObj.has("isolation_rules")
+        && flagsObj.get("isolation_rules").isJsonPrimitive()
+        && flagsObj.get("isolation_rules").getAsJsonPrimitive().isBoolean()) {
+      target.featureFlags.isolationRules = flagsObj.get("isolation_rules").getAsBoolean();
+    }
   }
 
   private static void migrateLegacyTelemetryOptOut(JsonObject rawJson, GlobalSettings target) {
