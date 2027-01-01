@@ -74,6 +74,7 @@ public class Network extends ScopeKeyword {
     writeTuningProfiles(scopeParameter);
     writeNetClasses(scopeParameter);
     writeDifferentialPairs(scopeParameter);
+    writeMatchedLengthGroups(scopeParameter);
     scopeParameter.file.endScope();
   }
 
@@ -91,9 +92,10 @@ public class Network extends ScopeKeyword {
     }
   }
 
-  private static void writeDifferentialPairs(WriteScopeParameter scopeParameter)
-      throws IOException {
-    if (scopeParameter.board.rules.differentialPairs == null
+  /** Writes registered differential pairs in Specctra {@code (pair ...)} syntax. */
+  public static void writeDifferentialPairs(WriteScopeParameter scopeParameter) throws IOException {
+    if (scopeParameter.compatMode
+        || scopeParameter.board.rules.differentialPairs == null
         || scopeParameter.board.rules.differentialPairs.isEmpty()) {
       return;
     }
@@ -139,6 +141,321 @@ public class Network extends ScopeKeyword {
       }
       scopeParameter.file.endScope();
       scopeParameter.file.endScope();
+    }
+  }
+
+  /**
+   * Writes standalone or extended {@link MatchedLengthGroup} definitions so custom multi-net groups
+   * and time-domain/target fields round-trip losslessly across {@code .dsn} and {@code .rules}.
+   */
+  public static void writeMatchedLengthGroups(WriteScopeParameter scopeParameter)
+      throws IOException {
+    if (scopeParameter.compatMode
+        || scopeParameter.board.rules.matchedLengthGroups == null
+        || scopeParameter.board.rules.matchedLengthGroups.isEmpty()) {
+      return;
+    }
+    for (MatchedLengthGroup group : scopeParameter.board.rules.matchedLengthGroups.all()) {
+      if (group == null) {
+        continue;
+      }
+      boolean matchesNetClass = scopeParameter.board.rules.netClasses.get(group.name()) != null;
+      boolean hasExtendedFields =
+          group.targetLengthNm() > 0L
+              || (group.minSelfSpacingFactor() > 0.0
+                  && Math.abs(group.minSelfSpacingFactor() - 3.0) > 1e-6)
+              || group.targetDelayPs() > 0.0
+              || group.tolerancePs() > 0.0
+              || group.phaseFrequencyHz() > 0.0
+              || (group.toleranceNm() > 0L && group.ratioTolerance() > 0.0);
+      if (matchesNetClass && !hasExtendedFields) {
+        continue;
+      }
+      scopeParameter.file.startScope();
+      scopeParameter.file.write("matched_length_group ");
+      scopeParameter.identifierType.write(group.name(), scopeParameter.file);
+      if (!group.netNames().isEmpty()) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(nets");
+        for (String netName : group.netNames()) {
+          scopeParameter.file.write(" ");
+          scopeParameter.identifierType.write(netName, scopeParameter.file);
+        }
+        scopeParameter.file.write(")");
+      }
+      if (group.toleranceNm() > 0L) {
+        double tolBoard =
+            PhysicalLengthUnits.nmToBoard(group.toleranceNm(), scopeParameter.board.communication);
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(tolerance ");
+        scopeParameter.file.write(
+            String.valueOf(scopeParameter.coordinateTransform.boardToDsn(tolBoard)));
+        scopeParameter.file.write(")");
+      }
+      if (group.ratioTolerance() > 0.0) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(ratio_tolerance ");
+        scopeParameter.file.write(String.valueOf(group.ratioTolerance()));
+        scopeParameter.file.write(")");
+      }
+      if (group.targetLengthNm() > 0L) {
+        double targetBoard =
+            PhysicalLengthUnits.nmToBoard(
+                group.targetLengthNm(), scopeParameter.board.communication);
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(target_length ");
+        scopeParameter.file.write(
+            String.valueOf(scopeParameter.coordinateTransform.boardToDsn(targetBoard)));
+        scopeParameter.file.write(")");
+      }
+      if (group.minSelfSpacingFactor() > 0.0) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(min_self_spacing_factor ");
+        scopeParameter.file.write(String.valueOf(group.minSelfSpacingFactor()));
+        scopeParameter.file.write(")");
+      }
+      if (group.targetDelayPs() > 0.0) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(target_delay_ps ");
+        scopeParameter.file.write(String.valueOf(group.targetDelayPs()));
+        scopeParameter.file.write(")");
+      }
+      if (group.tolerancePs() > 0.0) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(tolerance_ps ");
+        scopeParameter.file.write(String.valueOf(group.tolerancePs()));
+        scopeParameter.file.write(")");
+      }
+      if (group.phaseFrequencyHz() > 0.0) {
+        scopeParameter.file.newLine();
+        scopeParameter.file.write("(phase_frequency_hz ");
+        scopeParameter.file.write(String.valueOf(group.phaseFrequencyHz()));
+        scopeParameter.file.write(")");
+      }
+      scopeParameter.file.endScope();
+    }
+  }
+
+  /**
+   * Writes explicit per-net length and meander constraints for {@code .rules} export so single-net
+   * overrides survive rules save/load.
+   */
+  public static void writeNetLengthAndMeanderConstraints(WriteScopeParameter scopeParameter)
+      throws IOException {
+    if (scopeParameter.compatMode || scopeParameter.board.rules.nets == null) {
+      return;
+    }
+    int maxNetNo = scopeParameter.board.rules.nets.maxNetNumber();
+    java.util.Set<String> writtenNames = new java.util.HashSet<>();
+    for (int i = 1; i <= maxNetNo; i++) {
+      app.freerouting.rules.Net net = scopeParameter.board.rules.nets.get(i);
+      if (net == null
+          || net.name == null
+          || (!net.hasExplicitLengthConstraint() && !net.hasExplicitMeanderConstraint())) {
+        continue;
+      }
+      if (!writtenNames.add(net.name)) {
+        continue;
+      }
+      scopeParameter.file.startScope();
+      scopeParameter.file.write("net ");
+      scopeParameter.identifierType.write(net.name, scopeParameter.file);
+      Net.writeCircuit(net, scopeParameter);
+      scopeParameter.file.endScope();
+    }
+  }
+
+  /** Reads a {@code (matched_length_group ...)} scope and registers it on {@code board}. */
+  public static void readMatchedLengthGroupScope(
+      IJFlexScanner scanner, BasicBoard board, CoordinateTransform coordinateTransform) {
+    if (board == null || board.rules == null) {
+      skipScope(scanner);
+      return;
+    }
+    try {
+      String groupName = scanner.nextString();
+      List<String> netNames = new ArrayList<>();
+      long toleranceNm = 0L;
+      double ratioTolerance = 0.0;
+      long targetLengthNm = 0L;
+      double minSelfSpacingFactor = 0.0;
+      double targetDelayPs = 0.0;
+      double tolerancePs = 0.0;
+      double phaseFrequencyHz = 0.0;
+
+      Object nextToken = null;
+      for (; ; ) {
+        Object prevToken = nextToken;
+        nextToken = scanner.nextToken();
+        if (nextToken == null || nextToken == CLOSED_BRACKET) {
+          break;
+        }
+        if (prevToken == OPEN_BRACKET) {
+          if (Keyword.matches(nextToken, Keyword.NETS)) {
+            readStringListUntilClose(scanner, netNames);
+          } else {
+            String key =
+                nextToken instanceof Keyword kw
+                    ? kw.getName()
+                    : (nextToken instanceof String s ? s : null);
+            String lower = key != null ? key.toLowerCase(java.util.Locale.ROOT) : "";
+            switch (lower) {
+              case "tolerance",
+                  "ratio_tolerance",
+                  "target_length",
+                  "min_self_spacing_factor",
+                  "target_delay_ps",
+                  "tolerance_ps",
+                  "phase_frequency_hz" -> {
+                Double val = Circuit.readNumberScope(scanner);
+                if (val != null && Double.isFinite(val) && val > 0.0) {
+                  switch (lower) {
+                    case "tolerance" ->
+                        toleranceNm =
+                            PhysicalLengthUnits.boardToNm(
+                                coordinateTransform != null
+                                    ? coordinateTransform.dsnToBoard(val)
+                                    : val,
+                                board.communication);
+                    case "ratio_tolerance" -> ratioTolerance = val;
+                    case "target_length" ->
+                        targetLengthNm =
+                            PhysicalLengthUnits.boardToNm(
+                                coordinateTransform != null
+                                    ? coordinateTransform.dsnToBoard(val)
+                                    : val,
+                                board.communication);
+                    case "min_self_spacing_factor" -> minSelfSpacingFactor = val;
+                    case "target_delay_ps" -> targetDelayPs = val;
+                    case "tolerance_ps" -> tolerancePs = val;
+                    case "phase_frequency_hz" -> phaseFrequencyHz = val;
+                    default -> {}
+                  }
+                }
+              }
+              default -> skipScope(scanner);
+            }
+          }
+        }
+      }
+      if (groupName != null && !groupName.isBlank()) {
+        if (board.rules.matchedLengthGroups == null) {
+          board.rules.matchedLengthGroups = new app.freerouting.rules.MatchedLengthGroups();
+        }
+        board.rules.matchedLengthGroups.add(
+            new MatchedLengthGroup(
+                groupName,
+                netNames,
+                toleranceNm,
+                ratioTolerance,
+                targetLengthNm,
+                minSelfSpacingFactor,
+                targetDelayPs,
+                tolerancePs,
+                phaseFrequencyHz));
+      }
+    } catch (IOException e) {
+      FRLogger.error("Network.readMatchedLengthGroupScope: IO error scanning file", e);
+    }
+  }
+
+  /**
+   * Reads a {@code (pair ...)} or {@code (diff_pair ...)} scope from a {@code .rules} file and
+   * registers resolved pairs on {@code board}.
+   */
+  public static void readPairScopeAndRegister(
+      IJFlexScanner scanner,
+      BasicBoard board,
+      CoordinateTransform coordinateTransform,
+      boolean isDiffPairScope) {
+    List<PairSpec> pairSpecs = new ArrayList<>();
+    if (isDiffPairScope) {
+      readDiffPairScope(scanner, pairSpecs);
+    } else {
+      readPairScope(scanner, pairSpecs);
+    }
+    if (board instanceof RoutingBoard routingBoard) {
+      resolvePairSpecs(pairSpecs, routingBoard, coordinateTransform);
+    }
+  }
+
+  /**
+   * Reads a {@code (net <name> (circuit ...))} constraint override from a {@code .rules} file and
+   * applies it to all matching subnets on {@code board}.
+   */
+  public static void readNetConstraintsScope(
+      IJFlexScanner scanner, BasicBoard board, CoordinateTransform coordinateTransform) {
+    if (board == null || board.rules == null || board.rules.nets == null) {
+      skipScope(scanner);
+      return;
+    }
+    try {
+      String netName = scanner.nextString();
+      Circuit.ReadScopeResult netCircuit = null;
+      Object nextToken = null;
+      for (; ; ) {
+        Object prevToken = nextToken;
+        nextToken = scanner.nextToken();
+        if (nextToken == null || nextToken == CLOSED_BRACKET) {
+          break;
+        }
+        if (prevToken == OPEN_BRACKET) {
+          if (Keyword.matches(nextToken, Keyword.CIRCUIT)) {
+            Circuit.ReadScopeResult parsed = Circuit.readScope(scanner);
+            if (parsed != null) {
+              netCircuit = parsed;
+            }
+          } else {
+            skipScope(scanner);
+          }
+        }
+      }
+      if (netName == null || netName.isBlank() || netCircuit == null) {
+        return;
+      }
+      Collection<app.freerouting.rules.Net> subnets = board.rules.nets.get(netName);
+      if (subnets == null || subnets.isEmpty()) {
+        return;
+      }
+      app.freerouting.rules.NetLengthConstraint lc =
+          !netCircuit.lengthIsRatio
+              ? app.freerouting.rules.NetLengthConstraint.fromDsn(
+                  netCircuit.maxLength,
+                  netCircuit.minLength,
+                  coordinateTransform != null ? coordinateTransform::dsnToBoard : null)
+              : null;
+      app.freerouting.rules.NetMeanderConstraint mc =
+          netCircuit.hasMeanderConstraint()
+              ? netCircuit.toMeanderConstraint(
+                  app.freerouting.rules.MeanderPatternType.SINGLE_TRACK, coordinateTransform)
+              : null;
+      for (app.freerouting.rules.Net sub : subnets) {
+        if (lc != null && lc.isConstrained()) {
+          sub.setLengthConstraint(lc);
+        }
+        if (mc != null && mc.hasAnyConstraint()) {
+          sub.setMeanderConstraint(mc);
+        }
+      }
+    } catch (IOException e) {
+      FRLogger.error("Network.readNetConstraintsScope: IO error scanning file", e);
+    }
+  }
+
+  private static void readStringListUntilClose(IJFlexScanner scanner, List<String> out)
+      throws IOException {
+    for (; ; ) {
+      Object token = scanner.nextToken();
+      if (token == null || token == CLOSED_BRACKET) {
+        break;
+      }
+      if (token == OPEN_BRACKET) {
+        skipScope(scanner);
+      } else if (token instanceof String s && !s.isBlank()) {
+        out.add(s);
+      } else if (token instanceof Keyword kw && !kw.getName().isBlank()) {
+        out.add(kw.getName());
+      }
     }
   }
 
@@ -297,7 +614,8 @@ public class Network extends ScopeKeyword {
         scopeParameter.file.write(
             String.valueOf(scopeParameter.coordinateTransform.boardToDsn(tolBoard)));
         scopeParameter.file.write(")");
-      } else if (matchedGroup.ratioTolerance() > 0.0) {
+      }
+      if (matchedGroup.ratioTolerance() > 0.0) {
         scopeParameter.file.write(" (ratio_tolerance ");
         scopeParameter.file.write(String.valueOf(matchedGroup.ratioTolerance()));
         scopeParameter.file.write(")");
@@ -1689,6 +2007,11 @@ public class Network extends ScopeKeyword {
           for (app.freerouting.rules.TuningProfile profile : profileList) {
             scopeParameter.boardHandling.getRoutingBoard().rules.tuningProfiles.add(profile);
           }
+        } else if (Keyword.matches(nextToken, Keyword.MATCHED_LENGTH_GROUP)) {
+          readMatchedLengthGroupScope(
+              scopeParameter.scanner,
+              scopeParameter.boardHandling.getRoutingBoard(),
+              scopeParameter.coordinateTransform);
         } else {
           skipScope(scopeParameter.scanner);
         }
@@ -1908,15 +2231,17 @@ public class Network extends ScopeKeyword {
     for (PairSpec spec : pairSpecs) {
       double gapBoard =
           (spec.gapDsn() != null && spec.gapDsn() > 0.0)
-              ? transform.dsnToBoard(spec.gapDsn())
+              ? (transform != null ? transform.dsnToBoard(spec.gapDsn()) : spec.gapDsn())
               : 0.0;
       double skewBoard =
           (spec.maxSkewDsn() != null && spec.maxSkewDsn() > 0.0)
-              ? transform.dsnToBoard(spec.maxSkewDsn())
+              ? (transform != null ? transform.dsnToBoard(spec.maxSkewDsn()) : spec.maxSkewDsn())
               : 0.0;
       double uncoupledBoard =
           (spec.maxUncoupledDsn() != null && spec.maxUncoupledDsn() > 0.0)
-              ? transform.dsnToBoard(spec.maxUncoupledDsn())
+              ? (transform != null
+                  ? transform.dsnToBoard(spec.maxUncoupledDsn())
+                  : spec.maxUncoupledDsn())
               : 0.0;
       double maxSkewPs =
           (spec.maxSkewPs() != null && spec.maxSkewPs() > 0.0) ? spec.maxSkewPs() : 0.0;

@@ -54,6 +54,21 @@ public final class BoardMenuRules extends JMenu {
         _ -> FRTelemetry.buttonClicked("rulesNetClassMenuitem", rulesNetClassMenuitem.getText()));
     rulesMenu.add(rulesNetClassMenuitem);
 
+    JMenuItem rulesLengthTuningMenuitem = new JMenuItem();
+    rulesLengthTuningMenuitem.setText(rulesMenu.tm.getText("lengthTuning"));
+    rulesLengthTuningMenuitem.addActionListener(
+        _ -> {
+          if (rulesMenu.boardFrame.lengthTuningWindow != null) {
+            rulesMenu.boardFrame.lengthTuningWindow.refresh();
+            rulesMenu.boardFrame.lengthTuningWindow.setVisible(true);
+          }
+        });
+    rulesLengthTuningMenuitem.addActionListener(
+        _ ->
+            FRTelemetry.buttonClicked(
+                "rulesLengthTuningMenuitem", rulesLengthTuningMenuitem.getText()));
+    rulesMenu.add(rulesLengthTuningMenuitem);
+
     return rulesMenu;
   }
 }

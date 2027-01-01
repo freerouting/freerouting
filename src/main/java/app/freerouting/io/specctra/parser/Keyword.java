@@ -65,6 +65,7 @@ public class Keyword {
   public static final Keyword LOGICAL_PART = new Keyword("logical_part");
   public static final Keyword LOGICAL_PART_MAPPING = new Keyword("logical_part_mapping");
   public static final Keyword MATCH_NET_LENGTH = new Keyword("match_net_length");
+  public static final Keyword MATCHED_LENGTH_GROUP = new Keyword("matched_length_group");
   public static final Keyword MAX_SKEW = new Keyword("max_skew");
   public static final Keyword MAX_SKEW_PS = new Keyword("max_skew_ps");
   public static final Keyword MAX_UNCOUPLED_LENGTH = new Keyword("max_uncoupled_length");

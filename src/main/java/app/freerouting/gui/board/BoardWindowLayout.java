@@ -14,6 +14,7 @@ import app.freerouting.gui.windows.routing.WindowAutorouteParameter;
 import app.freerouting.gui.windows.routing.WindowClearanceMatrix;
 import app.freerouting.gui.windows.routing.WindowClearanceViolations;
 import app.freerouting.gui.windows.routing.WindowEditVias;
+import app.freerouting.gui.windows.routing.WindowLengthTuning;
 import app.freerouting.gui.windows.routing.WindowLengthViolations;
 import app.freerouting.gui.windows.routing.WindowMoveParameter;
 import app.freerouting.gui.windows.routing.WindowNetClasses;
@@ -103,6 +104,8 @@ public class BoardWindowLayout {
     boardFrame.permanentSubwindows[22] = boardFrame.routeStubsWindow;
     boardFrame.autorouteParameterWindow = new WindowAutorouteParameter(boardFrame);
     boardFrame.permanentSubwindows[23] = boardFrame.autorouteParameterWindow;
+    boardFrame.lengthTuningWindow = new WindowLengthTuning(boardFrame);
+    boardFrame.permanentSubwindows[24] = boardFrame.lengthTuningWindow;
   }
 
   public void initializeWindows(boolean showEssentialImmediately) {
@@ -146,6 +149,7 @@ public class BoardWindowLayout {
     boardFrame.incompletesWindow.setLocation(400, 30);
     boardFrame.clearanceViolationsWindow.setLocation(500, 30);
     boardFrame.lengthViolationsWindow.setLocation(550, 30);
+    boardFrame.lengthTuningWindow.setLocation(120, 120);
     boardFrame.netInfoWindow.setLocation(350, 30);
     boardFrame.unconnectedRouteWindow.setLocation(650, 30);
     boardFrame.routeStubsWindow.setLocation(600, 30);
@@ -180,6 +184,7 @@ public class BoardWindowLayout {
     boardFrame.incompletesWindow = null;
     boardFrame.clearanceViolationsWindow = null;
     boardFrame.lengthViolationsWindow = null;
+    boardFrame.lengthTuningWindow = null;
     boardFrame.netInfoWindow = null;
     boardFrame.unconnectedRouteWindow = null;
     boardFrame.routeStubsWindow = null;

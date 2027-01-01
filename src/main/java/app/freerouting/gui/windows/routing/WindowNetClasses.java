@@ -402,10 +402,10 @@ public class WindowNetClasses extends BoardSavableSubWindow {
       }
       BoardRules boardRules = boardFrame.boardPanel.boardHandling.getRoutingBoard().rules;
       NetClass netRule = boardRules.netClasses.get((String) netClassName);
-      // Check, if netRule is used in a net of the net list
-      for (int i = 1; i < boardRules.nets.maxNetNumber(); i++) {
+      // Check if netRule is used by any net in the net list (inclusive of maxNetNumber).
+      for (int i = 1; i <= boardRules.nets.maxNetNumber(); i++) {
         Net currentNet = boardRules.nets.get(i);
-        if (currentNet.getNetClass() == netRule) {
+        if (currentNet != null && currentNet.getNetClass() == netRule) {
           boardFrame.screenMessages.setStatusMessage(
               tm.getText("net_class_not_removed_in_use_message", currentNet.name));
           return;
@@ -453,7 +453,7 @@ public class WindowNetClasses extends BoardSavableSubWindow {
             continue;
           }
           for (int j = 0; j < selectedClassArr.length; j++) {
-            if (currentNetClass == selectedClassArr[i]) {
+            if (currentNetClass == selectedClassArr[j]) {
               itemMatches = true;
               break;
             }
@@ -490,7 +490,11 @@ public class WindowNetClasses extends BoardSavableSubWindow {
       int maxNetNo = boardRules.nets.maxNetNumber();
       for (int i = 1; i <= maxNetNo; i++) {
         boardHandling.setIncompletesFilter(i, true);
-        NetClass currentNetClass = boardRules.nets.get(i).getNetClass();
+        Net currentNet = boardRules.nets.get(i);
+        if (currentNet == null) {
+          continue;
+        }
+        NetClass currentNetClass = currentNet.getNetClass();
         for (int j = 0; j < selectedClassArr.length; j++) {
           if (currentNetClass == selectedClassArr[j]) {
             boardHandling.setIncompletesFilter(i, false);

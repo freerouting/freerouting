@@ -1,0 +1,1015 @@
+{
+  "auto_detect_on_load": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "e2d63918b031a5b6fbafb02f24820ba396396a4748cda177a80373346abe3614",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "auto_detect_on_load_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "auto_detect_on_load_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "7a62b999586f63eb30ff38d7632e6e4899bc843b566784af2bf6a588444fdb6b",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "auto_detect_on_load"
+    ],
+    "ui_role": "tooltip"
+  },
+  "btn_add_net_constraint": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "b0948a02eb4382194d788e9c62ea3684fb545a0bf5baee936f8c3ec285ca05bf",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_add_pair"
+    ],
+    "ui_role": "label"
+  },
+  "btn_add_pair": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "74d21a46762513b0a85cea7d2e98d71da2aaf9b3b8e22949d91a0c02c9d75bfa",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_add_net_constraint"
+    ],
+    "ui_role": "label"
+  },
+  "btn_apply_preset": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "0dc28b78b5781bf639165ff0e679a342763dadc5d5667e88eb030bfb8a558b13",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_apply_selected"
+    ],
+    "ui_role": "label"
+  },
+  "btn_apply_selected": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "f34d269a21519d7a7f1550f5ad9dd73dde249691b03a2e9c371c23347de6616e",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_apply_preset"
+    ],
+    "ui_role": "label"
+  },
+  "btn_clear_impedance": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "49a616f149cb8dbb48b40fdf41ceb0cb6fad59c49ab52a932b8d61825814a716",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_clear_impedance_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "btn_clear_impedance_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "cb7212242c7faa2533b714fb7cfea03389260fe183412f28897cca4266d5b2d6",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_clear_impedance"
+    ],
+    "ui_role": "tooltip"
+  },
+  "btn_edit_group_members": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "81f41c11ae020517e73d6652b21340e57271861aea02b35478ec2db20f39fb98",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_add_net_constraint",
+      "btn_add_pair",
+      "btn_apply_preset",
+      "btn_apply_selected",
+      "btn_clear_impedance",
+      "btn_clear_impedance_tooltip",
+      "btn_exclude_pair",
+      "btn_exclude_pair_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "btn_exclude_pair": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "5b76f62e1ba0401f8f18752e4bfd03c076de0a21eefcf26422725ffa28f6b4cd",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_exclude_pair_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "btn_exclude_pair_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "be135da75763b7a1dda4a99acb37b774c5e476e56bd640930c82189eabfa4811",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_exclude_pair"
+    ],
+    "ui_role": "tooltip"
+  },
+  "btn_new_group": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "a351d8db7981b3ae0c51084162cf8862bb61a8b05c579c92f556bec7b06aa7f4",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_add_net_constraint",
+      "btn_add_pair",
+      "btn_apply_preset",
+      "btn_apply_selected",
+      "btn_clear_impedance",
+      "btn_clear_impedance_tooltip",
+      "btn_edit_group_members",
+      "btn_exclude_pair"
+    ],
+    "ui_role": "label"
+  },
+  "btn_open_net_classes": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "53ea865f8897084570db08e562d517dfefada01fe91c4a38fb1ec2d3d9e3bb5c",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_add_net_constraint",
+      "btn_add_pair",
+      "btn_apply_preset",
+      "btn_apply_selected",
+      "btn_clear_impedance",
+      "btn_clear_impedance_tooltip",
+      "btn_edit_group_members",
+      "btn_exclude_pair"
+    ],
+    "ui_role": "label"
+  },
+  "btn_remove_group": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "c3812fc4acb861d5182fc2b8155f327f736fbe5e5eb86a7bd7afcb6dc5497282",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_remove_net_constraint"
+    ],
+    "ui_role": "label"
+  },
+  "btn_remove_net_constraint": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "c3812fc4acb861d5182fc2b8155f327f736fbe5e5eb86a7bd7afcb6dc5497282",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_remove_group"
+    ],
+    "ui_role": "label"
+  },
+  "btn_reset_exclusions": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "17262256c6365bbf6fe6b67db2d4ad712bcfbebba9da7a48aa148954028835d8",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_reset_exclusions_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "btn_reset_exclusions_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "850ede98f8576ad62923c51c494e9d4884f72b76ebb908efe3265e3fc3e34abb",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_reset_exclusions"
+    ],
+    "ui_role": "tooltip"
+  },
+  "btn_scan_board": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "cff0deac29d756df8ebafadd6eb08e48397f096a8d9d6a04f647b213967c1af8",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_scan_board_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "btn_scan_board_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "68b781f02006c814670f6700f5a1cabe0fe4dfcc6295fca3fe09441f6bf7371f",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_scan_board"
+    ],
+    "ui_role": "tooltip"
+  },
+  "btn_select_on_board": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "da4fb6520ab285c6b042fb85cf3b7d203aa31ac942e5421aca7a6ebf28493462",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_add_net_constraint",
+      "btn_add_pair",
+      "btn_apply_preset",
+      "btn_apply_selected",
+      "btn_clear_impedance",
+      "btn_clear_impedance_tooltip",
+      "btn_edit_group_members",
+      "btn_exclude_pair"
+    ],
+    "ui_role": "label"
+  },
+  "btn_suggest_groups": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "f971d90585bb348cbc65e47ebb374f145db4b7afe0976f9c34e9138df65230e1",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_suggest_groups_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "btn_suggest_groups_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "a1e108611e7e5458188ededa8fc3c394af2cc5ce07fe265f598ffba9b94cdd53",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "btn_suggest_groups"
+    ],
+    "ui_role": "tooltip"
+  },
+  "choose_preset_prompt": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "9556c10b2396dc371b21cdab058fc21c30fde82ff751eee79312e7fb571d5cb3",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{0}}"
+    ],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "close": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "editing_locked_message": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "131d6942174f454f525d30c501c5806e57181ec5f653b22f74ac32ce13193eec",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "message"
+  },
+  "feature_flag_banner": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "5b48d7b739a9df0e470a37fa37ab89a072cbb6c5c7d9f7d5e2a41983d453e539",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{0}}"
+    ],
+    "related_keys": [
+      "feature_flag_disabled_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "feature_flag_disabled_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "8ef7df43c8a8199b876323c9644a588a6aae689256a800c4be65faaa14325528",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "feature_flag_banner"
+    ],
+    "ui_role": "tooltip"
+  },
+  "groups_empty": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "6b46b989a9fbdaf4d441189bfd63820d9ad987016f32936752f74ccc62fd1656",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "groups_hint"
+    ],
+    "ui_role": "label"
+  },
+  "groups_hint": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "2ae7591eddab4aaf785f9cca5af1226bedce64a5b8f0572029f1c64f35fd44a2",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "groups_empty"
+    ],
+    "ui_role": "label"
+  },
+  "inherited_class_nets_hint": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "68d9326c98611787791fd57e3c6f4121e675c64dbf163ed0ff6daa9902a851e8",
+    "grammatical_role": "fragment",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{0}}"
+    ],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "invalid_number_message": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "12a71df506894af6102c431c706d8c42de52e480257841e98ac70b90d897ca7c",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "message"
+  },
+  "no_board_items_to_select": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "12fa40cd080354fdaa84f8fb8487bd94954388151a2cba894e597b0f92584a93",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "no_bus_suggestions",
+      "no_new_pairs_found"
+    ],
+    "ui_role": "label"
+  },
+  "no_bus_suggestions": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "a4c10d97e1f9c84de2408454728b8899048102da2f1470d732e3d150bc7457ab",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "no_board_items_to_select",
+      "no_new_pairs_found"
+    ],
+    "ui_role": "label"
+  },
+  "no_new_pairs_found": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "602b2b08f2d1dc0a6de349bce1612cdb30ee5b7442ddd405ff792ac8533c0b04",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "no_board_items_to_select",
+      "no_bus_suggestions"
+    ],
+    "ui_role": "label"
+  },
+  "open_violations": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "b1b4b5822de56a635d729728a7eaaa544358573b156ab71132c721a846b0f1fc",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "pairs_empty": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "3e90bf0380bcd20346787a22d2b2e2f910edc191902793d3d343e91361c24226",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "pairs_hint"
+    ],
+    "ui_role": "label"
+  },
+  "pairs_hint": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "e72b65964e80efbeafc8a61db32e0ee0297bab58e4f27f87570a2ae31c9c8f4c",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "pairs_empty"
+    ],
+    "ui_role": "label"
+  },
+  "refresh": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "0e91610117029a62a478b7fa7df0b8598bebe3ab1e192d4b1882e310719c9671",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "reset_exclusions_confirm": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "9429820006ccf5db36922c78d7612505c404f904a923c2d77934a96f81e4663e",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "routing_toggles_location_hint": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "607637c31e560e1a93eec8a117ca1f423f48fd51827ed55d84a123a2d7313ee7",
+    "grammatical_role": "fragment",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "scan_board_checklist_header": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "f90a8dd58f24a731ae8e3eef3dd0d59b6c5b81cd6edba39b61ce569b32957f23",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{0}}"
+    ],
+    "related_keys": [],
+    "ui_role": "dialog_title"
+  },
+  "select_pair_first": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "8246c9ab6d4319c0c62edc7385f7719e98d76aeb74070cb3209b01734d1c8628",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "show_advanced": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "17459937814dae8e6ff972a1bf7d8ddfc29545f3e3da2bbfcfd781319f5bc6b0",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "show_advanced_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "show_advanced_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "ab75db96337fcb2ed60edc7a3f3fe4a5e3f4227cec920b3807e92c9006976484",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "show_advanced"
+    ],
+    "ui_role": "tooltip"
+  },
+  "single_net_blank_bounds_message": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "4d97ad3568fb9ef5d9ac0835efd652c99adb8a247093e1967ffaa51398a2f573",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "single_nets_empty",
+      "single_nets_hint"
+    ],
+    "ui_role": "message"
+  },
+  "single_nets_empty": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "ce47a3fa3fb0816400d5dd21b374b3abdc6f46e4c7ca4b3700798e737fd76bf7",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "single_nets_hint"
+    ],
+    "ui_role": "label"
+  },
+  "single_nets_hint": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "8cf3aaaee0081ba7b908f951204e4fe68e04753c5cfe08608af0e1f6231831fa",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "single_nets_empty"
+    ],
+    "ui_role": "label"
+  },
+  "stackup_label": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "725c0aafa5a309e80317963106ab7e0710ccc89ad97ba69fafbc660f3e9fd8c5",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "stackup_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "stackup_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "80af04840450ce6349d3288592bc7e1d945aadb29b7e66ed413db896106227b1",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "stackup_label"
+    ],
+    "ui_role": "tooltip"
+  },
+  "suggest_buses_checklist_header": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "4b9046a8c4dac3a81699c0eec42d53df38497dd8e427a6d42fc08c2daf610c4c",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{0}}"
+    ],
+    "related_keys": [],
+    "ui_role": "dialog_title"
+  },
+  "summary_line": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "ca4720f3b6b13cb870b659946f1f09725fe696518d4356b6c09163cf9b8ab9c8",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": true,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [
+      "{{0}}",
+      "{{1}}",
+      "{{2}}",
+      "{{3}}",
+      "{{4}}"
+    ],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "tab_diff_pairs": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "8c52014d7f045f07d8aac46e39d7f106937a9273f7ec7f8e32c258163f51cbc7",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "tab_matched_groups",
+      "tab_single_nets"
+    ],
+    "ui_role": "label"
+  },
+  "tab_matched_groups": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "0423b0feeb0bc984f7b3d59d54cb34db13dfd3bbf66eb250856822c5aa4d9b0d",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "tab_diff_pairs",
+      "tab_single_nets"
+    ],
+    "ui_role": "label"
+  },
+  "tab_single_nets": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "5258f4582207e791b95add71d0f019537c0337d69f07b1707e8bfa90bf862328",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "tab_diff_pairs",
+      "tab_matched_groups"
+    ],
+    "ui_role": "label"
+  },
+  "title": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowLengthTuning"
+    ],
+    "english_hash": "dceaee17b7c9d52bd50aa0fcb4189765da3e64ff9926c3a34ad853249efe0c5f",
+    "grammatical_role": "noun_phrase",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowLengthTuning",
+    "max_length_hint": 30,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "dialog_title"
+  }
+}

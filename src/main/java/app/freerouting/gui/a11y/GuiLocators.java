@@ -152,6 +152,13 @@ public final class GuiLocators {
   /** Length-violations list (WindowLengthViolations). */
   public static final String INSPECT_LENGTH_VIOLATIONS = "inspect.length_violations";
 
+  // ---- Length tuning & differential-pair editor (WindowLengthTuning) ----
+  public static final String LENGTH_TUNING_WINDOW = "window.length_tuning";
+  public static final String LENGTH_TUNING_TABS = "length_tuning.tabs";
+  public static final String LENGTH_TUNING_PAIRS_TABLE = "length_tuning.pairs_table";
+  public static final String LENGTH_TUNING_GROUPS_TABLE = "length_tuning.groups_table";
+  public static final String LENGTH_TUNING_NETS_TABLE = "length_tuning.nets_table";
+
   // ---- Progress and legacy window content ----
   /** Root panel for the reusable progress surface. */
   public static final String PROGRESS_ROOT = "progress.root";

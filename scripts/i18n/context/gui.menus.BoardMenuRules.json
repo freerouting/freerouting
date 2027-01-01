@@ -13,6 +13,20 @@
     "related_keys": [],
     "ui_role": "label"
   },
+  "length_tuning": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [],
+    "english_hash": "abf24a31ed038412e80990f54b0cf4e963820520500abf255eae12ddfe162276",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.menus.BoardMenuRules",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [],
+    "ui_role": "label"
+  },
   "net_classes": {
     "bundle_desc": "GUI (graphical user interface)",
     "code_references": [],

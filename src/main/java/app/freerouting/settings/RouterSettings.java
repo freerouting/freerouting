@@ -1157,6 +1157,43 @@ public class RouterSettings implements Serializable, Cloneable {
     return Boolean.TRUE.equals(this.autoDetectDiffPairs);
   }
 
+  /** Enables or disables differential-pair auto-detection and fires a property change event. */
+  public void setAutoDetectDiffPairsEnabled(Boolean value) {
+    Boolean oldValue = this.autoDetectDiffPairs;
+    this.autoDetectDiffPairs = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("autoDetectDiffPairs", oldValue, value);
+    }
+  }
+
+  /** Returns the target differential impedance in ohms, or {@code null} when unset. */
+  public Double getDiffPairTargetImpedanceOhms() {
+    return this.diffPairTargetImpedanceOhms;
+  }
+
+  /** Sets the target differential impedance in ohms and fires a property change event. */
+  public void setDiffPairTargetImpedanceOhms(Double value) {
+    Double oldValue = this.diffPairTargetImpedanceOhms;
+    this.diffPairTargetImpedanceOhms = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("diffPairTargetImpedanceOhms", oldValue, value);
+    }
+  }
+
+  /** Returns the configured stackup preset name, or {@code null} when unset. */
+  public String getStackupProfile() {
+    return this.stackupProfile;
+  }
+
+  /** Sets the stackup preset name and fires a property change event. */
+  public void setStackupProfile(String value) {
+    String oldValue = this.stackupProfile;
+    this.stackupProfile = value;
+    if (pcs != null) {
+      pcs.firePropertyChange("stackupProfile", oldValue, value);
+    }
+  }
+
   /** Returns the maximum number of optimizer passes, or null if not configured. */
   public Integer getOptimizerMaxPasses() {
     return optimizer != null ? optimizer.maxPasses : null;

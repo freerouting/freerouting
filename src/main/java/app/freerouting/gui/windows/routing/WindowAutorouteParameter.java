@@ -7,7 +7,9 @@ import app.freerouting.gui.board.BoardFrame;
 import app.freerouting.gui.board.BoardSavableSubWindow;
 import app.freerouting.gui.support.GuiTextManager;
 import app.freerouting.gui.workspace.GuiBoardManager;
+import app.freerouting.rules.TuningRuleAdvisor;
 import app.freerouting.settings.DecouplingLockMode;
+import app.freerouting.settings.FeatureFlagsSettings;
 import app.freerouting.settings.OptimizerPatience;
 import app.freerouting.settings.PropertyChangeEvent;
 import app.freerouting.settings.PropertyChangeListener;
@@ -41,6 +43,7 @@ import javax.swing.JPanel;
 public class WindowAutorouteParameter extends BoardSavableSubWindow {
 
   private final PropertyChangeListener settingsChangeListener = this::onSettingsChanged;
+  private final BoardFrame boardFrame;
   private final GuiBoardManager boardHandling;
   private final JLabel[] layerNameArr;
   private final JLabel[] signalLayerNameArr;
@@ -53,7 +56,9 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   private final JCheckBox settingsAutorouterOptimizationButton;
   private final JCheckBox settingsCoupledDiffPairButton;
   private final JCheckBox settingsLengthTuningButton;
+  private final JButton manageHighSpeedRulesButton;
   private final JLabel highSpeedRulesSummaryLabel;
+  private final JLabel highSpeedFlagNoticeLabel;
   private final JPanel decouplingPanel;
   private final JFormattedTextField decouplingMaxStrapLengthField;
   private final JFormattedTextField decouplingMaxOwnerRadiusField;
@@ -110,6 +115,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
   public WindowAutorouteParameter(BoardFrame boardFrame) {
     setLanguage(boardFrame.getLocale());
 
+    this.boardFrame = boardFrame;
     this.boardHandling = boardFrame.boardPanel.boardHandling;
     this.setTitle(tm.getText("title"));
 
@@ -287,7 +293,7 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     JLabel highSpeedLabel = new JLabel();
     tm.setText(highSpeedLabel, "high_speed_tuning");
     gridbagConstraints.gridwidth = 2;
-    gridbagConstraints.gridheight = 3;
+    gridbagConstraints.gridheight = 5;
     gridbag.setConstraints(highSpeedLabel, gridbagConstraints);
     mainPanel.add(highSpeedLabel);
 
@@ -303,7 +309,20 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     this.settingsLengthTuningButton.setSelected(false);
     this.settingsLengthTuningButton.addActionListener(new LengthTuningListener());
 
+    this.manageHighSpeedRulesButton = new JButton(tm.getText("manage_high_speed_rules"));
+    this.manageHighSpeedRulesButton.setToolTipText(tm.getText("manage_high_speed_rules_tooltip"));
+    this.manageHighSpeedRulesButton.addActionListener(
+        _ -> {
+          if (this.boardFrame != null && this.boardFrame.lengthTuningWindow != null) {
+            this.boardFrame.lengthTuningWindow.refresh();
+            this.boardFrame.lengthTuningWindow.setVisible(true);
+          }
+        });
+
     this.highSpeedRulesSummaryLabel = new JLabel();
+    this.highSpeedFlagNoticeLabel = new JLabel();
+    this.highSpeedFlagNoticeLabel.setForeground(new java.awt.Color(150, 70, 20));
+    this.highSpeedFlagNoticeLabel.setVisible(false);
 
     gridbagConstraints.gridwidth = GridBagConstraints.REMAINDER;
     gridbagConstraints.gridheight = 1;
@@ -311,8 +330,12 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     mainPanel.add(settingsCoupledDiffPairButton, gridbagConstraints);
     gridbag.setConstraints(settingsLengthTuningButton, gridbagConstraints);
     mainPanel.add(settingsLengthTuningButton, gridbagConstraints);
+    gridbag.setConstraints(highSpeedFlagNoticeLabel, gridbagConstraints);
+    mainPanel.add(highSpeedFlagNoticeLabel, gridbagConstraints);
     gridbag.setConstraints(highSpeedRulesSummaryLabel, gridbagConstraints);
     mainPanel.add(highSpeedRulesSummaryLabel, gridbagConstraints);
+    gridbag.setConstraints(manageHighSpeedRulesButton, gridbagConstraints);
+    mainPanel.add(manageHighSpeedRulesButton, gridbagConstraints);
 
     separator = new JLabel("––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––  ");
 
@@ -943,6 +966,16 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
             optimizerPatienceComboBox.setToolTipText(getPatienceToolTip(pat));
           }
         }
+        case "coupledDiffPairRouting" -> {
+          if (newValue instanceof Boolean bool) {
+            settingsCoupledDiffPairButton.setSelected(bool);
+          }
+        }
+        case "lengthTuning" -> {
+          if (newValue instanceof Boolean bool) {
+            settingsLengthTuningButton.setSelected(bool);
+          }
+        }
         default -> {}
       }
     } finally {
@@ -964,8 +997,24 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
     updateOptimizerControlsState(settings.getRunOptimizer());
     this.isUpdatingFromSettings = true;
     try {
+      boolean diffFlagEnabled = FeatureFlagsSettings.isDiffPairRoutingEnabled();
+      boolean lengthFlagEnabled = FeatureFlagsSettings.isLengthTuningEnabled();
+      this.settingsCoupledDiffPairButton.setEnabled(diffFlagEnabled);
       this.settingsCoupledDiffPairButton.setSelected(settings.isCoupledDiffPairRoutingEnabled());
+      this.settingsCoupledDiffPairButton.setToolTipText(tm.getText("coupled_diff_pairs_tooltip"));
+      this.settingsLengthTuningButton.setEnabled(lengthFlagEnabled);
       this.settingsLengthTuningButton.setSelected(settings.isLengthTuningEnabled());
+      this.settingsLengthTuningButton.setToolTipText(tm.getText("length_tuning_tooltip"));
+      if (!diffFlagEnabled || !lengthFlagEnabled) {
+        String disabled =
+            (!diffFlagEnabled && !lengthFlagEnabled)
+                ? "diff_pair_routing=false, length_tuning=false"
+                : (!diffFlagEnabled ? "diff_pair_routing=false" : "length_tuning=false");
+        this.highSpeedFlagNoticeLabel.setText(tm.getText("feature_flag_disabled_notice", disabled));
+        this.highSpeedFlagNoticeLabel.setVisible(true);
+      } else {
+        this.highSpeedFlagNoticeLabel.setVisible(false);
+      }
     } finally {
       this.isUpdatingFromSettings = false;
     }
@@ -1186,33 +1235,28 @@ public class WindowAutorouteParameter extends BoardSavableSubWindow {
       this.highSpeedRulesSummaryLabel.setText("");
       return;
     }
-    var rules = this.boardHandling.getRoutingBoard().rules;
-    int coupledPairs = 0;
-    if (rules != null && rules.differentialPairs != null) {
-      for (var pair : rules.differentialPairs.all()) {
-        if (pair.hasCoupledSpacing()) {
-          coupledPairs++;
-        }
-      }
-    }
-    int lengthNets = 0;
-    if (rules != null && rules.nets != null) {
-      for (int i = 1; i <= rules.nets.maxNetNumber(); i++) {
-        var net = rules.nets.get(i);
-        if (net != null && net.getLengthConstraint().isConstrained()) {
-          lengthNets++;
-        }
-      }
-    }
-    if (coupledPairs == 0 && lengthNets == 0) {
+    var board = this.boardHandling.getRoutingBoard();
+    var summary = TuningRuleAdvisor.summarizeEffective(board.rules, board.communication);
+    if (summary.totalPairs() == 0
+        && summary.effectiveConstrainedNets() == 0
+        && summary.matchedGroups() == 0) {
       this.highSpeedRulesSummaryLabel.setText(tm.getText("high_speed_rules_none"));
-    } else {
-      this.highSpeedRulesSummaryLabel.setText(
-          tm.getText(
-              "high_speed_rules_summary",
-              String.valueOf(coupledPairs),
-              String.valueOf(lengthNets)));
+      return;
     }
+    List<String> parts = new ArrayList<>();
+    if (summary.coupledPairs() > 0) {
+      parts.add(summary.coupledPairs() + " coupled pair(s)");
+    }
+    if (summary.unconfiguredPairs() > 0) {
+      parts.add(summary.unconfiguredPairs() + " pair(s) need gap");
+    }
+    if (summary.matchedGroups() > 0) {
+      parts.add(summary.matchedGroups() + " group(s)");
+    }
+    if (summary.effectiveConstrainedNets() > 0) {
+      parts.add(summary.effectiveConstrainedNets() + " constrained net(s)");
+    }
+    this.highSpeedRulesSummaryLabel.setText(String.join(", ", parts));
   }
 
   private void syncSettingsToWorkspace() {
