@@ -115,6 +115,26 @@ public class ShapeTraceEntries {
   /** Optimized function handling the performance critical standard cutout case. */
   private static void fastCutoutTrace(PolylineTrace trace, Polyline startPiece, Polyline endPiece) {
     BasicBoard board = trace.board;
+    if (!board.searchTreeManager.hasEntriesInAllTrees(trace)) {
+      FRLogger.warn(
+          "ShapeTraceEntries.fastCutoutTrace: trace has missing search-tree entries, falling back to uncleaned cutout");
+      board.removeItem(trace);
+      board.insertTraceWithoutCleaning(
+          startPiece,
+          trace.getLayer(),
+          trace.getHalfWidth(),
+          trace.netNumbers,
+          trace.clearanceClassIndex(),
+          FixedState.UNFIXED);
+      board.insertTraceWithoutCleaning(
+          endPiece,
+          trace.getLayer(),
+          trace.getHalfWidth(),
+          trace.netNumbers,
+          trace.clearanceClassIndex(),
+          FixedState.UNFIXED);
+      return;
+    }
     board.itemList.saveForUndo(trace);
     PolylineTrace startTrace =
         new PolylineTrace(

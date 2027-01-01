@@ -6,6 +6,7 @@ import app.freerouting.board.model.items.DrillItem;
 import app.freerouting.board.model.items.Item;
 import app.freerouting.board.model.items.Pin;
 import app.freerouting.board.model.items.Trace;
+import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.searchtree.SearchTreeObject;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1433,120 +1435,225 @@ public final class ExitStubs {
   private record JointEntry(PolylineTrace trace, List<Point> points) {}
 
   public static String release(RoutingBoard board, Collection<Integer> itemIds) {
+    return release(board, itemIds, PLACED_STATE, "Exit stubs", false);
+  }
+
+  /**
+   * Releases algorithm-placed copper items (exit stubs or BGA escape traces/vias) from {@code
+   * placedState} back to {@link FixedState#UNFIXED}, splits traces where routes joined their
+   * interior, and removes unused dangling pieces. Rolls back if releasing would open a connection.
+   */
+  public static String release(
+      RoutingBoard board,
+      Collection<Integer> itemIds,
+      FixedState placedState,
+      String label,
+      boolean releaseVias) {
     List<PolylineTrace> traces = new ArrayList<>();
+    List<Item> vias = new ArrayList<>();
     for (int id : itemIds) {
       Item item = board.getItem(id);
-      if (item instanceof PolylineTrace trace && trace.getFixedState() == PLACED_STATE) {
+      if (item == null || item.getFixedState() != placedState) {
+        continue;
+      }
+      if (item instanceof PolylineTrace trace) {
         traces.add(trace);
+      } else if (releaseVias && item instanceof Via) {
+        vias.add(item);
       }
     }
-    if (traces.isEmpty()) {
+    if (traces.isEmpty() && vias.isEmpty()) {
       return null;
     }
-    Set<Integer> netSet = new TreeSet<>();
+    // Group items by net (single-net items get isolated per-net rollback so one tricky net
+    // cannot keep the rest of the package locked). Multi-net items share a fallback group (-1).
+    Map<Integer, List<PolylineTrace>> tracesByNet = new TreeMap<>();
+    Map<Integer, List<Item>> viasByNet = new TreeMap<>();
     for (PolylineTrace t : traces) {
-      for (int i = 0; i < t.netCount(); i++) {
-        netSet.add(t.getNetNumber(i));
-      }
+      int key = t.netCount() == 1 ? t.getNetNumber(0) : -1;
+      tracesByNet.computeIfAbsent(key, _ -> new ArrayList<>()).add(t);
     }
-    int openBefore = open(board, netSet);
-    board.generateSnapshot();
-    int snapped = 0;
-    for (PolylineTrace t : traces) {
-      snapped += snapNearJoints(board, t);
+    for (Item v : vias) {
+      int key = v.netCount() == 1 ? v.getNetNumber(0) : -1;
+      viasByNet.computeIfAbsent(key, _ -> new ArrayList<>()).add(v);
     }
-    List<JointEntry> joints = new ArrayList<>();
-    for (PolylineTrace t : traces) {
-      joints.add(new JointEntry(t, joints(t)));
-    }
-    List<PolylineTrace> released = new ArrayList<>();
-    int splits = 0;
-    for (JointEntry je : joints) {
-      PolylineTrace trace = je.trace();
-      List<Point> points = je.points();
-      trace.setFixedState(FixedState.UNFIXED);
-      List<PolylineTrace> pieces = new ArrayList<>();
-      pieces.add(trace);
-      for (Point point : points) {
-        PolylineTrace piece = null;
-        for (PolylineTrace p : pieces) {
-          if (p.isOnTheBoard()
-              && !point.equals(p.firstCorner())
-              && !point.equals(p.lastCorner())
-              && p.centreLineContains(point)) {
-            piece = p;
-            break;
+    Set<Integer> groups = new TreeSet<>(tracesByNet.keySet());
+    groups.addAll(viasByNet.keySet());
+
+    int totalReleased = 0;
+    int totalSnapped = 0;
+    int totalSplits = 0;
+    int totalRemoved = 0;
+    int totalOpenAfter = 0;
+    int keptOpened = 0;
+    List<String> keptGroups = new ArrayList<>();
+
+    for (int group : groups) {
+      List<PolylineTrace> groupTraces = tracesByNet.getOrDefault(group, List.of());
+      List<Item> groupVias = viasByNet.getOrDefault(group, List.of());
+      Set<Integer> groupNets = new TreeSet<>();
+      if (group >= 0) {
+        groupNets.add(group);
+      } else {
+        for (PolylineTrace t : groupTraces) {
+          for (int i = 0; i < t.netCount(); i++) {
+            groupNets.add(t.getNetNumber(i));
           }
         }
-        if (piece == null) {
-          continue;
+        for (Item v : groupVias) {
+          for (int i = 0; i < v.netCount(); i++) {
+            groupNets.add(v.getNetNumber(i));
+          }
         }
-        pieces.remove(piece);
-        Trace[] halves = piece.split(point);
-        if (halves != null) {
-          for (Trace h : halves) {
-            if (h instanceof PolylineTrace pt) {
-              pieces.add(pt);
+      }
+      int openBefore = open(board, groupNets);
+      boolean snapshotResolved = false;
+      board.generateSnapshot();
+      try {
+        int snapped = 0;
+        for (PolylineTrace t : groupTraces) {
+          snapped += snapNearJoints(board, t);
+        }
+        List<JointEntry> joints = new ArrayList<>();
+        for (PolylineTrace t : groupTraces) {
+          joints.add(new JointEntry(t, joints(t)));
+        }
+        List<PolylineTrace> released = new ArrayList<>();
+        int splits = 0;
+        for (JointEntry je : joints) {
+          PolylineTrace trace = je.trace();
+          List<Point> points = je.points();
+          trace.setFixedState(FixedState.UNFIXED);
+          List<PolylineTrace> pieces = new ArrayList<>();
+          pieces.add(trace);
+          for (Point point : points) {
+            PolylineTrace piece = null;
+            for (PolylineTrace p : pieces) {
+              if (p.isOnTheBoard()
+                  && !point.equals(p.firstCorner())
+                  && !point.equals(p.lastCorner())
+                  && p.centreLineContains(point)) {
+                piece = p;
+                break;
+              }
+            }
+            if (piece == null) {
+              continue;
+            }
+            pieces.remove(piece);
+            Trace[] halves = piece.split(point);
+            if (halves != null) {
+              for (Trace h : halves) {
+                if (h instanceof PolylineTrace pt) {
+                  pieces.add(pt);
+                }
+              }
+              splits++;
+            } else {
+              pieces.add(piece);
             }
           }
-          splits++;
-        } else {
-          pieces.add(piece);
+          for (PolylineTrace p : pieces) {
+            if (p.isOnTheBoard()) {
+              released.add(p);
+            }
+          }
         }
-      }
-      for (PolylineTrace p : pieces) {
-        if (p.isOnTheBoard()) {
-          released.add(p);
+        for (Item via : groupVias) {
+          via.setFixedState(FixedState.UNFIXED);
+        }
+
+        int removed = 0;
+        for (boolean changed = true; changed; ) {
+          changed = false;
+          for (PolylineTrace piece : released) {
+            if (piece.isOnTheBoard() && piece.isTail() && !piece.hasInteriorContacts()) {
+              board.removeItem(piece);
+              removed++;
+              changed = true;
+            }
+          }
+          for (Item via : groupVias) {
+            if (via.isOnTheBoard() && via.isTail()) {
+              board.removeItem(via);
+              removed++;
+              changed = true;
+            }
+          }
+        }
+        int openAfter = open(board, groupNets);
+        if (openAfter > openBefore) {
+          board.undo(null);
+          snapshotResolved = true;
+          for (PolylineTrace t : groupTraces) {
+            Item item = board.getItem(t.getId());
+            if (item != null) {
+              item.setFixedState(placedState);
+            }
+          }
+          for (Item v : groupVias) {
+            Item item = board.getItem(v.getId());
+            if (item != null) {
+              item.setFixedState(placedState);
+            }
+          }
+          keptOpened += (openAfter - openBefore);
+          totalOpenAfter += openBefore;
+          keptGroups.add(group >= 0 ? "net " + group : "multi-net");
+        } else {
+          board.popSnapshot();
+          snapshotResolved = true;
+          totalReleased += groupTraces.size() + groupVias.size();
+          totalSnapped += snapped;
+          totalSplits += splits;
+          totalRemoved += removed;
+          totalOpenAfter += openAfter;
+        }
+      } finally {
+        if (!snapshotResolved) {
+          board.popSnapshot();
         }
       }
     }
 
-    int removed = 0;
-    for (boolean changed = true; changed; ) {
-      changed = false;
-      for (PolylineTrace piece : new ArrayList<>(released)) {
-        if (piece.isOnTheBoard() && piece.isTail() && !piece.hasInteriorContacts()) {
-          board.removeItem(piece);
-          removed++;
-          changed = true;
-        }
-      }
-    }
-    int openAfter = open(board, netSet);
-    if (openAfter > openBefore) {
-      board.undo(null);
-      for (int id : itemIds) {
-        Item item = board.getItem(id);
-        if (item != null) {
-          item.setFixedState(PLACED_STATE);
-        }
-      }
-      return "Exit stubs: releasing them would open "
-          + (openAfter - openBefore)
+    if (totalReleased == 0 && !keptGroups.isEmpty()) {
+      return label
+          + ": releasing them would open "
+          + keptOpened
           + " connection(s) of their nets ("
-          + openBefore
+          + totalOpenAfter
           + " open before, "
-          + open(board, netSet)
+          + totalOpenAfter
           + " kept); they stay fixed and are written as protected wiring.";
     }
-    board.popSnapshot();
-    return "Exit stubs: "
-        + traces.size()
+    return label
+        + ": "
+        + totalReleased
         + " released as ordinary copper, "
-        + splits
+        + totalSplits
         + " split where routes join them"
-        + (snapped > 0 ? " (" + snapped + " route ends moved onto them)" : "")
+        + (totalSnapped > 0 ? " (" + totalSnapped + " route ends moved onto them)" : "")
         + ", "
-        + removed
-        + " unused pieces removed; "
-        + openAfter
+        + totalRemoved
+        + " unused pieces removed"
+        + (keptGroups.isEmpty()
+            ? ""
+            : "; "
+                + keptGroups.size()
+                + " net(s) kept fixed to avoid opening "
+                + keptOpened
+                + " connection(s) ("
+                + String.join(", ", keptGroups)
+                + ")")
+        + "; "
+        + totalOpenAfter
         + " connection(s) of their nets open.";
   }
 
   private static int snapNearJoints(RoutingBoard board, PolylineTrace stub) {
     Point[] line = stub.polyline().corners();
     int moved = 0;
-    Set<Item> contacts = new HashSet<>();
+    Set<Item> contacts = new LinkedHashSet<>();
     for (int i = 0; i < stub.netCount(); i++) {
       contacts.addAll(board.getConnectableItems(stub.getNetNumber(i)));
     }
@@ -1635,6 +1742,9 @@ public final class ExitStubs {
   public static int open(RoutingBoard board, Iterable<Integer> nets) {
     int total = 0;
     for (int net : nets) {
+      if (board.rules == null || board.rules.nets == null || board.rules.nets.get(net) == null) {
+        continue;
+      }
       total += new NetIncompletes(net, board.getConnectableItems(net), board).count();
     }
     return total;

@@ -527,5 +527,24 @@ class BgaEscapeCommitterTest {
         viasCommitted,
         board.getVias().size(),
         "Committed BGA escape vias must survive DanglingCopper.remove()");
+
+    // Verify committed items are tracked with SYSTEM_FIXED (not USER_FIXED) and can be released
+    assertFalse(res.committedItemIds().isEmpty());
+    assertEquals(tracesCommitted + viasCommitted, res.committedItemIds().size());
+    for (int id : res.committedItemIds()) {
+      assertEquals(FixedState.SYSTEM_FIXED, board.getItem(id).getFixedState());
+    }
+
+    String released =
+        app.freerouting.autoroute.pipeline.ExitStubs.release(
+            board,
+            res.committedItemIds(),
+            BgaEscapeCommitter.PLACED_STATE,
+            "BGA escape stubs",
+            true);
+    assertNotNull(released);
+    assertEquals(
+        0, board.getTraces().size(), "Unused BGA escape traces must be removed after release");
+    assertEquals(0, board.getVias().size(), "Unused BGA escape vias must be removed after release");
   }
 }

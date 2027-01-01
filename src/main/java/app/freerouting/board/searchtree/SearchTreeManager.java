@@ -306,6 +306,19 @@ public class SearchTreeManager {
     }
   }
 
+  /** Returns true if item has search-tree entries in every active search tree. */
+  public boolean hasEntriesInAllTrees(Item item) {
+    if (item == null) {
+      return false;
+    }
+    for (ShapeSearchTree currentTree : compensatedSearchTrees) {
+      if (item.getSearchTreeEntries(currentTree) == null) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * Transfers tree entries from fromTrace to start and endPiece after a middle piece was cut out.
    * Special implementation for ShapeTraceEntries.fast_cutout_trace for performance reasons.
@@ -314,8 +327,12 @@ public class SearchTreeManager {
       PolylineTrace fromTrace, PolylineTrace startPiece, PolylineTrace endPiece) {
     board.noteChange(fromTrace);
     for (ShapeSearchTree currentTree : compensatedSearchTrees) {
-
-      currentTree.reuseEntriesAfterCutout(fromTrace, startPiece, endPiece);
+      if (fromTrace.getSearchTreeEntries(currentTree) == null) {
+        currentTree.insert(startPiece);
+        currentTree.insert(endPiece);
+      } else {
+        currentTree.reuseEntriesAfterCutout(fromTrace, startPiece, endPiece);
+      }
     }
   }
 }

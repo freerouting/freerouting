@@ -47,8 +47,9 @@ import java.util.Set;
  *   <li>Computes dynamic exact $45^\circ$ breakout jogs from the chosen via site onto the sector
  *       corridor centerline.
  *   <li>Applies continuous {@code okLength} truncation to outer-perimeter escape rays.
- *   <li>Atomically inserts valid traces and vias into the board model with {@link
- *       FixedState#USER_FIXED} to protect them from premature removal by tail cleanup.
+ *   <li>Atomically inserts valid traces and vias into the board model with {@link #PLACED_STATE} to
+ *       protect them from premature removal by fanout tail cleanup until the autorouter releases
+ *       them.
  *   <li>Rolls back all escapes of the package when fewer than half of its pins that need one got
  *       it, so that a partial escape is not fixed on the board and the whole package is left to the
  *       normal fanout.
@@ -56,6 +57,13 @@ import java.util.Set;
  * </ol>
  */
 public final class BgaEscapeCommitter {
+
+  /**
+   * Fixed state applied to BGA escape traces and vias while protected during fanout and pass 1.
+   * Uses {@link FixedState#SYSTEM_FIXED} so algorithmic scaffolding is never mistaken for a
+   * user-preserved route ({@link FixedState#isPreservedRoute()}).
+   */
+  public static final FixedState PLACED_STATE = FixedState.SYSTEM_FIXED;
 
   /**
    * Minimum share of the pins needing an escape that must get one for the escapes of a package to
@@ -70,7 +78,8 @@ public final class BgaEscapeCommitter {
       int viasInserted,
       int tracesInserted,
       int drcRejections,
-      Set<Pin> committedPins) {
+      Set<Pin> committedPins,
+      Set<Integer> committedItemIds) {
 
     public CommitResult(
         int pinsAttempted,
@@ -84,6 +93,24 @@ public final class BgaEscapeCommitter {
           viasInserted,
           tracesInserted,
           drcRejections,
+          java.util.Collections.emptySet(),
+          java.util.Collections.emptySet());
+    }
+
+    public CommitResult(
+        int pinsAttempted,
+        int pinsCommitted,
+        int viasInserted,
+        int tracesInserted,
+        int drcRejections,
+        Set<Pin> committedPins) {
+      this(
+          pinsAttempted,
+          pinsCommitted,
+          viasInserted,
+          tracesInserted,
+          drcRejections,
+          committedPins,
           java.util.Collections.emptySet());
     }
   }
@@ -142,6 +169,10 @@ public final class BgaEscapeCommitter {
       } else {
         connectedBefore.add(pin);
       }
+    }
+    Set<Integer> itemIdsBefore = new HashSet<>();
+    for (Item item : board.getItems()) {
+      itemIdsBefore.add(item.getId());
     }
     board.generateSnapshot();
 
@@ -248,7 +279,7 @@ public final class BgaEscapeCommitter {
 
         Polyline polyline = new Polyline(new Point[] {pinCenter, globalExit});
         board.insertTrace(
-            polyline, pinLayer, traceHalfWidthPin, netNumbers, traceClClass, FixedState.USER_FIXED);
+            polyline, pinLayer, traceHalfWidthPin, netNumbers, traceClClass, PLACED_STATE);
         if (pin.getNormalContacts().isEmpty()) {
           drcRejections++;
           continue;
@@ -333,7 +364,7 @@ public final class BgaEscapeCommitter {
 
         Polyline polyline = new Polyline(new Point[] {pinCenter, globalJog, globalExit});
         board.insertTrace(
-            polyline, pinLayer, traceHalfWidthPin, netNumbers, traceClClass, FixedState.USER_FIXED);
+            polyline, pinLayer, traceHalfWidthPin, netNumbers, traceClClass, PLACED_STATE);
         if (pin.getNormalContacts().isEmpty()) {
           drcRejections++;
           continue;
@@ -511,7 +542,7 @@ public final class BgaEscapeCommitter {
                   globalViaCenter,
                   netNumbers,
                   effectiveViaClClass,
-                  FixedState.USER_FIXED,
+                  PLACED_STATE,
                   true);
           if (insertedVia == null) {
             continue;
@@ -521,7 +552,7 @@ public final class BgaEscapeCommitter {
         // Commit dogbone trace and verify insertion before proceeding
         Polyline dogbone = new Polyline(new Point[] {pinCenter, globalViaCenter});
         board.insertTrace(
-            dogbone, pinLayer, traceHalfWidthPin, netNumbers, traceClClass, FixedState.USER_FIXED);
+            dogbone, pinLayer, traceHalfWidthPin, netNumbers, traceClClass, PLACED_STATE);
         if (pin.getNormalContacts().isEmpty()) {
           if (insertedVia != null) {
             board.removeItem(insertedVia);
@@ -536,12 +567,7 @@ public final class BgaEscapeCommitter {
           Polyline breakout =
               new Polyline(new Point[] {globalViaCenter, globalCorridor, globalBreakoutExit});
           board.insertTrace(
-              breakout,
-              targetLayer,
-              traceHalfWidthTarget,
-              netNumbers,
-              traceClClass,
-              FixedState.USER_FIXED);
+              breakout, targetLayer, traceHalfWidthTarget, netNumbers, traceClClass, PLACED_STATE);
           if (board.getTraces().size() <= tracesBeforeBreakout) {
             // Roll back dogbone traces contacting this pin and the newly inserted via
             for (Item contact : List.copyOf(pin.getNormalContacts())) {
@@ -605,8 +631,21 @@ public final class BgaEscapeCommitter {
     }
     board.popSnapshot();
 
+    Set<Integer> committedItemIds = new java.util.TreeSet<>();
+    for (Item item : board.getItems()) {
+      if (!itemIdsBefore.contains(item.getId()) && item.getFixedState() == PLACED_STATE) {
+        committedItemIds.add(item.getId());
+      }
+    }
+
     return new CommitResult(
-        attempted, committed, viasInserted, tracesInserted, drcRejections, committedPins);
+        attempted,
+        committed,
+        viasInserted,
+        tracesInserted,
+        drcRejections,
+        committedPins,
+        committedItemIds);
   }
 
   private static IntPoint toGlobalPoint(
