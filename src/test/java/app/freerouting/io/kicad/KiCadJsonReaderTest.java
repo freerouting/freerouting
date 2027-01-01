@@ -318,7 +318,39 @@ class KiCadJsonReaderTest {
   void testParseInvalidJson() {
     BoardReadResult result =
         KiCadJsonReader.readBoard(new StringReader("{invalid JSON"), null, null);
-    assertInstanceOf(BoardReadResult.ParseError.class, result);
+    BoardReadResult.ParseError err = assertInstanceOf(BoardReadResult.ParseError.class, result);
+    assertTrue(
+        err.detail().startsWith("[deserialize] "),
+        "Expected stage prefix in parse error detail, got: " + err.detail());
+    assertTrue(
+        err.detail().contains("JsonSyntaxException"),
+        "Expected exception class name in parse error detail, got: " + err.detail());
+  }
+
+  @Test
+  void testParseKiCadJsonWithExplicitNullCollections() {
+    String json =
+        """
+        {
+          "designName": "NullCollections",
+          "unit": "MM",
+          "resolution": 1,
+          "layers": null,
+          "netClasses": null,
+          "nets": null,
+          "clearanceRules": null,
+          "components": null,
+          "outline": {
+            "corners": [{"x": 0, "y": 0}, {"x": 20, "y": 0}, {"x": 20, "y": 20}, {"x": 0, "y": 20}],
+            "clearance": 0.5
+          },
+          "traces": null,
+          "vias": null,
+          "conductionAreas": null
+        }
+        """;
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
   }
 
   @Test

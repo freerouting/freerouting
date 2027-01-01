@@ -451,6 +451,23 @@ jobs:
           grep -q '"type":"pong"' build/daemon_smoke.ndjson
           grep -q '"type":"ack"' build/daemon_smoke.ndjson
           rm -f build/daemon_smoke.ndjson
+      - name: Smoke Test - CLI Daemon KiCad JSON (Issue #1401)
+        shell: bash
+        run: |
+          PAYLOAD='{"type":"route","id":"demo1","design":{"name":"demo.json","content_utf8":"{\"designName\":\"demo\",\"hostCad\":\"KiCad\",\"hostVersion\":\"11.0.0-rc1\",\"unit\":\"MM\",\"resolution\":1,\"layers\":[{\"index\":0,\"name\":\"F.Cu\",\"type\":\"signal\"},{\"index\":1,\"name\":\"B.Cu\",\"type\":\"signal\"}],\"netClasses\":[{\"name\":\"Default\",\"clearance\":0.2,\"traceWidth\":0.2,\"viaDiameter\":0.6,\"viaDrill\":0.3,\"netNames\":[]}],\"nets\":[{\"id\":1,\"name\":\"A\",\"className\":\"Default\",\"containsPlane\":false},{\"id\":2,\"name\":\"B\",\"className\":\"Default\",\"containsPlane\":false}],\"clearanceRules\":[],\"components\":[{\"reference\":\"R1\",\"value\":\"1k\",\"footprint\":\"Test:R\",\"position\":{\"x\":8,\"y\":10},\"rotation\":0,\"layer\":\"F.Cu\",\"pads\":[{\"name\":\"1\",\"netName\":\"A\",\"shape\":\"rect\",\"size\":{\"x\":0.6,\"y\":0.5},\"offset\":{\"x\":-0.5,\"y\":0},\"position\":{\"x\":7.5,\"y\":10},\"drill\":0,\"layers\":[\"F.Cu\",\"F.Mask\",\"F.Paste\"]},{\"name\":\"2\",\"netName\":\"B\",\"shape\":\"rect\",\"size\":{\"x\":0.6,\"y\":0.5},\"offset\":{\"x\":0.5,\"y\":0},\"position\":{\"x\":8.5,\"y\":10},\"drill\":0,\"layers\":[\"F.Cu\",\"F.Mask\",\"F.Paste\"]}]},{\"reference\":\"R2\",\"value\":\"1k\",\"footprint\":\"Test:R\",\"position\":{\"x\":18,\"y\":10},\"rotation\":0,\"layer\":\"F.Cu\",\"pads\":[{\"name\":\"1\",\"netName\":\"A\",\"shape\":\"rect\",\"size\":{\"x\":0.6,\"y\":0.5},\"offset\":{\"x\":-0.5,\"y\":0},\"position\":{\"x\":17.5,\"y\":10},\"drill\":0,\"layers\":[\"F.Cu\",\"F.Mask\",\"F.Paste\"]},{\"name\":\"2\",\"netName\":\"B\",\"shape\":\"rect\",\"size\":{\"x\":0.6,\"y\":0.5},\"offset\":{\"x\":0.5,\"y\":0},\"position\":{\"x\":18.5,\"y\":10},\"drill\":0,\"layers\":[\"F.Cu\",\"F.Mask\",\"F.Paste\"]}]}],\"outline\":{\"corners\":[{\"x\":0,\"y\":0},{\"x\":26,\"y\":0},{\"x\":26,\"y\":20},{\"x\":0,\"y\":20}],\"clearance\":0.5},\"traces\":[],\"vias\":[],\"conductionAreas\":[]}"},"settings":{"autorouter":{"max_passes":1},"fanout":{"enabled":false},"automatic_neckdown":false,"optimizer":{"enabled":false},"job_timeout":"00:00:20"},"options":{"output_format":"kicad_json","checkpoint_format":"kicad_json","encoding":"utf8","run_drc":true,"emit_progress":false,"emit_checkpoints":true}}'
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            BIN=./build/native/nativeCompile/freerouting-cli.exe
+          else
+            BIN=./build/native/nativeCompile/freerouting-cli
+          fi
+          printf '%s\n{"type":"shutdown","id":"2"}\n' "$PAYLOAD" | "$BIN" --cli.daemon=stdio --plugin.check_for_updates=false --feature_flags.offline_mode=true > build/daemon_kicad_smoke.ndjson
+          grep -q '"type":"ready"' build/daemon_kicad_smoke.ndjson
+          grep -q '"type":"checkpoint"' build/daemon_kicad_smoke.ndjson
+          grep -q '"format":"kicad_json"' build/daemon_kicad_smoke.ndjson
+          grep -q '"type":"result"' build/daemon_kicad_smoke.ndjson
+          grep -q '"kicad_json"' build/daemon_kicad_smoke.ndjson
+          grep -q '"type":"ack"' build/daemon_kicad_smoke.ndjson
+          rm -f build/daemon_kicad_smoke.ndjson
       - name: Smoke Test - CLI Daemon (Windows Named Pipe)
         if: runner.os == 'Windows'
         shell: pwsh
