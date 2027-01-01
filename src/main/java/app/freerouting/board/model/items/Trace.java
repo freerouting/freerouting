@@ -323,7 +323,7 @@ public abstract class Trace extends Item implements Connectable, Serializable {
     if (treeEntries != null && treeEntries.length > 0) {
       int count = 0;
       for (ShapeTree.Leaf entry : treeEntries) {
-        if (entry != null && entry.boundingShape != null) {
+        if (entry != null && entry.getBoundingShape() != null) {
           count++;
         }
       }
@@ -331,8 +331,8 @@ public abstract class Trace extends Item implements Connectable, Serializable {
         RegularTileShape[] bounds = new RegularTileShape[count];
         int index = 0;
         for (ShapeTree.Leaf entry : treeEntries) {
-          if (entry != null && entry.boundingShape != null) {
-            bounds[index++] = entry.boundingShape;
+          if (entry != null && entry.getBoundingShape() != null) {
+            bounds[index++] = entry.getBoundingShape();
           }
         }
         return bounds;

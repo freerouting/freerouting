@@ -1,5 +1,6 @@
 package app.freerouting.datastructures;
 
+import app.freerouting.geometry.planar.IntOctagon;
 import app.freerouting.geometry.planar.RegularTileShape;
 import app.freerouting.geometry.planar.Shape;
 import app.freerouting.geometry.planar.ShapeBoundingDirections;
@@ -250,7 +251,20 @@ public abstract class ShapeTree {
   /** Common functionality of inner nodes and leaf nodes. */
   protected static class TreeNode {
 
-    public RegularTileShape boundingShape;
+    /** Written only by {@link #setBoundingShape}, which keeps the inline octagon in step. */
+    private RegularTileShape boundingShape;
+
+    // The bounding octagon inline, so that a walk reads it from the node itself.
+    private boolean octagonBounds;
+    private int leftX;
+    private int rightX;
+    private int bottomY;
+    private int topY;
+    private int lowerLeftDiagonalX;
+    private int upperRightDiagonalX;
+    private int upperLeftDiagonalX;
+    private int lowerRightDiagonalX;
+
     InnerNode parent;
 
     /**
@@ -262,6 +276,46 @@ public abstract class ShapeTree {
     /** Whether this subtree has a shape on one of layers. */
     public final boolean hasShapesOn(long layers) {
       return (this.layers & layers) != 0;
+    }
+
+    /** Returns the bounding shape of the shapes in this subtree. */
+    public final RegularTileShape getBoundingShape() {
+      return boundingShape;
+    }
+
+    final void setBoundingShape(RegularTileShape shape) {
+      this.boundingShape = shape;
+      this.octagonBounds = shape instanceof IntOctagon;
+      if (shape instanceof IntOctagon octagon) {
+        leftX = octagon.leftX;
+        rightX = octagon.rightX;
+        bottomY = octagon.bottomY;
+        topY = octagon.topY;
+        lowerLeftDiagonalX = octagon.lowerLeftDiagonalX;
+        upperRightDiagonalX = octagon.upperRightDiagonalX;
+        upperLeftDiagonalX = octagon.upperLeftDiagonalX;
+        lowerRightDiagonalX = octagon.lowerRightDiagonalX;
+      }
+    }
+
+    /** Whether the bounding shape of this node intersects shape. */
+    public final boolean boundsIntersect(IntOctagon shape) {
+      if (!octagonBounds) {
+        return boundingShape.intersects(shape);
+      }
+      return Math.max(shape.leftX, leftX) <= Math.min(shape.rightX, rightX)
+          && Math.max(shape.bottomY, bottomY) <= Math.min(shape.topY, topY)
+          && Math.max(shape.lowerLeftDiagonalX, lowerLeftDiagonalX)
+              <= Math.min(shape.upperRightDiagonalX, upperRightDiagonalX)
+          && Math.max(shape.upperLeftDiagonalX, upperLeftDiagonalX)
+              <= Math.min(shape.lowerRightDiagonalX, lowerRightDiagonalX);
+    }
+
+    /** Whether the bounding shape of this node intersects shape. */
+    public final boolean boundsIntersect(RegularTileShape shape) {
+      return shape instanceof IntOctagon octagon
+          ? boundsIntersect(octagon)
+          : boundingShape.intersects(shape);
     }
   }
 
@@ -275,7 +329,7 @@ public abstract class ShapeTree {
 
     /** Creates an inner node with boundingShape and parent. */
     public InnerNode(RegularTileShape boundingShape, InnerNode parent) {
-      this.boundingShape = boundingShape;
+      setBoundingShape(boundingShape);
       this.parent = parent;
       firstChild = null;
       secondChild = null;
@@ -296,7 +350,7 @@ public abstract class ShapeTree {
     /** Creates a leaf node for object at index with parent and boundingShape. */
     public Leaf(
         ShapeTree.Storable object, int index, InnerNode parent, RegularTileShape boundingShape) {
-      this.boundingShape = boundingShape;
+      setBoundingShape(boundingShape);
       this.parent = parent;
       this.object = object;
       this.shapeIndexInObject = index;

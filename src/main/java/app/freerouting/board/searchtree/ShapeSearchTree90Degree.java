@@ -94,7 +94,7 @@ public class ShapeSearchTree90Degree extends ShapeSearchTree {
           break;
         }
         if (currentNode.hasShapesOn(roomLayers)
-            && currentNode.boundingShape.intersects(boundingShape)) {
+            && currentNode.getBoundingShape().intersects(boundingShape)) {
           if (currentNode instanceof Leaf currentLeaf) {
             SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
             int shapeIndex = currentLeaf.shapeIndexInObject;

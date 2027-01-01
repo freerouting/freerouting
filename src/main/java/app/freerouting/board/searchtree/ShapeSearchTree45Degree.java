@@ -274,8 +274,7 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
         if (currentNode == null) {
           break;
         }
-        if (currentNode.hasShapesOn(roomLayers)
-            && currentNode.boundingShape.intersects(boundingShape)) {
+        if (currentNode.hasShapesOn(roomLayers) && currentNode.boundsIntersect(boundingShape)) {
           if (currentNode instanceof Leaf currentLeaf) {
             SearchTreeObject currentObject = (SearchTreeObject) currentLeaf.object;
             int shapeIndex = currentLeaf.shapeIndexInObject;
@@ -412,12 +411,12 @@ public class ShapeSearchTree45Degree extends ShapeSearchTree {
             TreeNode second = ((InnerNode) currentNode).secondChild;
             if (first != null
                 && first.hasShapesOn(roomLayers)
-                && first.boundingShape.intersects(boundingShape)) {
+                && first.boundsIntersect(boundingShape)) {
               stack.push(first);
             }
             if (second != null
                 && second.hasShapesOn(roomLayers)
-                && second.boundingShape.intersects(boundingShape)) {
+                && second.boundsIntersect(boundingShape)) {
               stack.push(second);
             }
           }

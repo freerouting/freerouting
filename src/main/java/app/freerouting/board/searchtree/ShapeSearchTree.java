@@ -589,8 +589,8 @@ public class ShapeSearchTree extends MinAreaTree {
         if (areaLeaf != null) {
           areaBounds =
               areaBounds == null
-                  ? areaLeaf.boundingShape
-                  : areaBounds.union(areaLeaf.boundingShape);
+                  ? areaLeaf.getBoundingShape()
+                  : areaBounds.union(areaLeaf.getBoundingShape());
         }
       }
       Set<SearchTreeObject> result = new TreeSet<>();
@@ -610,7 +610,7 @@ public class ShapeSearchTree extends MinAreaTree {
         if (byShape.test(currentObject)) {
           TileShape objectShape = currentObject.getTreeShape(this, shapeIndex);
           pointLeaves.clear();
-          this.collectOverlapsUnlocked(currentLeaf.boundingShape, pointLeaves);
+          this.collectOverlapsUnlocked(currentLeaf.getBoundingShape(), pointLeaves);
           for (Leaf areaLeaf : pointLeaves) {
             if (areaLeaf.object == area
                 && area.getTreeShape(this, areaLeaf.shapeIndexInObject)
@@ -635,7 +635,7 @@ public class ShapeSearchTree extends MinAreaTree {
               point.surroundingBox().boundingShape(boundingDirections), pointLeaves);
           for (Leaf areaLeaf : pointLeaves) {
             if (areaLeaf.object != area
-                || !currentLeaf.boundingShape.intersects(areaLeaf.boundingShape)) {
+                || !currentLeaf.getBoundingShape().intersects(areaLeaf.getBoundingShape())) {
               continue;
             }
             TileShape areaShape = area.getTreeShape(this, areaLeaf.shapeIndexInObject);
@@ -1306,7 +1306,7 @@ public class ShapeSearchTree extends MinAreaTree {
 
       while ((currentNode = stack.pop()) != null) {
         if (currentNode.hasShapesOn(roomLayers)
-            && currentNode.boundingShape.intersects(boundingShape)) {
+            && currentNode.getBoundingShape().intersects(boundingShape)) {
           if (currentNode instanceof Leaf leaf) {
             // Filter before sorting: the predicate does not depend on the visit order, so
             // sorting only the obstacles gives the same sequence as sorting everything.
@@ -1335,7 +1335,7 @@ public class ShapeSearchTree extends MinAreaTree {
       // boundingShape is the union of the bounding shapes of all rooms in result. An obstacle
       // whose bounding shape misses it cannot intersect any room, so every room would be kept
       // unchanged; skip it. The test is closed (touching counts), so no 2-D overlap is lost.
-      if (currentLeaf.boundingShape.intersects(boundingShape)) {
+      if (currentLeaf.getBoundingShape().intersects(boundingShape)) {
 
         TileShape currentObjectShape = currentObject.getTreeShape(this, shapeIndex);
         Collection<IncompleteFreeSpaceExpansionRoom> newResult = new ArrayList<>();
