@@ -96,7 +96,7 @@ final class RfPagePlacement {
       group.main = mainPart(group.members);
       group.anchored = !group.main.movable;
       group.radius =
-          Math.sqrt(area * PAGE_SPREAD / Math.PI)
+          Math.sqrt(area * PAGE_SPREAD * model.room.spread() / Math.PI)
               + Math.sqrt(group.main.area) / 2.0
               + PAGE_SLACK_MM;
       for (Part part : group.members) {
@@ -351,6 +351,14 @@ final class RfPagePlacement {
         }
       }
     }
+    if (best.size() < order.size()) {
+      model.restore(start);
+      List<CanPlan> packed = RfCanPacking.pack(model, order);
+      if (canScore(packed) > canScore(best)) {
+        best = packed;
+        bestState = model.save();
+      }
+    }
     model.restore(bestState);
     if (log) {
       for (CanPlan plan : order) {
@@ -363,6 +371,7 @@ final class RfPagePlacement {
                   + plan.can().name
                   + " found no free place on the board and stayed where it was. Its parts were"
                   + " placed outside.");
+          model.job.logWarning(RfCanPacking.explain(model, plan.can(), order));
         } else {
           model.job.logWarning(
               "RF can "
@@ -420,7 +429,7 @@ final class RfPagePlacement {
     };
   }
 
-  private static int[] canRotations(RfPlacementModel model, Part can) {
+  static int[] canRotations(RfPlacementModel model, Part can) {
     double width = can.local[2] - can.local[0];
     double height = can.local[3] - can.local[1];
     if (Math.abs(width - height) < 0.5) {
@@ -491,6 +500,27 @@ final class RfPagePlacement {
     if (fitted) {
       fitted = RfCircuitPlacement.construct(model, rest, centre).isEmpty();
     }
+    if (!fitted && model.room.factor > 0.0) {
+      // The can is too tight for routing room, so its parts are packed without it.
+      model.restore(before);
+      for (Part member : plan.members()) {
+        member.host = can;
+      }
+      model.room.relaxed = true;
+      fitted =
+          RfCircuitPlacement.placeBest(model, main, centre[0], centre[1])
+              && RfCircuitPlacement.construct(model, rest, centre).isEmpty();
+      model.room.relaxed = false;
+      if (fitted) {
+        for (Part member : plan.members()) {
+          member.squeezed = true;
+        }
+        if (log) {
+          model.job.logInfo(
+              "RF can " + can.name + " is too tight for routing room. Its parts were packed.");
+        }
+      }
+    }
     if (!fitted) {
       model.restore(before);
       List<Part> bySize = new ArrayList<>(plan.members());
@@ -498,6 +528,7 @@ final class RfPagePlacement {
       fitted = true;
       for (Part member : bySize) {
         member.host = can;
+        member.squeezed = true;
         member.active = true;
         member.placed = true;
         if (!model.placeNearest(member, inner[0], inner[1], model.choicesFrom(member.rot))) {
@@ -508,6 +539,9 @@ final class RfPagePlacement {
     }
     if (!fitted) {
       model.restore(before);
+      for (Part member : plan.members()) {
+        member.squeezed = false;
+      }
       if (can.movable) {
         model.park(can);
         can.active = can.active && model.legal(can);

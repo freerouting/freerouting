@@ -95,6 +95,16 @@ test("schema-form flattens generated router-settings-schema.json and mutates nes
     ),
     "Expected rf.layout_place_in_cans as a basic Place Parts Inside The Page RF Can control"
   );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.layout_spacing" &&
+        f.tier === "basic" &&
+        f.label === "Routing Room" &&
+        f.defaultValue === 2
+    ),
+    "Expected rf.layout_spacing as a basic Routing Room control"
+  );
   for (const path of [
     "rf.derive_widths_from_stackup",
     "rf.apply_voltage_clearance",

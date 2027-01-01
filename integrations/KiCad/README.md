@@ -69,6 +69,7 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
    - **Keep Parts From The Same Page Together** (`router.rf.layout_page_together`, default on): Gives each schematic page its own area. Used only when **RF Layout Suggestion** is on. The page instance is the KiCad path, not only the sheet file name.
    - **Place Parts Inside The Page RF Can** (`router.rf.layout_place_in_cans`, default off): Places unlocked parts of a page inside that page's RF can. There is no training data for boards with cans. With the setting off, cans stay where they are.
    - **Rotation Step** (`router.rf.layout_rotation_step`, default 90): Moved parts end on 0, 90, 180 or 270 degrees. Other angles only when chosen.
+   - **Routing Room** (`router.rf.layout_spacing`, default 2.0, range 0 to 4): Room left between parts for traces and plane vias. `0` turns it off and larger values leave more room.
    - **RF Can Assignments** (`router.rf.layout_can_assignments`, default empty): Which parts belong to which can when a page has several cans. Format `SH1:U1,C1;SH2:U2`. Empty leaves those parts outside.
 
    **Advanced Settings**
@@ -90,7 +91,7 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
    - **Layout Model** (`router.rf.layout_model`, default unset): Directory of the trained layout placement model. Used only when **RF Layout Suggestion** is on.
    - **Layout Band** (`router.rf.layout_band`, default unset): Frequency band used as a layout-model feature, for example `UHF` or `VHF`. Unset is treated as UHF. Used only when **RF Layout Suggestion** is on.
 
-   CLI examples: `--router.rf.layout_suggestion=true`, `--router.rf.layout_model=/path/to/v22_layout`, `--router.rf.layout_page_together=true`, `--router.rf.layout_place_in_cans=false`, `--router.rf.layout_rotation_step=90`, `--router.rf.omit_rf_cans=true`, `--router.rf.neural_candidates=8`, and `--router.rf.neural_perturbation_mm=0.02`. The plugin reads each footprint page from the live board first, then from the `.kicad_pcb`. If schematic files are present, the plugin window warns about parts missing on one side or placed on another page. The schematic and the board page data are never changed.
+   CLI examples: `--router.rf.layout_suggestion=true`, `--router.rf.layout_model=/path/to/v22_layout`, `--router.rf.layout_page_together=true`, `--router.rf.layout_place_in_cans=false`, `--router.rf.layout_rotation_step=90`, `--router.rf.layout_spacing=2.0`, `--router.rf.omit_rf_cans=true`, `--router.rf.neural_candidates=8`, and `--router.rf.neural_perturbation_mm=0.02`. The plugin reads each footprint page from the live board first, then from the `.kicad_pcb`. If schematic files are present, the plugin window warns about parts missing on one side or placed on another page. The schematic and the board page data are never changed.
 
 5. Click **Start Routing**:
    - Watch live metrics, logs, and canvas previews as Freerouting routes and optimizes the board.

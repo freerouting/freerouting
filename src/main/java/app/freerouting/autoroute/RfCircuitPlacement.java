@@ -36,11 +36,13 @@ final class RfCircuitPlacement {
   private static final double ORDER_WEIGHT = 3.0;
   private static final double APART_WEIGHT = 3.0;
   private static final double APART_MM = 10.0;
+  private static final double CHAIN_TOLERANCE_MM = 1.0;
   private static final double GROUP_WEIGHT = 4.0;
   private static final double SEED_WEIGHT = 1.0;
   private static final double CROSS_PAGE = 0.25;
   private static final int STEPS_PER_PART = 3000;
   private static final int MAX_STEPS = 800_000;
+  private static final int CROWD_REFRESH = 20_000;
 
   private RfCircuitPlacement() {}
 
@@ -161,6 +163,7 @@ final class RfCircuitPlacement {
                     a.part.padAtX(a) - b.part.padAtX(b), a.part.padAtY(a) - b.part.padAtY(b));
           }
         };
+    model.room.keepClose(a.part, b.part);
     term.parts.add(a.part);
     term.parts.add(b.part);
     model.addTerm(term);
@@ -191,6 +194,7 @@ final class RfCircuitPlacement {
     term.parts.add(b);
     model.addTerm(term);
     if (free == 0.0) {
+      model.room.keepClose(a, b);
       model
           .links
           .computeIfAbsent(a, _ -> new ArrayList<>())
@@ -360,6 +364,59 @@ final class RfCircuitPlacement {
     }
   }
 
+  /** Reports RF chains whose parts do not follow the signal order between their two ends. */
+  static void reportChains(RfPlacementModel model) {
+    int total = 0;
+    int disordered = 0;
+    for (List<Part> chain : chains(model)) {
+      if (chain.stream().anyMatch(p -> !p.placed)) {
+        continue;
+      }
+      total++;
+      Part first = chain.get(0);
+      Part last = chain.get(chain.size() - 1);
+      double ax = last.centreX() - first.centreX();
+      double ay = last.centreY() - first.centreY();
+      double span = Math.hypot(ax, ay);
+      double length = 0.0;
+      double reached = 0.0;
+      double back = 0.0;
+      List<String> names = new ArrayList<>();
+      for (int i = 0; i < chain.size(); i++) {
+        Part part = chain.get(i);
+        names.add(part.name);
+        if (i > 0) {
+          Part before = chain.get(i - 1);
+          length +=
+              Math.hypot(part.centreX() - before.centreX(), part.centreY() - before.centreY());
+        }
+        if (span > 1.0e-6) {
+          double along =
+              ((part.centreX() - first.centreX()) * ax + (part.centreY() - first.centreY()) * ay)
+                  / span;
+          back = Math.max(back, reached - along);
+          reached = Math.max(reached, along);
+        }
+      }
+      if (back > CHAIN_TOLERANCE_MM) {
+        disordered++;
+        model.job.logInfo(
+            String.format(
+                Locale.ROOT,
+                "RF chain out of signal order: %s, length %.1f mm, %.1f mm between its ends,"
+                    + " turns back %.1f mm.",
+                String.join(" > ", names),
+                length,
+                span,
+                back));
+      }
+    }
+    if (total > 0) {
+      model.job.logInfo(
+          "RF chains checked: " + total + ", out of signal order: " + disordered + ".");
+    }
+  }
+
   private static void addApart(RfPlacementModel model, Part a, Part b) {
     double wanted =
         Math.min(
@@ -502,10 +559,16 @@ final class RfCircuitPlacement {
     int[] choices = model.choicesFrom(first);
     part.active = true;
     part.placed = true;
+    part.squeezed = false;
     if (!model.placeNearest(part, x, y, choices)) {
-      part.active = false;
-      part.placed = false;
-      return false;
+      // Routing room is given up for this part before the part itself is given up.
+      part.squeezed = model.room.factor > 0.0;
+      if (!part.squeezed || !model.placeNearest(part, x, y, choices)) {
+        part.squeezed = false;
+        part.active = false;
+        part.placed = false;
+        return false;
+      }
     }
     double nearest = Math.hypot(part.centreX() - x, part.centreY() - y);
     double bestCost = model.localCost(part) + 0.5 * nearest;
@@ -611,6 +674,12 @@ final class RfCircuitPlacement {
                 + " trial(s). The best placement found was kept.");
         break;
       }
+      if (model.room.factor > 0.0 && step > 0 && step % CROWD_REFRESH == 0) {
+        // The crowding grid is refreshed in fixed intervals, so the cost scale shifts slightly.
+        cost = model.totalCost();
+        bestCost = cost;
+        best = model.save();
+      }
       double progress = step / (double) steps;
       double temperature = 6.0 * StrictMath.pow(0.002, progress);
       double reach = Math.max(0.5, span * 0.25 * StrictMath.pow(0.02, progress));
@@ -708,6 +777,7 @@ final class RfCircuitPlacement {
         double oldX = part.posX;
         double oldY = part.posY;
         int oldRot = part.rot;
+        boolean oldSqueezed = part.squeezed;
         double oldCost = model.localCost(part);
         double reach = group.radius * 0.7 / d;
         if (placeBest(
@@ -717,6 +787,7 @@ final class RfCircuitPlacement {
         } else {
           part.active = true;
           part.placed = true;
+          part.squeezed = oldSqueezed;
           model.setPose(part, oldX, oldY, oldRot);
         }
       }

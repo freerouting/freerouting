@@ -133,6 +133,14 @@ const SAMPLE_SCHEMA = {
           default: 90,
           "x-ui": { tier: "basic", group: "rf", label: "Rotation Step" },
         },
+        layout_spacing: {
+          type: "number",
+          description: "Routing room kept between parts by layout placement",
+          default: 2,
+          minimum: 0,
+          maximum: 4,
+          "x-ui": { tier: "basic", group: "rf", label: "Routing Room" },
+        },
         layout_can_assignments: {
           type: "string",
           description: "Which parts belong to which RF can when a page has several cans",
@@ -192,6 +200,7 @@ export class MockBridgeHost {
             layout_page_together: true,
             layout_place_in_cans: false,
             layout_rotation_step: 90,
+            layout_spacing: 2,
           },
         },
         saved_settings: this.savedSettings,

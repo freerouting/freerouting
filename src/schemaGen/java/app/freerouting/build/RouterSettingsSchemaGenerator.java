@@ -48,6 +48,7 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("plane_via_costs", new double[] {0, Double.NaN}),
           Map.entry("start_ripup_costs", new double[] {0, Double.NaN}),
           Map.entry("copper_to_edge_clearance_um", new double[] {0.0, Double.NaN}),
+          Map.entry("rf.layout_spacing", new double[] {0.0, 4.0}),
           Map.entry("hole_to_hole_um", new double[] {0.0, Double.NaN}));
 
   private static final Set<String> BASIC_TIER_PATHS =
@@ -78,6 +79,7 @@ public final class RouterSettingsSchemaGenerator {
           "rf.layout_page_together",
           "rf.layout_place_in_cans",
           "rf.layout_rotation_step",
+          "rf.layout_spacing",
           "rf.layout_can_assignments");
 
   private static final Map<String, String> PATH_LABELS =
@@ -93,6 +95,7 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("rf.layout_page_together", "Keep Parts From The Same Page Together"),
           Map.entry("rf.layout_place_in_cans", "Place Parts Inside The Page RF Can"),
           Map.entry("rf.layout_rotation_step", "Rotation Step"),
+          Map.entry("rf.layout_spacing", "Routing Room"),
           Map.entry("rf.layout_can_assignments", "RF Can Assignments"));
 
   private static final Set<String> READ_ONLY_PATHS = Set.of("validation_warnings");

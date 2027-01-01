@@ -219,6 +219,17 @@ public class RfSettings implements Serializable, Cloneable {
   public Integer layoutRotationStep;
 
   /**
+   * Factor for the routing room that layout placement keeps between parts. Default is 2.0. 0 turns
+   * the room off. The copper clearance between pads is kept either way.
+   */
+  @SerializedName("layout_spacing")
+  @Schema(
+      description =
+          "Routing room kept between parts by layout placement. 0 turns it off, larger values"
+              + " leave more room.")
+  public Double layoutSpacing;
+
+  /**
    * Assignment of parts to RF cans when a page has more than one can. Format {@code
    * SH1:U1,C1;SH2:U2}. Empty means unanswered.
    */

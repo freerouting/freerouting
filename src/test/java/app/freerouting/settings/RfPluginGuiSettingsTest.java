@@ -122,6 +122,7 @@ class RfPluginGuiSettingsTest {
     assertBasicRfField(rf, "layout_page_together", "Keep Parts From The Same Page Together");
     assertBasicRfField(rf, "layout_place_in_cans", "Place Parts Inside The Page RF Can");
     assertBasicRfLabel(rf, "layout_rotation_step", "Rotation Step");
+    assertBasicRfLabel(rf, "layout_spacing", "Routing Room");
     assertBasicRfLabel(rf, "layout_can_assignments", "RF Can Assignments");
 
     JsonObject defaults = bundle.getAsJsonObject("router_settings_defaults").getAsJsonObject("rf");
@@ -135,6 +136,7 @@ class RfPluginGuiSettingsTest {
     assertTrue(defaults.get("layout_page_together").getAsBoolean());
     assertFalse(defaults.get("layout_place_in_cans").getAsBoolean());
     assertEquals(90, defaults.get("layout_rotation_step").getAsInt());
+    assertEquals(2.0, defaults.get("layout_spacing").getAsDouble());
   }
 
   private static void assertBasicRfLabel(JsonObject rf, String name, String label) {

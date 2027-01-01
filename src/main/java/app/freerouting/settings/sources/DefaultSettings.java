@@ -312,6 +312,7 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.layoutPageTogether = true;
     settings.rf.layoutPlaceInCans = false;
     settings.rf.layoutRotationStep = 90;
+    settings.rf.layoutSpacing = 2.0;
     settings.rf.layoutCanAssignments = null;
     settings.planeNets = new String[0];
     settings.powerNets = new String[0];

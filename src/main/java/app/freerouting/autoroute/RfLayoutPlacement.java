@@ -79,12 +79,14 @@ public final class RfLayoutPlacement {
       return;
     }
     RfCircuitPlacement.addTerms(model);
+    model.room.finish();
     List<RfPlacementModel.Group> groups = pages ? RfPagePlacement.groups(model) : List.of();
     if (seeded) {
       compareWithModel(job, model, groups, cans, follow);
     } else {
       RfCircuitPlacement.reportUnplaced(job, placeByRules(model, groups, cans, follow, true));
     }
+    RfCircuitPlacement.reportChains(model);
     if (cans) {
       job.layoutAllowedCanOverlap = RfPagePlacement.usedCans(model);
     }
@@ -141,6 +143,7 @@ public final class RfLayoutPlacement {
         part.active = false;
         part.placed = false;
         part.host = null;
+        part.squeezed = false;
       }
     }
     RfPagePlacement.assignCentres(model, groups);

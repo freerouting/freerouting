@@ -36,7 +36,7 @@ final class RfPlacementModel {
 
   static final double RF_WEIGHT = 4.0;
   static final double SUPPLY_WEIGHT = 0.15;
-  private static final double GAP_MM = 0.1;
+  static final double GAP_MM = 0.1;
   private static final double MAX_COPPER_CLEARANCE_MM = 2.0;
   private static final double FALLBACK_MARGIN_MM = 0.25;
   private static final double CAN_PAD_MARGIN_MM = 0.4;
@@ -57,6 +57,7 @@ final class RfPlacementModel {
   final List<double[][]> outline = new ArrayList<>();
   final double[] bounds = emptyBox();
   final double clearance;
+  RfPlacementRoom room;
   private boolean rectangular;
   private double[][] fineOffsets;
   private double[][] coarseOffsets;
@@ -100,6 +101,11 @@ final class RfPlacementModel {
     double seedY = Double.NaN;
     int seedRot;
     int connections;
+    RfPlacementRoom.Copper copper;
+    double room;
+    double demand;
+    double reach;
+    boolean squeezed;
 
     double centreX() {
       return (box[0] + box[2]) / 2.0;
@@ -134,6 +140,7 @@ final class RfPlacementModel {
     double posX;
     double posY;
     double[] box;
+    double[] startBox;
     boolean ground;
     NetLink net;
   }
@@ -172,7 +179,13 @@ final class RfPlacementModel {
 
   /** Saved poses of every part. */
   record State(
-      double[] posX, double[] posY, int[] rot, boolean[] active, boolean[] placed, Part[] host) {}
+      double[] posX,
+      double[] posY,
+      int[] rot,
+      boolean[] active,
+      boolean[] placed,
+      Part[] host,
+      boolean[] squeezed) {}
 
   private RfPlacementModel(RoutingJob job) {
     this.job = job;
@@ -192,6 +205,7 @@ final class RfPlacementModel {
     model.readObstacles();
     model.readParts();
     model.readNets();
+    model.room = new RfPlacementRoom(model);
     return model;
   }
 
@@ -378,6 +392,10 @@ final class RfPlacementModel {
         pad.posX = at[0];
         pad.posY = at[1];
         pad.box = local;
+        pad.startBox =
+            new double[] {
+              box[0] - part.startX, box[1] - part.startY, box[2] - part.startX, box[3] - part.startY
+            };
         part.pads.add(pad);
         extend(padUnion, local[0], local[1]);
         extend(padUnion, local[2], local[3]);
@@ -385,8 +403,8 @@ final class RfPlacementModel {
           part.through = true;
         }
         if (part.movable) {
-          // Each part keeps half of its copper clearance outside its pads, so that two
-          // neighbours together keep the full clearance.
+          // Half of the copper clearance is a cheap first margin. RfPlacementRoom checks the
+          // exact clearance of each pair of pads.
           double half = copperClearance(pin) / 2.0;
           extend(part.local, local[0] - half, local[1] - half);
           extend(part.local, local[2] + half, local[3] + half);
@@ -565,7 +583,7 @@ final class RfPlacementModel {
     return inner;
   }
 
-  private static double[] rotateBox(double[] box, double cos, double sin) {
+  static double[] rotateBox(double[] box, double cos, double sin) {
     double[] result = emptyBox();
     for (int i = 0; i < 4; i++) {
       double x = box[(i & 1) * 2];
@@ -782,17 +800,24 @@ final class RfPlacementModel {
       if (!other.active || other == part || other == part.host) {
         continue;
       }
+      if (!room.near(part, other)) {
+        continue;
+      }
+      if (!room.clear(part, other)) {
+        return false;
+      }
       if (other.front != part.front && !other.through && !part.through) {
         continue;
       }
-      if (!overlaps(box, other.box, GAP_MM)) {
+      double gap = room.gap(part, other, GAP_MM);
+      if (!overlaps(box, other.box, gap)) {
         continue;
       }
       if (other.fixedBoxes == null || other.fixedBoxes.size() == 1) {
         return false;
       }
       for (double[] slab : other.fixedBoxes) {
-        if (overlaps(box, slab, GAP_MM)) {
+        if (overlaps(box, slab, gap)) {
           return false;
         }
       }
@@ -802,7 +827,7 @@ final class RfPlacementModel {
         return false;
       }
     }
-    return insideBoard(box);
+    return insideBoard(box) && room.viasInside(part);
   }
 
   static boolean overlaps(double[] a, double[] b, double gap) {
@@ -948,6 +973,7 @@ final class RfPlacementModel {
 
   /** Recomputes and caches every cost. */
   double totalCost() {
+    room.refresh();
     double total = 0.0;
     for (NetLink link : nets) {
       link.cost = link.weight * netLength(link);
@@ -996,7 +1022,13 @@ final class RfPlacementModel {
     int n = parts.size();
     State state =
         new State(
-            new double[n], new double[n], new int[n], new boolean[n], new boolean[n], new Part[n]);
+            new double[n],
+            new double[n],
+            new int[n],
+            new boolean[n],
+            new boolean[n],
+            new Part[n],
+            new boolean[n]);
     for (Part part : parts) {
       state.posX[part.index] = part.posX;
       state.posY[part.index] = part.posY;
@@ -1004,6 +1036,7 @@ final class RfPlacementModel {
       state.active[part.index] = part.active;
       state.placed[part.index] = part.placed;
       state.host[part.index] = part.host;
+      state.squeezed[part.index] = part.squeezed;
     }
     return state;
   }
@@ -1015,6 +1048,7 @@ final class RfPlacementModel {
         part.active = state.active[part.index];
         part.placed = state.placed[part.index];
         part.host = state.host[part.index];
+        part.squeezed = state.squeezed[part.index];
       }
     }
   }
@@ -1023,6 +1057,7 @@ final class RfPlacementModel {
   void park(Part part) {
     setPose(part, part.startX, part.startY, rotationIndex(part.startRot));
     part.placed = false;
+    part.squeezed = false;
     part.host = null;
     part.active = touchesBoard(part.box);
   }
