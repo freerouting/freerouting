@@ -46,8 +46,8 @@ public class Net {
     scopeParameter.file.endScope();
   }
 
-  private static void writeCircuit(
-      app.freerouting.rules.Net net, WriteScopeParameter scopeParameter) throws IOException {
+  static void writeCircuit(app.freerouting.rules.Net net, WriteScopeParameter scopeParameter)
+      throws IOException {
     app.freerouting.rules.NetLengthConstraint lengthConstraint = net.getExplicitLengthConstraint();
     app.freerouting.rules.NetMeanderConstraint meanderConstraint =
         net.getExplicitMeanderConstraint();

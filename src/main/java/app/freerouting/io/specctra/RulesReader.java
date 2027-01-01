@@ -14,6 +14,7 @@ import app.freerouting.io.specctra.parser.Rule;
 import app.freerouting.io.specctra.parser.ScopeKeyword;
 import app.freerouting.io.specctra.parser.SpecctraDsnStreamReader;
 import app.freerouting.io.specctra.parser.Structure;
+import app.freerouting.io.specctra.parser.TuningProfileParser;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.settings.RouterSettings;
@@ -155,6 +156,27 @@ public final class RulesReader {
             if (targetSettings != null && parsedSettings != null) {
               targetSettings.applyNewValuesFrom(parsedSettings);
             }
+          } else if (Keyword.matches(nextToken, Keyword.TUNING_PROFILE)) {
+            app.freerouting.rules.TuningProfile profile =
+                TuningProfileParser.readScope(scanner, coordinateTransform);
+            if (profile != null && board.rules.tuningProfiles != null) {
+              board.rules.tuningProfiles.add(profile);
+            }
+          } else if (Keyword.matches(nextToken, Keyword.TUNING_PROFILES)) {
+            for (app.freerouting.rules.TuningProfile profile :
+                TuningProfileParser.readMultipleProfilesScope(scanner, coordinateTransform)) {
+              if (board.rules.tuningProfiles != null) {
+                board.rules.tuningProfiles.add(profile);
+              }
+            }
+          } else if (Keyword.matches(nextToken, Keyword.PAIR)) {
+            Network.readPairScopeAndRegister(scanner, board, coordinateTransform, false);
+          } else if (Keyword.matches(nextToken, Keyword.DIFF_PAIR)) {
+            Network.readPairScopeAndRegister(scanner, board, coordinateTransform, true);
+          } else if (Keyword.matches(nextToken, Keyword.MATCHED_LENGTH_GROUP)) {
+            Network.readMatchedLengthGroupScope(scanner, board, coordinateTransform);
+          } else if (Keyword.matches(nextToken, Keyword.NET)) {
+            Network.readNetConstraintsScope(scanner, board, coordinateTransform);
           } else {
             ScopeKeyword.skipScope(scanner);
           }

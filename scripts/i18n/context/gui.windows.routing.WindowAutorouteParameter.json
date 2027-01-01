@@ -313,30 +313,12 @@
     "related_keys": [],
     "ui_role": "label"
   },
-  "high_speed_rules_none": {
+  "feature_flag_disabled_notice": {
     "bundle_desc": "GUI (graphical user interface)",
     "code_references": [
       "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
     ],
-    "english_hash": "4999c9ecd505405f3fb9175f5681468019d0c7b13ba3bfa4e3b8b4cbc15afe98",
-    "grammatical_role": "full_sentence",
-    "has_placeholders": false,
-    "is_html": false,
-    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
-    "max_length_hint": null,
-    "needs_retranslation": false,
-    "placeholders": [],
-    "related_keys": [
-      "high_speed_rules_summary"
-    ],
-    "ui_role": "label"
-  },
-  "high_speed_rules_summary": {
-    "bundle_desc": "GUI (graphical user interface)",
-    "code_references": [
-      "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
-    ],
-    "english_hash": "f076ba1ee613aaa9eef7f5f7468169802df70a5bfa2bacd593acbccc68f3abdb",
+    "english_hash": "06b990f0bca44c5bb45aedd66eb186bf0ffb96d5882ba212eae016c69c1f0d41",
     "grammatical_role": "full_sentence",
     "has_placeholders": true,
     "is_html": false,
@@ -344,11 +326,26 @@
     "max_length_hint": null,
     "needs_retranslation": false,
     "placeholders": [
-      "{{0}}",
-      "{{1}}"
+      "{{0}}"
     ],
+    "related_keys": [],
+    "ui_role": "label"
+  },
+  "high_speed_rules_none": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
+    ],
+    "english_hash": "5ccc84997b49842bd8936aeb29b7f1ccf1b3ed0ed0930904f8725d4917b73c61",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
+    "max_length_hint": null,
+    "needs_retranslation": true,
+    "placeholders": [],
     "related_keys": [
-      "high_speed_rules_none"
+      "high_speed_tuning"
     ],
     "ui_role": "label"
   },
@@ -366,8 +363,7 @@
     "needs_retranslation": false,
     "placeholders": [],
     "related_keys": [
-      "high_speed_rules_none",
-      "high_speed_rules_summary"
+      "high_speed_rules_none"
     ],
     "ui_role": "label"
   },
@@ -621,6 +617,42 @@
       "lock_mode_hard",
       "lock_mode_none",
       "lock_mode_soft"
+    ],
+    "ui_role": "tooltip"
+  },
+  "manage_high_speed_rules": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
+    ],
+    "english_hash": "8e5b7758548f0715b7d6bb8a1723640f8e45c0140300dcccc52e2ba726bc30e0",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "manage_high_speed_rules_tooltip"
+    ],
+    "ui_role": "label"
+  },
+  "manage_high_speed_rules_tooltip": {
+    "bundle_desc": "GUI (graphical user interface)",
+    "code_references": [
+      "app.freerouting.gui.windows.routing.WindowAutorouteParameter"
+    ],
+    "english_hash": "cef6d12f70056dbb386e63476032ea6f3f81f460631e84d52f4b7b8eefeb5761",
+    "grammatical_role": "full_sentence",
+    "has_placeholders": false,
+    "is_html": false,
+    "java_class": "app.freerouting.gui.windows.routing.WindowAutorouteParameter",
+    "max_length_hint": null,
+    "needs_retranslation": false,
+    "placeholders": [],
+    "related_keys": [
+      "manage_high_speed_rules"
     ],
     "ui_role": "tooltip"
   },

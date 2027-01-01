@@ -63,6 +63,9 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
   public static final String PROP_MANUAL_TRACE_HALF_WIDTH = "manual_trace_half_width";
   public static final String PROP_COUPLED_DIFF_PAIR_ROUTING = "coupledDiffPairRouting";
   public static final String PROP_LENGTH_TUNING = "lengthTuning";
+  public static final String PROP_AUTO_DETECT_DIFF_PAIRS = "autoDetectDiffPairs";
+  public static final String PROP_DIFF_PAIR_TARGET_IMPEDANCE_OHMS = "diffPairTargetImpedanceOhms";
+  public static final String PROP_STACKUP_PROFILE = "stackupProfile";
 
   /** The single GUI-session instance; {@code null} when running headless. */
   private static volatile WorkspaceSettings instance;
@@ -90,6 +93,15 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
 
   /** Router parameter: post-route length tuning override, or null when unset. */
   private Boolean lengthTuning;
+
+  /** Router parameter: differential-pair auto-detection override, or null when unset. */
+  private Boolean autoDetectDiffPairs;
+
+  /** Router parameter: target differential impedance override in ohms, or null when unset. */
+  private Double diffPairTargetImpedanceOhms;
+
+  /** Router parameter: stackup profile preset override, or null when unset. */
+  private String stackupProfile;
 
   /** The current layer index. */
   private int layer;
@@ -206,6 +218,9 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     this.automaticNeckdown = settings.automaticNeckdown;
     this.coupledDiffPairRouting = settings.coupledDiffPairRouting;
     this.lengthTuning = settings.lengthTuning;
+    this.autoDetectDiffPairs = settings.autoDetectDiffPairs;
+    this.diffPairTargetImpedanceOhms = settings.diffPairTargetImpedanceOhms;
+    this.stackupProfile = settings.stackupProfile;
     this.manualTraceHalfWidthArr = new int[settings.manualTraceHalfWidthArr.length];
     System.arraycopy(
         settings.manualTraceHalfWidthArr,
@@ -370,6 +385,15 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
       if (this.lengthTuning != null) {
         clone.lengthTuning = this.lengthTuning;
       }
+      if (this.autoDetectDiffPairs != null) {
+        clone.autoDetectDiffPairs = this.autoDetectDiffPairs;
+      }
+      if (this.diffPairTargetImpedanceOhms != null) {
+        clone.diffPairTargetImpedanceOhms = this.diffPairTargetImpedanceOhms;
+      }
+      if (this.stackupProfile != null) {
+        clone.stackupProfile = this.stackupProfile;
+      }
       return clone;
     }
     RouterSettings snapshot = new RouterSettings();
@@ -377,6 +401,9 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     snapshot.automaticNeckdown = this.automaticNeckdown;
     snapshot.coupledDiffPairRouting = this.coupledDiffPairRouting;
     snapshot.lengthTuning = this.lengthTuning;
+    snapshot.autoDetectDiffPairs = this.autoDetectDiffPairs;
+    snapshot.diffPairTargetImpedanceOhms = this.diffPairTargetImpedanceOhms;
+    snapshot.stackupProfile = this.stackupProfile;
     return snapshot;
   }
 
@@ -407,6 +434,15 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     }
     if (settings.lengthTuning != null) {
       this.lengthTuning = settings.lengthTuning;
+    }
+    if (settings.autoDetectDiffPairs != null) {
+      this.autoDetectDiffPairs = settings.autoDetectDiffPairs;
+    }
+    if (settings.diffPairTargetImpedanceOhms != null) {
+      this.diffPairTargetImpedanceOhms = settings.diffPairTargetImpedanceOhms;
+    }
+    if (settings.stackupProfile != null) {
+      this.stackupProfile = settings.stackupProfile;
     }
   }
 
@@ -501,6 +537,52 @@ public class WorkspaceSettings extends GuiSettingsSource implements Serializable
     Boolean old = this.lengthTuning;
     this.lengthTuning = value;
     pcs.firePropertyChange(PROP_LENGTH_TUNING, (Object) old, (Object) Boolean.valueOf(value));
+  }
+
+  /** Returns whether differential-pair auto-detection is enabled (defaults to false). */
+  public boolean getAutoDetectDiffPairs() {
+    return Boolean.TRUE.equals(autoDetectDiffPairs);
+  }
+
+  /** Sets differential-pair auto-detection and fires {@link #PROP_AUTO_DETECT_DIFF_PAIRS}. */
+  public void setAutoDetectDiffPairs(boolean value) {
+    if (readOnly) {
+      return;
+    }
+    Boolean old = this.autoDetectDiffPairs;
+    this.autoDetectDiffPairs = value;
+    pcs.firePropertyChange(
+        PROP_AUTO_DETECT_DIFF_PAIRS, (Object) old, (Object) Boolean.valueOf(value));
+  }
+
+  /** Returns the target differential impedance override in ohms, or {@code null} when unset. */
+  public Double getDiffPairTargetImpedanceOhms() {
+    return this.diffPairTargetImpedanceOhms;
+  }
+
+  /** Sets target differential impedance override in ohms. */
+  public void setDiffPairTargetImpedanceOhms(Double value) {
+    if (readOnly) {
+      return;
+    }
+    Double old = this.diffPairTargetImpedanceOhms;
+    this.diffPairTargetImpedanceOhms = value;
+    pcs.firePropertyChange(PROP_DIFF_PAIR_TARGET_IMPEDANCE_OHMS, old, value);
+  }
+
+  /** Returns the stackup profile preset override, or {@code null} when unset. */
+  public String getStackupProfile() {
+    return this.stackupProfile;
+  }
+
+  /** Sets the stackup profile preset override. */
+  public void setStackupProfile(String value) {
+    if (readOnly) {
+      return;
+    }
+    String old = this.stackupProfile;
+    this.stackupProfile = value;
+    pcs.firePropertyChange(PROP_STACKUP_PROFILE, old, value);
   }
 
   /** Allows pushing obstacles aside. */

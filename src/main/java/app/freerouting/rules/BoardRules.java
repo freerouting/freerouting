@@ -86,7 +86,7 @@ public class BoardRules implements Serializable {
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =
       new java.util.EnumMap<>(MeanderPatternType.class);
   private java.util.Set<MeanderPatternType> explicitMeanderConstraints = new java.util.HashSet<>();
-  private transient double meanderSelfSpacingFactor = 3.0;
+  private double meanderSelfSpacingFactor = 3.0;
 
   /**
    * Initializes default length-tuning meander constraints for all pattern types using the given

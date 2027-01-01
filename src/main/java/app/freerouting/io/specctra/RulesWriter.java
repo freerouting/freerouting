@@ -98,7 +98,11 @@ public final class RulesWriter {
         scopeParameter.board.rules, scopeParameter.file, scopeParameter.identifierType);
     Network.writeViaRules(
         scopeParameter.board.rules, scopeParameter.file, scopeParameter.identifierType);
+    Network.writeTuningProfiles(scopeParameter);
     Network.writeNetClasses(scopeParameter);
+    Network.writeDifferentialPairs(scopeParameter);
+    Network.writeMatchedLengthGroups(scopeParameter);
+    Network.writeNetLengthAndMeanderConstraints(scopeParameter);
     scopeParameter.file.endScope();
   }
 }

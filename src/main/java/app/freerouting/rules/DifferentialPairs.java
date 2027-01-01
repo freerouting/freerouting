@@ -65,7 +65,7 @@ public class DifferentialPairs implements Serializable {
     Objects.requireNonNull(pair, "pair cannot be null");
 
     String key = pair.baseName();
-    DifferentialPair existingByName = this.pairsByName.get(key);
+    DifferentialPair existingByName = get(key);
     if (existingByName != null && !hasSameIdentity(existingByName, pair)) {
       throw new IllegalArgumentException(
           "Differential pair "
@@ -75,6 +75,10 @@ public class DifferentialPairs implements Serializable {
               + ", "
               + existingByName.negativeNet().name
               + ")");
+    }
+    if (existingByName != null && !existingByName.baseName().equals(key)) {
+      // Remove the differently-cased key so pairsByName never holds duplicate entries.
+      this.pairsByName.remove(existingByName.baseName());
     }
 
     checkNetAvailability(pair.positiveNet(), pair);
@@ -230,6 +234,47 @@ public class DifferentialPairs implements Serializable {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Explicitly excludes a differential pair (even if it has not yet been registered) so automatic
+   * detection will not resurrect it. Removes any matching currently registered pair as well.
+   *
+   * @param baseName logical base name to suppress (may be {@code null})
+   * @param net1 positive or first net (may be {@code null})
+   * @param net2 negative or second net (may be {@code null})
+   * @return {@code true} if a new exclusion was recorded or an existing registered pair was removed
+   */
+  public synchronized boolean exclude(String baseName, Net net1, Net net2) {
+    boolean changed = false;
+    if (baseName != null && !baseName.isBlank()) {
+      changed |= this.excludedBaseNames.add(baseName.trim().toLowerCase(Locale.ROOT));
+      DifferentialPair existing = get(baseName);
+      if (existing != null) {
+        this.pairsByName.remove(existing.baseName());
+        removeSubnets(existing.positiveNet());
+        removeSubnets(existing.negativeNet());
+        if (existing.positiveNet() != null && existing.negativeNet() != null) {
+          this.excludedNetPairs.add(netPairKey(existing.positiveNet(), existing.negativeNet()));
+        }
+        changed = true;
+      }
+    }
+    if (net1 != null && net2 != null) {
+      String pairKey = netPairKey(net1, net2);
+      if (!pairKey.isEmpty()) {
+        changed |= this.excludedNetPairs.add(pairKey);
+      }
+      DifferentialPair existingByNet = findForNet(net1);
+      if (existingByNet != null && existingByNet.contains(net2)) {
+        this.pairsByName.remove(existingByNet.baseName());
+        removeSubnets(existingByNet.positiveNet());
+        removeSubnets(existingByNet.negativeNet());
+        this.excludedBaseNames.add(existingByNet.baseName().toLowerCase(Locale.ROOT));
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /**
