@@ -2,11 +2,9 @@ package app.freerouting.autoroute;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
-import app.freerouting.board.model.structure.BoardOutline;
 import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.core.RoutingJob;
-import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.io.kicad.KiCadCourtyards;
@@ -25,36 +23,36 @@ public final class RfPlacementGeometry {
   private RfPlacementGeometry() {}
 
   /**
-   * Snaps a predicted angle to the nearest 90-degree step from {@code startDegrees}. A part that
-   * starts at 45 degrees therefore stays on 45, 135, 225 or 315. Free model angles such as 2.8 or
-   * 18.3 degrees are not kept.
+   * Snaps an angle to the nearest multiple of 90 degrees. A part that starts at 45 degrees
+   * therefore ends on 0, 90, 180 or 270. Free model angles such as 2.8 or 18.3 degrees are not
+   * kept.
    */
-  public static double snapRotationDegrees(double predictedDegrees, double startDegrees) {
-    return snapRotationDegrees(predictedDegrees, startDegrees, 90.0);
+  public static double snapRotationDegrees(double degrees) {
+    return snapRotationDegrees(degrees, 90.0);
   }
 
-  /** Snaps a predicted angle to the nearest {@code stepDegrees} from {@code startDegrees}. */
-  public static double snapRotationDegrees(
-      double predictedDegrees, double startDegrees, double stepDegrees) {
+  /** Snaps an angle to the nearest absolute multiple of {@code stepDegrees}. */
+  public static double snapRotationDegrees(double degrees, double stepDegrees) {
     double step = stepDegrees <= 0.0 ? 90.0 : stepDegrees;
-    double start = normalizeDegrees(startDegrees);
-    double predicted = normalizeDegrees(predictedDegrees);
-    double delta = predicted - start;
-    while (delta > 180.0) {
-      delta -= 360.0;
-    }
-    while (delta < -180.0) {
-      delta += 360.0;
-    }
-    double snappedDelta = Math.round(delta / step) * step;
-    return normalizeDegrees(start + snappedDelta);
+    double snapped = Math.round(normalizeDegrees(degrees) / step) * step;
+    return snapped >= 360.0 - 1.0e-9 ? 0.0 : snapped;
   }
 
-  /** Returns {@code true} when {@code degrees} is a 90-degree step from {@code startDegrees}. */
-  public static boolean isNinetyDegreeStep(double degrees, double startDegrees) {
-    double snapped = snapRotationDegrees(degrees, startDegrees);
-    double delta = Math.abs(normalizeDegrees(degrees) - snapped);
+  /** Returns {@code true} when {@code degrees} is a multiple of 90. */
+  public static boolean isNinetyDegreeStep(double degrees) {
+    double delta = Math.abs(normalizeDegrees(degrees) - snapRotationDegrees(degrees));
     return Math.min(delta, 360.0 - delta) <= 1.0e-6;
+  }
+
+  /** Every allowed absolute angle for {@code stepDegrees}. */
+  static double[] allowedRotations(double stepDegrees) {
+    double step = stepDegrees <= 0.0 ? 90.0 : stepDegrees;
+    int count = Math.max(1, (int) Math.ceil(360.0 / step - 1.0e-9));
+    double[] result = new double[count];
+    for (int i = 0; i < count; i++) {
+      result[i] = i * step;
+    }
+    return result;
   }
 
   static double normalizeDegrees(double degrees) {
@@ -87,84 +85,6 @@ public final class RfPlacementGeometry {
   }
 
   /**
-   * Returns {@code true} when the moved part is inside the outline and courtyards do not overlap.
-   */
-  static boolean legal(RoutingJob job, Component moved, Map<String, double[]> courtyardOrigins) {
-    BoardOutline outline = job.board.getOutline();
-    if (outline == null || moved.getExactLocation() == null) {
-      return false;
-    }
-    double clearance = edgeClearanceBoard(job);
-    List<List<double[]>> movedPolys = courtyardPolygons(job, moved, courtyardOrigins);
-    if (movedPolys.isEmpty()) {
-      return false;
-    }
-    for (List<double[]> movedPoly : movedPolys) {
-      if (!wholePartInside(outline, movedPoly, clearance)) {
-        return false;
-      }
-    }
-    if (overlapsHole(job.board, moved)) {
-      return false;
-    }
-    if (!staysInsideAssignedCan(job, moved, courtyardOrigins)) {
-      return false;
-    }
-    for (Component other : job.board.components.getAll()) {
-      if (other.id == moved.id || !other.isPlaced()) {
-        continue;
-      }
-      if (!outline.contains(other.getExactLocation())) {
-        continue;
-      }
-      if (allowedCanOverlap(job, moved, other, courtyardOrigins)) {
-        continue;
-      }
-      List<List<double[]>> otherPolys = courtyardPolygons(job, other, courtyardOrigins);
-      if (anyOverlap(movedPolys, otherPolys)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private static boolean staysInsideAssignedCan(
-      RoutingJob job, Component moved, Map<String, double[]> courtyardOrigins) {
-    if (job.routerSettings == null
-        || job.routerSettings.rf == null
-        || !Boolean.TRUE.equals(job.routerSettings.rf.layoutPlaceInCans)
-        || moved.name == null) {
-      return true;
-    }
-    if (app.freerouting.rules.RfLayoutKind.isRfCan(
-        moved.name,
-        moved.getPackage() == null ? "" : moved.getPackage().name,
-        moved.getPartNumber())) {
-      return true;
-    }
-    List<List<double[]>> movedPolys = courtyardPolygons(job, moved, courtyardOrigins);
-    for (Component other : job.board.components.getAll()) {
-      if (other.id == moved.id || other.name == null) {
-        continue;
-      }
-      if (!app.freerouting.rules.RfLayoutKind.isRfCan(
-          other.name,
-          other.getPackage() == null ? "" : other.getPackage().name,
-          other.getPartNumber())) {
-        continue;
-      }
-      List<List<double[]>> canPolys = courtyardPolygons(job, other, courtyardOrigins);
-      if (!anyOverlap(movedPolys, canPolys)) {
-        continue;
-      }
-      if (!insideCan(job, moved, other, courtyardOrigins)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /**
    * Returns {@code true} when every courtyard corner of {@code part} lies inside the can. A missing
    * can courtyard uses the can pad bounding box.
    */
@@ -187,12 +107,6 @@ public final class RfPlacementGeometry {
       }
     }
     return true;
-  }
-
-  /** Inner box of a can: {@code {minX, minY, maxX, maxY}} in board units. */
-  static double[] canInnerBox(
-      RoutingJob job, Component can, Map<String, double[]> courtyardOrigins) {
-    return insetBox(courtyardPolygons(job, can, courtyardOrigins), canInsetBoard(job));
   }
 
   private static double canInsetBoard(RoutingJob job) {
@@ -275,7 +189,7 @@ public final class RfPlacementGeometry {
     return false;
   }
 
-  private static List<List<double[]>> transformedCourtyards(
+  static List<List<double[]>> transformedCourtyards(
       RoutingJob job, Component component, Map<String, double[]> courtyardOrigins) {
     if (job.kicadCourtyards == null || component.name == null) {
       return List.of();
@@ -290,10 +204,8 @@ public final class RfPlacementGeometry {
     if (footprint == null) {
       return List.of();
     }
-    KiCadCourtyards.Side side = component.placedOnFront() ? footprint.front() : footprint.back();
-    if (side == null || side.outlines() == null || side.outlines().isEmpty()) {
-      side = footprint.front();
-    }
+    // The front side of a courtyard record is always the side the footprint is mounted on.
+    KiCadCourtyards.Side side = footprint.front();
     if (side == null || side.outlines() == null || side.outlines().isEmpty()) {
       return List.of();
     }
@@ -346,80 +258,9 @@ public final class RfPlacementGeometry {
     return points;
   }
 
-  private static boolean wholePartInside(
-      BoardOutline outline, List<double[]> polygon, double clearance) {
-    if (polygon.isEmpty()) {
-      return false;
-    }
-    for (double[] point : polygon) {
-      if (!insideWithClearance(outline, point[0], point[1], clearance)) {
-        return false;
-      }
-    }
-    for (int i = 0; i < polygon.size(); i++) {
-      double[] a = polygon.get(i);
-      double[] b = polygon.get((i + 1) % polygon.size());
-      double mx = (a[0] + b[0]) / 2.0;
-      double my = (a[1] + b[1]) / 2.0;
-      if (!insideWithClearance(outline, mx, my, clearance)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private static boolean insideWithClearance(
-      BoardOutline outline, double x, double y, double clearance) {
-    FloatPoint point = new FloatPoint(x, y);
-    if (!outline.contains(point)) {
-      return false;
-    }
-    if (clearance <= 0.0) {
-      return true;
-    }
-    double[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
-    double inv = 1.0 / Math.sqrt(2.0);
-    for (double[] dir : dirs) {
-      double sx = dir[0] == 0 || dir[1] == 0 ? dir[0] : dir[0] * inv;
-      double sy = dir[0] == 0 || dir[1] == 0 ? dir[1] : dir[1] * inv;
-      if (!outline.contains(new FloatPoint(x + sx * clearance, y + sy * clearance))) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  private static double edgeClearanceBoard(RoutingJob job) {
+  static double edgeClearanceMm(RoutingJob job) {
     Double um = job.routerSettings == null ? null : job.routerSettings.copperToEdgeClearanceUm;
-    if (um == null || um <= 0.0) {
-      return 0.0;
-    }
-    return PhysicalLengthUnits.mmToBoard(um / 1000.0, job.board.communication);
-  }
-
-  private static boolean overlapsHole(RoutingBoard board, Component component) {
-    FloatPoint origin = component.getExactLocation();
-    if (origin == null) {
-      return false;
-    }
-    IntBox boardBox = board.getBoundingBox();
-    for (Item item : board.getItems()) {
-      if (!(item instanceof app.freerouting.board.model.items.ObstacleArea hole)
-          || item.getComponentId() >= 0) {
-        continue;
-      }
-      if (item.getFixedState() != app.freerouting.board.model.structure.FixedState.SYSTEM_FIXED) {
-        continue;
-      }
-      IntBox holeBox = hole.boundingBox();
-      if (holeBox.width() > boardBox.width() / 2 || holeBox.height() > boardBox.height() / 2) {
-        continue;
-      }
-      if (hole.getArea() != null && hole.getArea().contains(origin.round())) {
-        return true;
-      }
-    }
-    return false;
+    return um == null || um <= 0.0 ? 0.0 : um / 1000.0;
   }
 
   static boolean polygonsOverlap(List<double[]> a, List<double[]> b) {

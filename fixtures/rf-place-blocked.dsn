@@ -1,0 +1,87 @@
+(pcb rf-place-blocked.dsn
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer F.Cu
+      (type signal)
+      (property
+        (index 0)
+      )
+    )
+    (boundary
+      (path pcb 0  50000 -40000  0 -40000  0 0  50000 0  50000 -40000)
+    )
+    (rule
+      (width 250)
+      (clearance 200)
+    )
+  )
+  (placement
+    (component IC
+      (place U1 8000 -8000 front 0)
+    )
+    (component RES
+      (place R1 42000 -32000 front 0)
+      (place R2 42000 -8000 front 0)
+    )
+    (component HUGE
+      (place X1 300000 -300000 front 45)
+    )
+  )
+  (library
+    (image PAD
+      (outline (path signal 150  -600 -600  600 -600  600 600  -600 600  -600 -600))
+      (pin CirclePad_F_800_um 1 0 0)
+    )
+    (image RES
+      (outline (path signal 150  -1600 -800  1600 -800  1600 800  -1600 800  -1600 -800))
+      (pin CirclePad_F_800_um 1 -1000 0)
+      (pin CirclePad_F_800_um 2 1000 0)
+    )
+    (image CAP
+      (outline (path signal 150  -1600 -800  1600 -800  1600 800  -1600 800  -1600 -800))
+      (pin CirclePad_F_800_um 1 -1000 0)
+      (pin CirclePad_F_800_um 2 1000 0)
+    )
+    (image IC
+      (outline (path signal 150  -2500 -2500  2500 -2500  2500 2500  -2500 2500  -2500 -2500))
+      (pin CirclePad_F_800_um 1 -1500 1500)
+      (pin CirclePad_F_800_um 2 1500 1500)
+      (pin CirclePad_F_800_um 3 1500 -1500)
+      (pin CirclePad_F_800_um 4 -1500 -1500)
+      (pin CirclePad_F_800_um 5 0 1500)
+    )
+    (image CAN
+      (outline (path signal 150  -8000 -8000  8000 -8000  8000 8000  -8000 8000  -8000 -8000))
+      (pin CirclePad_F_800_um 1 -7500 -7500)
+      (pin CirclePad_F_800_um 2 7500 -7500)
+      (pin CirclePad_F_800_um 3 7500 7500)
+      (pin CirclePad_F_800_um 4 -7500 7500)
+    )
+    (image CANSMALL
+      (outline (path signal 150  -1500 -1500  1500 -1500  1500 1500  -1500 1500  -1500 -1500))
+      (pin CirclePad_F_800_um 1 -1200 -1200)
+      (pin CirclePad_F_800_um 2 1200 1200)
+    )
+    (image HUGE
+      (outline (path signal 150  -60000 -60000  60000 -60000  60000 60000  -60000 60000  -60000 -60000))
+      (pin CirclePad_F_800_um 1 -50000 0)
+      (pin CirclePad_F_800_um 2 50000 0)
+    )
+    (padstack CirclePad_F_800_um
+      (shape (circle F.Cu 800))
+      (attach off)
+    )
+  )
+  (network
+    (net A (pins U1-2 R1-1))
+    (net B (pins R1-2 R2-1))
+    (net C (pins R2-2 U1-3))
+    (net D (pins U1-1 X1-1))
+    (net GND (pins U1-4))
+  )
+)

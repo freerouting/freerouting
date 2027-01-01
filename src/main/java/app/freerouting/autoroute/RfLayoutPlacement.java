@@ -2,7 +2,6 @@ package app.freerouting.autoroute;
 
 import app.freerouting.board.facade.RoutingBoard;
 import app.freerouting.board.model.items.Item;
-import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.structure.BoardOutline;
 import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.Unit;
@@ -15,14 +14,15 @@ import app.freerouting.rules.RfLayoutKind;
 import app.freerouting.rules.RfLayoutModel;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
  * Places unlocked components with the trained layout model, then by schematic page and connection.
- * Locked components stay where they are. Predicted rotations snap to 90-degree steps from the
- * starting orientation. The predicted pose is legalized against the Edge.Cuts outline, milled
- * holes, and other parts. The v22 layout model is kept only when its result is better.
+ * Locked components stay where they are. Rotations snap to absolute multiples of the rotation step.
+ * The predicted pose is legalized against the Edge.Cuts outline, milled holes, and other parts. The
+ * v22 layout model is kept as a starting point only when its result is better.
  */
 public final class RfLayoutPlacement {
 
@@ -59,103 +59,130 @@ public final class RfLayoutPlacement {
               + " router.rf.placement_allow_all=true.");
       return;
     }
-    java.util.Map<Integer, double[]> modelPoses = null;
-    double modelCost = Double.POSITIVE_INFINITY;
-    if (modelReady) {
-      placeWithModel(job);
-      modelPoses = capturePoses(job);
-      modelCost = RfCircuitPlacement.connectionCost(job);
-    }
-    RfPagePlacement.run(job);
-    RfCircuitPlacement.run(job);
-    RfPagePlacement.enforceCans(job);
-    if (modelReady && modelPoses != null) {
-      double afterCost = RfCircuitPlacement.connectionCost(job);
-      if (afterCost > modelCost + 1.0e-6) {
-        restorePoses(job, modelPoses);
-        RfCircuitPlacement.run(job);
-        RfPagePlacement.enforceCans(job);
-        job.logInfo(
-            "The v22 layout poses were kept because the page placement result was not better.");
-      }
-    }
-    restoreLockedToOrigins(job);
-  }
-
-  /**
-   * Puts every locked component back on the pose captured before placement. Circuit-following and
-   * the layout model skip locked parts, but a later write-back must still see the original pose.
-   */
-  static void restoreLockedToOrigins(RoutingJob job) {
-    if (job == null || job.board == null || job.layoutCourtyardOrigins == null) {
+    RfPlacementModel model = RfPlacementModel.build(job);
+    if (model == null) {
+      job.logWarning("Layout placement stopped: Edge.Cuts has no usable bounding box.");
       return;
     }
-    double scale = job.board.communication.getResolution(Unit.MM);
-    for (Component component : job.board.components.getAll()) {
-      if (component == null || component.getExactLocation() == null || mayMove(job, component)) {
-        continue;
+    boolean seeded = modelReady && placeWithModel(job, model);
+    RfPagePlacement.announce(job);
+    boolean pages = Boolean.TRUE.equals(job.routerSettings.rf.layoutPageTogether);
+    boolean cans = Boolean.TRUE.equals(job.routerSettings.rf.layoutPlaceInCans);
+    boolean follow = !Boolean.FALSE.equals(job.routerSettings.rf.layoutCircuitFollow);
+    if (!follow) {
+      job.logInfo("Circuit-following placement is off. The layout-model poses were kept.");
+    }
+    if (!pages && !cans && !follow) {
+      if (seeded) {
+        model.apply();
       }
-      double[] origin = job.layoutCourtyardOrigins.get(component.name);
-      if (origin == null || origin.length < 3) {
-        continue;
-      }
-      FloatPoint now = component.getExactLocation();
-      if (Math.abs(now.x - origin[0]) <= 1.0e-6
-          && Math.abs(now.y - origin[1]) <= 1.0e-6
-          && Math.abs(component.getRotationInDegree() - origin[2]) <= 1.0e-9) {
-        continue;
-      }
-      applyPose(job.board, component, origin[0] / scale, -origin[1] / scale, origin[2]);
-      job.logInfo("Locked " + component.name + " restored to its original pose.");
+      return;
+    }
+    RfCircuitPlacement.addTerms(model);
+    List<RfPlacementModel.Group> groups = pages ? RfPagePlacement.groups(model) : List.of();
+    if (seeded) {
+      compareWithModel(job, model, groups, cans, follow);
+    } else {
+      RfCircuitPlacement.reportUnplaced(job, placeByRules(model, groups, cans, follow, true));
+    }
+    if (cans) {
+      job.layoutAllowedCanOverlap = RfPagePlacement.usedCans(model);
+    }
+    model.apply();
+  }
+
+  /** Runs rule-based placement with and without the model start and keeps the better result. */
+  private static void compareWithModel(
+      RoutingJob job,
+      RfPlacementModel model,
+      List<RfPlacementModel.Group> groups,
+      boolean cans,
+      boolean follow) {
+    RfPlacementModel.State start = model.save();
+    double[][] seeds = new double[model.parts.size()][];
+    for (RfPlacementModel.Part part : model.parts) {
+      seeds[part.index] = new double[] {part.seedX, part.seedY};
+      part.seedX = Double.NaN;
+    }
+    List<RfPlacementModel.Part> plainFailed = placeByRules(model, groups, cans, follow, false);
+    double plainCost = model.totalCost();
+    RfPlacementModel.State plain = model.save();
+    model.restore(start);
+    for (RfPlacementModel.Part part : model.parts) {
+      part.seedX = seeds[part.index][0];
+    }
+    List<RfPlacementModel.Part> seededFailed = placeByRules(model, groups, cans, follow, true);
+    double seededCost = model.totalCost();
+    boolean keep =
+        seededFailed.size() < plainFailed.size()
+            || (seededFailed.size() == plainFailed.size() && seededCost < plainCost - 1.0e-6);
+    String costs =
+        String.format(
+            Locale.ROOT, " (cost %.1f from the model, %.1f without it).", seededCost, plainCost);
+    if (keep) {
+      job.logInfo("The v22 layout poses were kept as the starting point" + costs);
+      RfCircuitPlacement.reportUnplaced(job, seededFailed);
+    } else {
+      model.restore(plain);
+      job.logInfo("The v22 layout poses were not used because they were not better" + costs);
+      RfCircuitPlacement.reportUnplaced(job, plainFailed);
     }
   }
 
-  private static java.util.Map<Integer, double[]> capturePoses(RoutingJob job) {
-    java.util.Map<Integer, double[]> poses = new java.util.TreeMap<>();
-    for (Component component : job.board.components.getAll()) {
-      if (component != null && component.getExactLocation() != null) {
-        poses.put(
-            component.id,
-            new double[] {
-              component.getExactLocation().x,
-              component.getExactLocation().y,
-              component.getRotationInDegree()
-            });
+  private static List<RfPlacementModel.Part> placeByRules(
+      RfPlacementModel model,
+      List<RfPlacementModel.Group> groups,
+      boolean cans,
+      boolean follow,
+      boolean log) {
+    for (RfPlacementModel.Part part : model.parts) {
+      if (part.movable) {
+        model.setPose(part, part.startX, part.startY, model.rotationIndex(part.startRot));
+        part.active = false;
+        part.placed = false;
+        part.host = null;
       }
     }
-    return poses;
-  }
-
-  private static void restorePoses(RoutingJob job, java.util.Map<Integer, double[]> poses) {
-    double scale = job.board.communication.getResolution(Unit.MM);
-    for (java.util.Map.Entry<Integer, double[]> entry : poses.entrySet()) {
-      Component component = job.board.components.get(entry.getKey());
-      if (component == null || !mayMove(job, component)) {
-        continue;
+    RfPagePlacement.assignCentres(model, groups);
+    if (cans) {
+      List<RfPagePlacement.CanPlan> plans =
+          RfPagePlacement.placeCans(model, RfPagePlacement.planCans(model, log), log);
+      for (RfPagePlacement.CanPlan plan : plans) {
+        RfPagePlacement.fillCan(model, plan, log);
       }
-      double[] pose = entry.getValue();
-      applyPose(job.board, component, pose[0] / scale, -pose[1] / scale, pose[2]);
     }
+    List<RfPlacementModel.Part> todo = new ArrayList<>();
+    for (RfPlacementModel.Part part : model.parts) {
+      if (part.movable && !part.can && !part.placed) {
+        todo.add(part);
+      }
+    }
+    List<RfPlacementModel.Part> failed =
+        RfCircuitPlacement.parkFailed(model, RfCircuitPlacement.construct(model, todo, null));
+    if (follow) {
+      RfCircuitPlacement.improve(model);
+    }
+    return failed;
   }
 
-  private static void placeWithModel(RoutingJob job) {
+  private static boolean placeWithModel(RoutingJob job, RfPlacementModel placement) {
     RfLayoutModel model;
     try {
       model = job.loadLayoutModel();
     } catch (RuntimeException e) {
       job.logWarning("Layout placement stopped: " + e.getMessage());
-      return;
+      return false;
     }
     if (model == null) {
       job.logWarning("Layout placement stopped: the layout model could not be loaded.");
-      return;
+      return false;
     }
     logGroundPlanes(job);
     List<Component> parts = orderedComponents(job.board);
     double[] bbox = outlineBboxMm(job.board);
     if (bbox == null) {
       job.logWarning("Layout placement stopped: Edge.Cuts has no usable bounding box.");
-      return;
+      return false;
     }
     int moved = 0;
     int skippedLocked = 0;
@@ -165,19 +192,17 @@ public final class RfLayoutPlacement {
     for (int index : order) {
       if (stopped(job)) {
         job.logInfo("Layout placement stopped between components.");
-        return;
+        break;
       }
       Component component = parts.get(index);
+      if (RfPagePlacement.isCan(component)) {
+        skippedCans++;
+        continue;
+      }
       if (!mayMove(job, component)) {
         if (isLocked(job, component)) {
           skippedLocked++;
         }
-        continue;
-      }
-      if (Boolean.TRUE.equals(job.routerSettings.rf.omitRfCans)
-          && RfLayoutKind.isRfCan(
-              component.name, packageName(component), component.getPartNumber())) {
-        skippedCans++;
         continue;
       }
       boolean bottom = !component.placedOnFront();
@@ -194,16 +219,16 @@ public final class RfLayoutPlacement {
               bbox[3] - bbox[1],
               job.routerSettings.rf.layoutBand);
       RfLayoutModel.Pose pose = model.predict(features, bbox[0], bbox[1], bbox[2], bbox[3]);
-      if (applyLegalPose(job, component, pose, bbox)) {
+      RfPlacementModel.Part part = placement.partOf(component);
+      if (part != null && applyLegalPose(placement, part, pose)) {
         moved++;
-        double scale = job.board.communication.getResolution(Unit.MM);
         job.logInfo(
             "Layout placement moved "
                 + component.name
                 + " to "
-                + (component.getExactLocation().x / scale)
+                + part.posX
                 + ", "
-                + (-component.getExactLocation().y / scale)
+                + -part.posY
                 + " mm.");
       } else {
         failed++;
@@ -223,6 +248,7 @@ public final class RfLayoutPlacement {
             + ". Unplaced: "
             + failed
             + ".");
+    return moved > 0;
   }
 
   private static List<Integer> placementOrder(RoutingJob job, List<Component> parts) {
@@ -246,115 +272,65 @@ public final class RfLayoutPlacement {
   }
 
   private static boolean applyLegalPose(
-      RoutingJob job, Component component, RfLayoutModel.Pose pose, double[] bbox) {
-    PoseSnapshot original = PoseSnapshot.capture(job.board, component);
-    double snapped =
-        RfPlacementGeometry.snapRotationDegrees(pose.rotationDegrees(), original.rotation);
-    double[] rotations = {
-      snapped,
-      original.rotation,
-      original.rotation + 90.0,
-      original.rotation + 180.0,
-      original.rotation + 270.0
-    };
-    if (tryPose(job, component, pose.xmm(), pose.ymm(), snapped)) {
-      return true;
+      RfPlacementModel placement, RfPlacementModel.Part part, RfLayoutModel.Pose pose) {
+    int[] choices = placement.choicesFrom(placement.rotationIndex(pose.rotationDegrees()));
+    double[] local = part.boxes[choices[0]];
+    double x = pose.xmm() + (local[0] + local[2]) / 2.0;
+    double y = -pose.ymm() + (local[1] + local[3]) / 2.0;
+    if (!placement.placeNearest(part, x, y, choices)) {
+      placement.park(part);
+      return false;
     }
-    for (double rotation : rotations) {
-      original.restore(job.board, component);
-      if (tryPose(job, component, pose.xmm(), pose.ymm(), rotation)) {
-        return true;
-      }
-    }
-    double grid = 1.0;
-    List<double[]> candidates = new ArrayList<>();
-    for (double x = bbox[0] + grid; x <= bbox[2] - grid; x += grid) {
-      for (double y = bbox[1] + grid; y <= bbox[3] - grid; y += grid) {
-        candidates.add(new double[] {x, y, Math.hypot(x - pose.xmm(), y - pose.ymm())});
-      }
-    }
-    candidates.sort((a, b) -> Double.compare(a[2], b[2]));
-    for (double[] candidate : candidates) {
-      for (double rotation : rotations) {
-        original.restore(job.board, component);
-        if (tryPose(job, component, candidate[0], candidate[1], rotation)) {
-          return true;
-        }
-      }
-    }
-    original.restore(job.board, component);
-    return false;
+    part.active = true;
+    part.placed = true;
+    part.seedX = part.centreX();
+    part.seedY = part.centreY();
+    part.seedRot = part.rot;
+    return true;
   }
 
-  private static boolean tryPose(
-      RoutingJob job, Component component, double xmm, double ymm, double rotationDegrees) {
-    applyPose(job.board, component, xmm, ymm, rotationDegrees);
-    return legal(job, component);
-  }
-
-  static void applyPose(
-      RoutingBoard board, Component component, double xmm, double ymm, double rotationDegrees) {
+  /**
+   * Moves one component on the board. The caller refreshes the outline edge cache once after the
+   * last move, because that refresh is expensive while parts are still outside the outline.
+   */
+  static void moveWithoutOutlineUpdate(
+      RoutingBoard board, Component component, double x, double y, double turn) {
     FloatPoint now = component.getExactLocation();
-    if (now == null) {
-      return;
-    }
     IntPoint pole = now.round();
-    double delta = rotationDegrees - component.getRotationInDegree();
-    while (delta > 180.0) {
+    double delta = turn % 360.0;
+    if (delta > 180.0) {
       delta -= 360.0;
-    }
-    while (delta < -180.0) {
+    } else if (delta < -180.0) {
       delta += 360.0;
+    }
+    var items = board.getComponentItems(component.id);
+    for (Item item : items) {
+      board.itemList.saveForUndo(item);
+      board.searchTreeManager.remove(item);
     }
     if (Math.abs(delta) > 1.0e-9) {
       board.components.rotate(component.id, delta, pole);
       FloatPoint poleFloat = pole.toFloat();
-      for (Item item : board.getComponentItems(component.id)) {
-        board.searchTreeManager.remove(item);
+      for (Item item : items) {
         item.rotateApprox(delta, poleFloat);
-        board.searchTreeManager.insert(item);
       }
     }
-    double scale = board.communication.getResolution(Unit.MM);
-    FloatPoint target = new FloatPoint(xmm * scale, -ymm * scale);
     FloatPoint after = component.getExactLocation();
-    int dx = (int) Math.round(target.x - after.x);
-    int dy = (int) Math.round(target.y - after.y);
+    int dx = (int) Math.round(x - after.x);
+    int dy = (int) Math.round(y - after.y);
     if (dx != 0 || dy != 0) {
       IntVector vector = new IntVector(dx, dy);
       board.components.move(component.id, vector);
-      for (Item item : board.getComponentItems(component.id)) {
-        item.moveBy(vector);
+      for (Item item : items) {
+        item.translateBy(vector);
       }
     }
-  }
-
-  private static boolean legal(RoutingJob job, Component moved) {
-    return RfPlacementGeometry.legal(job, moved, job.layoutCourtyardOrigins);
-  }
-
-  private static boolean overlapsHole(RoutingBoard board, Component component) {
-    FloatPoint origin = component.getExactLocation();
-    if (origin == null) {
-      return false;
-    }
-    IntBox boardBox = board.getBoundingBox();
-    for (Item item : board.getItems()) {
-      if (!(item instanceof ObstacleArea hole) || item.getComponentId() >= 0) {
-        continue;
-      }
-      if (item.getFixedState() != app.freerouting.board.model.structure.FixedState.SYSTEM_FIXED) {
-        continue;
-      }
-      IntBox holeBox = hole.boundingBox();
-      if (holeBox.width() > boardBox.width() / 2 || holeBox.height() > boardBox.height() / 2) {
-        continue;
-      }
-      if (hole.getArea() != null && hole.getArea().contains(origin.round())) {
-        return true;
+    for (Item item : items) {
+      board.searchTreeManager.insert(item);
+      if (board.communication.observers != null) {
+        board.communication.observers.notifyChanged(item);
       }
     }
-    return false;
   }
 
   private static IntBox componentBox(RoutingBoard board, Component component) {
@@ -481,17 +457,5 @@ public final class RfLayoutPlacement {
 
   private static boolean stopped(RoutingJob job) {
     return job.thread != null && job.thread.isStopRequested();
-  }
-
-  private record PoseSnapshot(double x, double y, double rotation) {
-    static PoseSnapshot capture(RoutingBoard board, Component component) {
-      FloatPoint location = component.getExactLocation();
-      return new PoseSnapshot(location.x, location.y, component.getRotationInDegree());
-    }
-
-    void restore(RoutingBoard board, Component component) {
-      double scale = board.communication.getResolution(Unit.MM);
-      applyPose(board, component, x / scale, -y / scale, rotation);
-    }
   }
 }

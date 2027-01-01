@@ -1,6 +1,8 @@
 package app.freerouting.fixtures;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.TestFixtures;
@@ -14,8 +16,10 @@ import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.rules.PhysicalLengthUnits;
 import app.freerouting.settings.sources.TestingSettings;
 import java.io.FileInputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 
 class RfPagePlacementTest extends RoutingFixtureTest {
@@ -88,17 +92,107 @@ class RfPagePlacementTest extends RoutingFixtureTest {
   }
 
   @Test
-  void rotationStaysOnNinetyDegreeStepsFromTheStart() throws Exception {
-    RoutingBoard start = readBoard("rf-page-rotate.dsn");
+  void movedPartsEndOnAbsoluteNinetyDegreeSteps() throws Exception {
     RoutingJob job = place("rf-page-rotate");
     for (int i = 1; i <= job.board.components.count(); i++) {
       Component placed = job.board.components.get(i);
-      Component original = start.components.get(placed.name);
       assertTrue(
-          RfPlacementGeometry.isNinetyDegreeStep(
-              placed.getRotationInDegree(), original.getRotationInDegree()),
+          RfPlacementGeometry.isNinetyDegreeStep(placed.getRotationInDegree()),
           placed.name + " rotated off a 90-degree step");
     }
+  }
+
+  @Test
+  void fortyFiveDegreeStartSnapsOnlyForMovedParts() throws Exception {
+    RoutingJob job = place("rf-place-rotate-45");
+    assertEquals(45.0, job.board.components.get("U1").getRotationInDegree(), 1.0e-6);
+    for (String name : List.of("R1", "R2")) {
+      double rotation = job.board.components.get(name).getRotationInDegree();
+      assertTrue(RfPlacementGeometry.isNinetyDegreeStep(rotation), name + " at " + rotation);
+    }
+  }
+
+  @Test
+  void chosenRotationStepAllowsOtherAngles() throws Exception {
+    RoutingJob job = load("rf-place-rotate-45");
+    job.routerSettings.rf.layoutRotationStep = 45;
+    runPlace(job);
+    double rotation = job.board.components.get("R2").getRotationInDegree();
+    assertEquals(RfPlacementGeometry.snapRotationDegrees(rotation, 45.0), rotation, 1.0e-6);
+  }
+
+  @Test
+  void manyPartsFarOutsideAreAllPlaced() throws Exception {
+    for (boolean pages : new boolean[] {false, true}) {
+      RoutingJob job = load("rf-place-far-outside");
+      job.routerSettings.rf.layoutPageTogether = pages;
+      runPlace(job);
+      assertEquals(42, job.board.components.count());
+      for (int i = 1; i <= job.board.components.count(); i++) {
+        Component placed = job.board.components.get(i);
+        assertTrue(onBoard(job.board, placed), placed.name + " stayed outside the board");
+      }
+      assertEquals(0, RfPlacementGeometry.overlapCount(job, job.layoutCourtyardOrigins));
+    }
+  }
+
+  @Test
+  void unplacedPartDoesNotBlockImprovement() throws Exception {
+    final RoutingBoard start = readBoard("rf-place-blocked.dsn");
+    RoutingJob job = load("rf-place-blocked");
+    job.routerSettings.rf.layoutPageTogether = false;
+    List<String> log = new CopyOnWriteArrayList<>();
+    job.addLogEntryAddedEventListener(event -> log.add(event.getLogEntry().getMessage()));
+    runPlace(job);
+    Component before = start.components.get("X1");
+    Component after = job.board.components.get("X1");
+    assertEquals(before.getExactLocation().x, after.getExactLocation().x, 1.0e-6);
+    assertEquals(before.getExactLocation().y, after.getExactLocation().y, 1.0e-6);
+    assertEquals(45.0, after.getRotationInDegree(), 1.0e-6);
+    assertTrue(componentDistanceMm(job.board, "U1", "R1") < 15.0);
+    assertTrue(componentDistanceMm(job.board, "R1", "R2") < 15.0);
+    assertTrue(
+        log.stream().anyMatch(line -> line.contains("Unplaced parts stayed where they were: X1")));
+    assertTrue(
+        log.stream().anyMatch(line -> line.matches("(?s).*accepted [1-9]\\d* improving.*")),
+        "no improving step was accepted");
+  }
+
+  @Test
+  void unlockedCanOutsideTheBoardMovesInWithItsParts() throws Exception {
+    RoutingJob job = load("rf-place-can-outside");
+    job.routerSettings.rf.layoutPlaceInCans = true;
+    runPlace(job);
+    Component can = job.board.components.get("SH1");
+    assertTrue(onBoard(job.board, can), "SH1 stayed outside the board");
+    for (String name : List.of("U1", "C1", "R1")) {
+      assertTrue(
+          RfPlacementGeometry.insideCan(
+              job, job.board.components.get(name), can, job.layoutCourtyardOrigins),
+          name + " was not placed inside SH1");
+    }
+    assertFalse(
+        RfPlacementGeometry.insideCan(
+            job, job.board.components.get("U2"), can, job.layoutCourtyardOrigins));
+  }
+
+  @Test
+  void canWithoutRoomOnTheBoardFailsFast() throws Exception {
+    RoutingJob job = load("rf-place-can-blocked");
+    job.routerSettings.rf.layoutPlaceInCans = true;
+    List<String> log = new CopyOnWriteArrayList<>();
+    job.addLogEntryAddedEventListener(event -> log.add(event.getLogEntry().getMessage()));
+    assertTimeoutPreemptively(Duration.ofSeconds(30), () -> runPlace(job));
+    Component can = job.board.components.get("SH1");
+    assertEquals(150.0, mm(job.board, can.getExactLocation().x), 1.0e-6);
+    assertTrue(onBoard(job.board, job.board.components.get("C1")));
+    assertTrue(log.stream().anyMatch(line -> line.contains("RF can SH1 found no free place")));
+  }
+
+  private static boolean onBoard(RoutingBoard board, Component component) {
+    double x = mm(board, component.getExactLocation().x);
+    double y = -mm(board, component.getExactLocation().y);
+    return x > 0.0 && x < 50.0 && y > 0.0 && y < 40.0;
   }
 
   @Test
@@ -147,7 +241,7 @@ class RfPagePlacementTest extends RoutingFixtureTest {
 
   @Test
   void placementOffLeavesTheBoardUnchanged() throws Exception {
-    RoutingBoard start = readBoard("rf-page-two.dsn");
+    final RoutingBoard start = readBoard("rf-page-two.dsn");
     TestingSettings settings = new TestingSettings();
     settings.setMaxPasses(1);
     settings.setJobTimeoutString("00:01:00");

@@ -308,7 +308,7 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.omitRfCans = false;
     settings.rf.layoutCircuitFollow = true;
     settings.rf.layoutPlaceSeed = 1;
-    settings.rf.layoutPlaceTimeout = "00:00:30";
+    settings.rf.layoutPlaceTimeout = null;
     settings.rf.layoutPageTogether = true;
     settings.rf.layoutPlaceInCans = false;
     settings.rf.layoutRotationStep = 90;

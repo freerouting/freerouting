@@ -65,4 +65,18 @@ class KiCadFootprintPagesTest {
     assertEquals("/sheet", pages.page("C1").instance());
     assertEquals("amp.kicad_sch", pages.page("C1").sheetFile());
   }
+
+  @Test
+  void partsOnTheRootSheetShareOnePage() {
+    String board =
+        """
+        (kicad_pcb
+          (footprint "C" (property "Reference" "C1") (path "/c1"))
+          (footprint "C" (property "Reference" "C2") (path "/c2"))
+        )
+        """;
+    KiCadFootprintPages pages = KiCadFootprintPages.parse(board);
+    assertEquals("/", pages.page("C1").instance());
+    assertEquals(1, pages.instances().size());
+  }
 }

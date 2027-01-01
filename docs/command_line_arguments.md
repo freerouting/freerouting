@@ -350,7 +350,8 @@ These flags match the RF controls in the KiCad plugin **Basic Settings** and **A
 - **`--router.rf.omit_rf_cans=[true|false]`**: When `true`, layout placement leaves RF shield cans unmoved. Default is `false`. Used only when layout suggestion is on. The KiCad plugin **Basic Settings** tab exposes this as **Omit RF Cans**.
 - **`--router.rf.layout_page_together=[true|false]`**: Keep parts from the same schematic page together. Default is `true`. Used only when layout suggestion is on. The KiCad plugin **Basic Settings** tab exposes this as **Keep Parts From The Same Page Together**.
 - **`--router.rf.layout_place_in_cans=[true|false]`**: Place unlocked parts inside the RF can of their page. Default is `false`. Used only when layout suggestion is on. The KiCad plugin **Basic Settings** tab exposes this as **Place Parts Inside The Page RF Can**.
-- **`--router.rf.layout_rotation_step=[degrees]`**: Rotation step in degrees. Default is `90`. Other angles only when chosen. The KiCad plugin **Basic Settings** tab exposes this as **Rotation Step**.
+- **`--router.rf.layout_rotation_step=[degrees]`**: Rotation step in degrees. Default is `90`. Moved parts end on absolute multiples of the step. Other angles only when chosen. The KiCad plugin **Basic Settings** tab exposes this as **Rotation Step**.
+- **`--router.rf.layout_place_timeout=[HH:MM:SS]`**: Optional time limit that stops the placement improvement search early. Default is unset, so only the fixed step limit applies.
 - **`--router.rf.layout_can_assignments=[assignments]`**: Which parts belong to which RF can when a page has several cans. Format `SH1:U1,C1;SH2:U2`. Empty leaves those parts outside. The KiCad plugin **Basic Settings** tab exposes this as **RF Can Assignments**.
 
 ### Meander & Length-Tuning Parameters

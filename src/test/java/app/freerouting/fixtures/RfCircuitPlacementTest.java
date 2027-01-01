@@ -94,14 +94,12 @@ class RfCircuitPlacementTest extends RoutingFixtureTest {
 
   @Test
   void placementKeepsOnlyNinetyDegreeRotationSteps() throws Exception {
-    RoutingBoard start = readBoard();
     RoutingJob job = place();
     for (int i = 1; i <= job.board.components.count(); i++) {
       Component placed = job.board.components.get(i);
-      Component original = start.components.get(placed.name);
       assertTrue(
           app.freerouting.autoroute.RfPlacementGeometry.isNinetyDegreeStep(
-              placed.getRotationInDegree(), original.getRotationInDegree()),
+              placed.getRotationInDegree()),
           placed.name + " rotated off a 90-degree step");
     }
   }
@@ -122,7 +120,6 @@ class RfCircuitPlacementTest extends RoutingFixtureTest {
     job.routerSettings.rf.layoutSuggestion = true;
     job.routerSettings.rf.layoutCircuitFollow = true;
     job.routerSettings.rf.layoutPlaceSeed = 1;
-    job.routerSettings.rf.layoutPlaceTimeout = "00:00:20";
     job.routerSettings.setRunRouter(false);
     job.routerSettings.fanout.enabled = false;
     job.routerSettings.setRunOptimizer(false);

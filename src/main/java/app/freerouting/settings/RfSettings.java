@@ -174,14 +174,15 @@ public class RfSettings implements Serializable, Cloneable {
   public Integer layoutPlaceSeed;
 
   /**
-   * Time limit for circuit-following placement, as {@code HH:MM:SS}. Default is {@code 00:00:30}. A
-   * timeout only stops the search; it does not change the trial order.
+   * Optional time limit for circuit-following placement, as {@code HH:MM:SS}. Default is unset, so
+   * only the fixed step limit ends the search. A timeout only stops the search; it does not change
+   * the trial order.
    */
   @SerializedName("layout_place_timeout")
   @Schema(
       description =
-          "Time limit for circuit-following placement as HH:MM:SS. Default is 00:00:30. A timeout"
-              + " only stops the search.")
+          "Optional time limit for circuit-following placement as HH:MM:SS. Default is unset. A"
+              + " timeout only stops the search.")
   public String layoutPlaceTimeout;
 
   /**

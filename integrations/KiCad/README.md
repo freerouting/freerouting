@@ -68,7 +68,7 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
    - **Omit RF Cans** (`router.rf.omit_rf_cans`, default off): Leaves RF shield cans unmoved during layout suggestion. Used only when **RF Layout Suggestion** is on.
    - **Keep Parts From The Same Page Together** (`router.rf.layout_page_together`, default on): Gives each schematic page its own area. Used only when **RF Layout Suggestion** is on. The page instance is the KiCad path, not only the sheet file name.
    - **Place Parts Inside The Page RF Can** (`router.rf.layout_place_in_cans`, default off): Places unlocked parts of a page inside that page's RF can. There is no training data for boards with cans. With the setting off, cans stay where they are.
-   - **Rotation Step** (`router.rf.layout_rotation_step`, default 90): Allows 0, 90, 180 and 270 degrees. Other angles only when chosen.
+   - **Rotation Step** (`router.rf.layout_rotation_step`, default 90): Moved parts end on 0, 90, 180 or 270 degrees. Other angles only when chosen.
    - **RF Can Assignments** (`router.rf.layout_can_assignments`, default empty): Which parts belong to which can when a page has several cans. Format `SH1:U1,C1;SH2:U2`. Empty leaves those parts outside.
 
    **Advanced Settings**

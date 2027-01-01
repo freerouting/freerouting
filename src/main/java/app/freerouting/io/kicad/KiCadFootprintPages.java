@@ -64,7 +64,7 @@ public final class KiCadFootprintPages {
       String value = path.startsWith("/") ? path : "/" + path;
       int slash = value.lastIndexOf('/');
       if (slash <= 0) {
-        return value;
+        return "/";
       }
       return value.substring(0, slash);
     }
