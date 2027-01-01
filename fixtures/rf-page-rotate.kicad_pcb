@@ -1,0 +1,23 @@
+(kicad_pcb
+  (version 20240108)
+  (generator "pcbnew")
+  (footprint "Lib:IC"
+    (layer "F.Cu")
+    (at 15 15)
+    (property "Reference" "U1" (at 0 0) (layer "F.SilkS"))
+    (path "/page/u1")
+    (sheetname "/RF/")
+    (sheetfile "rf.kicad_sch")
+    (fp_rect (start -3.0 -3.0) (end 3.0 3.0) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:RES"
+    (layer "F.Cu")
+    (at 35 15 45)
+    (property "Reference" "R1" (at 0 0) (layer "F.SilkS"))
+    (path "/page/r1")
+    (sheetname "/RF/")
+    (sheetfile "rf.kicad_sch")
+    (fp_rect (start -2.0 -2.0) (end 2.0 2.0) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+
+)

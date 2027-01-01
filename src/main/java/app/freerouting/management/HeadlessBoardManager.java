@@ -37,6 +37,7 @@ import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
 import app.freerouting.io.kicad.KiCadFootprintLocks;
+import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
@@ -981,6 +982,10 @@ public class HeadlessBoardManager implements BoardManager {
         KiCadFootprintLocks jsonLocks = KiCadFootprintLocks.fromJson(jsonBytes);
         if (jsonLocks != null) {
           this.routingJob.kicadFootprintLocks = jsonLocks;
+        }
+        KiCadFootprintPages jsonPages = KiCadFootprintPages.fromJson(jsonBytes);
+        if (jsonPages != null) {
+          this.routingJob.kicadFootprintPages = jsonPages;
         }
       }
       return dsnResult;

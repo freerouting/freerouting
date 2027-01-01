@@ -33,6 +33,21 @@ class KiCadFootprintLocksTest {
   }
 
   @Test
+  void readsFpTextReferenceWhenThePropertyIsMissing() {
+    String board =
+        """
+        (kicad_pcb
+          (footprint "C"
+            (locked yes)
+            (fp_text reference "C1" (at 0 0) (layer "F.SilkS"))
+          )
+        )
+        """;
+    KiCadFootprintLocks locks = KiCadFootprintLocks.parse(board);
+    assertEquals(Boolean.TRUE, locks.locked("C1"));
+  }
+
+  @Test
   void jsonLocksAreUsedOnlyWhenEveryComponentReportsLocked() {
     KiCadFootprintLocks complete =
         KiCadFootprintLocks.fromJson(

@@ -15,7 +15,6 @@ import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.RfLayoutKind;
 import app.freerouting.rules.RfSurrogateScorer;
-import app.freerouting.util.TextManager;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -26,16 +25,19 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Circuit-following placement that starts from the layout-model poses. Locked parts stay fixed.
- * Moves, swaps and 90-degree turns shorten weighted connection length, keep RF chains in order, and
- * put decoupling capacitors next to the supply pin they serve. Courtyard overlap is forbidden. A
- * part that cannot be placed legally is left outside Edge.Cuts and named.
+ * Circuit-following placement that starts from the layout-model or page poses. Locked parts stay
+ * fixed and act as landmarks. Moves, swaps and rotation-step turns shorten the shortest-tree
+ * connection length, keep RF chains in order, pull unlocked parts toward locked pins on the same
+ * net, and put decoupling capacitors next to the supply pin they serve. Courtyard overlap is
+ * forbidden. A part that cannot be placed legally stays where it was and is named.
  */
 public final class RfCircuitPlacement {
 
   private static final double RF_WEIGHT = 4.0;
   private static final double ORDER_WEIGHT = 2.0;
   private static final double DECOUPLE_WEIGHT = 3.0;
+  private static final double LANDMARK_WEIGHT = 6.0;
+  private static final double SUPPLY_WEIGHT = 0.15;
 
   private RfCircuitPlacement() {}
 
@@ -76,17 +78,17 @@ public final class RfCircuitPlacement {
       return;
     }
     pullTowardConnections(job, movable, origins);
+    pullTowardLockedLandmarks(job, movable, origins);
     pullDecoupling(job, origins);
     int seed =
         job.routerSettings.rf.layoutPlaceSeed == null ? 1 : job.routerSettings.rf.layoutPlaceSeed;
     Random random = new Random(seed);
-    long deadline = deadlineMillis(job);
     Map<Integer, Pose> best = capture(job.board);
     double bestCost = cost(job);
     int trials = Math.max(40, 60 * movable.size());
     int accepted = 0;
     for (int trial = 0; trial < trials; trial++) {
-      if (stopped(job) || System.currentTimeMillis() >= deadline) {
+      if (stopped(job)) {
         job.logInfo(
             "Circuit-following placement stopped after "
                 + trial
@@ -96,7 +98,7 @@ public final class RfCircuitPlacement {
       Map<Integer, Pose> before = capture(job.board);
       boolean changed = applyTrial(job, movable, random, trial);
       if (!changed || !allLegal(job, movable, origins)) {
-        restore(job.board, before);
+        restore(job, before);
         continue;
       }
       double next = cost(job);
@@ -105,10 +107,10 @@ public final class RfCircuitPlacement {
         best = capture(job.board);
         accepted++;
       } else {
-        restore(job.board, before);
+        restore(job, before);
       }
     }
-    restore(job.board, best);
+    restore(job, best);
     legalizeOrPark(job, movable, origins);
     job.logInfo(
         "Circuit-following placement accepted "
@@ -155,10 +157,51 @@ public final class RfCircuitPlacement {
     }
   }
 
+  private static void pullTowardLockedLandmarks(
+      RoutingJob job, List<Component> movable, Map<String, double[]> origins) {
+    double scale = job.board.communication.getResolution(Unit.MM);
+    for (int pass = 0; pass < 24; pass++) {
+      boolean moved = false;
+      for (Component component : movable) {
+        FloatPoint target = landmarkTarget(job, component);
+        if (target == null || component.getExactLocation() == null) {
+          continue;
+        }
+        FloatPoint now = component.getExactLocation();
+        double dx = target.x - now.x;
+        double dy = target.y - now.y;
+        double dist = Math.hypot(dx, dy);
+        if (dist < scale * 0.2) {
+          continue;
+        }
+        double step = Math.min(dist, scale * 1.0);
+        double nx = now.x + dx / dist * step;
+        double ny = now.y + dy / dist * step;
+        Pose before = Pose.capture(component);
+        RfLayoutPlacement.applyPose(
+            job.board, component, nx / scale, -ny / scale, component.getRotationInDegree());
+        if (RfPlacementGeometry.legal(job, component, origins)
+            && RfPlacementGeometry.overlapCount(job, origins) == 0) {
+          moved = true;
+        } else {
+          RfLayoutPlacement.applyPose(
+              job.board, component, before.x / scale, -before.y / scale, before.rotation);
+        }
+      }
+      if (!moved) {
+        break;
+      }
+    }
+  }
+
   private static FloatPoint connectionTarget(RoutingJob job, Component component) {
+    return RfPagePlacement.neighbourCentre(job, component, null);
+  }
+
+  private static FloatPoint landmarkTarget(RoutingJob job, Component component) {
     double sx = 0.0;
     double sy = 0.0;
-    int count = 0;
+    double weightSum = 0.0;
     for (Pin pin : job.board.getComponentPins(component.id)) {
       for (int i = 0; i < pin.netCount(); i++) {
         Net net = job.board.rules.nets.get(pin.getNetNumber(i));
@@ -169,17 +212,34 @@ public final class RfCircuitPlacement {
           if (other.getComponentId() == component.id || !other.containsNet(net.netNumber)) {
             continue;
           }
-          FloatPoint center = other.getCenter().toFloat();
-          sx += center.x;
-          sy += center.y;
-          count++;
+          Component otherComponent = job.board.components.get(other.getComponentId());
+          if (otherComponent == null || RfLayoutPlacement.mayMove(job, otherComponent)) {
+            continue;
+          }
+          FloatPoint center = otherComponent.getExactLocation();
+          if (center == null) {
+            continue;
+          }
+          double weight = pinWeight(job, net, other);
+          sx += weight * center.x;
+          sy += weight * center.y;
+          weightSum += weight;
         }
       }
     }
-    if (count == 0) {
+    if (weightSum == 0.0) {
       return null;
     }
-    return new FloatPoint(sx / count, sy / count);
+    return new FloatPoint(sx / weightSum, sy / weightSum);
+  }
+
+  private static double pinWeight(RoutingJob job, Net net, Pin other) {
+    double weight = rfNet(net) ? RF_WEIGHT : supplyNet(net) ? SUPPLY_WEIGHT : 1.0;
+    Component otherComponent = job.board.components.get(other.getComponentId());
+    if (otherComponent != null && !RfLayoutPlacement.mayMove(job, otherComponent)) {
+      weight *= LANDMARK_WEIGHT;
+    }
+    return weight;
   }
 
   private static void pullDecoupling(RoutingJob job, Map<String, double[]> origins) {
@@ -237,16 +297,18 @@ public final class RfCircuitPlacement {
       if (tryNearbyLegal(job, component, origins)) {
         continue;
       }
-      parkOutside(job, component);
+      restoreOrigin(job, component, origins);
       parked.add(component.name);
-      job.logWarning(
-          "Layout placement left "
-              + component.name
-              + " outside Edge.Cuts: no legal pose was found.");
+      job.logWarning(component.name + " could not be placed and stayed where it was.");
     }
     if (!parked.isEmpty()) {
-      job.logWarning("Unplaced parts left outside Edge.Cuts: " + String.join(", ", parked) + ".");
+      job.logWarning("Unplaced parts stayed where they were: " + String.join(", ", parked) + ".");
     }
+  }
+
+  private static void restoreOrigin(
+      RoutingJob job, Component component, Map<String, double[]> origins) {
+    RfPagePlacement.restoreOrigin(job, component, origins);
   }
 
   private static boolean tryNearbyLegal(
@@ -257,11 +319,12 @@ public final class RfCircuitPlacement {
     if (bbox == null) {
       return false;
     }
+    double step = rotationStep(job);
     double[] rotations = {
       original.rotation,
-      original.rotation + 90.0,
-      original.rotation + 180.0,
-      original.rotation + 270.0
+      original.rotation + step,
+      original.rotation + 2.0 * step,
+      original.rotation + 3.0 * step
     };
     double xmm = original.x / scale;
     double ymm = -original.y / scale;
@@ -293,14 +356,6 @@ public final class RfCircuitPlacement {
     return false;
   }
 
-  private static void parkOutside(RoutingJob job, Component component) {
-    IntBox box = job.board.getBoundingBox();
-    double scale = job.board.communication.getResolution(Unit.MM);
-    double xmm = box.ur.x / scale + 5.0;
-    double ymm = -component.getExactLocation().y / scale;
-    RfLayoutPlacement.applyPose(job.board, component, xmm, ymm, component.getRotationInDegree());
-  }
-
   private static boolean applyTrial(
       RoutingJob job, List<Component> movable, Random random, int trial) {
     int kind = trial % 3;
@@ -315,7 +370,7 @@ public final class RfCircuitPlacement {
       }
       return swap(job.board, first, second);
     }
-    return turn(job.board, first);
+    return turn(job, first);
   }
 
   private static boolean nudge(RoutingJob job, Component component, Random random) {
@@ -339,15 +394,20 @@ public final class RfCircuitPlacement {
     return true;
   }
 
-  private static boolean turn(RoutingBoard board, Component component) {
-    double scale = board.communication.getResolution(Unit.MM);
+  private static boolean turn(RoutingJob job, Component component) {
+    double scale = job.board.communication.getResolution(Unit.MM);
     RfLayoutPlacement.applyPose(
-        board,
+        job.board,
         component,
         component.getExactLocation().x / scale,
         -component.getExactLocation().y / scale,
-        component.getRotationInDegree() + 90.0);
+        component.getRotationInDegree() + rotationStep(job));
     return true;
+  }
+
+  private static double rotationStep(RoutingJob job) {
+    Integer step = job.routerSettings.rf.layoutRotationStep;
+    return step == null || step <= 0 ? 90.0 : step.doubleValue();
   }
 
   private static boolean allLegal(
@@ -361,7 +421,41 @@ public final class RfCircuitPlacement {
   }
 
   private static double cost(RoutingJob job) {
-    return connectionCost(job) + orderCost(job) + decouplingCost(job);
+    return connectionCost(job) + orderCost(job) + decouplingCost(job) + landmarkCost(job);
+  }
+
+  private static double landmarkCost(RoutingJob job) {
+    double total = 0.0;
+    double scale = job.board.communication.getResolution(Unit.MM);
+    for (int i = 1; i <= job.board.components.count(); i++) {
+      Component component = job.board.components.get(i);
+      if (component == null
+          || !component.isPlaced()
+          || !RfLayoutPlacement.mayMove(job, component)) {
+        continue;
+      }
+      for (Pin pin : job.board.getComponentPins(component.id)) {
+        for (int n = 0; n < pin.netCount(); n++) {
+          Net net = job.board.rules.nets.get(pin.getNetNumber(n));
+          if (net == null || ignoreNet(net)) {
+            continue;
+          }
+          FloatPoint from = pin.getCenter().toFloat();
+          for (Pin other : job.board.getPins()) {
+            if (other.getComponentId() == component.id || !other.containsNet(net.netNumber)) {
+              continue;
+            }
+            Component otherComponent = job.board.components.get(other.getComponentId());
+            if (otherComponent == null || RfLayoutPlacement.mayMove(job, otherComponent)) {
+              continue;
+            }
+            double weight = rfNet(net) ? RF_WEIGHT : supplyNet(net) ? SUPPLY_WEIGHT : 1.0;
+            total += LANDMARK_WEIGHT * weight * from.distance(other.getCenter().toFloat()) / scale;
+          }
+        }
+      }
+    }
+    return total;
   }
 
   static double connectionCost(RoutingJob job) {
@@ -376,7 +470,7 @@ public final class RfCircuitPlacement {
       if (pins.size() < 2) {
         continue;
       }
-      double weight = rfNet(net) ? RF_WEIGHT : 1.0;
+      double weight = rfNet(net) ? RF_WEIGHT : supplyNet(net) ? SUPPLY_WEIGHT : 1.0;
       total += weight * mstLength(pins);
     }
     double scale = job.board.communication.getResolution(Unit.MM);
@@ -503,7 +597,11 @@ public final class RfCircuitPlacement {
       return true;
     }
     String name = net.name == null ? "" : net.name.toUpperCase(Locale.ROOT);
-    return name.startsWith("RF");
+    return name.startsWith("RF") || name.contains("SWR") || name.contains("VSWR");
+  }
+
+  private static boolean supplyNet(Net net) {
+    return RfPagePlacement.supplyNet(net);
   }
 
   private static List<FloatPoint> pinPoints(RoutingBoard board, int netNumber) {
@@ -553,11 +651,10 @@ public final class RfCircuitPlacement {
       if (!RfLayoutPlacement.mayMove(job, component)) {
         continue;
       }
-      if (Boolean.TRUE.equals(job.routerSettings.rf.omitRfCans)
-          && RfLayoutKind.isRfCan(
-              component.name,
-              component.getPackage() == null ? "" : component.getPackage().name,
-              component.getPartNumber())) {
+      if (RfLayoutKind.isRfCan(
+          component.name,
+          component.getPackage() == null ? "" : component.getPackage().name,
+          component.getPartNumber())) {
         continue;
       }
       movable.add(component);
@@ -573,11 +670,12 @@ public final class RfCircuitPlacement {
       double[] origin = origins.get(component.name);
       double start =
           origin == null || origin.length < 3 ? component.getRotationInDegree() : origin[2];
-      if (RfPlacementGeometry.isNinetyDegreeStep(component.getRotationInDegree(), start)) {
+      double step = rotationStep(job);
+      double snapped =
+          RfPlacementGeometry.snapRotationDegrees(component.getRotationInDegree(), start, step);
+      if (Math.abs(snapped - component.getRotationInDegree()) <= 1.0e-9) {
         continue;
       }
-      double snapped =
-          RfPlacementGeometry.snapRotationDegrees(component.getRotationInDegree(), start);
       RfLayoutPlacement.applyPose(
           job.board,
           component,
@@ -597,28 +695,17 @@ public final class RfCircuitPlacement {
     return poses;
   }
 
-  private static void restore(RoutingBoard board, Map<Integer, Pose> poses) {
-    double scale = board.communication.getResolution(Unit.MM);
+  private static void restore(RoutingJob job, Map<Integer, Pose> poses) {
+    double scale = job.board.communication.getResolution(Unit.MM);
     for (Map.Entry<Integer, Pose> entry : poses.entrySet()) {
-      Component component = board.components.get(entry.getKey());
-      if (component == null) {
+      Component component = job.board.components.get(entry.getKey());
+      if (component == null || !RfLayoutPlacement.mayMove(job, component)) {
         continue;
       }
       Pose pose = entry.getValue();
-      RfLayoutPlacement.applyPose(board, component, pose.x / scale, -pose.y / scale, pose.rotation);
+      RfLayoutPlacement.applyPose(
+          job.board, component, pose.x / scale, -pose.y / scale, pose.rotation);
     }
-  }
-
-  private static long deadlineMillis(RoutingJob job) {
-    String timeout =
-        job.routerSettings.rf.layoutPlaceTimeout == null
-            ? "00:00:30"
-            : job.routerSettings.rf.layoutPlaceTimeout;
-    long seconds = TextManager.parseTimespanString(timeout);
-    if (seconds <= 0) {
-      seconds = 30;
-    }
-    return System.currentTimeMillis() + seconds * 1000L;
   }
 
   private static double[] outlineMm(RoutingBoard board) {

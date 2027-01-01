@@ -19,6 +19,8 @@ public final class KiCadFootprintLocks {
   private static final Pattern FOOTPRINT = Pattern.compile("\\(footprint\\b");
   private static final Pattern REFERENCE =
       Pattern.compile("\\(property\\s+\"Reference\"\\s+\"([^\"]+)\"");
+  private static final Pattern FP_TEXT_REFERENCE =
+      Pattern.compile("\\(fp_text\\s+reference\\s+\"([^\"]+)\"");
   private static final Pattern LOCKED = Pattern.compile("\\(locked(?:\\s+yes)?\\)");
 
   private final Map<String, Boolean> lockedByReference;
@@ -43,11 +45,11 @@ public final class KiCadFootprintLocks {
         break;
       }
       String block = text.substring(start, end);
-      Matcher reference = REFERENCE.matcher(block);
-      if (!reference.find()) {
+      String reference = referenceOf(block);
+      if (reference == null) {
         continue;
       }
-      locks.put(reference.group(1), LOCKED.matcher(block).find());
+      locks.put(reference, LOCKED.matcher(block).find());
       starts.region(end, text.length());
     }
     return new KiCadFootprintLocks(locks);
@@ -97,6 +99,15 @@ public final class KiCadFootprintLocks {
       }
     }
     return !lockedByReference.isEmpty();
+  }
+
+  private static String referenceOf(String block) {
+    Matcher property = REFERENCE.matcher(block);
+    if (property.find()) {
+      return property.group(1);
+    }
+    Matcher text = FP_TEXT_REFERENCE.matcher(block);
+    return text.find() ? text.group(1) : null;
   }
 
   private static int matchingEnd(String text, int start) {

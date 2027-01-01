@@ -19,9 +19,10 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Places unlocked components with the trained layout model. Locked components stay where they are.
- * Predicted rotations snap to 90-degree steps from the starting orientation. The predicted pose is
- * legalized against the Edge.Cuts outline, milled holes, and other parts.
+ * Places unlocked components with the trained layout model, then by schematic page and connection.
+ * Locked components stay where they are. Predicted rotations snap to 90-degree steps from the
+ * starting orientation. The predicted pose is legalized against the Edge.Cuts outline, milled
+ * holes, and other parts. The v22 layout model is kept only when its result is better.
  */
 public final class RfLayoutPlacement {
 
@@ -58,10 +59,83 @@ public final class RfLayoutPlacement {
               + " router.rf.placement_allow_all=true.");
       return;
     }
+    java.util.Map<Integer, double[]> modelPoses = null;
+    double modelCost = Double.POSITIVE_INFINITY;
     if (modelReady) {
       placeWithModel(job);
+      modelPoses = capturePoses(job);
+      modelCost = RfCircuitPlacement.connectionCost(job);
     }
+    RfPagePlacement.run(job);
     RfCircuitPlacement.run(job);
+    RfPagePlacement.enforceCans(job);
+    if (modelReady && modelPoses != null) {
+      double afterCost = RfCircuitPlacement.connectionCost(job);
+      if (afterCost > modelCost + 1.0e-6) {
+        restorePoses(job, modelPoses);
+        RfCircuitPlacement.run(job);
+        RfPagePlacement.enforceCans(job);
+        job.logInfo(
+            "The v22 layout poses were kept because the page placement result was not better.");
+      }
+    }
+    restoreLockedToOrigins(job);
+  }
+
+  /**
+   * Puts every locked component back on the pose captured before placement. Circuit-following and
+   * the layout model skip locked parts, but a later write-back must still see the original pose.
+   */
+  static void restoreLockedToOrigins(RoutingJob job) {
+    if (job == null || job.board == null || job.layoutCourtyardOrigins == null) {
+      return;
+    }
+    double scale = job.board.communication.getResolution(Unit.MM);
+    for (Component component : job.board.components.getAll()) {
+      if (component == null || component.getExactLocation() == null || mayMove(job, component)) {
+        continue;
+      }
+      double[] origin = job.layoutCourtyardOrigins.get(component.name);
+      if (origin == null || origin.length < 3) {
+        continue;
+      }
+      FloatPoint now = component.getExactLocation();
+      if (Math.abs(now.x - origin[0]) <= 1.0e-6
+          && Math.abs(now.y - origin[1]) <= 1.0e-6
+          && Math.abs(component.getRotationInDegree() - origin[2]) <= 1.0e-9) {
+        continue;
+      }
+      applyPose(job.board, component, origin[0] / scale, -origin[1] / scale, origin[2]);
+      job.logInfo("Locked " + component.name + " restored to its original pose.");
+    }
+  }
+
+  private static java.util.Map<Integer, double[]> capturePoses(RoutingJob job) {
+    java.util.Map<Integer, double[]> poses = new java.util.TreeMap<>();
+    for (Component component : job.board.components.getAll()) {
+      if (component != null && component.getExactLocation() != null) {
+        poses.put(
+            component.id,
+            new double[] {
+              component.getExactLocation().x,
+              component.getExactLocation().y,
+              component.getRotationInDegree()
+            });
+      }
+    }
+    return poses;
+  }
+
+  private static void restorePoses(RoutingJob job, java.util.Map<Integer, double[]> poses) {
+    double scale = job.board.communication.getResolution(Unit.MM);
+    for (java.util.Map.Entry<Integer, double[]> entry : poses.entrySet()) {
+      Component component = job.board.components.get(entry.getKey());
+      if (component == null || !mayMove(job, component)) {
+        continue;
+      }
+      double[] pose = entry.getValue();
+      applyPose(job.board, component, pose[0] / scale, -pose[1] / scale, pose[2]);
+    }
   }
 
   private static void placeWithModel(RoutingJob job) {
@@ -343,6 +417,11 @@ public final class RfLayoutPlacement {
       return false;
     }
     if (excluded(job).contains(component.name)) {
+      return false;
+    }
+    if (RfLayoutKind.isRfCan(component.name, packageName(component), component.getPartNumber())
+        && (!Boolean.TRUE.equals(job.routerSettings.rf.layoutPlaceInCans)
+            || Boolean.TRUE.equals(job.routerSettings.rf.omitRfCans))) {
       return false;
     }
     if (job.kicadFootprintLocks != null) {

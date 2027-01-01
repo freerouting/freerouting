@@ -13,6 +13,7 @@ import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadFootprintLocks;
+import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadProject;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.logger.LogEntry;
@@ -173,6 +174,15 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    */
   public transient KiCadFootprintLocks kicadFootprintLocks;
 
+  /**
+   * Schematic page of each footprint. Live plugin JSON is preferred; otherwise the {@code
+   * .kicad_pcb} is used. Null when neither source reported pages.
+   */
+  public transient KiCadFootprintPages kicadFootprintPages;
+
+  /** Directory that holds the KiCad board and, when present, the schematic files. */
+  public transient java.nio.file.Path kicadProjectDirectory;
+
   /** Plugin git commit sent with a daemon job. Null when the job was not started by the plugin. */
   public transient String pluginCommit;
 
@@ -181,6 +191,12 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    * rotationDegrees}} in board units. Used to transform courtyards after placement.
    */
   public transient java.util.Map<String, double[]> layoutCourtyardOrigins;
+
+  /**
+   * RF can references whose courtyard a placed part may enter when it stays inside the can. Null
+   * when can placement is off.
+   */
+  public transient java.util.Set<String> layoutAllowedCanOverlap;
 
   @SerializedName("initial_session")
   @Schema(description = "Details of the initial session (.ses or .json) file to import")
@@ -445,7 +461,10 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     this.kicadBoardDrawings = null;
     this.kicadCourtyards = null;
     this.kicadFootprintLocks = null;
+    this.kicadFootprintPages = null;
+    this.kicadProjectDirectory = null;
     this.layoutCourtyardOrigins = null;
+    this.layoutAllowedCanOverlap = null;
   }
 
   /**
@@ -526,6 +545,8 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
       this.kicadBoardDrawings = KiCadBoardDrawings.read(path);
       this.kicadCourtyards = KiCadCourtyards.read(path);
       this.kicadFootprintLocks = KiCadFootprintLocks.read(path);
+      this.kicadFootprintPages = KiCadFootprintPages.read(path);
+      this.kicadProjectDirectory = path.toAbsolutePath().getParent();
       FRLogger.info(
           "Using the "
               + this.kicadBoardZones.zones().size()
@@ -613,6 +634,15 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         this.kicadBoardDrawings = drawings;
         this.kicadCourtyards = KiCadCourtyards.parse(text, name);
         this.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
+        this.kicadFootprintPages = KiCadFootprintPages.parse(text);
+        try {
+          Path named = Path.of(filename == null ? name : filename);
+          if (named.getParent() != null) {
+            this.kicadProjectDirectory = named.toAbsolutePath().getParent();
+          }
+        } catch (java.nio.file.InvalidPathException ignored) {
+          // The sidecar name may be a bare file name.
+        }
         logInfo(
             "Using the "
                 + zones.zones().size()

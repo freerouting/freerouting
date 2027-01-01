@@ -64,8 +64,12 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
    - **Apply RF Voltage Clearance** (`router.rf.apply_voltage_clearance`, default off): Raises clearance from the RF peak voltage. With the control off, the spacing is calculated and reported only.
    - **Neural RF Routing** (`router.rf.neural_routing`, default off): After optimization, tries legal route alternatives for each scorable RF chain. The network only ranks those candidates. The step needs a surrogate model and stays off when **RF Features** is off.
    - **Neural RF Placement** (`router.rf.neural_placement`, default off): Before fanout, tries 90-degree rotations and small moves of unlocked RF-chain components, then reroutes the chain. There is no general auto-placer. The step needs a surrogate model and stays off when **RF Features** is off.
-   - **RF Layout Suggestion** (`router.rf.layout_suggestion`, default off): Places unlocked components with the trained layout model named by `router.rf.layout_model`. Locked components stay where they are. Placement stays inside the Edge.Cuts board outline. The model files stay outside the repository.
+   - **RF Layout Suggestion** (`router.rf.layout_suggestion`, default off): Places unlocked components by schematic page and connection. The local `v22_layout` model named by `router.rf.layout_model` is used only when its result is better. Locked components stay where they are. Placement stays inside the Edge.Cuts board outline. The model files stay outside the repository.
    - **Omit RF Cans** (`router.rf.omit_rf_cans`, default off): Leaves RF shield cans unmoved during layout suggestion. Used only when **RF Layout Suggestion** is on.
+   - **Keep Parts From The Same Page Together** (`router.rf.layout_page_together`, default on): Gives each schematic page its own area. Used only when **RF Layout Suggestion** is on. The page instance is the KiCad path, not only the sheet file name.
+   - **Place Parts Inside The Page RF Can** (`router.rf.layout_place_in_cans`, default off): Places unlocked parts of a page inside that page's RF can. There is no training data for boards with cans. With the setting off, cans stay where they are.
+   - **Rotation Step** (`router.rf.layout_rotation_step`, default 90): Allows 0, 90, 180 and 270 degrees. Other angles only when chosen.
+   - **RF Can Assignments** (`router.rf.layout_can_assignments`, default empty): Which parts belong to which can when a page has several cans. Format `SH1:U1,C1;SH2:U2`. Empty leaves those parts outside.
 
    **Advanced Settings**
 
@@ -86,7 +90,7 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
    - **Layout Model** (`router.rf.layout_model`, default unset): Directory of the trained layout placement model. Used only when **RF Layout Suggestion** is on.
    - **Layout Band** (`router.rf.layout_band`, default unset): Frequency band used as a layout-model feature, for example `UHF` or `VHF`. Unset is treated as UHF. Used only when **RF Layout Suggestion** is on.
 
-   CLI examples: `--router.rf.layout_suggestion=true`, `--router.rf.layout_model=/path/to/v22_layout`, `--router.rf.omit_rf_cans=true`, `--router.rf.neural_candidates=8`, and `--router.rf.neural_perturbation_mm=0.02`.
+   CLI examples: `--router.rf.layout_suggestion=true`, `--router.rf.layout_model=/path/to/v22_layout`, `--router.rf.layout_page_together=true`, `--router.rf.layout_place_in_cans=false`, `--router.rf.layout_rotation_step=90`, `--router.rf.omit_rf_cans=true`, `--router.rf.neural_candidates=8`, and `--router.rf.neural_perturbation_mm=0.02`. The plugin reads each footprint page from the live board first, then from the `.kicad_pcb`. If schematic files are present, the plugin window warns about parts missing on one side or placed on another page. The schematic and the board page data are never changed.
 
 5. Click **Start Routing**:
    - Watch live metrics, logs, and canvas previews as Freerouting routes and optimizes the board.

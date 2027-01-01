@@ -783,6 +783,15 @@ class KiCadIpcBoardReader:
                     "locked": bool(getattr(fp, "locked", False)),
                     "pads": [],
                 }
+                page_path = self._footprint_page_path(fp)
+                sheet_name = str(getattr(fp, "symbol_sheet_name", "") or "")
+                sheet_file = str(getattr(fp, "symbol_sheet_filename", "") or "")
+                if page_path:
+                    comp_dict["path"] = page_path
+                if sheet_name:
+                    comp_dict["sheetName"] = sheet_name
+                if sheet_file:
+                    comp_dict["sheetFile"] = sheet_file
 
                 # Attach pads
                 fp_pads = list(getattr(fp, "pads", []))
@@ -809,6 +818,25 @@ class KiCadIpcBoardReader:
             raise
         except Exception as e:
             logger.warning(f"Could not read footprints via IPC: {e}")
+
+    @staticmethod
+    def _footprint_page_path(fp: Any) -> str:
+        """Returns the KiCad sheet instance path, not only the sheet file name."""
+        sheet_path = getattr(fp, "sheet_path", None)
+        if sheet_path is None:
+            return ""
+        parts = getattr(sheet_path, "path", None)
+        if not parts:
+            return ""
+        values = []
+        for item in parts:
+            value = getattr(item, "value", item)
+            text = str(value).strip()
+            if text:
+                values.append(text)
+        if not values:
+            return ""
+        return "/" + "/".join(values)
 
     @staticmethod
     def _angle_degrees(angle: Any, what: str) -> float:

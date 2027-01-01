@@ -1,0 +1,33 @@
+(kicad_pcb
+  (version 20240108)
+  (generator "pcbnew")
+  (footprint "Lib:PAD"
+    (layer "F.Cu")
+    (at 8 20)
+    (locked yes)
+    (property "Reference" "J1" (at 0 0) (layer "F.SilkS"))
+    (path "/page/j1")
+    (sheetname "/IO/")
+    (sheetfile "io.kicad_sch")
+    (fp_rect (start -1.2 -1.2) (end 1.2 1.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:IC"
+    (layer "F.Cu")
+    (at 40 12)
+    (property "Reference" "U1" (at 0 0) (layer "F.SilkS"))
+    (path "/page/u1")
+    (sheetname "/IO/")
+    (sheetfile "io.kicad_sch")
+    (fp_rect (start -3.0 -3.0) (end 3.0 3.0) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:RES"
+    (layer "F.Cu")
+    (at 50 30)
+    (property "Reference" "R1" (at 0 0) (layer "F.SilkS"))
+    (path "/page/r1")
+    (sheetname "/IO/")
+    (sheetfile "io.kicad_sch")
+    (fp_rect (start -2.0 -2.0) (end 2.0 2.0) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+
+)

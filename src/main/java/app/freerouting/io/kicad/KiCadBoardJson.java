@@ -70,6 +70,9 @@ public class KiCadBoardJson {
     public double rotation; // In degrees.
     public String layer; // "F.Cu" or "B.Cu".
     public Boolean locked; // Null when the host did not report the lock state.
+    public String path; // KiCad sheet instance path.
+    public String sheetName; // Hierarchical sheet name.
+    public String sheetFile; // Hierarchical sheet file.
     public List<PadJson> pads = new ArrayList<>();
   }
 

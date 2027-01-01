@@ -274,11 +274,17 @@ class SessionController:
                     self._emit("host.log", {"level": "WARN", "message": reason})
                     self._set_state("routing", reason)
                 elif not rf_settings.get("layout_model"):
-                    reason = (
-                        "Layout placement cannot run: no layout model is loaded."
+                    self._emit(
+                        "host.log",
+                        {
+                            "level": "WARN",
+                            "message": (
+                                "No layout model is loaded. Placement uses schematic pages"
+                                " and connections."
+                            ),
+                        },
                     )
-                    self._emit("host.log", {"level": "WARN", "message": reason})
-                    self._set_state("routing", reason)
+            self._warn_schematic_board_mismatch(extracted)
             plugin_commit = plugin_git_commit()
             jar_commit = str((self.daemon.ready_info or {}).get("jar_commit") or "unknown")
             jar_path = str(
@@ -533,10 +539,187 @@ class SessionController:
             self._emit("host.error", {"code": "APPLY_FAILED", "message": str(exc)})
             self._set_state("error", f"Failed to apply result: {exc}")
 
+    def _warn_schematic_board_mismatch(self, extracted: ExtractedDesign) -> None:
+        """Warns about parts missing on one side or placed on another page. Never writes files."""
+        project_dir = self.board_context.project_dir
+        if project_dir is None or not Path(project_dir).is_dir():
+            return
+        schematic_refs: Dict[str, tuple[str, str]] = {}
+        labels: set[str] = set()
+        try:
+            for sch in Path(project_dir).glob("*.kicad_sch"):
+                text = sch.read_text(encoding="utf-8")
+                for token in (
+                    "hierarchical_label",
+                    "global_label",
+                    "label",
+                ):
+                    start = 0
+                    needle = f"({token} \""
+                    while True:
+                        at = text.find(needle, start)
+                        if at < 0:
+                            break
+                        end = text.find('"', at + len(needle))
+                        if end < 0:
+                            break
+                        labels.add(text[at + len(needle) : end])
+                        start = end + 1
+                pin_at = 0
+                while True:
+                    at = text.find('(pin "', pin_at)
+                    if at < 0:
+                        break
+                    end = text.find('"', at + 6)
+                    if end < 0:
+                        break
+                    labels.add(text[at + 6 : end])
+                    pin_at = end + 1
+                refs = _schematic_references(text)
+                for ref in refs:
+                    schematic_refs.setdefault(ref, (sch.name, sch.name))
+                sheet_files = _property_values(text, "Sheetfile")
+                sheet_names = _property_values(text, "Sheetname")
+                for sheet_file, sheet_name in zip(sheet_files, sheet_names):
+                    child = Path(project_dir) / sheet_file
+                    if not child.is_file():
+                        continue
+                    for ref in _schematic_references(child.read_text(encoding="utf-8")):
+                        schematic_refs[ref] = (sheet_name, sheet_file)
+        except OSError as exc:
+            self._emit(
+                "host.log",
+                {"level": "WARN", "message": f"Could not read the schematic files: {exc}"},
+            )
+            return
+        if not schematic_refs and not labels:
+            return
+        board_pages: Dict[str, tuple[str, str]] = {}
+        try:
+            import json
+
+            design = json.loads(extracted.design_content)
+            for component in design.get("components") or []:
+                ref = str(component.get("reference") or "")
+                if not ref:
+                    continue
+                board_pages[ref] = (
+                    str(component.get("sheetName") or ""),
+                    str(component.get("sheetFile") or ""),
+                )
+        except Exception:
+            board_pages = {}
+        if not board_pages and extracted.kicad_board:
+            board_pages = _board_pages_from_pcb(extracted.kicad_board.get("content_utf8") or "")
+        for ref, (sheet_name, sheet_file) in board_pages.items():
+            if not _placed_reference(ref):
+                continue
+            part = schematic_refs.get(ref)
+            if part is None:
+                self._emit(
+                    "host.log",
+                    {"level": "WARN", "message": f"{ref} is on the board but not on the schematic."},
+                )
+            elif sheet_file and part[1] and sheet_file != part[1]:
+                self._emit(
+                    "host.log",
+                    {
+                        "level": "WARN",
+                        "message": (
+                            f"{ref} is on board page {sheet_file} but the schematic has it on"
+                            f" {part[1]}."
+                        ),
+                    },
+                )
+            elif (
+                sheet_name
+                and part[0]
+                and _normalize_page(sheet_name) != _normalize_page(part[0])
+            ):
+                self._emit(
+                    "host.log",
+                    {
+                        "level": "WARN",
+                        "message": (
+                            f"{ref} is on board page {sheet_name} but the schematic has it on"
+                            f" {part[0]}."
+                        ),
+                    },
+                )
+        for ref in schematic_refs:
+            if _placed_reference(ref) and ref not in board_pages:
+                self._emit(
+                    "host.log",
+                    {
+                        "level": "WARN",
+                        "message": f"{ref} is on the schematic but not on the board.",
+                    },
+                )
+
     def discard_pending(self) -> None:
         self._restore_or_discard()
         self._emit("host.log", {"level": "INFO", "message": "Restored original board."})
         self._set_state("idle", "Restored original board.", can_discard=False)
+
+
+def _placed_reference(reference: str) -> bool:
+    return bool(reference) and reference[0].isalpha() and not reference.startswith("#")
+
+
+def _normalize_page(name: str) -> str:
+    value = name.strip()
+    if value.startswith("/"):
+        value = value[1:]
+    if value.endswith("/"):
+        value = value[:-1]
+    return value
+
+
+def _property_values(text: str, name: str) -> list[str]:
+    values: list[str] = []
+    needle = f'(property "{name}" "'
+    start = 0
+    while True:
+        at = text.find(needle, start)
+        if at < 0:
+            break
+        begin = at + len(needle)
+        end = text.find('"', begin)
+        if end < 0:
+            break
+        values.append(text[begin:end])
+        start = end + 1
+    return values
+
+
+def _schematic_references(text: str) -> list[str]:
+    return [ref for ref in _property_values(text, "Reference") if _placed_reference(ref)]
+
+
+def _board_pages_from_pcb(text: str) -> Dict[str, tuple[str, str]]:
+    pages: Dict[str, tuple[str, str]] = {}
+    start = 0
+    while True:
+        at = text.find("(footprint", start)
+        if at < 0:
+            break
+        end = text.find("(footprint", at + 10)
+        block = text[at:] if end < 0 else text[at:end]
+        refs = _property_values(block, "Reference")
+        if refs:
+            sheet_name = ""
+            sheet_file = ""
+            name_at = block.find('(sheetname "')
+            if name_at >= 0:
+                name_end = block.find('"', name_at + 12)
+                sheet_name = block[name_at + 12 : name_end]
+            file_at = block.find('(sheetfile "')
+            if file_at >= 0:
+                file_end = block.find('"', file_at + 12)
+                sheet_file = block[file_at + 12 : file_end]
+            pages[refs[0]] = (sheet_name, sheet_file)
+        start = at + 10
+    return pages
 
 
 def plugin_git_commit() -> str:

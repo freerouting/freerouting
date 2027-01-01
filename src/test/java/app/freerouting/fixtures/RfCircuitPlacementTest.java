@@ -46,6 +46,21 @@ class RfCircuitPlacementTest extends RoutingFixtureTest {
   }
 
   @Test
+  void unlockedPartFollowsLockedConnector() throws Exception {
+    RoutingBoard start = readBoard();
+    double before = componentDistanceMm(start, "R1", "J1");
+    RoutingJob job = place();
+    Component locked = job.board.components.get("J1");
+    Component original = start.components.get("J1");
+    assertEquals(
+        mm(start, original.getExactLocation().x),
+        mm(job.board, locked.getExactLocation().x),
+        1.0e-6);
+    double after = componentDistanceMm(job.board, "R1", "J1");
+    assertTrue(after < before, "R1 did not follow locked J1: " + after + " mm");
+  }
+
+  @Test
   void courtyardOverlapIsRemoved() throws Exception {
     RoutingJob started = load();
     started.board = readBoard();

@@ -75,6 +75,26 @@ test("schema-form flattens generated router-settings-schema.json and mutates nes
     ),
     "Expected rf.omit_rf_cans as a basic Omit RF Cans control that defaults off"
   );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.layout_page_together" &&
+        f.tier === "basic" &&
+        f.label === "Keep Parts From The Same Page Together" &&
+        f.defaultValue === true
+    ),
+    "Expected rf.layout_page_together as a basic Keep Parts From The Same Page Together control"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.layout_place_in_cans" &&
+        f.tier === "basic" &&
+        f.label === "Place Parts Inside The Page RF Can" &&
+        f.defaultValue === false
+    ),
+    "Expected rf.layout_place_in_cans as a basic Place Parts Inside The Page RF Can control"
+  );
   for (const path of [
     "rf.derive_widths_from_stackup",
     "rf.apply_voltage_clearance",

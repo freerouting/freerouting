@@ -119,6 +119,10 @@ class RfPluginGuiSettingsTest {
     assertBasicRfField(rf, "neural_routing", "Neural RF Routing");
     assertBasicRfField(rf, "layout_suggestion", "RF Layout Suggestion");
     assertBasicRfField(rf, "omit_rf_cans", "Omit RF Cans");
+    assertBasicRfField(rf, "layout_page_together", "Keep Parts From The Same Page Together");
+    assertBasicRfField(rf, "layout_place_in_cans", "Place Parts Inside The Page RF Can");
+    assertBasicRfLabel(rf, "layout_rotation_step", "Rotation Step");
+    assertBasicRfLabel(rf, "layout_can_assignments", "RF Can Assignments");
 
     JsonObject defaults = bundle.getAsJsonObject("router_settings_defaults").getAsJsonObject("rf");
     assertTrue(defaults.get("enabled").getAsBoolean());
@@ -128,6 +132,18 @@ class RfPluginGuiSettingsTest {
     assertFalse(defaults.get("neural_routing").getAsBoolean());
     assertFalse(defaults.get("layout_suggestion").getAsBoolean());
     assertFalse(defaults.get("omit_rf_cans").getAsBoolean());
+    assertTrue(defaults.get("layout_page_together").getAsBoolean());
+    assertFalse(defaults.get("layout_place_in_cans").getAsBoolean());
+    assertEquals(90, defaults.get("layout_rotation_step").getAsInt());
+  }
+
+  private static void assertBasicRfLabel(JsonObject rf, String name, String label) {
+    JsonObject field = rf.getAsJsonObject(name);
+    assertNotNull(field, "Missing schema field rf." + name);
+    JsonObject ui = field.getAsJsonObject("x-ui");
+    assertEquals("basic", ui.get("tier").getAsString());
+    assertEquals("rf", ui.get("group").getAsString());
+    assertEquals(label, ui.get("label").getAsString());
   }
 
   private static void assertBasicRfField(JsonObject rf, String name, String label) {

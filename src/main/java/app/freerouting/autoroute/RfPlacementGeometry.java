@@ -30,6 +30,13 @@ public final class RfPlacementGeometry {
    * 18.3 degrees are not kept.
    */
   public static double snapRotationDegrees(double predictedDegrees, double startDegrees) {
+    return snapRotationDegrees(predictedDegrees, startDegrees, 90.0);
+  }
+
+  /** Snaps a predicted angle to the nearest {@code stepDegrees} from {@code startDegrees}. */
+  public static double snapRotationDegrees(
+      double predictedDegrees, double startDegrees, double stepDegrees) {
+    double step = stepDegrees <= 0.0 ? 90.0 : stepDegrees;
     double start = normalizeDegrees(startDegrees);
     double predicted = normalizeDegrees(predictedDegrees);
     double delta = predicted - start;
@@ -39,7 +46,7 @@ public final class RfPlacementGeometry {
     while (delta < -180.0) {
       delta += 360.0;
     }
-    double snappedDelta = Math.round(delta / 90.0) * 90.0;
+    double snappedDelta = Math.round(delta / step) * step;
     return normalizeDegrees(start + snappedDelta);
   }
 
@@ -100,11 +107,17 @@ public final class RfPlacementGeometry {
     if (overlapsHole(job.board, moved)) {
       return false;
     }
+    if (!staysInsideAssignedCan(job, moved, courtyardOrigins)) {
+      return false;
+    }
     for (Component other : job.board.components.getAll()) {
       if (other.id == moved.id || !other.isPlaced()) {
         continue;
       }
       if (!outline.contains(other.getExactLocation())) {
+        continue;
+      }
+      if (allowedCanOverlap(job, moved, other, courtyardOrigins)) {
         continue;
       }
       List<List<double[]>> otherPolys = courtyardPolygons(job, other, courtyardOrigins);
@@ -113,6 +126,108 @@ public final class RfPlacementGeometry {
       }
     }
     return true;
+  }
+
+  private static boolean staysInsideAssignedCan(
+      RoutingJob job, Component moved, Map<String, double[]> courtyardOrigins) {
+    if (job.routerSettings == null
+        || job.routerSettings.rf == null
+        || !Boolean.TRUE.equals(job.routerSettings.rf.layoutPlaceInCans)
+        || moved.name == null) {
+      return true;
+    }
+    if (app.freerouting.rules.RfLayoutKind.isRfCan(
+        moved.name,
+        moved.getPackage() == null ? "" : moved.getPackage().name,
+        moved.getPartNumber())) {
+      return true;
+    }
+    List<List<double[]>> movedPolys = courtyardPolygons(job, moved, courtyardOrigins);
+    for (Component other : job.board.components.getAll()) {
+      if (other.id == moved.id || other.name == null) {
+        continue;
+      }
+      if (!app.freerouting.rules.RfLayoutKind.isRfCan(
+          other.name,
+          other.getPackage() == null ? "" : other.getPackage().name,
+          other.getPartNumber())) {
+        continue;
+      }
+      List<List<double[]>> canPolys = courtyardPolygons(job, other, courtyardOrigins);
+      if (!anyOverlap(movedPolys, canPolys)) {
+        continue;
+      }
+      if (!insideCan(job, moved, other, courtyardOrigins)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Returns {@code true} when every courtyard corner of {@code part} lies inside the can. A missing
+   * can courtyard uses the can pad bounding box.
+   */
+  public static boolean insideCan(
+      RoutingJob job, Component part, Component can, Map<String, double[]> courtyardOrigins) {
+    List<List<double[]>> partPolys = courtyardPolygons(job, part, courtyardOrigins);
+    List<List<double[]>> canPolys = courtyardPolygons(job, can, courtyardOrigins);
+    if (partPolys.isEmpty() || canPolys.isEmpty()) {
+      return false;
+    }
+    double[] inner = insetBox(canPolys, canInsetBoard(job));
+    for (List<double[]> poly : partPolys) {
+      for (double[] point : poly) {
+        if (point[0] < inner[0]
+            || point[0] > inner[2]
+            || point[1] < inner[1]
+            || point[1] > inner[3]) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** Inner box of a can: {@code {minX, minY, maxX, maxY}} in board units. */
+  static double[] canInnerBox(
+      RoutingJob job, Component can, Map<String, double[]> courtyardOrigins) {
+    return insetBox(courtyardPolygons(job, can, courtyardOrigins), canInsetBoard(job));
+  }
+
+  private static double canInsetBoard(RoutingJob job) {
+    return PhysicalLengthUnits.mmToBoard(0.4, job.board.communication);
+  }
+
+  private static double[] insetBox(List<List<double[]>> polygons, double inset) {
+    double minX = Double.POSITIVE_INFINITY;
+    double minY = Double.POSITIVE_INFINITY;
+    double maxX = Double.NEGATIVE_INFINITY;
+    double maxY = Double.NEGATIVE_INFINITY;
+    for (List<double[]> poly : polygons) {
+      for (double[] point : poly) {
+        minX = Math.min(minX, point[0]);
+        minY = Math.min(minY, point[1]);
+        maxX = Math.max(maxX, point[0]);
+        maxY = Math.max(maxY, point[1]);
+      }
+    }
+    return new double[] {minX + inset, minY + inset, maxX - inset, maxY - inset};
+  }
+
+  private static boolean allowedCanOverlap(
+      RoutingJob job, Component a, Component b, Map<String, double[]> courtyardOrigins) {
+    if (job.layoutAllowedCanOverlap == null) {
+      return false;
+    }
+    if (a.name != null
+        && job.layoutAllowedCanOverlap.contains(a.name)
+        && insideCan(job, b, a, courtyardOrigins)) {
+      return true;
+    }
+    return b.name != null
+        && job.layoutAllowedCanOverlap.contains(b.name)
+        && insideCan(job, a, b, courtyardOrigins);
   }
 
   /** Counts courtyard or bounding-box overlaps among placed parts. */
@@ -128,6 +243,9 @@ public final class RfPlacementGeometry {
       List<List<double[]>> a = courtyardPolygons(job, parts.get(i), courtyardOrigins);
       for (int j = i + 1; j < parts.size(); j++) {
         List<List<double[]>> b = courtyardPolygons(job, parts.get(j), courtyardOrigins);
+        if (allowedCanOverlap(job, parts.get(i), parts.get(j), courtyardOrigins)) {
+          continue;
+        }
         if (anyOverlap(a, b)) {
           count++;
         }

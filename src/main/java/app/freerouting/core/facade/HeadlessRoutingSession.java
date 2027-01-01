@@ -28,6 +28,7 @@ import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
 import app.freerouting.io.kicad.KiCadFootprintLocks;
+import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
@@ -443,6 +444,10 @@ public final class HeadlessRoutingSession {
         if (jsonLocks != null) {
           job.kicadFootprintLocks = jsonLocks;
         }
+        KiCadFootprintPages jsonPages = KiCadFootprintPages.fromJson(designBytes);
+        if (jsonPages != null) {
+          job.kicadFootprintPages = jsonPages;
+        }
       } else {
         readResult =
             DsnReader.readBoard(
@@ -549,7 +554,22 @@ public final class HeadlessRoutingSession {
           job.kicadBoardZones = KiCadBoardZones.parse(text, sourceName);
           job.kicadBoardDrawings = KiCadBoardDrawings.parse(text, sourceName);
           job.kicadCourtyards = KiCadCourtyards.parse(text, sourceName);
-          job.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
+          if (job.kicadFootprintLocks == null) {
+            job.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
+          }
+          if (job.kicadFootprintPages == null) {
+            job.kicadFootprintPages = KiCadFootprintPages.parse(text);
+          }
+          if (job.kicadProjectDirectory == null && kicadBoardName != null) {
+            try {
+              java.nio.file.Path named = java.nio.file.Path.of(kicadBoardName);
+              if (named.getParent() != null) {
+                job.kicadProjectDirectory = named.toAbsolutePath().getParent();
+              }
+            } catch (java.nio.file.InvalidPathException ignored) {
+              // The sidecar name may be a bare file name.
+            }
+          }
           FRLogger.info(
               "Using the "
                   + job.kicadBoardZones.zones().size()

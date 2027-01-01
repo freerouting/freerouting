@@ -184,6 +184,50 @@ public class RfSettings implements Serializable, Cloneable {
               + " only stops the search.")
   public String layoutPlaceTimeout;
 
+  /**
+   * When {@code true}, keep parts from the same schematic page together. Default is {@code true}.
+   * Has an effect only when layout suggestion is on.
+   */
+  @SerializedName("layout_page_together")
+  @Schema(
+      description =
+          "Keep parts from the same schematic page together. Default is true. Used only when layout"
+              + " suggestion is on.")
+  public Boolean layoutPageTogether;
+
+  /**
+   * When {@code true}, place unlocked parts inside the RF can of their page. Default is {@code
+   * false}. There is no training data for boards with cans.
+   */
+  @SerializedName("layout_place_in_cans")
+  @Schema(
+      description =
+          "Place unlocked parts inside the RF can of their page. Default is false. Used only when"
+              + " layout suggestion is on.")
+  public Boolean layoutPlaceInCans;
+
+  /**
+   * Rotation step in degrees. Default is 90, which allows 0, 90, 180 and 270. Other angles only
+   * when the user chooses them.
+   */
+  @SerializedName("layout_rotation_step")
+  @Schema(
+      description =
+          "Rotation step in degrees for layout placement. Default is 90. Other angles only when"
+              + " chosen.")
+  public Integer layoutRotationStep;
+
+  /**
+   * Assignment of parts to RF cans when a page has more than one can. Format {@code
+   * SH1:U1,C1;SH2:U2}. Empty means unanswered.
+   */
+  @SerializedName("layout_can_assignments")
+  @Schema(
+      description =
+          "Which parts belong to which RF can when a page has several cans. Format"
+              + " SH1:U1,C1;SH2:U2. Empty leaves those parts outside.")
+  public String layoutCanAssignments;
+
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}
 

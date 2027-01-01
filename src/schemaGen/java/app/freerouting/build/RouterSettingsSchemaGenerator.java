@@ -74,7 +74,11 @@ public final class RouterSettingsSchemaGenerator {
           "rf.neural_placement",
           "rf.layout_suggestion",
           "rf.omit_rf_cans",
-          "rf.layout_circuit_follow");
+          "rf.layout_circuit_follow",
+          "rf.layout_page_together",
+          "rf.layout_place_in_cans",
+          "rf.layout_rotation_step",
+          "rf.layout_can_assignments");
 
   private static final Map<String, String> PATH_LABELS =
       Map.ofEntries(
@@ -85,7 +89,11 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("rf.neural_placement", "Neural RF Placement"),
           Map.entry("rf.layout_suggestion", "RF Layout Suggestion"),
           Map.entry("rf.omit_rf_cans", "Omit RF Cans"),
-          Map.entry("rf.layout_circuit_follow", "Follow Circuit After Layout"));
+          Map.entry("rf.layout_circuit_follow", "Follow Circuit After Layout"),
+          Map.entry("rf.layout_page_together", "Keep Parts From The Same Page Together"),
+          Map.entry("rf.layout_place_in_cans", "Place Parts Inside The Page RF Can"),
+          Map.entry("rf.layout_rotation_step", "Rotation Step"),
+          Map.entry("rf.layout_can_assignments", "RF Can Assignments"));
 
   private static final Set<String> READ_ONLY_PATHS = Set.of("validation_warnings");
 
