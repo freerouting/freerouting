@@ -220,7 +220,17 @@ public final class DifferentialPairSkewTuner {
         bumpsInserted += bumpsForPair;
         double updatedPosLen = posNet.getEffectiveLengthBoardUnits();
         double updatedNegLen = negNet.getEffectiveLengthBoardUnits();
-        double newSkew = Math.abs(updatedPosLen - updatedNegLen);
+        Double updatedPosDelayPs = useTimeDomain ? posNet.getEffectiveDelayPs() : null;
+        Double updatedNegDelayPs = useTimeDomain ? negNet.getEffectiveDelayPs() : null;
+        double newSkew;
+        if (useTimeDomain && updatedPosDelayPs != null && updatedNegDelayPs != null) {
+          Net updatedShorter = (updatedPosDelayPs <= updatedNegDelayPs) ? posNet : negNet;
+          newSkew =
+              MatchedGroupTuner.deficitPsToBoard(
+                  board, updatedShorter, Math.abs(updatedPosDelayPs - updatedNegDelayPs));
+        } else {
+          newSkew = Math.abs(updatedPosLen - updatedNegLen);
+        }
         double compensated = skew - newSkew;
         totalCompensated += Math.max(0.0, compensated);
         if (newSkew <= allowedSkew || newSkew <= skew * 0.2) {
