@@ -39,7 +39,9 @@ import app.freerouting.rules.NetClass;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
 import app.freerouting.util.gson.GsonProvider;
+import java.io.PrintWriter;
 import java.io.Reader;
+import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -75,6 +77,7 @@ public final class KiCadJsonReader {
       idGenerator = new ItemIdGenerator();
     }
 
+    String stage = "deserialize";
     try {
       // 1. Deserialize JSON
       KiCadBoardJson boardJson = GsonProvider.GSON.fromJson(reader, KiCadBoardJson.class);
@@ -85,9 +88,11 @@ public final class KiCadJsonReader {
       long parseEndTime = System.nanoTime();
       double parseMs = (parseEndTime - startTime) / 1_000_000.0;
       FRLogger.debug(
-          String.format("KiCad JSON Deserialization performance: parsed in %.2f ms", parseMs));
+          String.format(
+              Locale.ROOT, "KiCad JSON Deserialization performance: parsed in %.2f ms", parseMs));
 
       // 2. Set up units and scaling
+      stage = "units";
       Unit userUnit = Unit.MM;
       if (boardJson.unit == KiCadBoardJson.UnitJson.MIL) {
         userUnit = Unit.MIL;
@@ -104,14 +109,17 @@ public final class KiCadJsonReader {
       final double scaleFactor = resolution;
 
       // 3. Layer Structure
-      int layerCount = boardJson.layers.isEmpty() ? 2 : boardJson.layers.size();
+      stage = "layers";
+      List<KiCadBoardJson.LayerJson> layers =
+          boardJson.layers != null ? boardJson.layers : List.of();
+      int layerCount = layers.isEmpty() ? 2 : layers.size();
       Layer[] boardLayers = new Layer[layerCount];
-      if (boardJson.layers.isEmpty()) {
+      if (layers.isEmpty()) {
         boardLayers[0] = new Layer("F.Cu", true);
         boardLayers[1] = new Layer("B.Cu", true);
       } else {
         for (int i = 0; i < layerCount; i++) {
-          KiCadBoardJson.LayerJson layerJson = boardJson.layers.get(i);
+          KiCadBoardJson.LayerJson layerJson = layers.get(i);
           boolean isSignal = !"plane".equalsIgnoreCase(layerJson.type);
           boardLayers[i] = new Layer(layerJson.name, isSignal);
         }
@@ -122,8 +130,10 @@ public final class KiCadJsonReader {
               layerStructure); // dummy or map layer names if needed
 
       // 4. Clearance Matrix
-      List<KiCadBoardJson.NetClassJson> additionalNetClasses =
-          nonDefaultNetClasses(boardJson.netClasses);
+      stage = "clearance_matrix";
+      List<KiCadBoardJson.NetClassJson> netClasses =
+          boardJson.netClasses != null ? boardJson.netClasses : List.of();
+      List<KiCadBoardJson.NetClassJson> additionalNetClasses = nonDefaultNetClasses(netClasses);
 
       boolean hasEdgeClearance = boardJson.outline != null && boardJson.outline.clearance > 0;
       int edgeClassOffset = hasEdgeClearance ? 1 : 0;
@@ -145,8 +155,7 @@ public final class KiCadJsonReader {
           (int) Math.round(Unit.scale(0.2, Unit.MM, userUnit) * scaleFactor); // fallback 0.2mm
       clearanceMatrix.setDefaultValue(defaultClearance);
 
-      KiCadBoardJson.NetClassJson kiCadDefaultNetClass =
-          findKiCadDefaultNetClass(boardJson.netClasses);
+      KiCadBoardJson.NetClassJson kiCadDefaultNetClass = findKiCadDefaultNetClass(netClasses);
       if (kiCadDefaultNetClass != null && kiCadDefaultNetClass.clearance > 0) {
         int defaultClVal = (int) Math.round(kiCadDefaultNetClass.clearance * scaleFactor);
         clearanceMatrix.setValue(1, 1, defaultClVal);
@@ -170,16 +179,19 @@ public final class KiCadJsonReader {
         }
       }
 
-      for (KiCadBoardJson.CustomClearanceRuleJson rule : boardJson.clearanceRules) {
-        int idxA = clearanceMatrix.getNo(rule.classA);
-        int idxB = clearanceMatrix.getNo(rule.classB);
-        if (idxA >= 0 && idxB >= 0) {
-          int clearanceVal = (int) Math.round(rule.clearance * scaleFactor);
-          clearanceMatrix.setValue(idxA, idxB, clearanceVal);
+      if (boardJson.clearanceRules != null) {
+        for (KiCadBoardJson.CustomClearanceRuleJson rule : boardJson.clearanceRules) {
+          int idxA = clearanceMatrix.getNo(rule.classA);
+          int idxB = clearanceMatrix.getNo(rule.classB);
+          if (idxA >= 0 && idxB >= 0) {
+            int clearanceVal = (int) Math.round(rule.clearance * scaleFactor);
+            clearanceMatrix.setValue(idxA, idxB, clearanceVal);
+          }
         }
       }
 
       // 5. Board Outline / Boundary Shape Creation
+      stage = "outline";
       List<PolylineShape> outlineShapes;
       IntBox boundingBox;
       final boolean outlineMissing =
@@ -453,8 +465,10 @@ public final class KiCadJsonReader {
       }
 
       // Add actual nets
-      int maxNetNo = boardJson.nets.size();
-      for (KiCadBoardJson.NetJson nj : boardJson.nets) {
+      stage = "nets";
+      List<KiCadBoardJson.NetJson> nets = boardJson.nets != null ? boardJson.nets : List.of();
+      int maxNetNo = nets.size();
+      for (KiCadBoardJson.NetJson nj : nets) {
         Net boardNet = boardRules.nets.add(nj.name, 1, nj.containsPlane);
         int clNo = resolveNetClassIndex(netClassIndexMap, nj.className);
         boardNet.setClass(
@@ -506,21 +520,27 @@ public final class KiCadJsonReader {
       }
 
       // 9. Load Components & Library templates
+      stage = "components";
       Padstacks padstacks = board.library.padstacks;
       Packages packages = board.library.packages;
 
       // Populate footprint templates
-      for (KiCadBoardJson.ComponentJson comp : boardJson.components) {
+      List<KiCadBoardJson.ComponentJson> components =
+          boardJson.components != null ? boardJson.components : List.of();
+      for (KiCadBoardJson.ComponentJson comp : components) {
         // Create padstacks and pins for the component package
         List<Package.Pin> packagePins = new ArrayList<>();
-        for (KiCadBoardJson.PadJson pad : comp.pads) {
+        List<KiCadBoardJson.PadJson> pads = comp.pads != null ? comp.pads : List.of();
+        for (KiCadBoardJson.PadJson pad : pads) {
+          KiCadBoardJson.Point2D padSize =
+              pad.size != null ? pad.size : new KiCadBoardJson.Point2D();
           // Define a default pad shape
           final ConvexShape[] shapes = new ConvexShape[layerCount];
-          double dx = pad.size.x * scaleFactor / 2.0;
-          double dy = pad.size.y * scaleFactor / 2.0;
+          double dx = padSize.x * scaleFactor / 2.0;
+          double dy = padSize.y * scaleFactor / 2.0;
           ConvexShape padShape;
           if ("circle".equalsIgnoreCase(pad.shape)) {
-            double radius = Math.min(pad.size.x, pad.size.y) * scaleFactor / 2.0;
+            double radius = Math.min(padSize.x, padSize.y) * scaleFactor / 2.0;
             padShape = new Circle(IntPoint.ZERO, (int) Math.round(radius));
           } else if ("oval".equalsIgnoreCase(pad.shape)) {
             int lx = (int) Math.round(-dx);
@@ -590,8 +610,10 @@ public final class KiCadJsonReader {
           if (padstack == null) {
             padstack = padstacks.add(padstackName, shapes, isDrillable, false);
           }
+          KiCadBoardJson.Point2D padOffset =
+              pad.offset != null ? pad.offset : new KiCadBoardJson.Point2D();
           FloatPoint exactRel =
-              new FloatPoint(pad.offset.x * scaleFactor, -pad.offset.y * scaleFactor);
+              new FloatPoint(padOffset.x * scaleFactor, -padOffset.y * scaleFactor);
           packagePins.add(new Package.Pin(pad.name, padstack.id, exactRel, 0.0));
         }
 
@@ -643,8 +665,10 @@ public final class KiCadJsonReader {
           }
           suffix++;
         }
+        KiCadBoardJson.Point2D compPosition =
+            comp.position != null ? comp.position : new KiCadBoardJson.Point2D();
         FloatPoint exactPos =
-            new FloatPoint(comp.position.x * scaleFactor, -comp.position.y * scaleFactor);
+            new FloatPoint(compPosition.x * scaleFactor, -compPosition.y * scaleFactor);
 
         Component boardComp =
             board.components.addPrecise(
@@ -658,8 +682,8 @@ public final class KiCadJsonReader {
                 comp.value);
 
         // Insert actual pin items mapped to nets
-        for (int padIndex = 0; padIndex < comp.pads.size(); padIndex++) {
-          KiCadBoardJson.PadJson pad = comp.pads.get(padIndex);
+        for (int padIndex = 0; padIndex < pads.size(); padIndex++) {
+          KiCadBoardJson.PadJson pad = pads.get(padIndex);
           Net targetNet = boardRules.nets.get(pad.netName, 1);
           int netNumber = targetNet != null ? targetNet.netNumber : 0;
           int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
@@ -668,75 +692,91 @@ public final class KiCadJsonReader {
       }
 
       // 10. Load conduction areas (copper pours)
-      for (KiCadBoardJson.ConductionAreaJson zone : boardJson.conductionAreas) {
-        Net targetNet = boardRules.nets.get(zone.netName, 1);
-        int netNumber = targetNet != null ? targetNet.netNumber : 0;
-        int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
+      stage = "conduction_areas";
+      if (boardJson.conductionAreas != null) {
+        for (KiCadBoardJson.ConductionAreaJson zone : boardJson.conductionAreas) {
+          Net targetNet = boardRules.nets.get(zone.netName, 1);
+          int netNumber = targetNet != null ? targetNet.netNumber : 0;
+          int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
 
-        // Build Area path polygon
-        Point[] zonePoints = new Point[zone.polygon.size()];
-        for (int i = 0; i < zone.polygon.size(); i++) {
-          KiCadBoardJson.Point2D pt = zone.polygon.get(i);
-          zonePoints[i] =
-              new IntPoint(
-                  (int) Math.round(pt.x * scaleFactor), (int) Math.round(-pt.y * scaleFactor));
+          // Build Area path polygon
+          Point[] zonePoints = new Point[zone.polygon.size()];
+          for (int i = 0; i < zone.polygon.size(); i++) {
+            KiCadBoardJson.Point2D pt = zone.polygon.get(i);
+            zonePoints[i] =
+                new IntPoint(
+                    (int) Math.round(pt.x * scaleFactor), (int) Math.round(-pt.y * scaleFactor));
+          }
+          Area zoneArea = new PolygonShape(zonePoints);
+          board.insertConductionArea(
+              zoneArea, zone.layerIndex, netNumbers, 1, zone.isObstacle, FixedState.USER_FIXED);
         }
-        Area zoneArea = new PolygonShape(zonePoints);
-        board.insertConductionArea(
-            zoneArea, zone.layerIndex, netNumbers, 1, zone.isObstacle, FixedState.USER_FIXED);
       }
 
       // 11. Load traces and vias (existing wiring)
-      for (KiCadBoardJson.TraceJson tr : boardJson.traces) {
-        Net targetNet = boardRules.nets.get(tr.netName, 1);
-        int netNumber = targetNet != null ? targetNet.netNumber : 0;
-        int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
-        int traceHalfWidth = (int) Math.round(tr.width * scaleFactor / 2.0);
+      stage = "traces";
+      if (boardJson.traces != null) {
+        for (KiCadBoardJson.TraceJson tr : boardJson.traces) {
+          Net targetNet = boardRules.nets.get(tr.netName, 1);
+          int netNumber = targetNet != null ? targetNet.netNumber : 0;
+          int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
+          int traceHalfWidth = (int) Math.round(tr.width * scaleFactor / 2.0);
 
-        Point[] points = new Point[tr.points.size()];
-        for (int i = 0; i < tr.points.size(); i++) {
-          KiCadBoardJson.Point2D pt = tr.points.get(i);
-          points[i] =
-              new IntPoint(
-                  (int) Math.round(pt.x * scaleFactor), (int) Math.round(-pt.y * scaleFactor));
+          Point[] points = new Point[tr.points.size()];
+          for (int i = 0; i < tr.points.size(); i++) {
+            KiCadBoardJson.Point2D pt = tr.points.get(i);
+            points[i] =
+                new IntPoint(
+                    (int) Math.round(pt.x * scaleFactor), (int) Math.round(-pt.y * scaleFactor));
+          }
+          board.insertTrace(
+              points, tr.layerIndex, traceHalfWidth, netNumbers, 1, FixedState.USER_FIXED);
         }
-        board.insertTrace(
-            points, tr.layerIndex, traceHalfWidth, netNumbers, 1, FixedState.USER_FIXED);
       }
 
-      for (KiCadBoardJson.ViaJson vj : boardJson.vias) {
-        Net targetNet = boardRules.nets.get(vj.netName, 1);
-        int netNumber = targetNet != null ? targetNet.netNumber : 0;
-        int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
+      stage = "vias";
+      if (boardJson.vias != null) {
+        for (KiCadBoardJson.ViaJson vj : boardJson.vias) {
+          Net targetNet = boardRules.nets.get(vj.netName, 1);
+          int netNumber = targetNet != null ? targetNet.netNumber : 0;
+          int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
 
-        IntPoint center =
-            new IntPoint(
-                (int) Math.round(vj.position.x * scaleFactor),
-                (int) Math.round(-vj.position.y * scaleFactor));
+          KiCadBoardJson.Point2D viaPos =
+              vj.position != null ? vj.position : new KiCadBoardJson.Point2D();
+          IntPoint center =
+              new IntPoint(
+                  (int) Math.round(viaPos.x * scaleFactor),
+                  (int) Math.round(-viaPos.y * scaleFactor));
 
-        // Dynamically create via padstack
-        ConvexShape[] shapes = new ConvexShape[layerCount];
-        double radius = vj.diameter * scaleFactor / 2.0;
-        ConvexShape viaShape = new Circle(IntPoint.ZERO, (int) Math.round(radius));
+          // Dynamically create via padstack
+          ConvexShape[] shapes = new ConvexShape[layerCount];
+          double radius = vj.diameter * scaleFactor / 2.0;
+          ConvexShape viaShape = new Circle(IntPoint.ZERO, (int) Math.round(radius));
 
-        for (int li = vj.startLayerIndex; li <= vj.endLayerIndex; li++) {
-          shapes[li] = viaShape;
+          for (int li = vj.startLayerIndex; li <= vj.endLayerIndex; li++) {
+            shapes[li] = viaShape;
+          }
+          String viaPadstackName =
+              String.format(
+                  Locale.ROOT,
+                  "Via[%d-%d]_%.0f:%.0f_um",
+                  vj.startLayerIndex,
+                  vj.endLayerIndex,
+                  vj.diameter * 1000.0,
+                  vj.drill * 1000.0);
+          Padstack viaPadstack = padstacks.get(viaPadstackName);
+          if (viaPadstack == null) {
+            viaPadstack = padstacks.add(viaPadstackName, shapes, true, false);
+          }
+          board.insertVia(viaPadstack, center, netNumbers, 1, FixedState.USER_FIXED, true);
         }
-        String viaPadstackName =
-            String.format(
-                "Via[%d-%d]_%.0f:%.0f_um",
-                vj.startLayerIndex, vj.endLayerIndex, vj.diameter * 1000.0, vj.drill * 1000.0);
-        Padstack viaPadstack = padstacks.get(viaPadstackName);
-        if (viaPadstack == null) {
-          viaPadstack = padstacks.add(viaPadstackName, shapes, true, false);
-        }
-        board.insertVia(viaPadstack, center, netNumbers, 1, FixedState.USER_FIXED, true);
       }
 
       long endTime = System.nanoTime();
       double durationMs = (endTime - startTime) / 1_000_000.0;
       FRLogger.debug(
           String.format(
+              Locale.ROOT,
               "KiCad JSON Loader performance: built RoutingBoard in %.2f ms (parsing + "
                   + "structure mapping)",
               durationMs));
@@ -761,10 +801,27 @@ public final class KiCadJsonReader {
       return new BoardReadResult.Success(board, metadata, warnings);
 
     } catch (Throwable e) {
-      FRLogger.warn("Failed to parse and read KiCad JSON board: " + e.getMessage());
-      return new BoardReadResult.ParseError(
-          "json_payload", "Exception occurred: " + e.getMessage());
+      String detail = formatParseException(stage, e);
+      FRLogger.warn("Failed to parse and read KiCad JSON board: " + detail);
+      FRLogger.debug(
+          "KiCad JSON parse failure stack trace at stage '" + stage + "':\n" + formatStackTrace(e));
+      return new BoardReadResult.ParseError("json_payload", detail);
     }
+  }
+
+  private static String formatParseException(String stage, Throwable e) {
+    String message = e.getMessage();
+    String exceptionName = e.getClass().getSimpleName();
+    if (message != null && !message.isBlank()) {
+      return "[" + stage + "] " + exceptionName + ": " + message;
+    }
+    return "[" + stage + "] " + exceptionName;
+  }
+
+  private static String formatStackTrace(Throwable e) {
+    StringWriter sw = new StringWriter();
+    e.printStackTrace(new PrintWriter(sw));
+    return sw.toString();
   }
 
   /**
