@@ -923,6 +923,350 @@
       "serializable": true
     },
     {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson",
+      "fields": [
+        {
+          "name": "clearanceRules"
+        },
+        {
+          "name": "components"
+        },
+        {
+          "name": "conductionAreas"
+        },
+        {
+          "name": "designName"
+        },
+        {
+          "name": "hostCad"
+        },
+        {
+          "name": "hostVersion"
+        },
+        {
+          "name": "layers"
+        },
+        {
+          "name": "netClasses"
+        },
+        {
+          "name": "nets"
+        },
+        {
+          "name": "outline"
+        },
+        {
+          "name": "resolution"
+        },
+        {
+          "name": "traces"
+        },
+        {
+          "name": "unit"
+        },
+        {
+          "name": "vias"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$ComponentJson",
+      "fields": [
+        {
+          "name": "footprint"
+        },
+        {
+          "name": "layer"
+        },
+        {
+          "name": "pads"
+        },
+        {
+          "name": "position"
+        },
+        {
+          "name": "reference"
+        },
+        {
+          "name": "rotation"
+        },
+        {
+          "name": "value"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$ConductionAreaJson",
+      "fields": [
+        {
+          "name": "id"
+        },
+        {
+          "name": "isObstacle"
+        },
+        {
+          "name": "layerIndex"
+        },
+        {
+          "name": "netName"
+        },
+        {
+          "name": "polygon"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$CustomClearanceRuleJson",
+      "fields": [
+        {
+          "name": "classA"
+        },
+        {
+          "name": "classB"
+        },
+        {
+          "name": "clearance"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$LayerJson",
+      "fields": [
+        {
+          "name": "index"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "type"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$NetClassJson",
+      "fields": [
+        {
+          "name": "clearance"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "netNames"
+        },
+        {
+          "name": "traceWidth"
+        },
+        {
+          "name": "viaDiameter"
+        },
+        {
+          "name": "viaDrill"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$NetJson",
+      "fields": [
+        {
+          "name": "className"
+        },
+        {
+          "name": "containsPlane"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "name"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$OutlineJson",
+      "fields": [
+        {
+          "name": "clearance"
+        },
+        {
+          "name": "corners"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$PadJson",
+      "fields": [
+        {
+          "name": "drill"
+        },
+        {
+          "name": "layers"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "netName"
+        },
+        {
+          "name": "offset"
+        },
+        {
+          "name": "position"
+        },
+        {
+          "name": "shape"
+        },
+        {
+          "name": "size"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$Point2D",
+      "fields": [
+        {
+          "name": "x"
+        },
+        {
+          "name": "y"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$TraceJson",
+      "fields": [
+        {
+          "name": "id"
+        },
+        {
+          "name": "layerIndex"
+        },
+        {
+          "name": "netName"
+        },
+        {
+          "name": "points"
+        },
+        {
+          "name": "width"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$UnitJson",
+      "fields": [
+        {
+          "name": "MIL"
+        },
+        {
+          "name": "MM"
+        },
+        {
+          "name": "UM"
+        }
+      ]
+    },
+    {
+      "type": "app.freerouting.io.kicad.KiCadBoardJson$ViaJson",
+      "fields": [
+        {
+          "name": "diameter"
+        },
+        {
+          "name": "drill"
+        },
+        {
+          "name": "endLayerIndex"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "netName"
+        },
+        {
+          "name": "position"
+        },
+        {
+          "name": "startLayerIndex"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "app.freerouting.io.kicad.KiCadDrcPosition",
       "fields": [
         {
@@ -1380,10 +1724,31 @@
           "name": "algorithm"
         },
         {
+          "name": "ballEscapeOrder"
+        },
+        {
           "name": "enabled"
         },
         {
+          "name": "exitStubs"
+        },
+        {
+          "name": "exploreFallbackStrategies"
+        },
+        {
+          "name": "explorePatience"
+        },
+        {
+          "name": "fallbackStrategies"
+        },
+        {
+          "name": "fanoutViaPadGap"
+        },
+        {
           "name": "ignoreNetClasses"
+        },
+        {
+          "name": "itemOrderSeed"
         },
         {
           "name": "maxItems"
@@ -1395,7 +1760,40 @@
           "name": "maxThreads"
         },
         {
+          "name": "planeAsPriority"
+        },
+        {
+          "name": "planeShareGapUm"
+        },
+        {
+          "name": "priorityNetClasses"
+        },
+        {
+          "name": "priorityViaCosts"
+        },
+        {
+          "name": "residualRepairMaxOpen"
+        },
+        {
           "name": "saveIntermediateStages"
+        },
+        {
+          "name": "smdNetViaCostFactor"
+        },
+        {
+          "name": "stagnationPassLimit"
+        },
+        {
+          "name": "startNecked"
+        },
+        {
+          "name": "viaCentreOfGravity"
+        },
+        {
+          "name": "viaInPad"
+        },
+        {
+          "name": "viaTouchingPad"
         }
       ],
       "methods": [
@@ -1589,7 +1987,19 @@
       "type": "app.freerouting.settings.FeatureFlagsSettings",
       "fields": [
         {
+          "name": "diffPairRouting"
+        },
+        {
+          "name": "groundViaStitching"
+        },
+        {
           "name": "inspectionMode"
+        },
+        {
+          "name": "isolationRules"
+        },
+        {
+          "name": "lengthTuning"
         },
         {
           "name": "loadAdjacentFiles"
@@ -1602,6 +2012,9 @@
         },
         {
           "name": "otherMenu"
+        },
+        {
+          "name": "rfPlaneConstraints"
         },
         {
           "name": "saveJobs"
@@ -2149,6 +2562,9 @@
       "type": "app.freerouting.settings.RouterSettings",
       "fields": [
         {
+          "name": "autoDetectDiffPairs"
+        },
+        {
           "name": "automaticNeckdown"
         },
         {
@@ -2164,13 +2580,34 @@
           "name": "copperToEdgeClearanceUm"
         },
         {
+          "name": "coupledDiffPairRouting"
+        },
+        {
           "name": "decoupling"
+        },
+        {
+          "name": "diffPairTargetImpedanceOhms"
+        },
+        {
+          "name": "drcEpsilonUm"
+        },
+        {
+          "name": "exactCopper"
         },
         {
           "name": "fanout"
         },
         {
+          "name": "fixKicadFootprints"
+        },
+        {
+          "name": "groundNets"
+        },
+        {
           "name": "holeClearanceUm"
+        },
+        {
+          "name": "holeToHoleUm"
         },
         {
           "name": "jobTimeoutString"
@@ -2179,7 +2616,34 @@
           "name": "layers"
         },
         {
+          "name": "lengthTuning"
+        },
+        {
           "name": "maxThreads"
+        },
+        {
+          "name": "meanderCornerStyle"
+        },
+        {
+          "name": "meanderMaxAmplitudeMm"
+        },
+        {
+          "name": "meanderMinAmplitudeMm"
+        },
+        {
+          "name": "meanderRadiusPercentage"
+        },
+        {
+          "name": "meanderSelfSpacingFactor"
+        },
+        {
+          "name": "meanderSingleSided"
+        },
+        {
+          "name": "meanderSpacingMm"
+        },
+        {
+          "name": "neckStagnationPasses"
         },
         {
           "name": "neckWidthUm"
@@ -2197,6 +2661,9 @@
           "name": "planeNets"
         },
         {
+          "name": "powerNets"
+        },
+        {
           "name": "resultJsonPath"
         },
         {
@@ -2204,6 +2671,9 @@
         },
         {
           "name": "scoring"
+        },
+        {
+          "name": "stackupProfile"
         },
         {
           "name": "strictDrc"
@@ -4517,53 +4987,91 @@
     "downcalls": [
       {
         "returnType": "void*",
-        "parameterTypes": ["void*", "jint", "jint", "jint", "jint", "jint", "jint", "void*"],
+        "parameterTypes": [
+          "void*",
+          "jint",
+          "jint",
+          "jint",
+          "jint",
+          "jint",
+          "jint",
+          "void*"
+        ],
         "options": {
           "captureCallState": true
         }
       },
       {
         "returnType": "jint",
-        "parameterTypes": ["void*", "void*"],
+        "parameterTypes": [
+          "void*",
+          "void*"
+        ],
         "options": {
           "captureCallState": true
         }
       },
       {
         "returnType": "jint",
-        "parameterTypes": ["void*"]
+        "parameterTypes": [
+          "void*"
+        ]
       },
       {
         "returnType": "jint",
-        "parameterTypes": ["void*", "void*", "jint", "void*", "void*"],
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "jint",
+          "void*",
+          "void*"
+        ],
         "options": {
           "captureCallState": true
         }
       },
       {
         "returnType": "void*",
-        "parameterTypes": ["void*", "jint", "jint", "void*"],
+        "parameterTypes": [
+          "void*",
+          "jint",
+          "jint",
+          "void*"
+        ],
         "options": {
           "captureCallState": true
         }
       },
       {
         "returnType": "jint",
-        "parameterTypes": ["void*", "void*", "void*", "jint"],
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "void*",
+          "jint"
+        ],
         "options": {
           "captureCallState": true
         }
       },
       {
         "returnType": "jint",
-        "parameterTypes": ["jint", "void*", "jint", "jint"],
+        "parameterTypes": [
+          "jint",
+          "void*",
+          "jint",
+          "jint"
+        ],
         "options": {
           "captureCallState": true
         }
       },
       {
         "returnType": "jint",
-        "parameterTypes": ["void*", "void*"]
+        "parameterTypes": [
+          "void*",
+          "void*"
+        ]
       }
     ]
   }
