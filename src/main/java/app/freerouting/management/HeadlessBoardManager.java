@@ -389,17 +389,8 @@ public class HeadlessBoardManager implements BoardManager {
         || this.board.layerStructure == null) {
       return;
     }
-    int applied =
-        this.board.layerStructure.applyLayerZPositions(
-            this.routingJob.kicadBoardStackup.layerZPositionsMm());
-    if (applied > 0) {
-      FRLogger.info(
-          "KiCad board '"
-              + this.routingJob.kicadBoardStackup.sourceName()
-              + "': applied stackup Z positions to "
-              + applied
-              + " layer(s).");
-    }
+    // Maps renamed copper layers and also stores the physical stackup.
+    this.settingsApplier.applyPhysicalStackup(this.board, this.routingJob);
   }
 
   /**

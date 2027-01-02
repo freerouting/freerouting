@@ -169,7 +169,6 @@ class KiCadBoardStackupTest {
         )
         """;
     app.freerouting.core.RoutingJob job = new app.freerouting.core.RoutingJob();
-    job.kicadBoardStackup = KiCadBoardStackup.parse(pcb, "two_layer.kicad_pcb");
 
     LayerStructure ls =
         new LayerStructure(new Layer[] {new Layer("F.Cu", true), new Layer("B.Cu", true)});
@@ -196,6 +195,7 @@ class KiCadBoardStackupTest {
         comm);
     assertEquals(0.0, manager.getRoutingBoard().layerStructure.viaLengthMm(0, 1), 1e-6);
 
+    job.kicadBoardStackup = KiCadBoardStackup.parse(pcb, "two_layer.kicad_pcb");
     manager.applyKiCadBoardStackup();
     assertEquals(1.565, manager.getRoutingBoard().layerStructure.viaLengthMm(0, 1), 1e-6);
   }
