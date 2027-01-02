@@ -573,7 +573,7 @@ def test_library_symbols_are_not_schematic_references():
 
     text = (
         '(kicad_sch (lib_symbols (symbol "Device:C" (property "Reference" "C")'
-        ' (property "Description" "a (b")))) (symbol "X" (property "Reference" "U9"))))'
+        ' (property "Description" "a (b")) (symbol "X" (property "Reference" "U9")))'
         ' (symbol (property "Reference" "C1")))'
     )
     assert _schematic_references(text) == ["C1"]
