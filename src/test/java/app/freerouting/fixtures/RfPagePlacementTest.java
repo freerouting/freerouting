@@ -217,7 +217,7 @@ class RfPagePlacementTest extends RoutingFixtureTest {
     RoutingJob job = load("rf-page-can-nofit");
     job.routerSettings.rf.layoutPlaceInCans = true;
     runPlace(job);
-    Component can = job.board.components.get("SH4");
+    Component can = job.board.components.get("SH1");
     assertTrue(
         !RfPlacementGeometry.insideCan(
             job, job.board.components.get("U1"), can, job.layoutCourtyardOrigins),

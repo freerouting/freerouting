@@ -22,7 +22,7 @@
   )
   (placement
     (component CANSMALL
-      (place SH4 25000 -20000 front 0)
+      (place SH1 25000 -20000 front 0)
     )
     (component IC
       (place U1 8000 -8000 front 0)

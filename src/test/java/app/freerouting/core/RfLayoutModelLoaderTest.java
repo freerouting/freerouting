@@ -24,8 +24,8 @@ class RfLayoutModelLoaderTest {
 
   @Test
   void kindOfUsesTheReferencePrefix() {
-    assertEquals("capacitor", RfLayoutKind.of("C35", "C_0603", "100n"));
-    assertEquals("ferrite", RfLayoutKind.of("FB4", "L_0805", "ferrite"));
+    assertEquals("capacitor", RfLayoutKind.of("C1", "C_0603", "100n"));
+    assertEquals("ferrite", RfLayoutKind.of("FB1", "L_0805", "ferrite"));
     assertEquals(true, RfLayoutKind.isRfCan("SH1", "Shield", "can"));
     assertEquals(false, RfLayoutKind.isRfCan("C1", "C_0603", "100n"));
   }

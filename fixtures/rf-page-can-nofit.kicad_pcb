@@ -4,8 +4,8 @@
   (footprint "Lib:CANSMALL"
     (layer "F.Cu")
     (at 25 20)
-    (property "Reference" "SH4" (at 0 0) (layer "F.SilkS"))
-    (path "/page/sh4")
+    (property "Reference" "SH1" (at 0 0) (layer "F.SilkS"))
+    (path "/page/sh1")
     (sheetname "/RF/")
     (sheetfile "rf.kicad_sch")
   )

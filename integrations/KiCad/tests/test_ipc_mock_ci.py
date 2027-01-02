@@ -347,24 +347,24 @@ class TestMockIpcCi(unittest.TestCase):
     def test_mock_ipc_reads_schematic_page_instance(self):
         mock_board = MockBoard()
         mock_board.shapes.append(BoardRectangle((0, 0), (100000000, 80000000), layer=44))
-        fp = MockFootprint("fp_1", "U3", "RDC", (10000000, 20000000), layer=0)
+        fp = MockFootprint("fp_1", "U3", "COUPLER", (10000000, 20000000), layer=0)
         fp.sheet_path = MagicMock()
         kiid_a = MagicMock()
-        kiid_a.value = "3167f4bb-37a8-47a5-8e3f-b88a0f75a3cd"
+        kiid_a.value = "11111111-1111-4111-8111-111111111111"
         kiid_b = MagicMock()
-        kiid_b.value = "9967bcba-c0ed-4821-ba7f-e0a60c234653"
+        kiid_b.value = "22222222-2222-4222-8222-222222222222"
         fp.sheet_path.path = [kiid_a, kiid_b]
-        fp.symbol_sheet_name = "/Filters, VSWR and power/"
-        fp.symbol_sheet_filename = "swrfilters.kicad_sch"
+        fp.symbol_sheet_name = "/Filters, couplers and power/"
+        fp.symbol_sheet_filename = "filters.kicad_sch"
         mock_board.footprints.append(fp)
         board_data = self._read_mock_board(mock_board)
         component = board_data["components"][0]
         self.assertEqual(
             component["path"],
-            "/3167f4bb-37a8-47a5-8e3f-b88a0f75a3cd/9967bcba-c0ed-4821-ba7f-e0a60c234653",
+            "/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222",
         )
-        self.assertEqual(component["sheetName"], "/Filters, VSWR and power/")
-        self.assertEqual(component["sheetFile"], "swrfilters.kicad_sch")
+        self.assertEqual(component["sheetName"], "/Filters, couplers and power/")
+        self.assertEqual(component["sheetFile"], "filters.kicad_sch")
 
     def _read_mock_board(self, mock_board):
         mock_kipy = MagicMock()

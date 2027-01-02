@@ -41,10 +41,10 @@ class KiCadFootprintPagesTest {
     KiCadFootprintPages pages =
         KiCadFootprintPages.fromJson(
             "{\"components\":[{\"reference\":\"U3\",\"path\":\"/sheet/u3\","
-                + "\"sheetName\":\"/Filters/\",\"sheetFile\":\"swrfilters.kicad_sch\"}]}");
+                + "\"sheetName\":\"/Filters/\",\"sheetFile\":\"filters.kicad_sch\"}]}");
     assertNotNull(pages);
     assertEquals("/sheet", pages.page("U3").instance());
-    assertEquals("swrfilters.kicad_sch", pages.page("U3").sheetFile());
+    assertEquals("filters.kicad_sch", pages.page("U3").sheetFile());
     assertNull(KiCadFootprintPages.fromJson("{\"components\":[{\"reference\":\"R1\"}]}"));
   }
 
