@@ -35,6 +35,7 @@ class KiCadCourtyardRulesTest {
         job.loadKiCadBoardZones(
             TestFixtures.resolvePath(DIR + "Natural_Tone_Preamp.kicad_pcb").toString()));
     assertNotNull(job.kicadCourtyards);
+    assertNotNull(job.kicadFootprintLocks);
     HeadlessBoardManager manager = new HeadlessBoardManager(job);
     String dsn = DIR + "Natural_Tone_Preamp.dsn";
     try (InputStream input = Files.newInputStream(TestFixtures.resolvePath(dsn))) {
@@ -56,9 +57,11 @@ class KiCadCourtyardRulesTest {
         job.loadKiCadBoardZones(
             TestFixtures.resolvePath(DIR + "Natural_Tone_Preamp.kicad_pcb").toString()));
     assertNotNull(job.kicadCourtyards);
+    assertNotNull(job.kicadFootprintLocks);
 
     job.clearKiCadFiles();
 
     assertNull(job.kicadCourtyards);
+    assertNull(job.kicadFootprintLocks);
   }
 }

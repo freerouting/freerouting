@@ -11,6 +11,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.Collection;
+import java.util.List;
 import java.util.Vector;
 
 /** Contains the rules and constraints required for items to be inserted into a routing board. */
@@ -65,6 +66,42 @@ public class BoardRules implements Serializable {
   public transient double clearanceToleranceUm = 1.0;
   public transient java.util.Map<Integer, PinClearanceSource> pinClearanceSources;
 
+  /**
+   * Physical copper and dielectric stack used for impedance calculations. Null when the board
+   * carries no stackup data. Serialized so board copies and undo keep the stackup. Older boards
+   * that lack the field read it as {@code null}.
+   */
+  private BoardPhysicalStackup physicalStackup;
+
+  /** RF setup results from the last load. Not part of the routing geometry. */
+  private transient List<RfNetResult> rfNetResults = List.of();
+
+  /**
+   * Original class widths and routing layers captured before RF width derivation. Used to undo a
+   * previous derivation when settings are applied again.
+   */
+  private transient java.util.Map<String, int[]> rfOriginalHalfWidths;
+
+  private transient java.util.Map<String, boolean[]> rfOriginalActiveLayers;
+
+  /**
+   * Original item clearance classes captured before RF voltage clearance. Serialized so a deep copy
+   * and a later re-apply can restore them.
+   */
+  private java.util.Map<Integer, Integer> rfOriginalItemClearance;
+
+  /** Internal RF clearance class name to the clearance class name written on export. */
+  private java.util.Map<String, String> rfClearanceExportNames;
+
+  /** Clearance class count before RF voltage classes were appended. */
+  private Integer rfClearanceClassCountBeforeVoltage;
+
+  /** Original trace clearance class of each RF net that received a voltage class. */
+  private java.util.Map<Integer, Integer> rfOriginalNetClearance;
+
+  private java.util.List<String> rfDerivedViaRuleNames;
+  private java.util.List<String> rfDerivedViaInfoNames;
+
   /** Creates a new instance of this class. */
   public BoardRules(LayerStructure layerStructure, ClearanceMatrix clearanceMatrix) {
     this.layerStructure = layerStructure;
@@ -81,6 +118,147 @@ public class BoardRules implements Serializable {
   /** Returns the board layer structure used for clearance and stackup calculations. */
   public LayerStructure getLayerStructure() {
     return this.layerStructure;
+  }
+
+  /** Physical stackup used for impedance calculations, or {@code null} when none is known. */
+  public BoardPhysicalStackup getPhysicalStackup() {
+    return physicalStackup;
+  }
+
+  /** Stores the physical stackup used for impedance calculations. */
+  public void setPhysicalStackup(BoardPhysicalStackup physicalStackup) {
+    this.physicalStackup = physicalStackup;
+  }
+
+  /** KiCad zone and custom-rule inputs for the RF ground-copper warning. */
+  private transient RfKiCadFillClearance.Inputs rfKiCadFillClearance;
+
+  /** RF results from the last board setup, never {@code null}. */
+  public List<RfNetResult> getRfNetResults() {
+    return rfNetResults == null ? List.of() : rfNetResults;
+  }
+
+  /** Whether RF setup messages are written to the log. The second setup pass turns this off. */
+  private transient boolean rfSetupLogging = true;
+
+  /** KiCad fill-clearance inputs, or {@code null} when none were copied. */
+  public RfKiCadFillClearance.Inputs getRfKiCadFillClearance() {
+    return rfKiCadFillClearance;
+  }
+
+  /** Whether RF setup messages should be logged. */
+  public boolean isRfSetupLogging() {
+    return rfSetupLogging;
+  }
+
+  /** Enables or disables RF setup log messages. */
+  public void setRfSetupLogging(boolean rfSetupLogging) {
+    this.rfSetupLogging = rfSetupLogging;
+  }
+
+  /** Stores KiCad fill-clearance inputs used by the RF ground-copper warning. */
+  public void setRfKiCadFillClearance(RfKiCadFillClearance.Inputs rfKiCadFillClearance) {
+    this.rfKiCadFillClearance = rfKiCadFillClearance;
+  }
+
+  /** Stores RF results from board setup. */
+  public void setRfNetResults(List<RfNetResult> rfNetResults) {
+    this.rfNetResults = rfNetResults == null ? List.of() : List.copyOf(rfNetResults);
+  }
+
+  /** Original half-widths captured before RF derivation, or {@code null}. */
+  public java.util.Map<String, int[]> getRfOriginalHalfWidths() {
+    return rfOriginalHalfWidths;
+  }
+
+  /** Stores original half-widths captured before RF derivation. */
+  public void setRfOriginalHalfWidths(java.util.Map<String, int[]> rfOriginalHalfWidths) {
+    this.rfOriginalHalfWidths = rfOriginalHalfWidths;
+  }
+
+  /** Original active routing layers captured before RF derivation, or {@code null}. */
+  public java.util.Map<String, boolean[]> getRfOriginalActiveLayers() {
+    return rfOriginalActiveLayers;
+  }
+
+  /** Stores original active routing layers captured before RF derivation. */
+  public void setRfOriginalActiveLayers(java.util.Map<String, boolean[]> rfOriginalActiveLayers) {
+    this.rfOriginalActiveLayers = rfOriginalActiveLayers;
+  }
+
+  /** Original item clearance classes captured before RF voltage clearance, or {@code null}. */
+  public java.util.Map<Integer, Integer> getRfOriginalItemClearance() {
+    return rfOriginalItemClearance;
+  }
+
+  /** Stores original item clearance classes captured before RF voltage clearance. */
+  public void setRfOriginalItemClearance(java.util.Map<Integer, Integer> rfOriginalItemClearance) {
+    this.rfOriginalItemClearance = rfOriginalItemClearance;
+  }
+
+  /** Export names of internal RF clearance classes, or {@code null}. */
+  public java.util.Map<String, String> getRfClearanceExportNames() {
+    return rfClearanceExportNames;
+  }
+
+  /** Stores export names of internal RF clearance classes. */
+  public void setRfClearanceExportNames(java.util.Map<String, String> rfClearanceExportNames) {
+    this.rfClearanceExportNames = rfClearanceExportNames;
+  }
+
+  /**
+   * Clearance class name written to DSN, SES and KiCad. Internal RF voltage classes map back to the
+   * original clearance class name.
+   */
+  public String clearanceClassExportName(int clearanceClassIndex) {
+    String name = clearanceMatrix.getName(clearanceClassIndex);
+    if (name != null && rfClearanceExportNames != null) {
+      String exported = rfClearanceExportNames.get(name);
+      if (exported != null) {
+        return exported;
+      }
+    }
+    return name;
+  }
+
+  /** Clearance class count before RF voltage classes were appended, or {@code null}. */
+  public Integer getRfClearanceClassCountBeforeVoltage() {
+    return rfClearanceClassCountBeforeVoltage;
+  }
+
+  /** Stores the clearance class count before RF voltage classes were appended. */
+  public void setRfClearanceClassCountBeforeVoltage(Integer rfClearanceClassCountBeforeVoltage) {
+    this.rfClearanceClassCountBeforeVoltage = rfClearanceClassCountBeforeVoltage;
+  }
+
+  /** Original trace clearance class of RF nets that received a voltage class, or {@code null}. */
+  public java.util.Map<Integer, Integer> getRfOriginalNetClearance() {
+    return rfOriginalNetClearance;
+  }
+
+  /** Stores original trace clearance classes of RF nets that received a voltage class. */
+  public void setRfOriginalNetClearance(java.util.Map<Integer, Integer> rfOriginalNetClearance) {
+    this.rfOriginalNetClearance = rfOriginalNetClearance;
+  }
+
+  /** Names of via rules created for RF voltage clearance, or {@code null}. */
+  public java.util.List<String> getRfDerivedViaRuleNames() {
+    return rfDerivedViaRuleNames;
+  }
+
+  /** Stores names of via rules created for RF voltage clearance. */
+  public void setRfDerivedViaRuleNames(java.util.List<String> rfDerivedViaRuleNames) {
+    this.rfDerivedViaRuleNames = rfDerivedViaRuleNames;
+  }
+
+  /** Names of via definitions created for RF voltage clearance, or {@code null}. */
+  public java.util.List<String> getRfDerivedViaInfoNames() {
+    return rfDerivedViaInfoNames;
+  }
+
+  /** Stores names of via definitions created for RF voltage clearance. */
+  public void setRfDerivedViaInfoNames(java.util.List<String> rfDerivedViaInfoNames) {
+    this.rfDerivedViaInfoNames = rfDerivedViaInfoNames;
   }
 
   private final java.util.Map<MeanderPatternType, NetMeanderConstraint> defaultMeanderConstraints =
@@ -258,6 +436,18 @@ public class BoardRules implements Serializable {
       }
     }
     return result;
+  }
+
+  private AreaTraceRules areaTraceRules;
+
+  /** The area-dependent trace widths and clearances, or null if the board has none. */
+  public AreaTraceRules getAreaTraceRules() {
+    return areaTraceRules;
+  }
+
+  /** Sets the area-dependent trace widths and clearances. */
+  public void setAreaTraceRules(AreaTraceRules rules) {
+    this.areaTraceRules = rules;
   }
 
   private int minAllowedTraceHalfWidth;
@@ -689,5 +879,6 @@ public class BoardRules implements Serializable {
     if (this.matchedLengthGroups == null) {
       this.matchedLengthGroups = new MatchedLengthGroups();
     }
+    this.rfNetResults = List.of();
   }
 }

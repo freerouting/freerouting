@@ -1,0 +1,55 @@
+(kicad_pcb
+  (version 20240108)
+  (generator "pcbnew")
+  (generator_version "8.0")
+  (general
+    (thickness 1.6)
+  )
+  (paper "A4")
+  (layers
+    (0 "F.Cu" signal)
+    (2 "B.Cu" signal)
+    (25 "Edge.Cuts" user)
+    (31 "F.CrtYd" user "F.Courtyard")
+  )
+  (setup
+    (pad_to_mask_clearance 0)
+  )
+  (footprint "PAD"
+    (layer "F.Cu")
+    (at 4 10)
+    (locked)
+    (property "Reference" "J1")
+    (pad "1" smd circle
+      (at 0 0)
+      (size 0.8 0.8)
+      (layers "F.Cu")
+    )
+  )
+  (footprint "CAP"
+    (layer "F.Cu")
+    (at 15 16)
+    (property "Reference" "C1")
+    (pad "1" smd circle
+      (at -1 0)
+      (size 0.8 0.8)
+      (layers "F.Cu")
+    )
+    (pad "2" smd circle
+      (at 1 0)
+      (size 0.8 0.8)
+      (layers "F.Cu")
+    )
+  )
+  (footprint "PAD"
+    (layer "F.Cu")
+    (at 26 10)
+    (locked)
+    (property "Reference" "J2")
+    (pad "1" smd circle
+      (at 0 0)
+      (size 0.8 0.8)
+      (layers "F.Cu")
+    )
+  )
+)

@@ -36,6 +36,8 @@ import app.freerouting.io.kicad.KiCadBoardDrawings;
 import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
+import app.freerouting.io.kicad.KiCadFootprintLocks;
+import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
@@ -372,7 +374,8 @@ public class HeadlessBoardManager implements BoardManager {
             rules,
             boardCommunication);
     this.settingsApplier.reset();
-    this.settingsApplier.applyAll(this.board, this.routingJob);
+    // The stackup is left to applyKiCadBoardStackup, which runs when a board is loaded.
+    this.settingsApplier.applyAllExceptStackup(this.board, this.routingJob);
   }
 
   /**
@@ -387,17 +390,8 @@ public class HeadlessBoardManager implements BoardManager {
         || this.board.layerStructure == null) {
       return;
     }
-    int applied =
-        this.board.layerStructure.applyLayerZPositions(
-            this.routingJob.kicadBoardStackup.layerZPositionsMm());
-    if (applied > 0) {
-      FRLogger.info(
-          "KiCad board '"
-              + this.routingJob.kicadBoardStackup.sourceName()
-              + "': applied stackup Z positions to "
-              + applied
-              + " layer(s).");
-    }
+    // Maps renamed copper layers and also stores the physical stackup.
+    this.settingsApplier.applyPhysicalStackup(this.board, this.routingJob);
   }
 
   /**
@@ -411,7 +405,13 @@ public class HeadlessBoardManager implements BoardManager {
       return;
     }
     KiCadDesignRulesTranslator.Result result =
-        KiCadDesignRulesTranslator.apply(this.board, designRules, this.routingJob.kicadCourtyards);
+        KiCadDesignRulesTranslator.apply(
+            this.board,
+            designRules,
+            this.routingJob.kicadCourtyards,
+            this.routingJob.kicadBoardZones == null
+                ? null
+                : this.routingJob.kicadBoardZones.layerNames());
     for (String warning : result.warnings()) {
       this.routingJob.logWarning("KiCad design rules: " + warning);
     }
@@ -854,6 +854,23 @@ public class HeadlessBoardManager implements BoardManager {
       return dsnResult;
     }
 
+    if (this.board != null) {
+      String duplicateLayers = this.board.layerStructure.duplicateSignalLayerError();
+      if (duplicateLayers != null) {
+        if (routingJob != null) {
+          routingJob.logError(duplicateLayers, null);
+        } else {
+          FRLogger.error(duplicateLayers, null);
+        }
+        this.board = null;
+        return new BoardReadResult.ParseError("layer names", duplicateLayers);
+      }
+      String duplicatePlanes = this.board.layerStructure.duplicatePlaneLayerWarning();
+      if (duplicatePlanes != null) {
+        FRLogger.warn(duplicatePlanes);
+      }
+    }
+
     applyRouterSettingsForLoadedBoard();
     applyImmediatePostLoadProcessing();
     scheduleDeferredPostLoadProcessing(inputFilename, analyticsFormat);
@@ -919,6 +936,9 @@ public class HeadlessBoardManager implements BoardManager {
                 && this.routingJob.routerSettings.groundNets != null
             ? Arrays.asList(this.routingJob.routerSettings.groundNets)
             : null);
+    // Pair detection runs after the first settings apply, so RF widths are applied again now
+    // that registered differential pairs are known.
+    this.settingsApplier.applyRfNetSettings(this.board, this.routingJob);
     // NOTE: The full-board DRC (getAllClearanceViolations) is O(n²) and is deferred to the
     // background thread in scheduleDeferredPostLoadProcessing() to avoid blocking every board
     // load (including GUI loads) on large designs.
@@ -998,10 +1018,27 @@ public class HeadlessBoardManager implements BoardManager {
           "Loading board file" + (inputFilename != null ? " '" + inputFilename + "'" : "") + "...");
     }
 
-    try (java.io.Reader reader =
-        new java.io.InputStreamReader(inputStream, java.nio.charset.StandardCharsets.UTF_8)) {
-      BoardReadResult dsnResult = KiCadJsonReader.readBoard(reader, boardObservers, idGenerator);
+    try {
+      byte[] jsonBytes = inputStream.readAllBytes();
+      inputStream.close();
+      BoardReadResult dsnResult;
+      try (java.io.Reader reader =
+          new java.io.InputStreamReader(
+              new ByteArrayInputStream(jsonBytes), java.nio.charset.StandardCharsets.UTF_8)) {
+        dsnResult = KiCadJsonReader.readBoard(reader, boardObservers, idGenerator);
+      }
       applyParsedBoardResult(dsnResult, inputFilename, "KICAD_JSON");
+      if (this.routingJob != null) {
+        KiCadFootprintLocks jsonLocks = KiCadFootprintLocks.fromJson(jsonBytes);
+        if (jsonLocks != null) {
+          this.routingJob.kicadFootprintLocks = jsonLocks;
+        }
+        KiCadFootprintPages jsonPages = KiCadFootprintPages.fromJson(jsonBytes);
+        if (jsonPages != null) {
+          this.routingJob.kicadFootprintPages =
+              KiCadFootprintPages.merge(jsonPages, this.routingJob.kicadFootprintPages);
+        }
+      }
       return dsnResult;
 
     } catch (Exception e) {

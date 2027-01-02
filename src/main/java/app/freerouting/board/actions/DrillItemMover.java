@@ -288,8 +288,11 @@ public final class DrillItemMover {
       IntPoint[] tryViaCenters =
           tryShoveViaPoints(obstacleShape, layer, currentVia, clearanceClassIndex, true, board);
       IntPoint newViaCenter = null;
-      double maxDist =
-          0.5 * currentVia.getShapeOnLayer(layer).boundingBox().maxWidth() + shapeRadius;
+      Shape viaObstacle = currentVia.getCopperOrHoleOnLayer(layer);
+      if (viaObstacle == null) {
+        return false;
+      }
+      double maxDist = 0.5 * viaObstacle.boundingBox().maxWidth() + shapeRadius;
       double maxDistSquare = maxDist * maxDist;
       IntPoint currentViaCenter = (IntPoint) currentVia.getCenter();
       FloatPoint checkViaCenter = currentViaCenter.toFloat();

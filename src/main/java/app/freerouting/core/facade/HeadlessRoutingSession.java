@@ -27,6 +27,8 @@ import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
 import app.freerouting.io.kicad.KiCadDesignRulesTranslator;
+import app.freerouting.io.kicad.KiCadFootprintLocks;
+import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
@@ -440,6 +442,14 @@ public final class HeadlessRoutingSession {
         } catch (Exception e) {
           throw new SessionSetupException("JSON IO error: " + e.getMessage(), e);
         }
+        KiCadFootprintLocks jsonLocks = KiCadFootprintLocks.fromJson(designBytes);
+        if (jsonLocks != null) {
+          job.kicadFootprintLocks = jsonLocks;
+        }
+        KiCadFootprintPages jsonPages = KiCadFootprintPages.fromJson(designBytes);
+        if (jsonPages != null) {
+          job.kicadFootprintPages = KiCadFootprintPages.merge(jsonPages, job.kicadFootprintPages);
+        }
       } else {
         readResult =
             DsnReader.readBoard(
@@ -447,6 +457,14 @@ public final class HeadlessRoutingSession {
       }
 
       RoutingBoard board = extractBoard(readResult);
+      String duplicateLayers = board.layerStructure.duplicateSignalLayerError();
+      if (duplicateLayers != null) {
+        throw new SessionSetupException(duplicateLayers);
+      }
+      String duplicatePlanes = board.layerStructure.duplicatePlaneLayerWarning();
+      if (duplicatePlanes != null) {
+        FRLogger.warn(duplicatePlanes);
+      }
       job.board = board;
 
       // 4. Apply board-level rules, KiCad sidecars, and settings overrides
@@ -468,8 +486,11 @@ public final class HeadlessRoutingSession {
       routerSettings.applyBoardSpecificOptimizations(board);
       routerSettings.applyNetClassExclusions(board);
       applyKiCadSidecarsToBoard(job, board);
-      new BoardSettingsApplier().applyAll(board, job);
+      BoardSettingsApplier settingsApplier = new BoardSettingsApplier();
+      settingsApplier.applyAll(board, job);
       prepareBoardConnectivity(board, routerSettings, isJsonDesign);
+      // Pair detection runs after the first settings apply.
+      settingsApplier.applyRfNetSettings(board, job);
 
       // 5. Optional initial session (SES or KiCad JSON) import
       if (sessionBytes != null && sessionBytes.length > 0) {
@@ -535,6 +556,21 @@ public final class HeadlessRoutingSession {
           job.kicadBoardZones = KiCadBoardZones.parse(text, sourceName);
           job.kicadBoardDrawings = KiCadBoardDrawings.parse(text, sourceName);
           job.kicadCourtyards = KiCadCourtyards.parse(text, sourceName);
+          if (job.kicadFootprintLocks == null) {
+            job.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
+          }
+          job.kicadFootprintPages =
+              KiCadFootprintPages.merge(job.kicadFootprintPages, KiCadFootprintPages.parse(text));
+          if (job.kicadProjectDirectory == null && kicadBoardName != null) {
+            try {
+              java.nio.file.Path named = java.nio.file.Path.of(kicadBoardName);
+              if (named.getParent() != null) {
+                job.kicadProjectDirectory = named.toAbsolutePath().getParent();
+              }
+            } catch (java.nio.file.InvalidPathException ignored) {
+              // The sidecar name may be a bare file name.
+            }
+          }
           FRLogger.info(
               "Using the "
                   + job.kicadBoardZones.zones().size()
@@ -577,7 +613,11 @@ public final class HeadlessRoutingSession {
   private static void applyKiCadSidecarsToBoard(RoutingJob job, RoutingBoard board) {
     if (job.kicadDesignRules != null) {
       KiCadDesignRulesTranslator.Result result =
-          KiCadDesignRulesTranslator.apply(board, job.kicadDesignRules, job.kicadCourtyards);
+          KiCadDesignRulesTranslator.apply(
+              board,
+              job.kicadDesignRules,
+              job.kicadCourtyards,
+              job.kicadBoardZones == null ? null : job.kicadBoardZones.layerNames());
       for (String warning : result.warnings()) {
         job.logWarning("KiCad design rules: " + warning);
       }
@@ -598,8 +638,14 @@ public final class HeadlessRoutingSession {
     }
 
     if (job.kicadBoardStackup != null && job.kicadBoardStackup.isPresent()) {
+      String[] boardLayerNames = new String[board.getLayerCount()];
+      for (int i = 0; i < boardLayerNames.length; i++) {
+        boardLayerNames[i] =
+            board.layerStructure.layers[i] != null ? board.layerStructure.layers[i].name : "";
+      }
       int applied =
-          board.layerStructure.applyLayerZPositions(job.kicadBoardStackup.layerZPositionsMm());
+          board.layerStructure.applyLayerZPositions(
+              job.kicadBoardStackup.layerZPositionsForBoard(boardLayerNames));
       if (applied > 0) {
         job.logInfo(
             "KiCad board '"
@@ -607,6 +653,10 @@ public final class HeadlessRoutingSession {
                 + "': applied stackup Z positions to "
                 + applied
                 + " layer(s).");
+      }
+      if (board.rules != null) {
+        board.rules.setPhysicalStackup(
+            job.kicadBoardStackup.toPhysicalStackupForBoard(boardLayerNames));
       }
     }
 

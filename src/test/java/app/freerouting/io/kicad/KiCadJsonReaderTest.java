@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import app.freerouting.Freerouting;
 import app.freerouting.board.facade.RoutingBoard;
+import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.geometry.planar.IntBox;
+import app.freerouting.geometry.planar.IntPoint;
 import app.freerouting.io.BoardReadResult;
 import app.freerouting.rules.NetClass;
 import app.freerouting.settings.GlobalSettings;
@@ -634,6 +636,68 @@ class KiCadJsonReaderTest {
   }
 
   @Test
+  void pasteOnlyPadIsNotCopper() {
+    String json =
+        """
+        {
+          "designName": "MaskOnlyTestBoard",
+          "unit": "MM",
+          "resolution": 1000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "netClasses": [
+            {
+              "name": "Default",
+              "clearance": 0.25,
+              "traceWidth": 0.25,
+              "viaDiameter": 0.8,
+              "viaDrill": 0.4,
+              "netNames": ["Default"]
+            }
+          ],
+          "nets": [],
+          "components": [
+            {
+              "reference": "LOGO1",
+              "value": "Logo",
+              "footprint": "Symbol:Logo",
+              "position": {"x": 10.0, "y": 10.0},
+              "rotation": 0.0,
+              "layer": "F.Cu",
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "",
+                  "shape": "circle",
+                  "size": {"x": 1.0, "y": 1.0},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "position": {"x": 10.0, "y": 10.0},
+                  "drill": 0.0,
+                  "layers": ["F.Paste"]
+                }
+              ]
+            }
+          ],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 50.0, "y": 0.0},
+              {"x": 50.0, "y": 50.0},
+              {"x": 0.0, "y": 50.0}
+            ]
+          }
+        }
+        """;
+
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    assertEquals(1, board.components.count());
+    assertTrue(board.getPins().isEmpty());
+  }
+
+  @Test
   void testNonCopperPadWithoutDrill() {
     String json =
         """
@@ -779,5 +843,204 @@ class KiCadJsonReaderTest {
         3, pin.firstLayer(), "Non-drilled pad on back component should be on layer 3 (B.Cu)");
     assertEquals(
         3, pin.lastLayer(), "Non-drilled pad on back component should be on layer 3 (B.Cu)");
+  }
+
+  @Test
+  void lockedJsonComponentsStayFixedAndUnlockedOnesCanMove() {
+    String json =
+        """
+        {
+          "designName": "LockBoard",
+          "unit": "MM",
+          "resolution": 10000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "nets": [{"id": 1, "name": "N1", "className": "default"}],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 20.0, "y": 0.0},
+              {"x": 20.0, "y": 20.0},
+              {"x": 0.0, "y": 20.0}
+            ],
+            "clearance": 0.5
+          },
+          "components": [
+            {
+              "reference": "J1",
+              "value": "PAD",
+              "footprint": "PAD",
+              "position": {"x": 4.0, "y": 10.0},
+              "rotation": 0.0,
+              "layer": "F.Cu",
+              "locked": true,
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "N1",
+                  "shape": "circle",
+                  "size": {"x": 0.8, "y": 0.8},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "layers": ["F.Cu"]
+                }
+              ]
+            },
+            {
+              "reference": "C1",
+              "value": "CAP",
+              "footprint": "CAP",
+              "position": {"x": 15.0, "y": 16.0},
+              "rotation": 90.0,
+              "layer": "B.Cu",
+              "locked": false,
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "N1",
+                  "shape": "circle",
+                  "size": {"x": 0.8, "y": 0.8},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "layers": ["B.Cu"]
+                }
+              ]
+            }
+          ]
+        }
+        """;
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    assertTrue(board.components.get("J1").positionFixed);
+    assertFalse(board.components.get("C1").positionFixed);
+    assertFalse(board.components.get("C1").placedOnFront());
+    assertEquals(90.0, board.components.get("C1").getRotationInDegree(), 1.0e-9);
+
+    String written = KiCadJsonWriter.write(board, "LockBoard");
+    assertTrue(
+        written.contains("\"reference\": \"C1\"") || written.contains("\"reference\":\"C1\""));
+    KiCadBoardJson roundTrip =
+        app.freerouting.util.gson.GsonProvider.GSON.fromJson(written, KiCadBoardJson.class);
+    KiCadBoardJson.ComponentJson writtenC1 =
+        roundTrip.components.stream()
+            .filter(c -> "C1".equals(c.reference))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(15.0, writtenC1.position.x, 1.0e-6);
+    assertEquals(16.0, writtenC1.position.y, 1.0e-6);
+    assertEquals(90.0, writtenC1.rotation, 1.0e-9);
+    assertEquals("B.Cu", writtenC1.layer);
+  }
+
+  @Test
+  void writeKeepsMicrometrePlacementPrecision() {
+    String json =
+        """
+        {
+          "designName": "PrecisionBoard",
+          "unit": "MM",
+          "resolution": 10000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 50.0, "y": 0.0},
+              {"x": 50.0, "y": 50.0},
+              {"x": 0.0, "y": 50.0}
+            ],
+            "clearance": 0.5
+          },
+          "components": [
+            {
+              "reference": "FB4",
+              "value": "Ferrite",
+              "footprint": "R_0805",
+              "position": {"x": 41.2875, "y": 24.6},
+              "rotation": 0.0,
+              "layer": "F.Cu",
+              "locked": true,
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "VCC",
+                  "shape": "rect",
+                  "size": {"x": 1.0, "y": 1.2},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "layers": ["F.Cu"]
+                }
+              ]
+            }
+          ]
+        }
+        """;
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    String written = KiCadJsonWriter.write(board, "PrecisionBoard");
+    KiCadBoardJson roundTrip =
+        app.freerouting.util.gson.GsonProvider.KICAD_JSON.fromJson(written, KiCadBoardJson.class);
+    KiCadBoardJson.ComponentJson writtenFb4 =
+        roundTrip.components.stream()
+            .filter(c -> "FB4".equals(c.reference))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(41.2875, writtenFb4.position.x, 1.0e-6);
+    assertEquals(24.6, writtenFb4.position.y, 1.0e-6);
+  }
+
+  @Test
+  void outlineHoleIsInsertedAsKeepout() {
+    String json =
+        """
+        {
+          "designName": "BoardWithCutoutHole",
+          "unit": "MM",
+          "resolution": 1000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 40.0, "y": 0.0},
+              {"x": 40.0, "y": 20.0},
+              {"x": 0.0, "y": 20.0}
+            ],
+            "holes": [
+              [
+                {"x": 15.0, "y": 8.0},
+                {"x": 25.0, "y": 8.0},
+                {"x": 25.0, "y": 12.0},
+                {"x": 15.0, "y": 12.0}
+              ]
+            ],
+            "clearance": 0.5
+          }
+        }
+        """;
+
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    long holeKeepouts =
+        board.getItems().stream()
+            .filter(ObstacleArea.class::isInstance)
+            .filter(item -> item.isOnLayer(0))
+            .count();
+    assertEquals(1, holeKeepouts, "milled cutout hole must become a keepout");
+    ObstacleArea hole =
+        (ObstacleArea)
+            board.getItems().stream()
+                .filter(ObstacleArea.class::isInstance)
+                .filter(item -> item.isOnLayer(0))
+                .findFirst()
+                .orElseThrow();
+    assertFalse(hole.getArea().contains(new IntPoint(5000, -5000)));
+    assertTrue(hole.getArea().contains(new IntPoint(20000, -10000)));
   }
 }

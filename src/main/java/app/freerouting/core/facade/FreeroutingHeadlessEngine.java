@@ -17,6 +17,9 @@ import app.freerouting.io.BoardReadResult;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.SesWriter;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.RfBoardSetup;
+import app.freerouting.rules.RfNetResult;
+import app.freerouting.rules.RfRoutedCurrentCheck;
 import app.freerouting.settings.RouterSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -25,6 +28,7 @@ import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -193,6 +197,10 @@ public final class FreeroutingHeadlessEngine {
     job.state = RoutingJobState.RUNNING;
 
     RoutingJobResourceSampler resourceSampler = RoutingJobResourceSampler.forCurrentThread(job);
+    List<RfNetResult> rfResults =
+        job.board != null && job.board.rules != null
+            ? job.board.rules.getRfNetResults()
+            : List.of();
     RoutingPipeline pipeline = RoutingPipeline.createForHeadless(job);
 
     pipeline.addTaskStateChangedEventListener(event -> resourceSampler.sample());
@@ -350,6 +358,8 @@ public final class FreeroutingHeadlessEngine {
 
     // Refresh board reference in case autorouter or optimizer restored a candidate snapshot
     RoutingBoard board = job.board;
+    RfBoardSetup.restoreResultsIfMissing(job.board, rfResults);
+    reportRoutedRfCurrent(job);
 
     boolean softCancelled = cancellationToken.isSoftCancelled();
     boolean hardCancelled = cancellationToken.isCancelled() && !softCancelled;
@@ -505,6 +515,30 @@ public final class FreeroutingHeadlessEngine {
       throw new UncheckedIOException("DSN IO error", io.cause());
     }
     throw new IllegalArgumentException("Unknown DSN board read result");
+  }
+
+  private static void reportRoutedRfCurrent(RoutingJob job) {
+    if (job == null || job.board == null) {
+      return;
+    }
+    double rise = 20.0;
+    if (job.routerSettings != null
+        && job.routerSettings.rf != null
+        && job.routerSettings.rf.maxTemperatureRiseC != null
+        && Double.isFinite(job.routerSettings.rf.maxTemperatureRiseC)
+        && job.routerSettings.rf.maxTemperatureRiseC > 0.0) {
+      rise = job.routerSettings.rf.maxTemperatureRiseC;
+    }
+    RfRoutedCurrentCheck.report(job.board, rise, null);
+    app.freerouting.rules.RfRoutedSummary.report(job.board);
+    app.freerouting.rules.RfSurrogateModel surrogate = job.loadSurrogateModel();
+    if (surrogate != null) {
+      app.freerouting.rules.RfSurrogateScorer.report(
+          job.board, surrogate, job.rfReportOriginalChainInputs());
+    } else if (job.usesShortestChainScorer()) {
+      app.freerouting.logger.FRLogger.info(
+          "Shortest-chain scorer finished against the original layout.");
+    }
   }
 
   private static Long parseDeadlineMillis(long startTimeMillis, String timeoutString) {

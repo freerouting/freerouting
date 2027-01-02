@@ -106,7 +106,7 @@ public class Component extends ScopeKeyword {
       return;
     }
     String clClassName =
-        scopeParameter.board.rules.clearanceMatrix.getName(componentPin.clearanceClassIndex());
+        scopeParameter.board.rules.clearanceClassExportName(componentPin.clearanceClassIndex());
     if (clClassName == null) {
       FRLogger.warn(
           "Component.write_pin_info: clearance class  name not found at '" + component.name + "'");
@@ -147,7 +147,7 @@ public class Component extends ScopeKeyword {
           continue;
         }
         String clClassName =
-            scopeParameter.board.rules.clearanceMatrix.getName(
+            scopeParameter.board.rules.clearanceClassExportName(
                 currentObstacleArea.clearanceClassIndex());
         if (clClassName == null) {
           FRLogger.warn(

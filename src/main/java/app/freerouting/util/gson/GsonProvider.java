@@ -32,6 +32,21 @@ public final class GsonProvider {
           .setStrictness(Strictness.LENIENT)
           .create();
 
+  /**
+   * Gson for KiCad JSON write-back. Coordinates keep micrometre precision so a locked footprint is
+   * not treated as moved after a round trip.
+   */
+  public static final Gson KICAD_JSON =
+      new GsonBuilder()
+          .setPrettyPrinting()
+          .disableHtmlEscaping()
+          .registerTypeAdapter(Float.class, new SixDecimalFloatAdapter())
+          .registerTypeAdapter(float.class, new SixDecimalFloatAdapter())
+          .registerTypeAdapter(Double.class, new SixDecimalDoubleAdapter())
+          .registerTypeAdapter(double.class, new SixDecimalDoubleAdapter())
+          .setStrictness(Strictness.LENIENT)
+          .create();
+
   private GsonProvider() {}
 
   private static final class TwoDecimalFloatAdapter extends TypeAdapter<Float> {
@@ -61,6 +76,46 @@ public final class GsonProvider {
         out.nullValue();
       } else {
         out.value(new BigDecimal(String.format(Locale.ROOT, "%.2f", value)));
+      }
+    }
+
+    @Override
+    public Double read(JsonReader in) throws IOException {
+      if (in.peek() == JsonToken.NULL) {
+        in.nextNull();
+        return null;
+      }
+      return readDouble(in);
+    }
+  }
+
+  private static final class SixDecimalFloatAdapter extends TypeAdapter<Float> {
+    @Override
+    public void write(JsonWriter out, Float value) throws IOException {
+      if (value == null || !Float.isFinite(value)) {
+        out.nullValue();
+      } else {
+        out.value(new BigDecimal(String.format(Locale.ROOT, "%.6f", value)));
+      }
+    }
+
+    @Override
+    public Float read(JsonReader in) throws IOException {
+      if (in.peek() == JsonToken.NULL) {
+        in.nextNull();
+        return null;
+      }
+      return (float) readDouble(in);
+    }
+  }
+
+  private static final class SixDecimalDoubleAdapter extends TypeAdapter<Double> {
+    @Override
+    public void write(JsonWriter out, Double value) throws IOException {
+      if (value == null || !Double.isFinite(value)) {
+        out.nullValue();
+      } else {
+        out.value(new BigDecimal(String.format(Locale.ROOT, "%.6f", value)));
       }
     }
 

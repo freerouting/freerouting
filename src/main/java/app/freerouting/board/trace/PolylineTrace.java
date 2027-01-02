@@ -283,6 +283,8 @@ public class PolylineTrace extends Trace implements Serializable {
         if (otherTrace.getLayer() == getLayer()
             && otherTrace.netsEqual(this)
             && otherTrace.getHalfWidth() == getHalfWidth()
+            && (this.board.rules.getAreaTraceRules() == null
+                || otherTrace.clearanceClassIndex() == clearanceClassIndex())
             && otherTrace.getFixedState() == this.getFixedState()
             && !otherTrace.isDeletionForbidden()
             && !this.isDeletionForbidden()) {
@@ -428,6 +430,8 @@ public class PolylineTrace extends Trace implements Serializable {
         if (otherTrace.getLayer() == getLayer()
             && otherTrace.netsEqual(this)
             && otherTrace.getHalfWidth() == getHalfWidth()
+            && (this.board.rules.getAreaTraceRules() == null
+                || otherTrace.clearanceClassIndex() == clearanceClassIndex())
             && otherTrace.getFixedState() == this.getFixedState()
             && !otherTrace.isDeletionForbidden()
             && !this.isDeletionForbidden()) {
@@ -900,6 +904,15 @@ public class PolylineTrace extends Trace implements Serializable {
             netNumbers,
             clearanceClassIndex(),
             this.touchingPinsAtEndCorners());
+    if (this.board.rules.getAreaTraceRules() != null
+        && app.freerouting.rules.AreaTraceRules.isReducedTrace(this.board, this)) {
+      if (newLines != lines
+          && app.freerouting.rules.AreaTraceRules.keepsInside(this.board, this, newLines)) {
+        change(newLines);
+        return true;
+      }
+      return false;
+    }
     if (newLines != lines) {
       change(newLines);
       return true;

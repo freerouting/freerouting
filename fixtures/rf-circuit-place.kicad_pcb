@@ -1,0 +1,47 @@
+(kicad_pcb
+  (version 20240108)
+  (generator "pcbnew")
+  (footprint "Lib:J"
+    (layer "F.Cu")
+    (at 5 15)
+    (locked)
+    (property "Reference" "J1" (at 0 0) (layer "F.SilkS"))
+    (fp_rect (start -1.2 -1.2) (end 1.2 1.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:R"
+    (layer "F.Cu")
+    (at 8 8)
+    (property "Reference" "R1" (at 0 0) (layer "F.SilkS"))
+    (fp_rect (start -2 -1.2) (end 2 1.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:R"
+    (layer "F.Cu")
+    (at 42 22)
+    (property "Reference" "R2" (at 0 0) (layer "F.SilkS"))
+    (fp_rect (start -2 -1.2) (end 2 1.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:C"
+    (layer "F.Cu")
+    (at 20 15)
+    (property "Reference" "C10" (at 0 0) (layer "F.SilkS"))
+    (fp_rect (start -2 -1.2) (end 2 1.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:C"
+    (layer "F.Cu")
+    (at 21 15)
+    (property "Reference" "C11" (at 0 0) (layer "F.SilkS"))
+    (fp_rect (start -2 -1.2) (end 2 1.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:C"
+    (layer "F.Cu")
+    (at 40 8)
+    (property "Reference" "C2" (at 0 0) (layer "F.SilkS"))
+    (fp_rect (start -2 -1.2) (end 2 1.2) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+  (footprint "Lib:U"
+    (layer "F.Cu")
+    (at 28 10)
+    (property "Reference" "U1" (at 0 0) (layer "F.SilkS"))
+    (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+  )
+)

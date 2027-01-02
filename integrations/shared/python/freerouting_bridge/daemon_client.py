@@ -203,7 +203,13 @@ class DaemonClient:
             if line:
                 self._stderr_lines.append(line)
                 if self.on_log is not None:
-                    self.on_log("INFO", line)
+                    level = "INFO"
+                    upper = line.upper()
+                    if " WARN " in f" {upper} " or "WARNING" in upper:
+                        level = "WARN"
+                    elif " ERROR " in f" {upper} ":
+                        level = "ERROR"
+                    self.on_log(level, line)
 
     def _dispatch_message(self, msg: Dict[str, Any]) -> None:
         msg_type = msg.get("type")

@@ -299,6 +299,7 @@ public final class BatchAutorouter extends NamedAlgorithm {
             || settings.autorouter.startNecked;
     // Also read by the optimizer, which has start_necked off but necks only the nets found here.
     if (board != null) {
+      app.freerouting.rules.AreaTraceRules.follow(board);
       addNeckedNets(board, board.getTraces(), neckedRouteNets);
     }
     this.connectionRouter = new AutorouteConnectionRouter(this);
@@ -781,6 +782,18 @@ public final class BatchAutorouter extends NamedAlgorithm {
       this.profileTailRemovalNanos += System.nanoTime() - tailRemovalStart;
       this.profileOptChangedAreaNanos += System.nanoTime() - pullTightStart;
     }
+  }
+
+  long probeSearchSteps = Long.MAX_VALUE;
+
+  /**
+   * Routes one connection for a short routing pass of layout placement, with a fixed limit on
+   * search steps.
+   */
+  public AutorouteAttemptResult probeConnection(Item item, int routeNetNo, long maxSearchSteps) {
+    this.probeSearchSteps = maxSearchSteps;
+    return autorouteItem(
+        item, routeNetNo, new java.util.TreeSet<>(), new java.util.LinkedHashMap<>(), 1);
   }
 
   // Tries to route an item on a specific net. Returns true, if the item is

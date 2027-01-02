@@ -12,9 +12,13 @@ import app.freerouting.core.RoutingJobResourceSampler;
 import app.freerouting.core.RoutingJobState;
 import app.freerouting.core.StoppableThread;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.RfBoardSetup;
+import app.freerouting.rules.RfNetResult;
+import app.freerouting.rules.RfRoutedCurrentCheck;
 import app.freerouting.settings.GlobalSettings;
 import app.freerouting.util.TextManager;
 import java.time.Instant;
+import java.util.List;
 
 /** Runs a stoppable routing action on behalf of the job scheduler. */
 public class RoutingJobSchedulerActionThread extends StoppableThread {
@@ -127,6 +131,10 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
           job.apiKeyHash,
           inputFormat);
 
+      List<RfNetResult> rfResults =
+          job.board != null && job.board.rules != null
+              ? job.board.rules.getRfNetResults()
+              : List.of();
       RoutingPipeline pipeline = RoutingPipeline.createForHeadless(job);
       // Writes the output from the board: the statistics of the events are not read.
       pipeline.addBoardUpdatedEventListener(
@@ -186,6 +194,8 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       } finally {
         resourceSampler.sample();
       }
+      RfBoardSetup.restoreResultsIfMissing(job.board, rfResults);
+      reportRoutedRfCurrent(job);
       boolean outputReady = RoutingJobOutputWriter.write(job);
 
       String details = RoutingJobSummaryLog.timedOutStages(pipeline);
@@ -322,6 +332,30 @@ public class RoutingJobSchedulerActionThread extends StoppableThread {
       if (settings != null) {
         settings.statistics.incrementJobsCompleted();
       }
+    }
+  }
+
+  private static void reportRoutedRfCurrent(RoutingJob job) {
+    if (job == null || job.board == null) {
+      return;
+    }
+    double rise = 20.0;
+    if (job.routerSettings != null
+        && job.routerSettings.rf != null
+        && job.routerSettings.rf.maxTemperatureRiseC != null
+        && Double.isFinite(job.routerSettings.rf.maxTemperatureRiseC)
+        && job.routerSettings.rf.maxTemperatureRiseC > 0.0) {
+      rise = job.routerSettings.rf.maxTemperatureRiseC;
+    }
+    RfRoutedCurrentCheck.report(job.board, rise, null);
+    app.freerouting.rules.RfRoutedSummary.report(job.board);
+    app.freerouting.rules.RfSurrogateModel surrogate = job.loadSurrogateModel();
+    if (surrogate != null) {
+      app.freerouting.rules.RfSurrogateScorer.report(
+          job.board, surrogate, job.rfReportOriginalChainInputs());
+    } else if (job.usesShortestChainScorer()) {
+      app.freerouting.logger.FRLogger.info(
+          "Shortest-chain scorer finished against the original layout.");
     }
   }
 

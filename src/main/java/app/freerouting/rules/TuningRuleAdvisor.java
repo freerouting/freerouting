@@ -23,6 +23,7 @@ public final class TuningRuleAdvisor {
   public enum FeasibilityStatus {
     OK,
     CLAMPED_TO_DRC,
+    TARGET_UNREACHABLE,
     TIGHT_CORRIDOR,
     IMPOSSIBLE_LENGTH,
     UNCONSTRAINED
@@ -121,19 +122,33 @@ public final class TuningRuleAdvisor {
       ImpedanceSolver.SolvedGeometry solved =
           ImpedanceSolver.solveEdgeCoupledDiffPair(
               targetZdiffOhms, effectiveStackup, minWidthFloor, clrFloorUm);
-      FeasibilityStatus status =
-          solved.clampedToDrc() ? FeasibilityStatus.CLAMPED_TO_DRC : FeasibilityStatus.OK;
-      String detail =
-          solved.clampedToDrc()
-              ? String.format(
-                  java.util.Locale.ROOT,
-                  "Clamped by board DRC (~%.0f Ω achieved)",
-                  solved.achievedOhms())
-              : String.format(
-                  java.util.Locale.ROOT,
-                  "~%.1f Ω on %s",
-                  solved.achievedOhms(),
-                  effectiveStackup.name());
+      FeasibilityStatus status;
+      String detail;
+      if (!solved.targetReachable() && !solved.clampedToDrc()) {
+        status = FeasibilityStatus.TARGET_UNREACHABLE;
+        detail =
+            String.format(
+                java.util.Locale.ROOT,
+                "Target %.1f Ω not reachable (~%.1f Ω at %.1f um)",
+                targetZdiffOhms,
+                solved.achievedOhms(),
+                solved.traceWidthUm());
+      } else if (solved.clampedToDrc()) {
+        status = FeasibilityStatus.CLAMPED_TO_DRC;
+        detail =
+            String.format(
+                java.util.Locale.ROOT,
+                "Clamped by board DRC (~%.0f Ω achieved)",
+                solved.achievedOhms());
+      } else {
+        status = FeasibilityStatus.OK;
+        detail =
+            String.format(
+                java.util.Locale.ROOT,
+                "~%.1f Ω on %s",
+                solved.achievedOhms(),
+                effectiveStackup.name());
+      }
       return new PairAdvice(
           pair.baseName(),
           posNet.name,
@@ -314,7 +329,8 @@ public final class TuningRuleAdvisor {
         }
         PairAdvice advice = evaluatePair(rules, communication, pair, stackup, null);
         if (advice.status() == FeasibilityStatus.IMPOSSIBLE_LENGTH
-            || advice.status() == FeasibilityStatus.CLAMPED_TO_DRC) {
+            || advice.status() == FeasibilityStatus.CLAMPED_TO_DRC
+            || advice.status() == FeasibilityStatus.TARGET_UNREACHABLE) {
           warnings++;
         }
       }

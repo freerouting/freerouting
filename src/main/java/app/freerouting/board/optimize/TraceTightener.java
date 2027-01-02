@@ -490,7 +490,8 @@ public abstract class TraceTightener {
     // try to improve the connection to other traces
     if (trace.isShoveFixed()
         || trace.hasInteriorContacts()
-        || ViaOptimizer.isCoupledDiffPairItem(this.board, trace)) {
+        || ViaOptimizer.isCoupledDiffPairItem(this.board, trace)
+        || app.freerouting.rules.AreaTraceRules.isReducedTrace(this.board, trace)) {
       return false;
     }
     Set<Pin> savedContactPins = this.contactPins;

@@ -689,10 +689,19 @@ public class MazeSearchEngine {
     }
 
     double halfWidth = ctrl.compensatedTraceHalfWidth[layerIndex];
+    if (ctrl.areaRouting != null) {
+      halfWidth -=
+          ctrl.areaSaving(
+              layerIndex, listElement.shapeEntry.a.middlePoint(listElement.shapeEntry.b));
+    }
     boolean currentDoorIsSmall = false;
     if (listElement.door instanceof ExpansionDoor currentDoor) {
       double halfWidthAdd = halfWidth + AutorouteEngine.TRACE_WIDTH_TOLERANCE;
-      if (this.ctrl.withNeckdown) {
+      if (ctrl.areaRouting != null) {
+        halfWidthAdd =
+            ctrl.doorHalfWidth(currentDoor, layerIndex) + AutorouteEngine.TRACE_WIDTH_TOLERANCE;
+      }
+      if (this.ctrl.neckdownOn(layerIndex)) {
         // try evtl. neckdown at a destination pin
         double neckDownHalfWidth = checkNeckDownAtDestPin(listElement.nextRoom);
         if (neckDownHalfWidth > 0) {
@@ -729,7 +738,8 @@ public class MazeSearchEngine {
 
     FloatPoint shapeEntryMiddle = listElement.shapeEntry.a.middlePoint(listElement.shapeEntry.b);
 
-    if (this.ctrl.withNeckdown && listElement.door instanceof TargetItemExpansionDoor door) {
+    if (this.ctrl.neckdownOn(layerIndex)
+        && listElement.door instanceof TargetItemExpansionDoor door) {
       // try evtl. neckdown at a start pin
       Item startItem = door.item;
       if (startItem instanceof Pin pin) {
@@ -977,13 +987,22 @@ public class MazeSearchEngine {
         checkPoints[1] = connectionPoint.round();
         if (!checkPoints[0].equals(checkPoints[1])) {
           Polyline checkPolyline = new Polyline(checkPoints);
+          int checkHalfWidth = ctrl.traceHalfWidth[currentLayer];
+          int checkClass = ctrl.traceClearanceClassIndex;
+          if (ctrl.areaRouting != null) {
+            var zone = ctrl.areaRouting.zoneAt(currentLayer, connectionPoint);
+            if (zone != null) {
+              checkHalfWidth = ctrl.areaRouting.searchHalfWidth(zone, currentLayer);
+              checkClass = ctrl.areaRouting.clearanceClass(zone);
+            }
+          }
           boolean checkOk =
               autorouteEngine.board.checkForcedTracePolyline(
                   checkPolyline,
-                  ctrl.traceHalfWidth[currentLayer],
+                  checkHalfWidth,
                   currentLayer,
                   currentNetNumbers,
-                  ctrl.traceClearanceClassIndex,
+                  checkClass,
                   ctrl.maxShoveTraceRecursionDepth,
                   ctrl.maxShoveViaRecursionDepth,
                   ctrl.maxSpringOverRecursionDepth);
@@ -1012,6 +1031,9 @@ public class MazeSearchEngine {
       MazeSearchElement.Adjustment adjustment) {
     double halfWidth = ctrl.compensatedTraceHalfWidth[listElement.nextRoom.getLayer()];
     boolean somethingExpanded = false;
+    if (ctrl.areaRouting != null) {
+      halfWidth = ctrl.doorHalfWidth(toDoor, listElement.nextRoom.getLayer());
+    }
     FloatLine[] lineSections = toDoor.getSectionSegments(halfWidth);
 
     for (int i = 0; i < lineSections.length; i++) {
@@ -1534,7 +1556,9 @@ public class MazeSearchEngine {
       FRLogger.warn("MazeSearchEngine. room_shape_is_thick: unexpected obstacle item");
       obstacleHalfWidth = 0;
     }
-    return obstacleHalfWidth >= this.ctrl.compensatedTraceHalfWidth[layer];
+    return obstacleHalfWidth
+        >= this.ctrl.compensatedTraceHalfWidth[layer]
+            - this.ctrl.areaSaving(layer, obstacleRoom.getShape());
   }
 
   /**
@@ -1650,6 +1674,10 @@ public class MazeSearchEngine {
         (targetDoor.room instanceof ObstacleExpansionRoom)
             ? this.ctrl.compensatedTraceHalfWidth[layer]
             : this.ctrl.getTraceClearanceOffset(layer);
+    if (this.ctrl.areaRouting != null) {
+      shrinkOffset -=
+          this.ctrl.areaSaving(layer, targetShape.intersection(targetDoor.room.getShape()));
+    }
 
     TileShape safeRoomShape = (TileShape) targetDoor.room.getShape().offset(-shrinkOffset);
     if (!safeRoomShape.isEmpty()) {

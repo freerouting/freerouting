@@ -71,6 +71,8 @@ public final class KiCadDesignRules {
    * @param otherConstraints the constraints Freerouting does not translate, as written
    * @param warnings what could not be read in the rule
    * @param highSpeedConstraints parsed high-speed constraint bounds keyed by constraint type
+   * @param trackWidth the bounds of its {@code track_width} constraint, or null; the constraint is
+   *     also listed in {@code otherConstraints}
    * @param disallowed targets listed by {@code (constraint disallow ...)} in lowercase
    */
   public record Rule(
@@ -84,8 +86,8 @@ public final class KiCadDesignRules {
       List<String> otherConstraints,
       List<String> warnings,
       Map<String, ConstraintBounds> highSpeedConstraints,
-      Set<String> disallowed) {
-
+      Set<String> disallowed,
+      ConstraintBounds trackWidth) {
     /** Backward-compatible constructor without {@code disallowed} constraints. */
     public Rule(
         String name,
@@ -109,7 +111,8 @@ public final class KiCadDesignRules {
           otherConstraints,
           warnings,
           highSpeedConstraints,
-          Set.of());
+          Set.of(),
+          null);
     }
 
     /** Backward-compatible constructor without high-speed or {@code disallowed} constraints. */
@@ -133,7 +136,8 @@ public final class KiCadDesignRules {
           otherConstraints,
           warnings,
           Map.of(),
-          Set.of());
+          Set.of(),
+          null);
     }
 
     /** Returns true if this rule disallows the given target (case-insensitive). */
@@ -206,6 +210,7 @@ public final class KiCadDesignRules {
     Double clearance = null;
     Double creepage = null;
     Integer maxVias = null;
+    ConstraintBounds trackWidth = null;
     boolean ignored = false;
     List<String> other = new ArrayList<>();
     List<String> warnings = new ArrayList<>();
@@ -258,6 +263,9 @@ public final class KiCadDesignRules {
               warnings.add("constraint " + type + " has no min, opt, or max length");
             }
           } else {
+            if ("track_width".equals(type) && !bounds.isEmpty()) {
+              trackWidth = trackWidth == null ? bounds : trackWidth.mergeWith(bounds);
+            }
             other.add(
                 type + (bounds.minimumUm() != null ? " " + formatMm(bounds.minimumUm()) : ""));
           }
@@ -276,7 +284,8 @@ public final class KiCadDesignRules {
         other,
         warnings,
         Collections.unmodifiableMap(highSpeed),
-        Collections.unmodifiableSet(disallowed));
+        Collections.unmodifiableSet(disallowed),
+        trackWidth);
   }
 
   private static ConstraintBounds parseBounds(String type, List<?> clause, List<String> warnings) {

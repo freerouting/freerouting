@@ -1,0 +1,53 @@
+(pcb rf-place-chain.dsn
+  (parser
+    (string_quote ")
+    (space_in_quoted_tokens on)
+  )
+  (resolution um 10)
+  (unit um)
+  (structure
+    (layer F.Cu
+      (type signal)
+      (property
+        (index 0)
+      )
+    )
+    (boundary
+      (path pcb 0  30000 -20000  0 -20000  0 0  30000 0  30000 -20000)
+    )
+    (rule
+      (width 250)
+      (clearance 200)
+    )
+  )
+  (placement
+    (component PAD
+      (place J1 4000 -10000 front 0)
+      (place J2 26000 -10000 front 0)
+    )
+    (component CAP
+      (place C1 15000 -16000 front 0)
+    )
+  )
+  (library
+    (image PAD
+      (outline (path signal 150  -600 -600  600 -600  600 600  -600 600  -600 -600))
+      (pin CirclePad_F_800_um 1 0 0)
+    )
+    (image CAP
+      (outline (path signal 150  -1600 -800  1600 -800  1600 800  -1600 800  -1600 -800))
+      (pin CirclePad_F_800_um 1 -1000 0)
+      (pin CirclePad_F_800_um 2 1000 0)
+    )
+    (padstack CirclePad_F_800_um
+      (shape (circle F.Cu 800))
+      (attach off)
+    )
+  )
+  (network
+    (net RF_IN (pins J1-1 C1-1))
+    (net RF_OUT (pins C1-2 J2-1))
+    (class RF_145MHz_50R RF_IN RF_OUT
+    )
+  )
+)

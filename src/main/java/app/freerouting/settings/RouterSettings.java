@@ -38,6 +38,11 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName("autorouter")
   public AutorouterSettings autorouter;
 
+  /** RF width, clearance, scoring, and neural placement settings. */
+  @SerializedName("rf")
+  @Schema(description = "RF width, clearance, scoring, and neural placement settings")
+  public RfSettings rf;
+
   @SerializedName("optimizer")
   public OptimizerSettings optimizer;
 
@@ -279,7 +284,7 @@ public class RouterSettings implements Serializable, Cloneable {
 
   /**
    * Stackup preset name ({@code auto}, {@code 2layer}, {@code 4layer}, or {@code 6layer}) used when
-   * solving {@link #diffPairTargetImpedanceOhms}.
+   * solving {@link #diffPairTargetImpedanceOhms}. An explicit preset wins over board stackup data.
    */
   @SerializedName(
       value = "stackup_profile",
@@ -322,6 +327,7 @@ public class RouterSettings implements Serializable, Cloneable {
     this.optimizerScoring = new OptimizerScoreSettings();
     this.fanout = new FanoutSettings();
     this.autorouter = new AutorouterSettings();
+    this.rf = new RfSettings();
   }
 
   /** Creates router settings sized and tuned for the supplied board. */
@@ -919,6 +925,7 @@ public class RouterSettings implements Serializable, Cloneable {
         this.decoupling != null ? this.decoupling.clone() : new DecouplingSettings();
     result.autorouter =
         this.autorouter != null ? this.autorouter.clone() : new AutorouterSettings();
+    result.rf = this.rf != null ? this.rf.clone() : new RfSettings();
     result.boardSpecificTraceCostsApplied = this.boardSpecificTraceCostsApplied;
 
     return result;

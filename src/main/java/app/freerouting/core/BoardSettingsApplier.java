@@ -7,13 +7,21 @@ import app.freerouting.board.model.items.ObstacleArea;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.geometry.planar.Circle;
+import app.freerouting.io.kicad.KiCadBoardStackup;
+import app.freerouting.io.kicad.KiCadBoardZones;
+import app.freerouting.io.kicad.KiCadDesignRules;
+import app.freerouting.io.kicad.KiCadRuleCondition;
 import app.freerouting.logger.FRLogger;
+import app.freerouting.rules.BoardPhysicalStackup;
+import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.CornerStyle;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import app.freerouting.rules.DifferentialPair;
 import app.freerouting.rules.MeanderPatternType;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.NetMeanderConstraint;
+import app.freerouting.rules.RfBoardSetup;
+import app.freerouting.rules.RfKiCadFillClearance;
 import app.freerouting.rules.StackupProfile;
 import app.freerouting.rules.TuningRuleAdvisor;
 import app.freerouting.settings.AutorouterSettings;
@@ -42,18 +50,33 @@ public final class BoardSettingsApplier {
 
   private boolean edgeClearanceAppliedByOverride;
   private final Map<Integer, Integer> derivedHoleClearanceSources = new LinkedHashMap<>();
+  private int rfSetupPasses;
 
   /** Resets per-board override state (call whenever a new board is loaded into a manager). */
   public void reset() {
     edgeClearanceAppliedByOverride = false;
     derivedHoleClearanceSources.clear();
+    rfSetupPasses = 0;
   }
 
   /** Applies all board-level router settings overrides onto {@code board}. */
   public void applyAll(RoutingBoard board, RoutingJob routingJob) {
+    applyAll(board, routingJob, true);
+  }
+
+  /**
+   * Applies all board-level router settings overrides onto {@code board} except the physical
+   * stackup, which the caller applies itself.
+   */
+  public void applyAllExceptStackup(RoutingBoard board, RoutingJob routingJob) {
+    applyAll(board, routingJob, false);
+  }
+
+  private void applyAll(RoutingBoard board, RoutingJob routingJob, boolean withStackup) {
     if (board == null || routingJob == null || routingJob.routerSettings == null) {
       return;
     }
+    rfSetupPasses = 0;
     applyCopperToEdgeClearanceOverride(board, routingJob);
     applyHoleClearanceOverride(board, routingJob);
     applyHoleToHole(board, routingJob);
@@ -63,7 +86,211 @@ public final class BoardSettingsApplier {
     applyPlaneAsObstacleOverride(board, routingJob);
     applyClearanceToleranceOverride(board, routingJob);
     applyMeanderSettingsOverride(board, routingJob);
+    if (withStackup) {
+      applyPhysicalStackup(board, routingJob);
+    }
     applyDiffPairAdvisorSettings(board, routingJob);
+    applyRfNetSettings(board, routingJob);
+  }
+
+  /**
+   * Parses RF net-class names and labels, optionally sets impedance widths, and optionally raises
+   * voltage clearance. Runs after the physical stackup and after KiCad design rules are on the
+   * board. Call again after differential-pair detection.
+   */
+  public void applyRfNetSettings(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null || board.rules == null || routingJob == null) {
+      return;
+    }
+    if (routingJob.routerSettings != null
+        && routingJob.routerSettings.rf != null
+        && !routingJob.routerSettings.rf.featuresEnabled()) {
+      return;
+    }
+    boolean derive = false;
+    double rise = 20.0;
+    if (routingJob.routerSettings != null && routingJob.routerSettings.rf != null) {
+      derive = Boolean.TRUE.equals(routingJob.routerSettings.rf.deriveWidthsFromStackup);
+      if (routingJob.routerSettings.rf.maxTemperatureRiseC != null
+          && Double.isFinite(routingJob.routerSettings.rf.maxTemperatureRiseC)
+          && routingJob.routerSettings.rf.maxTemperatureRiseC > 0.0) {
+        rise = routingJob.routerSettings.rf.maxTemperatureRiseC;
+      }
+    }
+    StackupProfile fallback = null;
+    if (derive && routingJob.routerSettings != null) {
+      fallback = resolveStackupProfile(routingJob.routerSettings.stackupProfile, board);
+    }
+    copyKiCadFillClearance(board, routingJob);
+    board.rules.setRfSetupLogging(rfSetupPasses == 0);
+    rfSetupPasses++;
+    boolean neckdown =
+        routingJob.routerSettings != null && routingJob.routerSettings.getAutomaticNeckdown();
+    boolean applyVoltage = false;
+    String coating = "none";
+    double factor = 1.0;
+    String groundBeside = "ignore";
+    if (routingJob.routerSettings != null && routingJob.routerSettings.rf != null) {
+      applyVoltage = Boolean.TRUE.equals(routingJob.routerSettings.rf.applyVoltageClearance);
+      if (routingJob.routerSettings.rf.outerLayerCoating != null
+          && !routingJob.routerSettings.rf.outerLayerCoating.isBlank()) {
+        coating = routingJob.routerSettings.rf.outerLayerCoating;
+      }
+      if (routingJob.routerSettings.rf.voltageClearanceFactor != null
+          && Double.isFinite(routingJob.routerSettings.rf.voltageClearanceFactor)) {
+        factor = routingJob.routerSettings.rf.voltageClearanceFactor;
+      }
+      if (routingJob.routerSettings.rf.groundBesideTrace != null
+          && !routingJob.routerSettings.rf.groundBesideTrace.isBlank()) {
+        groundBeside = routingJob.routerSettings.rf.groundBesideTrace;
+      }
+    }
+    RfBoardSetup.apply(
+        board, derive, rise, fallback, neckdown, applyVoltage, coating, factor, groundBeside);
+    board.rules.setRfSetupLogging(true);
+    if (routingJob.routerSettings != null
+        && routingJob.routerSettings.rf != null
+        && routingJob.routerSettings.rf.surrogateModel != null
+        && !routingJob.routerSettings.rf.surrogateModel.isBlank()) {
+      try {
+        routingJob.loadSurrogateModel();
+      } catch (RuntimeException e) {
+        if (Boolean.TRUE.equals(routingJob.routerSettings.rf.layoutSuggestion)
+            && Boolean.TRUE.equals(routingJob.routerSettings.rf.layoutRfScoring)) {
+          throw new IllegalArgumentException(
+              "Layout placement stopped: the v23_measured network is switched on but cannot be"
+                  + " used ("
+                  + e.getMessage()
+                  + "). Check router.rf.surrogate_model or switch the network off.",
+              e);
+        }
+        throw e;
+      }
+    }
+  }
+
+  /**
+   * Copies KiCad physical stackup onto the board and fills missing copper Z positions. Must run
+   * before impedance settings, which read {@link BoardRules#getPhysicalStackup()}.
+   */
+  public void applyPhysicalStackup(RoutingBoard board, RoutingJob routingJob) {
+    if (board == null || board.rules == null || routingJob == null) {
+      return;
+    }
+    if (routingJob.kicadBoardStackup == null || !routingJob.kicadBoardStackup.isPresent()) {
+      return;
+    }
+    try {
+      String[] boardLayerNames = boardLayerNames(board);
+      int applied =
+          board.layerStructure.applyLayerZPositions(
+              routingJob.kicadBoardStackup.layerZPositionsForBoard(boardLayerNames));
+      if (applied > 0) {
+        FRLogger.info(
+            "KiCad board '"
+                + routingJob.kicadBoardStackup.sourceName()
+                + "': applied stackup Z positions to "
+                + applied
+                + " layer(s).");
+      }
+      BoardPhysicalStackup physical =
+          routingJob.kicadBoardStackup.toPhysicalStackupForBoard(boardLayerNames);
+      if (physical != null) {
+        board.rules.setPhysicalStackup(physical);
+      }
+    } catch (RuntimeException e) {
+      FRLogger.warn(
+          "Ignoring incomplete KiCad stackup '"
+              + routingJob.kicadBoardStackup.sourceName()
+              + "': "
+              + e.getMessage());
+    }
+  }
+
+  private static String[] boardLayerNames(RoutingBoard board) {
+    String[] names = new String[board.getLayerCount()];
+    for (int i = 0; i < names.length; i++) {
+      names[i] = board.layerStructure.layers[i] != null ? board.layerStructure.layers[i].name : "";
+    }
+    return names;
+  }
+
+  /**
+   * Copies KiCad zone clearance and custom rules onto the board for the RF ground-copper warning.
+   * {@code rules} does not read KiCad files.
+   */
+  private static void copyKiCadFillClearance(RoutingBoard board, RoutingJob routingJob) {
+    boolean zonesRead = routingJob.kicadBoardZones != null;
+    List<RfKiCadFillClearance.Zone> zones = new ArrayList<>();
+    if (zonesRead) {
+      for (KiCadBoardZones.Zone zone : routingJob.kicadBoardZones.zones()) {
+        zones.add(new RfKiCadFillClearance.Zone(zone.netName(), zone.layers(), zone.clearanceUm()));
+      }
+    }
+    boolean rulesRead = routingJob.kicadDesignRules != null;
+    List<RfKiCadFillClearance.Rule> rules = new ArrayList<>();
+    if (rulesRead) {
+      for (KiCadDesignRules.Rule rule : routingJob.kicadDesignRules.rules()) {
+        if (rule.ignored() || rule.clearanceUm() == null) {
+          continue;
+        }
+        KiCadRuleCondition condition = rule.condition();
+        boolean unsupported = condition != null && !condition.unsupportedParts().isEmpty();
+        RfKiCadFillClearance.PairCondition matcher =
+            condition == null
+                ? (firstNet, firstClass, secondNet, secondClass) -> Boolean.TRUE
+                : (firstNet, firstClass, secondNet, secondClass) ->
+                    evaluateClearanceCondition(
+                        condition, firstNet, firstClass, secondNet, secondClass);
+        rules.add(
+            new RfKiCadFillClearance.Rule(
+                rule.layer(), matcher, rule.clearanceUm() / 1000.0, unsupported));
+      }
+    }
+    Map<String, String> canonical = new LinkedHashMap<>();
+    KiCadBoardStackup stackup = routingJob.kicadBoardStackup;
+    if (stackup != null) {
+      for (KiCadBoardStackup.CopperLayerName layerName : stackup.copperLayerNames()) {
+        canonical.put(layerName.boardName(), layerName.canonicalName());
+      }
+    }
+    board.rules.setRfKiCadFillClearance(
+        new RfKiCadFillClearance.Inputs(zonesRead, zones, rulesRead, rules, canonical));
+  }
+
+  private static Boolean evaluateClearanceCondition(
+      KiCadRuleCondition condition,
+      String firstNet,
+      String firstClass,
+      String secondNet,
+      String secondClass) {
+    KiCadRuleCondition.Item first =
+        new KiCadRuleCondition.Item(
+            KiCadRuleCondition.ItemType.TRACK,
+            firstNet,
+            firstClass,
+            null,
+            null,
+            false,
+            null,
+            null,
+            false);
+    KiCadRuleCondition.Item second =
+        new KiCadRuleCondition.Item(
+            KiCadRuleCondition.ItemType.ZONE,
+            secondNet,
+            secondClass,
+            null,
+            null,
+            false,
+            null,
+            null,
+            false);
+    return switch (condition.evaluate(first, second)) {
+      case TRUE -> Boolean.TRUE;
+      case FALSE -> Boolean.FALSE;
+      case UNKNOWN -> null;
+    };
   }
 
   /** Applies {@code router.hole_to_hole_um} to board rules. */
@@ -137,7 +364,8 @@ public final class BoardSettingsApplier {
         } else if (touchingDetected && viaTouchingPad == null) {
           routingJob.routerSettings.autorouter.viaInPad = false;
           routingJob.routerSettings.autorouter.viaTouchingPad = true;
-          FRLogger.info("The board's own vias decide: router.autorouter.via_touching_pad = true.");
+          FRLogger.info(
+              "The board's own vias decide: router.autorouter.via_touching_pad =" + " true.");
         } else {
           routingJob.routerSettings.autorouter.viaInPad = false;
         }
@@ -219,7 +447,8 @@ public final class BoardSettingsApplier {
     }
     if (holeEdgeClassNo < 0) {
       FRLogger.warn(
-          "Unable to create/find the hole_edge clearance class for the hole clearance override.");
+          "Unable to create/find the hole_edge clearance class for the hole clearance"
+              + " override.");
       return 0;
     }
     int defaultAreaClassNo =
@@ -321,14 +550,15 @@ public final class BoardSettingsApplier {
     }
     if (board.rules == null || board.rules.clearanceMatrix == null) {
       FRLogger.warn(
-          "Ignoring router.copper_to_edge_clearance_um because board rules are unavailable.");
+          "Ignoring router.copper_to_edge_clearance_um because board rules are" + " unavailable.");
       return;
     }
 
     var outline = board.getOutline();
     if (outline == null) {
       FRLogger.warn(
-          "Ignoring router.copper_to_edge_clearance_um because the board outline is unavailable.");
+          "Ignoring router.copper_to_edge_clearance_um because the board outline is"
+              + " unavailable.");
       return;
     }
 
@@ -373,7 +603,7 @@ public final class BoardSettingsApplier {
     }
     if (boardEdgeClassNo < 0) {
       FRLogger.warn(
-          "Unable to create/find the board_edge clearance class for copper-to-edge override.");
+          "Unable to create/find the board_edge clearance class for copper-to-edge" + " override.");
       return;
     }
 
@@ -456,7 +686,8 @@ public final class BoardSettingsApplier {
     double toleranceUm = routingJob.routerSettings.clearanceToleranceUm;
     if (!Double.isFinite(toleranceUm) || toleranceUm < 0) {
       FRLogger.warn(
-          "Ignoring router.clearance_tolerance_um because it is invalid (must be finite and >= 0): "
+          "Ignoring router.clearance_tolerance_um because it is invalid (must be finite"
+              + " and >= 0): "
               + toleranceUm);
       return;
     }
@@ -593,18 +824,28 @@ public final class BoardSettingsApplier {
       return;
     }
     var settings = routingJob.routerSettings;
+    boolean solvingImpedance =
+        FeatureFlagsSettings.isDiffPairRoutingEnabled() && settings.isAutoDetectDiffPairsEnabled();
+    Double targetZdiff = settings.diffPairTargetImpedanceOhms;
+    if (targetZdiff != null) {
+      solvingImpedance = true;
+    }
+    if (!solvingImpedance) {
+      return;
+    }
     StackupProfile stackup = resolveStackupProfile(settings.stackupProfile, board);
+    logUnsupportedInnerLayers(board);
 
     if (FeatureFlagsSettings.isDiffPairRoutingEnabled()
         && settings.isAutoDetectDiffPairsEnabled()) {
       TuningRuleAdvisor.detectAndApplyMissingPairs(board.rules, board.communication, stackup);
     }
 
-    Double targetZdiff = settings.diffPairTargetImpedanceOhms;
     if (targetZdiff != null) {
       if (!Double.isFinite(targetZdiff) || targetZdiff <= 0.0) {
         FRLogger.warn(
-            "Ignoring router.diff_pair_target_impedance_ohms because it must be positive: "
+            "Ignoring router.diff_pair_target_impedance_ohms because it must be"
+                + " positive: "
                 + targetZdiff);
       } else if (board.rules.differentialPairs != null) {
         List<DifferentialPair> pairs = new ArrayList<>(board.rules.differentialPairs.all());
@@ -625,26 +866,73 @@ public final class BoardSettingsApplier {
     }
   }
 
-  private static StackupProfile resolveStackupProfile(String profileName, RoutingBoard board) {
+  static StackupProfile resolveStackupProfile(String profileName, RoutingBoard board) {
     if (profileName != null) {
       String normalized = profileName.trim().toLowerCase(java.util.Locale.ROOT);
       if (normalized.equals("2layer") || normalized.equals("2-layer")) {
-        return StackupProfile.TWO_LAYER_FR4;
+        return logAssumedPreset(StackupProfile.TWO_LAYER_FR4, "router.stackup_profile=2layer");
       }
       if (normalized.equals("4layer") || normalized.equals("4-layer")) {
-        return StackupProfile.FOUR_LAYER_FR4;
+        return logAssumedPreset(StackupProfile.FOUR_LAYER_FR4, "router.stackup_profile=4layer");
       }
       if (normalized.equals("6layer") || normalized.equals("6-layer")) {
-        return StackupProfile.SIX_LAYER_HIGH_SPEED;
+        return logAssumedPreset(
+            StackupProfile.SIX_LAYER_HIGH_SPEED, "router.stackup_profile=6layer");
       }
       if (!normalized.equals("auto")) {
         FRLogger.warn(
             "Unrecognized router.stackup_profile '"
                 + profileName
-                + "'; falling back to inferred default stackup.");
+                + "'; falling back to board stackup or inferred default.");
       }
     }
-    return StackupProfile.inferDefault(
-        board.rules != null ? board.rules.getLayerStructure() : null);
+    BoardPhysicalStackup physical =
+        board != null && board.rules != null ? board.rules.getPhysicalStackup() : null;
+    if (physical != null && physical.isPresent()) {
+      BoardPhysicalStackup.LayerProfile layerProfile = physical.preferredMicrostripProfile();
+      if (layerProfile.kind() == BoardPhysicalStackup.LineKind.MICROSTRIP
+          && layerProfile.profile() != null) {
+        if (layerProfile.assumedEr()) {
+          FRLogger.info(
+              "Impedance stackup uses board dielectric thickness with assumed values:"
+                  + " "
+                  + layerProfile.profile().assumedValuesSummary()
+                  + ".");
+        }
+        return layerProfile.profile();
+      }
+      FRLogger.warn(
+          "Board stackup cannot supply a microstrip profile ("
+              + layerProfile.detail()
+              + "); falling back to inferred default.");
+    }
+    StackupProfile inferred =
+        StackupProfile.inferDefault(
+            board != null && board.rules != null ? board.rules.getLayerStructure() : null);
+    return logAssumedPreset(inferred, "no explicit stackup_profile and no usable board stackup");
+  }
+
+  private static StackupProfile logAssumedPreset(StackupProfile profile, String reason) {
+    FRLogger.info(
+        "Impedance calculation assumes "
+            + profile.assumedValuesSummary()
+            + " ("
+            + reason
+            + ", preset "
+            + profile.name()
+            + ").");
+    return profile;
+  }
+
+  private static void logUnsupportedInnerLayers(RoutingBoard board) {
+    if (board == null || board.rules == null || board.rules.getPhysicalStackup() == null) {
+      return;
+    }
+    for (BoardPhysicalStackup.LayerProfile profile :
+        board.rules.getPhysicalStackup().layerProfiles()) {
+      if (profile.kind() == BoardPhysicalStackup.LineKind.STRIPLINE) {
+        FRLogger.info("Impedance solver: " + profile.detail() + ".");
+      }
+    }
   }
 }

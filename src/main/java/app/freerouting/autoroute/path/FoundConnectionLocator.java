@@ -194,6 +194,10 @@ public abstract class FoundConnectionLocator {
         if (startItem instanceof Pin targetPin) {
           TileShape copper = (TileShape) targetPin.getTileShape(startDoor.treeEntryNo);
           double traceHalfWidth = this.ctrl.compensatedTraceHalfWidth[startDoor.room.getLayer()];
+          if (this.ctrl.areaRouting != null) {
+            traceHalfWidth -=
+                this.ctrl.areaSaving(startDoor.room.getLayer(), this.currentTargetShape);
+          }
           TileShape targetRoomShape = startDoor.room.getShape();
           IntPoint usualEnd =
               this.currentTargetShape.nearestPointApprox(this.currentFromPoint).round();
@@ -258,6 +262,9 @@ public abstract class FoundConnectionLocator {
         (door.room instanceof ObstacleExpansionRoom)
             ? ctrl.compensatedTraceHalfWidth[layer]
             : ctrl.getTraceClearanceOffset(layer);
+    if (ctrl.areaRouting != null) {
+      shrinkOffset -= ctrl.areaSaving(layer, targetShape.intersection(door.room.getShape()));
+    }
     TileShape safeRoomShape = (TileShape) door.room.getShape().offset(-shrinkOffset);
     if (!safeRoomShape.isEmpty()) {
       TileShape safeTargetShape = targetShape.intersection(safeRoomShape);
@@ -624,6 +631,7 @@ public abstract class FoundConnectionLocator {
         (currentFromInfo.nextRoom instanceof ObstacleExpansionRoom)
             ? this.ctrl.compensatedTraceHalfWidth[this.currentTraceLayer]
             : this.ctrl.getTraceClearanceOffset(this.currentTraceLayer);
+    shrinkOffset -= this.ctrl.areaSaving(this.currentTraceLayer, this.currentFromPoint);
     TileShape shrinkedRoomShape =
         (TileShape) currentFromInfo.nextRoom.getShape().offset(-shrinkOffset);
     if (shrinkedRoomShape.isEmpty() || shrinkedRoomShape.contains(this.currentFromPoint)) {
@@ -681,7 +689,10 @@ public abstract class FoundConnectionLocator {
         || !unshovableCopperOverlapsPad(pin.board, pin, copper, layer, this.ctrl.netNumber)) {
       return null;
     }
-    int halfWidth = this.ctrl.traceHalfWidth[layer];
+    int halfWidth =
+        this.ctrl.areaRouting == null
+            ? this.ctrl.traceHalfWidth[layer]
+            : AreaTraceInserter.atPoint(this.ctrl, layer, pin.getCenter())[0];
     Predicate<IntPoint> clear =
         end -> {
           FloatPoint endPoint = end.toFloat();

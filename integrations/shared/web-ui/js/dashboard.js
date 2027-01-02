@@ -17,6 +17,23 @@ export function computeButtonStates(
   };
 }
 
+/** Reads a "Placement progress:" log line of the router. Returns null for other lines. */
+export function parsePlacementProgress(message) {
+  const marker = "Placement progress: ";
+  const at = typeof message === "string" ? message.indexOf(marker) : -1;
+  if (at < 0) {
+    return null;
+  }
+  const fields = {};
+  for (const part of message.slice(at + marker.length).split("; ")) {
+    const eq = part.indexOf("=");
+    if (eq > 0) {
+      fields[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();
+    }
+  }
+  return fields.round !== undefined && fields.score !== undefined ? fields : null;
+}
+
 export class DashboardController {
   constructor(doc) {
     this.doc = doc;
@@ -25,6 +42,7 @@ export class DashboardController {
       statusLine: doc.getElementById("status-line"),
       spinner: doc.getElementById("status-spinner"),
       btnStart: doc.getElementById("btn-start"),
+      btnPlace: doc.getElementById("btn-place"),
       btnPause: doc.getElementById("btn-pause"),
       btnStopKeep: doc.getElementById("btn-stop-keep"),
       btnAbort: doc.getElementById("btn-abort"),
@@ -36,6 +54,11 @@ export class DashboardController {
       score: doc.getElementById("metric-score"),
       elapsed: doc.getElementById("metric-elapsed"),
       logOutput: doc.getElementById("log-output"),
+      placement: doc.getElementById("placement-metrics"),
+      placementRound: doc.getElementById("placement-round"),
+      placementScore: doc.getElementById("placement-score"),
+      placementMissing: doc.getElementById("placement-missing"),
+      placementNetworks: doc.getElementById("placement-networks"),
     };
   }
 
@@ -55,6 +78,9 @@ export class DashboardController {
 
     const btns = computeButtonStates(this.state, flags);
     this.el.btnStart.disabled = btns.startDisabled;
+    if (this.el.btnPlace) {
+      this.el.btnPlace.disabled = btns.startDisabled;
+    }
     this.el.btnPause.disabled = btns.pauseDisabled;
     this.el.btnPause.textContent = btns.pauseLabel;
     this.el.btnStopKeep.disabled = btns.stopKeepDisabled;
@@ -97,7 +123,30 @@ export class DashboardController {
     }
   }
 
+  resetPlacement() {
+    if (this.el.placement) {
+      this.el.placement.classList.add("hidden");
+    }
+  }
+
+  showPlacement(p) {
+    if (!this.el.placement) {
+      return;
+    }
+    this.el.placement.classList.remove("hidden");
+    this.el.placementRound.textContent = p.phase ? `${p.round} (${p.phase})` : p.round;
+    this.el.placementScore.textContent = p.score;
+    this.el.placementMissing.textContent =
+      !p.missing || p.missing === "n/a" ? "Not checked" : p.missing;
+    this.el.placementNetworks.textContent =
+      !p.networks || p.networks === "none" ? "Off" : p.networks;
+  }
+
   appendLog(level, message) {
+    const placement = parsePlacementProgress(message);
+    if (placement) {
+      this.showPlacement(placement);
+    }
     const line = `[${level || "INFO"}] ${message}\n`;
     this.el.logOutput.textContent += line;
     this.el.logOutput.scrollTop = this.el.logOutput.scrollHeight;

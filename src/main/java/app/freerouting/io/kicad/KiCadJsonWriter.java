@@ -5,6 +5,7 @@ import app.freerouting.board.model.items.ConductionArea;
 import app.freerouting.board.model.items.Trace;
 import app.freerouting.board.model.items.Via;
 import app.freerouting.board.model.structure.BoardOutline;
+import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.board.trace.PolylineTrace;
 import app.freerouting.core.library.Padstack;
@@ -76,7 +77,7 @@ public final class KiCadJsonWriter {
       KiCadBoardJson.NetJson netJson = new KiCadBoardJson.NetJson();
       netJson.id = net.netNumber;
       netJson.name = net.name;
-      netJson.className = net.getNetClass() != null ? net.getNetClass().getName() : "default";
+      netJson.className = net.getNetClass() != null ? net.getNetClass().getExportName() : "default";
       netJson.containsPlane = net.containsPlane();
       boardJson.nets.add(netJson);
     }
@@ -84,11 +85,11 @@ public final class KiCadJsonWriter {
     // 3. Net Classes
     for (int i = 0; i < board.rules.netClasses.count(); i++) {
       NetClass netClass = board.rules.netClasses.get(i);
-      if (netClass == null) {
+      if (netClass == null || netClass.isInternalDerivedClass()) {
         continue;
       }
       KiCadBoardJson.NetClassJson ncJson = new KiCadBoardJson.NetClassJson();
-      ncJson.name = netClass.getName();
+      ncJson.name = netClass.getExportName();
       int clearanceClassIndex = netClass.getTraceClearanceClass();
       ncJson.clearance =
           board.rules.clearanceMatrix.getValue(clearanceClassIndex, clearanceClassIndex, 0, false)
@@ -112,14 +113,38 @@ public final class KiCadJsonWriter {
 
       for (int n = 1; n <= board.rules.nets.maxNetNumber(); n++) {
         Net net = board.rules.nets.get(n);
-        if (net != null && net.getNetClass() == netClass) {
+        if (net != null
+            && net.getNetClass() != null
+            && netClass.getExportName().equals(net.getNetClass().getExportName())) {
           ncJson.netNames.add(net.name);
         }
       }
       boardJson.netClasses.add(ncJson);
     }
 
-    // 4. Outline
+    // 4. Components
+    for (int i = 1; i <= board.components.count(); i++) {
+      Component component = board.components.get(i);
+      if (component == null || !component.isPlaced()) {
+        continue;
+      }
+      KiCadBoardJson.ComponentJson componentJson = new KiCadBoardJson.ComponentJson();
+      componentJson.reference = component.name;
+      componentJson.value = component.getPartNumber();
+      if (component.getPackage() != null) {
+        componentJson.footprint = component.getPackage().name;
+      }
+      FloatPoint origin = component.getExactLocation();
+      componentJson.position =
+          new KiCadBoardJson.Point2D(origin.x / scaleFactor, -origin.y / scaleFactor);
+      componentJson.rotation = component.getRotationInDegree();
+      int layerIndex = component.placedOnFront() ? 0 : board.getLayerCount() - 1;
+      componentJson.layer = board.layerStructure.layers[layerIndex].name;
+      componentJson.locked = component.positionFixed;
+      boardJson.components.add(componentJson);
+    }
+
+    // 5. Outline
     BoardOutline outline = board.getOutline();
     if (outline != null) {
       boardJson.outline = new KiCadBoardJson.OutlineJson();
@@ -139,7 +164,7 @@ public final class KiCadJsonWriter {
       }
     }
 
-    // 5. Traces
+    // 6. Traces
     int traceId = 1;
     for (Trace trace : board.getTraces()) {
       if (trace instanceof PolylineTrace polyTrace) {
@@ -163,7 +188,7 @@ public final class KiCadJsonWriter {
       }
     }
 
-    // 6. Vias
+    // 7. Vias
     int viaId = 1;
     for (Via via : board.getVias()) {
       KiCadBoardJson.ViaJson viaJson = new KiCadBoardJson.ViaJson();
@@ -202,7 +227,7 @@ public final class KiCadJsonWriter {
       boardJson.vias.add(viaJson);
     }
 
-    // 7. Conduction Areas
+    // 8. Conduction Areas
     int areaId = 1;
     for (ConductionArea area : board.getConductionAreas()) {
       KiCadBoardJson.ConductionAreaJson areaJson = new KiCadBoardJson.ConductionAreaJson();
@@ -222,6 +247,6 @@ public final class KiCadJsonWriter {
       boardJson.conductionAreas.add(areaJson);
     }
 
-    return GsonProvider.GSON.toJson(boardJson);
+    return GsonProvider.KICAD_JSON.toJson(boardJson);
   }
 }

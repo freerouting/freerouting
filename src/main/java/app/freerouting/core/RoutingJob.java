@@ -12,6 +12,8 @@ import app.freerouting.io.kicad.KiCadBoardStackup;
 import app.freerouting.io.kicad.KiCadBoardZones;
 import app.freerouting.io.kicad.KiCadCourtyards;
 import app.freerouting.io.kicad.KiCadDesignRules;
+import app.freerouting.io.kicad.KiCadFootprintLocks;
+import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadProject;
 import app.freerouting.logger.FRLogger;
 import app.freerouting.logger.LogEntry;
@@ -140,7 +142,8 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
 
   /**
    * The physical stackup of the KiCad board (.kicad_pcb) given with the design, used to supply
-   * exact copper-layer Z positions for via barrel lengths. Null if there is none.
+   * exact copper-layer Z positions for via barrel lengths and dielectric data for impedance
+   * solving. Null if there is none.
    */
   public transient KiCadBoardStackup kicadBoardStackup;
 
@@ -165,6 +168,38 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    * none.
    */
   public transient KiCadCourtyards kicadCourtyards;
+
+  /**
+   * Footprint lock state from the same {@code .kicad_pcb}. Null means the lock state is unknown.
+   */
+  public transient KiCadFootprintLocks kicadFootprintLocks;
+
+  /**
+   * Schematic page of each footprint. Live plugin JSON is preferred; otherwise the {@code
+   * .kicad_pcb} is used. Null when neither source reported pages.
+   */
+  public transient KiCadFootprintPages kicadFootprintPages;
+
+  /** Directory that holds the KiCad board and, when present, the schematic files. */
+  public transient java.nio.file.Path kicadProjectDirectory;
+
+  /** Plugin git commit sent with a daemon job. Null when the job was not started by the plugin. */
+  public transient String pluginCommit;
+
+  /**
+   * Component poses at the moment KiCad courtyards were captured. Each value is {@code {x, y,
+   * rotationDegrees}} in board units. Used to transform courtyards after placement.
+   */
+  public transient java.util.Map<String, double[]> layoutCourtyardOrigins;
+
+  /**
+   * RF can references whose courtyard a placed part may enter when it stays inside the can. Null
+   * when can placement is off.
+   */
+  public transient java.util.Set<String> layoutAllowedCanOverlap;
+
+  /** Counts and score curve of the last iterative layout placement. */
+  public transient app.freerouting.autoroute.RfPlacementStats placementStats;
 
   @SerializedName("initial_session")
   @Schema(description = "Details of the initial session (.ses or .json) file to import")
@@ -428,6 +463,11 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     this.kicadBoardZones = null;
     this.kicadBoardDrawings = null;
     this.kicadCourtyards = null;
+    this.kicadFootprintLocks = null;
+    this.kicadFootprintPages = null;
+    this.kicadProjectDirectory = null;
+    this.layoutCourtyardOrigins = null;
+    this.layoutAllowedCanOverlap = null;
   }
 
   /**
@@ -507,6 +547,9 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
       this.kicadBoardZones = KiCadBoardZones.read(path);
       this.kicadBoardDrawings = KiCadBoardDrawings.read(path);
       this.kicadCourtyards = KiCadCourtyards.read(path);
+      this.kicadFootprintLocks = KiCadFootprintLocks.read(path);
+      this.kicadFootprintPages = KiCadFootprintPages.read(path);
+      this.kicadProjectDirectory = path.toAbsolutePath().getParent();
       FRLogger.info(
           "Using the "
               + this.kicadBoardZones.zones().size()
@@ -589,11 +632,20 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         KiCadBoardStackup stackup = KiCadBoardStackup.parse(text, name);
         KiCadBoardZones zones = KiCadBoardZones.parse(text, name);
         KiCadBoardDrawings drawings = KiCadBoardDrawings.parse(text, name);
-        KiCadCourtyards courtyards = KiCadCourtyards.parse(text, name);
         this.kicadBoardStackup = stackup;
         this.kicadBoardZones = zones;
         this.kicadBoardDrawings = drawings;
-        this.kicadCourtyards = courtyards;
+        this.kicadCourtyards = KiCadCourtyards.parse(text, name);
+        this.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
+        this.kicadFootprintPages = KiCadFootprintPages.parse(text);
+        try {
+          Path named = Path.of(filename == null ? name : filename);
+          if (named.getParent() != null) {
+            this.kicadProjectDirectory = named.toAbsolutePath().getParent();
+          }
+        } catch (java.nio.file.InvalidPathException ignored) {
+          // The sidecar name may be a bare file name.
+        }
         logInfo(
             "Using the "
                 + zones.zones().size()
@@ -951,6 +1003,52 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
         }
         json.add("statistics", statsObj);
       }
+      java.util.List<app.freerouting.rules.RfRoutedSummary.NetSummary> rf =
+          app.freerouting.rules.RfRoutedSummary.of(board, loadSurrogateModel());
+      if (!rf.isEmpty()) {
+        com.google.gson.JsonArray rfNets = new com.google.gson.JsonArray();
+        for (app.freerouting.rules.RfRoutedSummary.NetSummary summary : rf) {
+          com.google.gson.JsonObject entry = new com.google.gson.JsonObject();
+          entry.addProperty("net_name", summary.netName());
+          if (summary.narrowestRoutedWidthUm() != null) {
+            entry.addProperty("narrowest_routed_width_um", summary.narrowestRoutedWidthUm());
+          }
+          com.google.gson.JsonArray layers = new com.google.gson.JsonArray();
+          for (String layer : summary.layersUsed()) {
+            layers.add(layer);
+          }
+          entry.add("layers_used", layers);
+          entry.addProperty("via_count", summary.viaCount());
+          if (summary.smallestDistanceToOtherNetsMm() != null) {
+            entry.addProperty(
+                "smallest_distance_to_other_nets_mm", summary.smallestDistanceToOtherNetsMm());
+          }
+          com.google.gson.JsonArray narrow = new com.google.gson.JsonArray();
+          for (app.freerouting.rules.RfRoutedSummary.NarrowSegment segment :
+              summary.narrowSegments()) {
+            com.google.gson.JsonObject item = new com.google.gson.JsonObject();
+            item.addProperty("layer", segment.layer());
+            item.addProperty("length_mm", segment.lengthMm());
+            item.addProperty("width_um", segment.widthUm());
+            if (segment.impedanceOhm() != null) {
+              item.addProperty("impedance_ohm", segment.impedanceOhm());
+            }
+            narrow.add(item);
+          }
+          entry.add("narrow_segments", narrow);
+          if (summary.surrogateScore() != null) {
+            entry.addProperty("surrogate_score", summary.surrogateScore());
+          }
+          if (summary.surrogateFrequencyMhz() != null) {
+            entry.addProperty("surrogate_frequency_mhz", summary.surrogateFrequencyMhz());
+          }
+          if (summary.surrogateRefusal() != null) {
+            entry.addProperty("surrogate_refusal", summary.surrogateRefusal());
+          }
+          rfNets.add(entry);
+        }
+        json.add("rf_nets", rfNets);
+      }
     }
 
     if (resourceUsage != null) {
@@ -961,5 +1059,105 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
     }
 
     return json;
+  }
+
+  /**
+   * Loads the RF surrogate model named by {@code router.rf.surrogate_model}. Returns {@code null}
+   * when the setting is absent. A damaged or unsupported file throws a clear error.
+   */
+  public app.freerouting.rules.RfSurrogateModel loadSurrogateModel() {
+    if (routerSettings == null
+        || routerSettings.rf == null
+        || !routerSettings.rf.featuresEnabled()
+        || routerSettings.rf.surrogateModel == null
+        || routerSettings.rf.surrogateModel.isBlank()) {
+      return null;
+    }
+    if (usesShortestChainScorer()) {
+      return null;
+    }
+    if (surrogateModel == null) {
+      surrogateModel =
+          RfSurrogateModelLoader.load(java.nio.file.Path.of(routerSettings.rf.surrogateModel));
+      app.freerouting.logger.FRLogger.info(
+          "Loaded RF surrogate model "
+              + surrogateModel.modelId()
+              + " ("
+              + surrogateModel.licence()
+              + "). The score is an estimate for 100 MHz to 1.5 GHz and does not replace simulation"
+              + " or measurement.");
+    }
+    return surrogateModel;
+  }
+
+  private transient app.freerouting.rules.RfSurrogateModel surrogateModel;
+
+  /**
+   * Loads the trained layout placement model named by {@code router.rf.layout_model}. Returns
+   * {@code null} when the setting is absent. A damaged or missing directory throws a clear error.
+   */
+  public app.freerouting.rules.RfLayoutModel loadLayoutModel() {
+    if (routerSettings == null
+        || routerSettings.rf == null
+        || !routerSettings.rf.featuresEnabled()
+        || routerSettings.rf.layoutModel == null
+        || routerSettings.rf.layoutModel.isBlank()) {
+      return null;
+    }
+    if (layoutModel == null) {
+      layoutModel = RfLayoutModelLoader.load(java.nio.file.Path.of(routerSettings.rf.layoutModel));
+      app.freerouting.logger.FRLogger.info(
+          "Loaded layout placement model from "
+              + routerSettings.rf.layoutModel
+              + ". Placement only; the model is never used for traces or copper.");
+    }
+    return layoutModel;
+  }
+
+  private transient app.freerouting.rules.RfLayoutModel layoutModel;
+
+  /**
+   * Original measured inputs of each RF chain, captured after optimization and before neural
+   * routing. Used as the reference while neural routing scores candidates.
+   */
+  public transient java.util.Map<String, java.util.Map<String, Double>> rfOriginalChainInputs;
+
+  /**
+   * Copy of the loaded board before neural placement. Used to route the original placement when a
+   * component was moved, so the end-of-job report can score against that original layout.
+   */
+  public transient app.freerouting.board.facade.RoutingBoard rfBoardBeforeNeuralPlacement;
+
+  /**
+   * Originals used by the end-of-job report. When neural placement moved a component, these inputs
+   * come from routing the original placement. Otherwise they are the inputs captured after
+   * optimization.
+   */
+  public transient java.util.Map<String, java.util.Map<String, Double>>
+      rfEndReportOriginalChainInputs;
+
+  /**
+   * When {@code true}, the pipeline is routing the original placement only to measure the original
+   * layout for the end-of-job report. Neural placement and neural routing stay off for that pass.
+   */
+  public transient boolean rfCapturingReportOriginals;
+
+  /**
+   * Originals used by the end-of-job report. The finished layout is scored against the original
+   * layout, not against itself.
+   */
+  public java.util.Map<String, java.util.Map<String, Double>> rfReportOriginalChainInputs() {
+    if (rfEndReportOriginalChainInputs != null && !rfEndReportOriginalChainInputs.isEmpty()) {
+      return rfEndReportOriginalChainInputs;
+    }
+    return rfOriginalChainInputs;
+  }
+
+  /** Returns {@code true} when the job uses the built-in shortest-chain test scorer. */
+  public boolean usesShortestChainScorer() {
+    return routerSettings != null
+        && routerSettings.rf != null
+        && routerSettings.rf.featuresEnabled()
+        && "shortest_chain".equals(routerSettings.rf.surrogateModel);
   }
 }

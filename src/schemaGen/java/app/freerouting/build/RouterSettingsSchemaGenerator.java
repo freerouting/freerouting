@@ -48,6 +48,7 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("plane_via_costs", new double[] {0, Double.NaN}),
           Map.entry("start_ripup_costs", new double[] {0, Double.NaN}),
           Map.entry("copper_to_edge_clearance_um", new double[] {0.0, Double.NaN}),
+          Map.entry("rf.layout_spacing", new double[] {0.0, 4.0}),
           Map.entry("hole_to_hole_um", new double[] {0.0, Double.NaN}),
           Map.entry("diff_pair_target_impedance_ohms", new double[] {0.0, Double.NaN}),
           Map.entry("meander_self_spacing_factor", new double[] {0.0, Double.NaN}),
@@ -79,7 +80,46 @@ public final class RouterSettingsSchemaGenerator {
           "coupled_diff_pair_routing",
           "auto_detect_diff_pairs",
           "diff_pair_target_impedance_ohms",
-          "length_tuning");
+          "length_tuning",
+          "rf.enabled",
+          "rf.derive_widths_from_stackup",
+          "rf.apply_voltage_clearance",
+          "rf.neural_routing",
+          "rf.neural_placement",
+          "rf.layout_suggestion",
+          "rf.omit_rf_cans",
+          "rf.layout_circuit_follow",
+          "rf.layout_page_together",
+          "rf.layout_place_in_cans",
+          "rf.layout_rotation_step",
+          "rf.layout_spacing",
+          "rf.layout_effort",
+          "rf.layout_model",
+          "rf.layout_graph_model",
+          "rf.layout_rf_scoring",
+          "rf.surrogate_model",
+          "rf.layout_can_assignments");
+
+  private static final Map<String, String> PATH_LABELS =
+      Map.ofEntries(
+          Map.entry("rf.enabled", "RF Features"),
+          Map.entry("rf.derive_widths_from_stackup", "Derive RF Widths From Stackup"),
+          Map.entry("rf.apply_voltage_clearance", "Apply RF Voltage Clearance"),
+          Map.entry("rf.neural_routing", "Neural RF Routing"),
+          Map.entry("rf.neural_placement", "Neural RF Placement"),
+          Map.entry("rf.layout_suggestion", "RF Layout Suggestion"),
+          Map.entry("rf.omit_rf_cans", "Omit RF Cans"),
+          Map.entry("rf.layout_circuit_follow", "Follow Circuit After Layout"),
+          Map.entry("rf.layout_page_together", "Keep Parts From The Same Page Together"),
+          Map.entry("rf.layout_place_in_cans", "Place Parts Inside The Page RF Can"),
+          Map.entry("rf.layout_rotation_step", "Rotation Step"),
+          Map.entry("rf.layout_spacing", "Routing Room"),
+          Map.entry("rf.layout_effort", "Placement Effort"),
+          Map.entry("rf.layout_model", "Layout Network (v22_layout)"),
+          Map.entry("rf.layout_graph_model", "Graph Placement Network (v26_2/B)"),
+          Map.entry("rf.layout_rf_scoring", "Score Placement With RF Network"),
+          Map.entry("rf.surrogate_model", "RF Scoring Network (v23_measured)"),
+          Map.entry("rf.layout_can_assignments", "RF Can Assignments"));
 
   private static final Set<String> READ_ONLY_PATHS = Set.of("validation_warnings");
 
@@ -126,11 +166,7 @@ public final class RouterSettingsSchemaGenerator {
   }
 
   private static JsonObject buildObjectSchema(
-      Class<?> clazz,
-      String title,
-      String description,
-      String prefix,
-      JsonObject defaultsObj) {
+      Class<?> clazz, String title, String description, String prefix, JsonObject defaultsObj) {
     JsonObject obj = new JsonObject();
     obj.addProperty("type", "object");
     if (title != null && !title.isBlank()) {
@@ -145,8 +181,7 @@ public final class RouterSettingsSchemaGenerator {
       if (Modifier.isStatic(field.getModifiers())) {
         continue;
       }
-      boolean isRouterLayers =
-          clazz == RouterSettings.class && "layers".equals(field.getName());
+      boolean isRouterLayers = clazz == RouterSettings.class && "layers".equals(field.getName());
       if (Modifier.isTransient(field.getModifiers()) && !isRouterLayers) {
         continue;
       }
@@ -204,7 +239,7 @@ public final class RouterSettingsSchemaGenerator {
     JsonObject ui = new JsonObject();
     ui.addProperty("tier", BASIC_TIER_PATHS.contains(path) ? "basic" : "advanced");
     ui.addProperty("group", inferGroup(path));
-    ui.addProperty("label", toHumanLabel(jsonName));
+    ui.addProperty("label", PATH_LABELS.getOrDefault(path, toHumanLabel(jsonName)));
     String unit = inferUnit(jsonName);
     if (unit != null) {
       ui.addProperty("unit", unit);

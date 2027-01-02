@@ -93,7 +93,12 @@ public record KiCadCopperGraphic(
    * @param copperLayers the copper layers of the layer table, front to back; empty without a table
    */
   static List<Draft> drafts(SexprNode item, int version, List<String> copperLayers) {
-    List<String> layers = copperLayersOf(item, copperLayers);
+    return drafts(item, version, copperLayers, KiCadLayerNames.empty());
+  }
+
+  static List<Draft> drafts(
+      SexprNode item, int version, List<String> copperLayers, KiCadLayerNames layerNames) {
+    List<String> layers = copperLayersOf(item, copperLayers, layerNames);
     if (layers.isEmpty() || hasNet(item)) {
       return List.of();
     }
@@ -360,7 +365,8 @@ public record KiCadCopperGraphic(
   }
 
   /** The copper layers of an item, wildcards resolved; empty if it has none. */
-  private static List<String> copperLayersOf(SexprNode item, List<String> copperLayers) {
+  private static List<String> copperLayersOf(
+      SexprNode item, List<String> copperLayers, KiCadLayerNames layerNames) {
     List<String> written = new ArrayList<>();
     for (String key : new String[] {"layer", "layers"}) {
       SexprNode node = item.child(key);
@@ -375,8 +381,12 @@ public record KiCadCopperGraphic(
     }
     List<String> result = new ArrayList<>();
     for (String layer : KiCadBoardZones.resolveLayers(written, copperLayers)) {
+      String canonical = layerNames.canonicalName(layer);
       boolean copper =
-          copperLayers.isEmpty() ? layer.endsWith(".Cu") : copperLayers.contains(layer);
+          copperLayers.isEmpty()
+              ? layer.endsWith(".Cu")
+              : copperLayers.contains(layer)
+                  || (canonical != null && copperLayers.contains(canonical));
       if (copper && !result.contains(layer)) {
         result.add(layer);
       }

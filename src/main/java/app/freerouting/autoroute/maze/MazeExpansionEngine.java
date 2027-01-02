@@ -33,6 +33,9 @@ final class MazeExpansionEngine {
     AutorouteControl ctrl = search.ctrl;
     int layer = fromElement.nextRoom.getLayer();
     int traceHalfWidth = ctrl.compensatedTraceHalfWidth[layer];
+    if (ctrl.areaRouting != null) {
+      traceHalfWidth -= ctrl.areaSaving(layer, drill.location.toFloat());
+    }
     boolean roomShapeIsThin = fromElement.nextRoom.getShape().minWidth() < 2 * traceHalfWidth;
 
     if (roomShapeIsThin
@@ -425,7 +428,17 @@ final class MazeExpansionEngine {
       }
       ConvexShape viaShape = viaPadstack.getShape(layer);
       double viaRadius = viaShape == null ? 0 : 0.5 * viaShape.maxWidth();
-      double requiredRadius = Math.max(viaRadius, ctrl.traceHalfWidth[layer]);
+      int traceHalfWidth = ctrl.traceHalfWidth[layer];
+      int traceClass = ctrl.traceClearanceClassIndex;
+      if (ctrl.areaRouting != null) {
+        var rule = ctrl.areaRouting.rule(layer);
+        FloatPoint at = drill.location.toFloat();
+        var zone = rule == null ? null : rule.zoneAt(at.x, at.y);
+        if (zone != null) {
+          traceHalfWidth = ctrl.areaRouting.searchHalfWidth(zone, layer);
+        }
+      }
+      double requiredRadius = Math.max(viaRadius, traceHalfWidth);
       ForcedPadRouter.CheckDrillResult result =
           ForcedViaInserter.checkLayer(
               requiredRadius,
@@ -438,8 +451,8 @@ final class MazeExpansionEngine {
               ctrl.maxShoveTraceRecursionDepth,
               0,
               search.autorouteEngine.board,
-              ctrl.traceHalfWidth[layer],
-              ctrl.traceClearanceClassIndex,
+              traceHalfWidth,
+              traceClass,
               viaShape instanceof Circle);
       if (result == ForcedPadRouter.CheckDrillResult.DRILLABLE) {
         return result;

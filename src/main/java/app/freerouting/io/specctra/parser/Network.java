@@ -146,6 +146,9 @@ public class Network extends ScopeKeyword {
       BoardRules rules, IndentFileWriter file, IdentifierType identifierType) throws IOException {
     for (int i = 0; i < rules.viaInfos.count(); i++) {
       final ViaInfo currentVia = rules.viaInfos.get(i);
+      if (currentVia.getName() != null && currentVia.getName().startsWith("fr_rf_via_")) {
+        continue;
+      }
       file.startScope();
       file.write("via ");
       file.newLine();
@@ -154,7 +157,7 @@ public class Network extends ScopeKeyword {
       identifierType.write(currentVia.getPadstack().name, file);
       file.write(" ");
       identifierType.write(
-          rules.clearanceMatrix.getName(currentVia.getClearanceClassIndex()), file);
+          rules.clearanceClassExportName(currentVia.getClearanceClassIndex()), file);
       if (currentVia.attachSmdAllowed()) {
         file.write(" attach");
       }
@@ -165,6 +168,9 @@ public class Network extends ScopeKeyword {
   public static void writeViaRules(
       BoardRules rules, IndentFileWriter file, IdentifierType identifierType) throws IOException {
     for (ViaRule currentRule : rules.viaRules) {
+      if (currentRule.name != null && currentRule.name.startsWith("fr_rf_via_")) {
+        continue;
+      }
       file.startScope();
       file.write("viaRule");
       file.newLine();
@@ -178,8 +184,15 @@ public class Network extends ScopeKeyword {
   }
 
   public static void writeNetClasses(WriteScopeParameter scopeParameter) throws IOException {
+    java.util.Set<String> writtenExportNames = new java.util.LinkedHashSet<>();
     for (int i = 0; i < scopeParameter.board.rules.netClasses.count(); i++) {
-      writeNetClass(scopeParameter.board.rules.netClasses.get(i), scopeParameter);
+      app.freerouting.rules.NetClass netClass = scopeParameter.board.rules.netClasses.get(i);
+      if (netClass == null
+          || netClass.isInternalDerivedClass()
+          || !writtenExportNames.add(netClass.getExportName())) {
+        continue;
+      }
+      writeNetClass(netClass, scopeParameter);
     }
   }
 
@@ -188,13 +201,17 @@ public class Network extends ScopeKeyword {
       throws IOException {
     scopeParameter.file.startScope();
     scopeParameter.file.write("class ");
-    scopeParameter.identifierType.write(netClass.getName(), scopeParameter.file);
+    scopeParameter.identifierType.write(netClass.getExportName(), scopeParameter.file);
     final int netsPerRow = 8;
     int netCounter = 0;
     Set<String> writtenNetNames = new LinkedHashSet<>();
+    String exportName = netClass.getExportName();
     for (int i = 1; i <= scopeParameter.board.rules.nets.maxNetNumber(); i++) {
       app.freerouting.rules.Net net = scopeParameter.board.rules.nets.get(i);
-      if (net != null && net.getNetClass() == netClass && writtenNetNames.add(net.name)) {
+      if (net != null
+          && net.getNetClass() != null
+          && exportName.equals(net.getNetClass().getExportName())
+          && writtenNetNames.add(net.name)) {
         if (netCounter % netsPerRow == 0) {
           scopeParameter.file.newLine();
         } else {
@@ -207,7 +224,7 @@ public class Network extends ScopeKeyword {
 
     // write the trace clearance class
     Rule.writeItemClearanceClass(
-        scopeParameter.board.rules.clearanceMatrix.getName(netClass.getTraceClearanceClass()),
+        scopeParameter.board.rules.clearanceClassExportName(netClass.getTraceClearanceClass()),
         scopeParameter.file,
         scopeParameter.identifierType);
 

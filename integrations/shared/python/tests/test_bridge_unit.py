@@ -480,3 +480,127 @@ def test_session_controller_late_checkpoint_ignored_and_error_restores_preview(t
     # Late checkpoint after route failure/abort must be ignored
     controller.handle_daemon_checkpoint({"format": "ses", "content_utf8": "(session late)"})
     assert adapter.previews == 1
+
+
+def test_session_controller_passes_rf_plugin_settings_to_daemon() -> None:
+    captured: dict[str, Any] = {}
+
+    class DummyAdapter:
+        def get_host_info(self) -> dict:
+            return {"host_eda": "KiCad", "host_version": "10.0.2", "theme": "dark"}
+
+        def get_board_context(self) -> BoardContext:
+            return BoardContext(name="rf", layers=[], nets=[], components=[])
+
+        def set_routing_scope(self, routing_scope) -> None:
+            return None
+
+        def capture_snapshot(self):
+            return {"snapshot": True}
+
+        def restore_snapshot(self, snapshot) -> None:
+            return None
+
+        def extract_design(self) -> ExtractedDesign:
+            return ExtractedDesign(design_name="rf.dsn", design_content="(pcb rf)")
+
+        def apply_preview(self, output_format: str, content: str) -> None:
+            return None
+
+        def apply_final(self, output_format: str, content: str) -> dict:
+            return {"ok": True}
+
+        def discard_changes(self) -> None:
+            return None
+
+        def supports_rollback(self) -> bool:
+            return True
+
+        def rollback_unavailable_reason(self) -> str:
+            return ""
+
+    class FakeDaemon:
+        ready_info = {"freerouting_version": "2.7.0"}
+        update_info = None
+
+        def get_schema(self) -> dict:
+            return {
+                "freerouting_version": "2.7.0",
+                "router_settings_schema": {"type": "object", "properties": {}},
+                "router_settings_defaults": {},
+            }
+
+        def route(self, payload: dict, job_id: str, timeout_s=None) -> dict:
+            captured["settings"] = payload.get("settings")
+            return {
+                "status": "completed",
+                "completed": True,
+                "drc_clean": True,
+                "unrouted_connections": 0,
+                "clearance_violation_count": 0,
+                "vias": 0,
+                "trace_length_mm": 1.0,
+                "execution_time_ms": 10,
+                "outputs": {"ses": {"encoding": "utf8", "content_utf8": "(session rf)"}},
+            }
+
+        def recent_stderr(self) -> list[str]:
+            return []
+
+    controller = SessionController(DummyAdapter(), FakeDaemon())  # type: ignore[arg-type]
+    done = threading.Event()
+
+    def emit(t: str, _p: dict) -> None:
+        if t == "host.completed":
+            done.set()
+
+    controller.bind_emitter(emit)
+    rf_settings = {
+        "rf": {
+            "enabled": False,
+            "neural_placement": True,
+            "derive_widths_from_stackup": True,
+            "apply_voltage_clearance": False,
+        }
+    }
+    controller.handle_ui_message("route.start", {"settings": rf_settings})
+    assert done.wait(timeout=3.0)
+    assert captured["settings"] == rf_settings
+
+
+def test_library_symbols_are_not_schematic_references():
+    from freerouting_bridge.session_controller import _schematic_references
+
+    text = (
+        '(kicad_sch (lib_symbols (symbol "Device:C" (property "Reference" "C")'
+        ' (property "Description" "a (b")) (symbol "X" (property "Reference" "U9")))'
+        ' (symbol (property "Reference" "C1")))'
+    )
+    assert _schematic_references(text) == ["C1"]
+
+
+def test_root_page_parts_give_no_page_warning(tmp_path):
+    from types import SimpleNamespace
+
+    (tmp_path / "top.kicad_sch").write_text(
+        '(kicad_sch (symbol (property "Reference" "R1"))'
+        ' (sheet (property "Sheetname" "Power") (property "Sheetfile" "power.kicad_sch")))'
+    )
+    (tmp_path / "power.kicad_sch").write_text(
+        '(kicad_sch (symbol (property "Reference" "R2")))'
+    )
+    design = {
+        "components": [
+            {"reference": "R1", "sheetName": "/", "sheetFile": "top.kicad_sch"},
+            {"reference": "R2", "sheetName": "/Other/", "sheetFile": "power.kicad_sch"},
+        ]
+    }
+    messages = []
+    controller = SimpleNamespace(
+        board_context=SimpleNamespace(project_dir=tmp_path),
+        _emit=lambda kind, payload: messages.append(payload["message"]),
+    )
+    SessionController._warn_schematic_board_mismatch(
+        controller, SimpleNamespace(design_content=json.dumps(design))
+    )
+    assert messages == ["R2 is on board page /Other/ but the schematic has it on Power."]

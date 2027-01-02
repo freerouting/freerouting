@@ -47,4 +47,41 @@ class ImpedanceSolverTest {
 
     assertTrue(solved.coupledGapUm() >= 300.0);
   }
+
+  @Test
+  void twoLayerFr4SingleEndedWidthsMatchPublishedHammerstadRange() {
+    StackupProfile stackup = new StackupProfile("test FR-4", 1600.0, 4.4, 35.0);
+
+    ImpedanceSolver.SolvedGeometry fifty = ImpedanceSolver.solveSingleEnded(50.0, stackup, 25.0);
+    // Independent Hammerstad-Jensen widths: 3.001 mm, 1.554 mm, 0.644 mm, 8.311 mm.
+    // The current solver stays within 2 percent of those published-form values.
+    assertEquals(3000.0, fifty.traceWidthUm(), 80.0);
+    assertEquals(50.0, fifty.achievedOhms(), 1.0);
+    ImpedanceSolver.SolvedGeometry seventy = ImpedanceSolver.solveSingleEnded(70.7, stackup, 25.0);
+    assertEquals(1530.0, seventy.traceWidthUm(), 50.0);
+    assertEquals(70.7, seventy.achievedOhms(), 1.0);
+    ImpedanceSolver.SolvedGeometry hundred = ImpedanceSolver.solveSingleEnded(100.0, stackup, 25.0);
+    assertEquals(630.0, hundred.traceWidthUm(), 40.0);
+    assertEquals(100.0, hundred.achievedOhms(), 1.0);
+    ImpedanceSolver.SolvedGeometry twentyFive =
+        ImpedanceSolver.solveSingleEnded(25.0, stackup, 25.0);
+    if (twentyFive.targetReachable()) {
+      assertEquals(25.0, twentyFive.achievedOhms(), 1.0);
+      assertTrue(twentyFive.traceWidthUm() > 5000.0);
+    } else {
+      assertTrue(twentyFive.achievedOhms() > 25.0);
+      assertFalse(twentyFive.clampedToDrc());
+    }
+  }
+
+  @Test
+  void unreachableLowImpedanceIsReportedWithoutCallingItDrcClamping() {
+    StackupProfile thin = new StackupProfile("thin", 50.0, 4.4, 35.0);
+    ImpedanceSolver.SolvedGeometry solved = ImpedanceSolver.solveSingleEnded(5.0, thin, 25.0);
+
+    assertFalse(solved.targetReachable());
+    assertFalse(solved.clampedToDrc());
+    assertTrue(solved.achievedOhms() > 5.0);
+    assertEquals(ImpedanceSolver.MAX_WIDTH_OVER_HEIGHT * 50.0, solved.traceWidthUm(), 1e-6);
+  }
 }

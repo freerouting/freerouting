@@ -37,6 +37,11 @@ public abstract sealed class NamedAlgorithm implements Serializable
   // board reference after deserialisation if needed.
   protected transient RoutingBoard board;
 
+  /** Points this algorithm at the board the job is using now. */
+  public void useBoard(RoutingBoard board) {
+    this.board = board;
+  }
+
   /** NamedAlgorithm. */
   protected NamedAlgorithm(StoppableThread thread, RoutingBoard board, RouterSettings settings) {
     this.thread = thread;

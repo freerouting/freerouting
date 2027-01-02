@@ -10,7 +10,7 @@ import {
   getNestedValue,
   setNestedValue,
 } from "../js/schema-form.js";
-import { computeButtonStates } from "../js/dashboard.js";
+import { computeButtonStates, parsePlacementProgress } from "../js/dashboard.js";
 import { MockBridgeHost } from "../js/mock-host.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +45,101 @@ test("schema-form flattens generated router-settings-schema.json and mutates nes
     !fields.some((f) => f.path === "validation_warnings"),
     "Read-only validation_warnings should be excluded from editable fields"
   );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.enabled" &&
+        f.tier === "basic" &&
+        f.label === "RF Features" &&
+        f.defaultValue === true
+    ),
+    "Expected rf.enabled as a basic RF Features control that defaults on"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.neural_placement" &&
+        f.tier === "basic" &&
+        f.label === "Neural RF Placement" &&
+        f.defaultValue === false
+    ),
+    "Expected rf.neural_placement as a basic Neural RF Placement control that defaults off"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.omit_rf_cans" &&
+        f.tier === "basic" &&
+        f.label === "Omit RF Cans" &&
+        f.defaultValue === false
+    ),
+    "Expected rf.omit_rf_cans as a basic Omit RF Cans control that defaults off"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.layout_page_together" &&
+        f.tier === "basic" &&
+        f.label === "Keep Parts From The Same Page Together" &&
+        f.defaultValue === true
+    ),
+    "Expected rf.layout_page_together as a basic Keep Parts From The Same Page Together control"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.layout_place_in_cans" &&
+        f.tier === "basic" &&
+        f.label === "Place Parts Inside The Page RF Can" &&
+        f.defaultValue === false
+    ),
+    "Expected rf.layout_place_in_cans as a basic Place Parts Inside The Page RF Can control"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.layout_spacing" &&
+        f.tier === "basic" &&
+        f.label === "Routing Room" &&
+        f.defaultValue === 2
+    ),
+    "Expected rf.layout_spacing as a basic Routing Room control"
+  );
+  assert.ok(
+    fields.some(
+      (f) =>
+        f.path === "rf.layout_effort" &&
+        f.tier === "basic" &&
+        f.label === "Placement Effort" &&
+        f.defaultValue === "Normal" &&
+        f.enumValues.join(",") === "Fast,Normal,Thorough"
+    ),
+    "Expected rf.layout_effort as a basic Placement Effort control"
+  );
+  for (const path of ["rf.layout_model", "rf.layout_graph_model", "rf.surrogate_model"]) {
+    assert.ok(
+      fields.some((f) => f.path === path && f.tier === "basic"),
+      `Expected ${path} as a basic control`
+    );
+  }
+  for (const path of [
+    "rf.layout_rf_scoring",
+    "rf.derive_widths_from_stackup",
+    "rf.apply_voltage_clearance",
+    "rf.neural_routing",
+    "rf.layout_suggestion",
+  ]) {
+    assert.ok(
+      fields.some((f) => f.path === path && f.tier === "basic" && f.defaultValue === false),
+      `Expected ${path} as a basic RF control that defaults off`
+    );
+  }
+
+  const rfValues = {};
+  setNestedValue(rfValues, "rf.enabled", false);
+  setNestedValue(rfValues, "rf.neural_placement", true);
+  assert.equal(getNestedValue(rfValues, "rf.enabled"), false);
+  assert.equal(getNestedValue(rfValues, "rf.neural_placement"), true);
 
   const obj = {};
   setNestedValue(obj, "autorouter.max_passes", 42);
@@ -111,4 +206,20 @@ test("web-ui is 100% offline-capable and includes branding and donation link", (
   assert.ok(html.includes("https://www.freerouting.app/donate.html"));
   assert.ok(!html.includes("https://cdn."), "No external CDN scripts/styles allowed");
   assert.ok(!html.includes("http://"), "No insecure http asset links allowed");
+});
+
+test("dashboard reads placement progress from the router log", () => {
+  const p = parsePlacementProgress(
+    "2027-01-02 INFO [A\\B] Placement progress: round=3; step=900; score=4614.3; missing=12;" +
+      " networks=v22_layout 5/90 accepted, v26_2/B 2/80 accepted; phase=routing round 1"
+  );
+  assert.deepEqual(p, {
+    round: "3",
+    step: "900",
+    score: "4614.3",
+    missing: "12",
+    networks: "v22_layout 5/90 accepted, v26_2/B 2/80 accepted",
+    phase: "routing round 1",
+  });
+  assert.equal(parsePlacementProgress("hello log"), null);
 });

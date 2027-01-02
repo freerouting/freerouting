@@ -44,14 +44,34 @@
     <section class="card">
       <div class="controls-row">
         <button type="button" class="btn-primary" id="btn-start" title="Start autorouting with the current settings">Start Routing</button>
+        <button type="button" id="btn-place" title="Place components without routing">Place Only</button>
         <button type="button" id="btn-pause" title="Pause or resume routing at the next pass boundary" disabled>Pause</button>
-        <button type="button" id="btn-stop-keep" title="Stop routing cleanly and keep the best result achieved so far" disabled>Stop &amp; Keep Best</button>
+        <button type="button" id="btn-stop-keep" title="Stop routing or placement cleanly and keep the best result achieved so far" disabled>Stop &amp; Keep Best</button>
         <button type="button" class="btn-danger" id="btn-abort" title="Abort routing immediately and restore the original board" disabled>Abort</button>
         <button type="button" id="btn-discard" title="Discard routed changes and reload the original board" disabled>Reload</button>
       </div>
       <div class="status-line-row">
         <span class="status-spinner hidden" id="status-spinner" aria-hidden="true"></span>
         <div class="status-line" id="status-line">Ready to route.</div>
+      </div>
+
+      <div class="metrics-grid hidden" id="placement-metrics">
+        <div class="metric-box">
+          <div class="metric-label">Placement Round</div>
+          <div class="metric-value" id="placement-round"></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Placement Score (lower is better)</div>
+          <div class="metric-value" id="placement-score"></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Missing Connections</div>
+          <div class="metric-value" id="placement-missing"></div>
+        </div>
+        <div class="metric-box placement-networks">
+          <div class="metric-label">Network Use</div>
+          <div class="metric-value" id="placement-networks"></div>
+        </div>
       </div>
 
       <div class="metrics-grid">

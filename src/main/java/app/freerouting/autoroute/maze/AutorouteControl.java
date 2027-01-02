@@ -31,6 +31,31 @@ public class AutorouteControl {
   public final double[] bendCosts;
   public final boolean withNeckdown;
 
+  /** The area-dependent widths and clearances of the net, or null if it has none. */
+  public AreaRouting areaRouting;
+
+  /** Whether the generic neckdown may narrow traces on {@code layer}. */
+  public boolean neckdownOn(int layer) {
+    return withNeckdown && (areaRouting == null || areaRouting.genericNeckdownAllowed(layer));
+  }
+
+  /** The compensated half width that divides {@code door} into sections. */
+  public int doorHalfWidth(app.freerouting.autoroute.expansion.ExpansionDoor door, int layer) {
+    return areaRouting == null
+        ? compensatedTraceHalfWidth[layer]
+        : areaRouting.doorHalfWidth(door, layer);
+  }
+
+  /** How much less than the full compensated half width a trace needs at {@code p}. */
+  public int areaSaving(int layer, FloatPoint p) {
+    return areaRouting == null ? 0 : areaRouting.saving(layer, p);
+  }
+
+  /** How much less than the full compensated half width a trace needs in {@code shape}. */
+  public int areaSaving(int layer, app.freerouting.geometry.planar.TileShape shape) {
+    return areaRouting == null ? 0 : areaRouting.saving(layer, shape);
+  }
+
   /** Defines for each layer, if it may be used for routing. */
   public final boolean[] layerActive;
 
@@ -348,6 +373,7 @@ public class AutorouteControl {
       }
     }
     rebuildViaInfo(board, viaCosts, netNumber);
+    areaRouting = AreaRouting.create(this, board);
   }
 
   /**

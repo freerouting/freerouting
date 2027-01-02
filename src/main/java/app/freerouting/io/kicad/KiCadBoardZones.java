@@ -69,7 +69,8 @@ public final class KiCadBoardZones {
    * @param circular whether its shape is a circle
    * @param throughHole whether it is a plated through-hole pad
    * @param layers its layers as written, the wildcards {@code *.Cu} and {@code F&B.Cu} replaced by
-   *     the copper layers of the layer table of the board, which can rename them
+   *     the copper layers of the layer table. KiCad 6 and later write the fixed name there; {@link
+   *     #isOnLayer} also accepts the user name of the design.
    * @param connection {@code zone_connect} of the pad, else of its footprint, else INHERITED
    * @param thermalGapUm {@code thermal_gap} of the pad, 0 if it sets none
    * @param thermalBridgeWidthUm {@code thermal_bridge_width} of the pad, 0 if it sets none
@@ -90,11 +91,12 @@ public final class KiCadBoardZones {
       PadConnection connection,
       double thermalGapUm,
       double thermalBridgeWidthUm,
-      double spokeAngleDeg) {
+      double spokeAngleDeg,
+      KiCadLayerNames layerNames) {
 
     /** Whether the pad has copper on the layer of this name. */
     public boolean isOnLayer(String layerName) {
-      return matchesLayer(layers, layerName);
+      return matchesLayer(layers, layerName, layerNames);
     }
   }
 
@@ -135,11 +137,12 @@ public final class KiCadBoardZones {
       double thermalGapUm,
       double thermalBridgeWidthUm,
       CornerSmoothing cornerSmoothing,
-      double cornerRadiusUm) {
+      double cornerRadiusUm,
+      KiCadLayerNames layerNames) {
 
     /** Whether the zone is on the copper layer of this name. */
     public boolean isOnLayer(String layerName) {
-      return matchesLayer(layers, layerName);
+      return matchesLayer(layers, layerName, layerNames);
     }
   }
 
@@ -174,19 +177,14 @@ public final class KiCadBoardZones {
 
     /** Whether the rule area applies on the copper layer of this name. */
     public boolean isOnLayer(String layerName) {
-      return matchesLayer(layers, layerName);
+      return matchesLayer(layers, layerName, null);
     }
   }
 
-  private static boolean matchesLayer(List<String> layers, String layerName) {
-    for (String layer : layers) {
-      if (layer.equals(layerName)
-          || ("*.Cu".equals(layer) && layerName.endsWith(".Cu"))
-          || ("F&B.Cu".equals(layer) && ("F.Cu".equals(layerName) || "B.Cu".equals(layerName)))) {
-        return true;
-      }
-    }
-    return false;
+  private static boolean matchesLayer(
+      List<String> layers, String layerName, KiCadLayerNames layerNames) {
+    KiCadLayerNames names = layerNames == null ? KiCadLayerNames.empty() : layerNames;
+    return names.matches(layers, layerName);
   }
 
   /**
@@ -202,6 +200,7 @@ public final class KiCadBoardZones {
   private final List<Pad> pads;
   private final List<String> copperLayers;
   private final Double minTrackWidthUm;
+  private final KiCadLayerNames layerNames;
 
   private KiCadBoardZones(
       String sourceName,
@@ -209,13 +208,20 @@ public final class KiCadBoardZones {
       List<RuleArea> ruleAreas,
       List<Pad> pads,
       List<String> copperLayers,
-      Double minTrackWidthUm) {
+      Double minTrackWidthUm,
+      KiCadLayerNames layerNames) {
     this.sourceName = sourceName;
     this.zones = List.copyOf(zones);
     this.ruleAreas = List.copyOf(ruleAreas);
     this.pads = List.copyOf(pads);
     this.copperLayers = List.copyOf(copperLayers);
     this.minTrackWidthUm = minTrackWidthUm;
+    this.layerNames = layerNames == null ? KiCadLayerNames.empty() : layerNames;
+  }
+
+  /** Fixed and user copper names of the board, for rules that name a layer. */
+  public KiCadLayerNames layerNames() {
+    return layerNames;
   }
 
   /** The rule areas (keepout zones) of the board, in file order. */
@@ -280,6 +286,7 @@ public final class KiCadBoardZones {
     List<RuleArea> ruleAreas = new ArrayList<>();
     List<Pad> pads = new ArrayList<>();
     List<String> copperLayers = new ArrayList<>();
+    KiCadLayerNames layerNames = KiCadLayerNames.parse(text);
     Double minTrackWidthUm = null;
     int version = 0;
     while (true) {
@@ -296,12 +303,13 @@ public final class KiCadBoardZones {
       }
       switch (reader.readAtom()) {
         case "zone" -> {
-          Zone zone = readZone(reader, ruleAreas);
+          Zone zone = readZone(reader, ruleAreas, layerNames);
           if (zone != null) {
             zones.add(zone);
           }
         }
-        case "footprint", "module" -> readFootprint(reader, version, copperLayers, pads, ruleAreas);
+        case "footprint", "module" ->
+            readFootprint(reader, version, copperLayers, pads, ruleAreas, layerNames);
         case "layers" -> readCopperLayers(reader, copperLayers);
         case "setup" -> minTrackWidthUm = readTraceMin(reader);
         case "version" -> {
@@ -311,7 +319,8 @@ public final class KiCadBoardZones {
         default -> reader.skipToEndOfList();
       }
     }
-    return new KiCadBoardZones(sourceName, zones, ruleAreas, pads, copperLayers, minTrackWidthUm);
+    return new KiCadBoardZones(
+        sourceName, zones, ruleAreas, pads, copperLayers, minTrackWidthUm, layerNames);
   }
 
   /**
@@ -340,7 +349,9 @@ public final class KiCadBoardZones {
   /**
    * Reads the rest of the layer table of the board, {@code (layers (0 F.Cu signal) (31 B.Cu signal)
    * (32 B.Adhes user) ...)}, for the names of its copper layers, from front to back. A board can
-   * rename them: {@code (0 Top signal)} up to KiCad 5, {@code (0 "F.Cu" signal "Top")} since.
+   * rename them: {@code (0 Top signal)} up to KiCad 5, {@code (0 "F.Cu" signal "Top")} since. The
+   * first name is the one KiCad writes on zones, pads and drawings. {@link KiCadLayerNames} maps it
+   * to the user name that the Specctra design uses.
    */
   static void readCopperLayers(Reader reader, List<String> copperLayers) {
     while (true) {
@@ -396,7 +407,9 @@ public final class KiCadBoardZones {
       int version,
       List<String> copperLayers,
       List<Pad> pads,
-      List<RuleArea> ruleAreas) {
+      List<RuleArea> ruleAreas,
+      KiCadLayerNames layerNames) {
+
     double[] at = new double[3];
     PadConnection connection = PadConnection.INHERITED;
     List<PadDraft> drafts = new ArrayList<>();
@@ -424,7 +437,7 @@ public final class KiCadBoardZones {
           reader.skipToEndOfList();
         }
         case "pad" -> drafts.add(readPad(reader, version));
-        case "zone" -> readZone(reader, ruleAreas);
+        case "zone" -> readZone(reader, ruleAreas, layerNames);
         default -> reader.skipToEndOfList();
       }
     }
@@ -454,7 +467,8 @@ public final class KiCadBoardZones {
               draft.connection != PadConnection.INHERITED ? draft.connection : connection,
               draft.thermalGap,
               draft.thermalBridgeWidth,
-              draft.spokeAngle));
+              draft.spokeAngle,
+              layerNames));
     }
   }
 
@@ -599,7 +613,8 @@ public final class KiCadBoardZones {
    * Reads the rest of a {@code (zone ...)}; adds rule areas to {@code ruleAreas} and returns null
    * for them, or returns the copper {@link Zone}.
    */
-  private static Zone readZone(Reader reader, List<RuleArea> ruleAreas) {
+  private static Zone readZone(
+      Reader reader, List<RuleArea> ruleAreas, KiCadLayerNames layerNames) {
     String netName = "";
     String name = "";
     List<String> layers = new ArrayList<>();
@@ -707,7 +722,8 @@ public final class KiCadBoardZones {
         thermal[3] == 1
             ? CornerSmoothing.FILLET
             : thermal[3] == 2 ? CornerSmoothing.CHAMFER : CornerSmoothing.NONE,
-        thermal[2]);
+        thermal[2],
+        layerNames);
   }
 
   /**

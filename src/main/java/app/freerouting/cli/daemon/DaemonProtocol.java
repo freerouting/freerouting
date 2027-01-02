@@ -94,7 +94,8 @@ public final class DaemonProtocol {
       BlobInput kicadBoard,
       RouterSettings settings,
       RoutingScope routingScope,
-      RouteOptions options)
+      RouteOptions options,
+      String pluginCommit)
       implements Command {}
 
   public record DrcCommand(
@@ -187,9 +188,20 @@ public final class DaemonProtocol {
     RouterSettings settings = parseOptionalSettings(id, root);
     RoutingScope scope = parseOptionalScope(id, root);
     RouteOptions options = parseRouteOptions(id, root);
+    String pluginCommit = optionalString(root, "plugin_commit");
 
     return new RouteCommand(
-        id, design, rules, session, kicadProject, kicadDru, kicadBoard, settings, scope, options);
+        id,
+        design,
+        rules,
+        session,
+        kicadProject,
+        kicadDru,
+        kicadBoard,
+        settings,
+        scope,
+        options,
+        pluginCommit);
   }
 
   private static DrcCommand parseDrcCommand(String id, JsonObject root) throws ProtocolException {
@@ -398,6 +410,8 @@ public final class DaemonProtocol {
     obj.addProperty("type", "ready");
     obj.addProperty("protocol_version", PROTOCOL_VERSION);
     obj.addProperty("freerouting_version", Constants.FREEROUTING_VERSION);
+    obj.addProperty("jar_commit", app.freerouting.core.JobBuildIdentity.jarCommit());
+    obj.addProperty("jar_path", app.freerouting.core.JobBuildIdentity.jarPath());
     obj.addProperty("transport", transportName);
     JsonArray caps = new JsonArray();
     caps.add("route");

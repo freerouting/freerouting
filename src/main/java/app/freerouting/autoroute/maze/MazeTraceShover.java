@@ -251,7 +251,11 @@ public final class MazeTraceShover {
         boolean addLinkDoor = currentDoorShape.contains(toCorner);
 
         if (addLinkDoor) {
-          FloatLine[] lineSections = currentDoor.getSectionSegments(compensatedTraceHalfWidth);
+          FloatLine[] lineSections =
+              currentDoor.getSectionSegments(
+                  ctrl.areaRouting == null
+                      ? compensatedTraceHalfWidth
+                      : ctrl.doorHalfWidth(currentDoor, traceLayer));
           toDoorList.add(new DoorSection(currentDoor, 0, lineSections[0]));
         }
       } else if (!segmentIstPoint) {
@@ -291,7 +295,11 @@ public final class MazeTraceShover {
         FloatPoint currentDoorProjection = currentDoorNearestCorner.projectionApprox(shoveLine);
 
         if (currentDoorProjection.distance(fromCorner) + compensatedTraceHalfWidth <= shoveWidth) {
-          FloatLine[] lineSections = currentDoor.getSectionSegments(compensatedTraceHalfWidth);
+          FloatLine[] lineSections =
+              currentDoor.getSectionSegments(
+                  ctrl.areaRouting == null
+                      ? compensatedTraceHalfWidth
+                      : ctrl.doorHalfWidth(currentDoor, traceLayer));
           for (int i = 0; i < lineSections.length; i++) {
             FloatLine currentLineSection = lineSections[i];
             FloatPoint currentSectionNearestCorner;

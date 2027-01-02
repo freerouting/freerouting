@@ -28,6 +28,14 @@ final class KiCadHighSpeedRulesTranslator {
   private KiCadHighSpeedRulesTranslator() {}
 
   static int apply(BasicBoard board, KiCadDesignRules designRules, List<String> warnings) {
+    return apply(board, designRules, warnings, KiCadLayerNames.empty());
+  }
+
+  static int apply(
+      BasicBoard board,
+      KiCadDesignRules designRules,
+      List<String> warnings,
+      KiCadLayerNames layerNames) {
     if (board == null || board.rules == null || designRules == null) {
       return 0;
     }
@@ -81,7 +89,7 @@ final class KiCadHighSpeedRulesTranslator {
         warnings.add(prefix + "severity ignore: high-speed rule is skipped");
         continue;
       }
-      if (!validateLayerScope(board, rule, prefix, warnings)) {
+      if (!validateLayerScope(board, rule, prefix, warnings, layerNames)) {
         continue;
       }
 
@@ -113,7 +121,11 @@ final class KiCadHighSpeedRulesTranslator {
   }
 
   private static boolean validateLayerScope(
-      BasicBoard board, KiCadDesignRules.Rule rule, String prefix, List<String> warnings) {
+      BasicBoard board,
+      KiCadDesignRules.Rule rule,
+      String prefix,
+      List<String> warnings,
+      KiCadLayerNames layerNames) {
     if (rule.layer() == null) {
       return true;
     }
@@ -125,8 +137,12 @@ final class KiCadHighSpeedRulesTranslator {
       matchedLayers = Math.max(0, layerCount - 2);
     } else {
       Pattern pattern = KiCadRuleCondition.wildcard(rule.layer());
+      KiCadLayerNames names = layerNames == null ? KiCadLayerNames.empty() : layerNames;
       for (int layer = 0; layer < layerCount; layer++) {
-        if (pattern.matcher(board.layerStructure.layers[layer].name).matches()) {
+        String boardName = board.layerStructure.layers[layer].name;
+        String canonical = names.canonicalName(boardName);
+        if (pattern.matcher(boardName).matches()
+            || (canonical != null && pattern.matcher(canonical).matches())) {
           matchedLayers++;
         }
       }

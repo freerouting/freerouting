@@ -74,6 +74,55 @@ public final class RoutingResultManifest {
   @SerializedName("cpu_score")
   public Integer cpuScore;
 
+  /** Post-route RF measurements. Absent when the board has no nets with RF values. */
+  @SerializedName("rf_nets")
+  public java.util.List<RfNetManifest> rfNets;
+
+  /** One RF net in the result manifest. */
+  public static class RfNetManifest {
+    @SerializedName("net_name")
+    public String netName;
+
+    @SerializedName("narrowest_routed_width_um")
+    public Double narrowestRoutedWidthUm;
+
+    @SerializedName("layers_used")
+    public java.util.List<String> layersUsed;
+
+    @SerializedName("via_count")
+    public int viaCount;
+
+    @SerializedName("smallest_distance_to_other_nets_mm")
+    public Double smallestDistanceToOtherNetsMm;
+
+    @SerializedName("narrow_segments")
+    public java.util.List<NarrowSegmentManifest> narrowSegments;
+
+    @SerializedName("surrogate_score")
+    public Double surrogateScore;
+
+    @SerializedName("surrogate_frequency_mhz")
+    public Double surrogateFrequencyMhz;
+
+    @SerializedName("surrogate_refusal")
+    public String surrogateRefusal;
+  }
+
+  /** Routed RF copper narrower than the calculated width. */
+  public static class NarrowSegmentManifest {
+    @SerializedName("layer")
+    public String layer;
+
+    @SerializedName("length_mm")
+    public Double lengthMm;
+
+    @SerializedName("width_um")
+    public Double widthUm;
+
+    @SerializedName("impedance_ohm")
+    public Double impedanceOhm;
+  }
+
   /** Input fixture identity for the run. */
   public static class FixtureInfo {
     @SerializedName("filename")
@@ -265,6 +314,33 @@ public final class RoutingResultManifest {
     manifest.cpuScore = cpuScore;
 
     if (job.board != null) {
+      java.util.List<app.freerouting.rules.RfRoutedSummary.NetSummary> rf =
+          app.freerouting.rules.RfRoutedSummary.of(job.board, job.loadSurrogateModel());
+      if (!rf.isEmpty()) {
+        manifest.rfNets = new java.util.ArrayList<>();
+        for (app.freerouting.rules.RfRoutedSummary.NetSummary summary : rf) {
+          RfNetManifest entry = new RfNetManifest();
+          entry.netName = summary.netName();
+          entry.narrowestRoutedWidthUm = summary.narrowestRoutedWidthUm();
+          entry.layersUsed = summary.layersUsed();
+          entry.viaCount = summary.viaCount();
+          entry.smallestDistanceToOtherNetsMm = summary.smallestDistanceToOtherNetsMm();
+          entry.narrowSegments = new java.util.ArrayList<>();
+          for (app.freerouting.rules.RfRoutedSummary.NarrowSegment segment :
+              summary.narrowSegments()) {
+            NarrowSegmentManifest narrow = new NarrowSegmentManifest();
+            narrow.layer = segment.layer();
+            narrow.lengthMm = segment.lengthMm();
+            narrow.widthUm = segment.widthUm();
+            narrow.impedanceOhm = segment.impedanceOhm();
+            entry.narrowSegments.add(narrow);
+          }
+          entry.surrogateScore = summary.surrogateScore();
+          entry.surrogateFrequencyMhz = summary.surrogateFrequencyMhz();
+          entry.surrogateRefusal = summary.surrogateRefusal();
+          manifest.rfNets.add(entry);
+        }
+      }
       manifest.boardStatistics = new BoardStatistics(job.board);
       manifest.bounds = manifest.boardStatistics.bounds;
       if (job.routerSettings != null && job.routerSettings.scoring != null) {
