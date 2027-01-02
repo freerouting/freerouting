@@ -578,7 +578,7 @@ class SessionController:
                     pin_at = end + 1
                 refs = _schematic_references(text)
                 for ref in refs:
-                    schematic_refs.setdefault(ref, (sch.name, sch.name))
+                    schematic_refs.setdefault(ref, ("", sch.name))
                 sheet_files = _property_values(text, "Sheetfile")
                 sheet_names = _property_values(text, "Sheetname")
                 for sheet_file, sheet_name in zip(sheet_files, sheet_names):

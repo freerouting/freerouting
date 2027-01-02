@@ -577,3 +577,30 @@ def test_library_symbols_are_not_schematic_references():
         ' (symbol (property "Reference" "C1")))'
     )
     assert _schematic_references(text) == ["C1"]
+
+
+def test_root_page_parts_give_no_page_warning(tmp_path):
+    from types import SimpleNamespace
+
+    (tmp_path / "top.kicad_sch").write_text(
+        '(kicad_sch (symbol (property "Reference" "R1"))'
+        ' (sheet (property "Sheetname" "Power") (property "Sheetfile" "power.kicad_sch")))'
+    )
+    (tmp_path / "power.kicad_sch").write_text(
+        '(kicad_sch (symbol (property "Reference" "R2")))'
+    )
+    design = {
+        "components": [
+            {"reference": "R1", "sheetName": "/", "sheetFile": "top.kicad_sch"},
+            {"reference": "R2", "sheetName": "/Other/", "sheetFile": "power.kicad_sch"},
+        ]
+    }
+    messages = []
+    controller = SimpleNamespace(
+        board_context=SimpleNamespace(project_dir=tmp_path),
+        _emit=lambda kind, payload: messages.append(payload["message"]),
+    )
+    SessionController._warn_schematic_board_mismatch(
+        controller, SimpleNamespace(design_content=json.dumps(design))
+    )
+    assert messages == ["R2 is on board page /Other/ but the schematic has it on Power."]
