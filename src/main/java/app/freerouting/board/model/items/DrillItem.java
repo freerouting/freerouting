@@ -6,6 +6,7 @@ import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.searchtree.SearchTreeObject;
 import app.freerouting.board.searchtree.ShapeSearchTree;
 import app.freerouting.core.library.Padstack;
+import app.freerouting.geometry.planar.Circle;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.IntPoint;
@@ -270,6 +271,30 @@ public abstract class DrillItem extends Item implements Connectable, Serializabl
       return null;
     }
     return getShape(layer - fromLayer);
+  }
+
+  /**
+   * Copper on {@code layer}, or the drill hole when this item spans the layer but has no copper
+   * there. A missing inner pad is valid: the hole is still an obstacle. Returns {@code null} only
+   * when neither copper nor a drill hole exists on that layer.
+   */
+  public Shape getCopperOrHoleOnLayer(int layer) {
+    if (!isOnLayer(layer)) {
+      return null;
+    }
+    Shape copper = getShape(layer - firstLayer());
+    if (copper != null) {
+      return copper;
+    }
+    Padstack padstack = getPadstack();
+    if (padstack == null) {
+      return null;
+    }
+    double drillRadius = padstack.getDrillRadius();
+    if (drillRadius <= 0 || !(getCenter() instanceof IntPoint center)) {
+      return null;
+    }
+    return new Circle(center, (int) Math.ceil(drillRadius));
   }
 
   /** Exact copper containment, independent of clearance-compensated search shapes. */

@@ -29,6 +29,7 @@ import app.freerouting.geometry.planar.Line;
 import app.freerouting.geometry.planar.LineSegment;
 import app.freerouting.geometry.planar.Point;
 import app.freerouting.geometry.planar.Polyline;
+import app.freerouting.geometry.planar.Shape;
 import app.freerouting.geometry.planar.TileShape;
 import app.freerouting.geometry.planar.Vector;
 import app.freerouting.logger.FRLogger;
@@ -453,8 +454,12 @@ public class TraceShover {
           DrillItemMover.tryShoveViaPoints(
               traceShape, layer, currentShoveVia, clearanceClassIndex, true, board);
 
-      double maxDist =
-          0.5 * currentShoveVia.getShapeOnLayer(layer).boundingBox().maxWidth() + shapeRadius;
+      Shape viaObstacle = currentShoveVia.getCopperOrHoleOnLayer(layer);
+      if (viaObstacle == null) {
+        this.board.setShoveFailingObstacle(currentShoveVia);
+        return false;
+      }
+      double maxDist = 0.5 * viaObstacle.boundingBox().maxWidth() + shapeRadius;
       double maxDistSquare = maxDist * maxDist;
       boolean shoveViaOk = false;
       for (int i = 0; i < tryViaCenters.length; i++) {
