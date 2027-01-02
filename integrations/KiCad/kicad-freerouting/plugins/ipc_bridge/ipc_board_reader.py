@@ -242,51 +242,116 @@ class KiCadIpcBoardReader:
                 {"index": 1, "name": "B.Cu", "type": "signal"},
             ]
 
+    @staticmethod
+    def _nm_to_mm(value: Any, fallback_mm: float) -> float:
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            return fallback_mm
+        return numeric / 1e6 if numeric else fallback_mm
+
+    @staticmethod
+    def _netclass_name(nc: Any) -> str:
+        """Returns the class name KiCad writes to the DSN.
+
+        When KiCad returns constituents, the name is those class names joined with
+        commas in the order KiCad gives. The API name of a composite class is not used.
+        Without constituents, the class name is used as it is.
+        """
+        constituents = getattr(nc, "constituents", None)
+        names = [str(item) for item in constituents] if constituents else []
+        if names:
+            return ",".join(names)
+        name = getattr(nc, "name", None) or ""
+        return str(name) if name else "Default"
+
+    def _netclass_entry(self, nc: Any) -> Dict[str, Any]:
+        return {
+            "name": self._netclass_name(nc),
+            "clearance": round(self._nm_to_mm(getattr(nc, "clearance", None), 0.2), 6),
+            "traceWidth": round(self._nm_to_mm(getattr(nc, "track_width", None), 0.2), 6),
+            "viaDiameter": round(self._nm_to_mm(getattr(nc, "via_diameter", None), 0.6), 6),
+            "viaDrill": round(self._nm_to_mm(getattr(nc, "via_drill", None), 0.3), 6),
+            "netNames": [],
+        }
+
     def _collect_net_classes(self, data: Dict[str, Any]) -> None:
-        """Extracts net classes from project."""
+        """Extracts explicit net classes from the project.
+
+        ``NetClass.constituents`` names the classes that make up a composite class, not the
+        nets of an ordinary class. Net membership is filled later from
+        ``board.get_netclass_for_nets``.
+        """
         try:
             net_classes = self.project.get_net_classes()
             for nc in net_classes:
-                clearance_mm = nc.clearance / 1e6 if nc.clearance else 0.2
-                track_width_mm = nc.track_width / 1e6 if nc.track_width else 0.2
-                via_dia_mm = nc.via_diameter / 1e6 if nc.via_diameter else 0.6
-                via_drill_mm = nc.via_drill / 1e6 if nc.via_drill else 0.3
-                constituents = list(nc.constituents) if nc.constituents else []
-
-                data["netClasses"].append({
-                    "name": nc.name,
-                    "clearance": round(clearance_mm, 6),
-                    "traceWidth": round(track_width_mm, 6),
-                    "viaDiameter": round(via_dia_mm, 6),
-                    "viaDrill": round(via_drill_mm, 6),
-                    "netNames": constituents
-                })
+                data["netClasses"].append(self._netclass_entry(nc))
         except Exception as e:
             logger.warning(f"Could not read net classes via IPC: {e}")
 
+    def _ensure_netclass(self, data: Dict[str, Any], nc: Any) -> str:
+        entry = self._netclass_entry(nc)
+        name = entry["name"]
+        for existing in data["netClasses"]:
+            if existing.get("name") != name:
+                continue
+            for field in ("clearance", "traceWidth", "viaDiameter", "viaDrill"):
+                if existing.get(field) != entry[field]:
+                    logger.warning(
+                        "Net class %s was already read with %s %s, but another net has %s %s.",
+                        name,
+                        field,
+                        existing.get(field),
+                        field,
+                        entry[field],
+                    )
+            return name
+        data["netClasses"].append(entry)
+        return name
+
     def _collect_nets(self, data: Dict[str, Any]) -> None:
         """Extracts board nets and associates them with net classes."""
-        net_to_class: Dict[str, str] = {}
-        for nc in data["netClasses"]:
-            for n_name in nc.get("netNames", []):
-                net_to_class[n_name] = nc["name"]
-
         try:
-            nets = self.board.get_nets()
-            net_idx = 1
-            for n in nets:
-                if not n.name:
-                    continue
-                class_name = net_to_class.get(n.name, "Default")
-                data["nets"].append({
-                    "id": net_idx,
-                    "name": n.name,
-                    "className": class_name,
-                    "containsPlane": False
-                })
-                net_idx += 1
+            nets = list(self.board.get_nets())
         except Exception as e:
             logger.warning(f"Could not read nets via IPC: {e}")
+            return
+
+        named_nets = [n for n in nets if getattr(n, "name", None)]
+        net_to_class: Dict[str, str] = {}
+        try:
+            mapping = self.board.get_netclass_for_nets(named_nets)
+            if mapping is None:
+                raise RuntimeError("get_netclass_for_nets returned no mapping")
+            for net_name, nc in mapping.items():
+                if nc is None:
+                    continue
+                class_name = self._ensure_netclass(data, nc)
+                net_to_class[str(net_name)] = class_name
+                for nc_entry in data["netClasses"]:
+                    if nc_entry.get("name") == class_name:
+                        names = nc_entry.setdefault("netNames", [])
+                        if str(net_name) not in names:
+                            names.append(str(net_name))
+                        break
+        except Exception as e:
+            logger.warning(
+                "Could not read net classes with get_netclass_for_nets: %s. "
+                "The nets stay in Default.",
+                e,
+            )
+            net_to_class = {}
+
+        net_idx = 1
+        for n in named_nets:
+            class_name = net_to_class.get(n.name, "Default")
+            data["nets"].append({
+                "id": net_idx,
+                "name": n.name,
+                "className": class_name,
+                "containsPlane": False
+            })
+            net_idx += 1
 
     def _collect_outline(self, data: Dict[str, Any]) -> None:
         """Extracts board outline shapes and resolves copper-to-edge clearance."""
