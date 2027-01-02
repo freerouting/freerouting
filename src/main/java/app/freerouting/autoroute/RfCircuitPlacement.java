@@ -5,9 +5,6 @@ import app.freerouting.autoroute.RfPlacementModel.NetLink;
 import app.freerouting.autoroute.RfPlacementModel.Pad;
 import app.freerouting.autoroute.RfPlacementModel.Part;
 import app.freerouting.autoroute.RfPlacementModel.Term;
-import app.freerouting.autoroute.decoupling.CapacitorCandidate;
-import app.freerouting.autoroute.decoupling.DecouplingIdentifier;
-import app.freerouting.autoroute.decoupling.Verdict;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.util.TextManager;
 import java.util.ArrayList;
@@ -29,14 +26,19 @@ import java.util.Set;
  */
 final class RfCircuitPlacement {
 
-  private static final double DECOUPLE_WEIGHT = 3.0;
+  // Weights are relative to one millimetre of an ordinary connection. Those a user may want to
+  // change come from the router.rf.layout_* settings.
+
+  // A thermistor has no connection to the part it watches, so it needs a firm pull.
   private static final double THERMISTOR_WEIGHT = 4.0;
+  // Cost per millimetre that an RF chain turns back, or that input and output are too close.
   private static final double ORDER_WEIGHT = 3.0;
   private static final double APART_WEIGHT = 3.0;
-  private static final double APART_MM = 10.0;
+  // A turn back shorter than a small passive part is not reported.
   private static final double CHAIN_TOLERANCE_MM = 1.0;
-  private static final double GROUP_WEIGHT = 4.0;
+  // A network suggestion counts like one ordinary connection.
   private static final double SEED_WEIGHT = 1.0;
+  // Share of pull left to connections that leave the page while the first layout is built.
   private static final double CROSS_PAGE = 0.25;
 
   private RfCircuitPlacement() {}
@@ -49,17 +51,6 @@ final class RfCircuitPlacement {
   }
 
   private static void addDecoupling(RfPlacementModel model) {
-    Map<Integer, Integer> identified = new HashMap<>();
-    try {
-      for (CapacitorCandidate candidate :
-          DecouplingIdentifier.identify(model.job.board).candidates()) {
-        if (candidate.verdict() == Verdict.DECOUPLING || candidate.verdict() == Verdict.REVIEW) {
-          identified.put(candidate.componentId(), candidate.railNetNumber());
-        }
-      }
-    } catch (RuntimeException e) {
-      model.job.logWarning("Decoupling capacitors were found by net name only: " + e.getMessage());
-    }
     Map<NetLink, Integer> used = new HashMap<>();
     for (Part part : model.parts) {
       if (!part.movable || part.pads.size() != 2 || !"capacitor".equals(part.kind)) {
@@ -67,57 +58,60 @@ final class RfCircuitPlacement {
       }
       Pad rail = part.pads.get(0).ground ? part.pads.get(1) : part.pads.get(0);
       Pad ground = rail == part.pads.get(0) ? part.pads.get(1) : part.pads.get(0);
-      if (!ground.ground || rail.net == null || rail.net.rf) {
+      NetLink link = rail.net != null ? rail.net : rail.planeRail;
+      if (!ground.ground || link == null || link.rf) {
         continue;
       }
-      Integer known = identified.get(part.component.id);
-      if (!rail.net.supply && (known == null || known != rail.net.number)) {
+      Integer known = model.decoupling.get(part.component.id);
+      if (!link.supply && (known == null || known != link.number)) {
         continue;
       }
-      List<Pad> owners = owners(rail, true);
+      List<Pad> owners = owners(rail, link, true);
       if (owners.isEmpty()) {
-        owners = owners(rail, false);
+        owners = owners(rail, link, false);
       }
       if (owners.isEmpty()) {
         continue;
       }
-      int next = used.merge(rail.net, 1, Integer::sum) - 1;
-      addPadLink(model, rail, owners.get(next % owners.size()), DECOUPLE_WEIGHT);
+      int next = used.merge(link, 1, Integer::sum) - 1;
+      addPadLink(model, rail, owners.get(next % owners.size()), model.decouplingWeight);
     }
   }
 
-  private static List<Pad> owners(Pad rail, boolean samePage) {
-    List<Pad> result = new ArrayList<>();
-    Set<Part> seen = new HashSet<>();
-    for (Pad pad : rail.net.pads) {
+  private static List<Pad> owners(Pad rail, NetLink link, boolean samePage) {
+    List<Pad> candidates = new ArrayList<>();
+    boolean typed = false;
+    for (Pad pad : link.pads) {
       Part owner = pad.part;
       if (owner == rail.part
           || owner.pads.size() < 3
           || (samePage && !owner.page.equals(rail.part.page))) {
         continue;
       }
-      if (owner.isIc() || "filter".equals(owner.kind) || "crystal".equals(owner.kind)) {
-        // One pad per owner, so that every part on the rail gets a share of the capacitors.
-        if (seen.add(owner)) {
-          result.add(pad);
-        }
+      if (pad.power && !"connector".equals(owner.kind)) {
+        typed = true;
+        candidates.add(pad);
+      } else if (owner.isIc() || "filter".equals(owner.kind) || "crystal".equals(owner.kind)) {
+        candidates.add(pad);
       }
     }
-    if (seen.size() == 1) {
-      result.clear();
-      for (Pad pad : rail.net.pads) {
-        if (seen.contains(pad.part)) {
-          result.add(pad);
-        }
+    if (typed) {
+      candidates.removeIf(pad -> !pad.power);
+    }
+    List<Pad> result = new ArrayList<>();
+    Set<Part> seen = new HashSet<>();
+    for (Pad pad : candidates) {
+      // One pad per owner, so that every part on the rail gets a share of the capacitors.
+      if (seen.add(pad.part)) {
+        result.add(pad);
       }
     }
-    return result;
+    return seen.size() == 1 ? candidates : result;
   }
 
   private static void addThermistors(RfPlacementModel model) {
     for (Part part : model.parts) {
-      String name = part.name.toUpperCase(Locale.ROOT);
-      if (!part.movable || !name.matches("(TH|RT|NTC)\\d.*")) {
+      if (!part.movable || !part.thermistor) {
         continue;
       }
       Part best = null;
@@ -126,7 +120,9 @@ final class RfCircuitPlacement {
         if (other == part || !other.isIc() || !other.page.equals(part.page)) {
           continue;
         }
-        double score = other.pads.size();
+        // The part most likely to get warm: one on a power class first, then one with RF nets,
+        // then the largest.
+        double score = other.pads.size() + Math.sqrt(other.area);
         for (NetLink link : other.nets) {
           if (link.power) {
             score += 100.0;
@@ -205,7 +201,7 @@ final class RfCircuitPlacement {
   static void addGroupTerm(RfPlacementModel model, Part part, Group group) {
     Part main = group.main;
     if (main != part) {
-      addPartLink(model, part, main, GROUP_WEIGHT, group.radius);
+      addPartLink(model, part, main, model.pageWeight, group.radius);
     }
   }
 
@@ -413,9 +409,10 @@ final class RfCircuitPlacement {
   }
 
   private static void addApart(RfPlacementModel model, Part a, Part b) {
+    // On small boards the wanted distance is at most a quarter of the shorter side.
     double wanted =
         Math.min(
-            APART_MM,
+            model.rfSeparation,
             0.25 * Math.min(model.bounds[2] - model.bounds[0], model.bounds[3] - model.bounds[1]));
     Term term =
         new Term() {
@@ -485,6 +482,8 @@ final class RfCircuitPlacement {
       double bestScore = Double.NEGATIVE_INFINITY;
       for (Part part : pending) {
         double[] centre = neighbourCentre(model, part);
+        // Order of the first layout: main parts of pages, then parts tied to placed ones, with
+        // larger parts slightly ahead because they are harder to fit later.
         double score = Math.sqrt(part.area) * 0.5 + part.pads.size() * 0.1;
         if (centre != null) {
           score += 5.0 + centre[2];
@@ -568,6 +567,8 @@ final class RfCircuitPlacement {
         return false;
       }
     }
+    // Other rotations are tried up to 4 mm farther away. Each millimetre off target costs half
+    // a millimetre of connection.
     double nearest = Math.hypot(part.centreX() - x, part.centreY() - y);
     double bestCost = model.localCost(part) + 0.5 * nearest;
     double bestX = part.posX;

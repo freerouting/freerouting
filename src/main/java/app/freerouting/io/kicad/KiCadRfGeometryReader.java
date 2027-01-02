@@ -14,6 +14,7 @@ import java.util.Map;
 /** Reads RF measurement geometry from a KiCad board file. */
 public final class KiCadRfGeometryReader {
 
+  // Stackup the RF scoring network was trained on. Its inputs are defined against these values.
   private static final double SIM_HEIGHT_MM = 0.635;
   private static final double SIM_EPSILON = 3.66;
   private static final double SIM_COPPER_MM = 0.035;

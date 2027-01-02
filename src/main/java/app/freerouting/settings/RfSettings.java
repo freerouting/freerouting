@@ -269,6 +269,56 @@ public class RfSettings implements Serializable, Cloneable {
               + " SH1:U1,C1;SH2:U2. Empty leaves those parts outside.")
   public String layoutCanAssignments;
 
+  /**
+   * Weight of RF connection length in layout placement. An ordinary connection weighs 1. Default is
+   * 4.0.
+   */
+  @SerializedName("layout_rf_weight")
+  @Schema(
+      description =
+          "Weight of RF connection length in layout placement. An ordinary connection weighs 1.")
+  public Double layoutRfWeight;
+
+  /**
+   * Weight of supply connection length in layout placement. An ordinary connection weighs 1.
+   * Default is 0.15.
+   */
+  @SerializedName("layout_supply_weight")
+  @Schema(
+      description =
+          "Weight of supply connection length in layout placement. An ordinary connection weighs"
+              + " 1.")
+  public Double layoutSupplyWeight;
+
+  /** Weight that pulls a decoupling capacitor to the supply pin it serves. Default is 3.0. */
+  @SerializedName("layout_decoupling_weight")
+  @Schema(description = "Weight that pulls a decoupling capacitor to the supply pin it serves.")
+  public Double layoutDecouplingWeight;
+
+  /** Weight that keeps a part inside the area of its schematic page. Default is 4.0. */
+  @SerializedName("layout_page_weight")
+  @Schema(description = "Weight that keeps a part inside the area of its schematic page.")
+  public Double layoutPageWeight;
+
+  /**
+   * Wanted distance in millimetres between the input and output of an RF stage. Default is 10.0.
+   */
+  @SerializedName("layout_rf_separation_mm")
+  @Schema(
+      description = "Wanted distance in millimetres between the input and output of an RF stage.")
+  public Double layoutRfSeparationMm;
+
+  /**
+   * Net classes or nets that layout placement treats as RF, besides those with RF values or an RF
+   * class name. * matches any text. Default is empty.
+   */
+  @SerializedName("layout_rf_nets")
+  @Schema(
+      description =
+          "Net classes or nets that layout placement treats as RF, besides those with RF values or"
+              + " an RF class name. * matches any text.")
+  public String[] layoutRfNets;
+
   /** No-arg constructor required for deserialisation and {@link #clone()}. */
   public RfSettings() {}
 

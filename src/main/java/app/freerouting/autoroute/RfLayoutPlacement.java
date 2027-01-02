@@ -247,7 +247,7 @@ public final class RfLayoutPlacement {
         break;
       }
       Component component = parts.get(index);
-      if (RfPagePlacement.isCan(component)) {
+      if (RfPagePlacement.isCan(job, component)) {
         skippedCans++;
         continue;
       }
@@ -451,7 +451,7 @@ public final class RfLayoutPlacement {
     if (excluded(job).contains(component.name)) {
       return false;
     }
-    if (RfLayoutKind.isRfCan(component.name, packageName(component), component.getPartNumber())
+    if (RfPagePlacement.isCan(job, component)
         && (!Boolean.TRUE.equals(job.routerSettings.rf.layoutPlaceInCans)
             || Boolean.TRUE.equals(job.routerSettings.rf.omitRfCans))) {
       return false;

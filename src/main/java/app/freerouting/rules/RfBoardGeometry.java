@@ -19,6 +19,7 @@ import java.util.Map;
 /** Builds measured RF geometry from a Freerouting board. Coordinates are millimetres. */
 public final class RfBoardGeometry {
 
+  // Stackup the RF scoring network was trained on. Its inputs are defined against these values.
   private static final double SIM_HEIGHT_MM = 0.635;
   private static final double SIM_EPSILON = 3.66;
   private static final double SIM_COPPER_MM = 0.035;

@@ -24,11 +24,16 @@ import java.util.Set;
  */
 final class RfPlacementSearch {
 
+  // Steps between refreshes of the crowding grid and of network suggestions.
   private static final int CROWD_REFRESH = 20_000;
   private static final int NETWORK_REFRESH = 50_000;
+  // Progress lines per search.
   private static final int CURVE_POINTS = 10;
+  // Connections tried in one short routing pass, which bounds its running time.
   private static final int PROBE_CONNECTIONS = 400;
+  // One missing connection costs as much as 40 mm of extra connection length.
   private static final double MISSING_COST = 40.0;
+  // Routing rounds without improvement before the rounds end.
   private static final int PATIENCE = 2;
 
   /** A layout with the changes that led to it. */

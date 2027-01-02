@@ -8,8 +8,7 @@ import app.freerouting.board.model.structure.Component;
 import app.freerouting.core.RoutingJob;
 import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadSchematicCompare;
-import app.freerouting.rules.Net;
-import app.freerouting.rules.RfLayoutKind;
+import app.freerouting.rules.RfPartKind;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -28,6 +27,8 @@ import java.util.TreeMap;
  */
 final class RfPagePlacement {
 
+  // A page may use three times the area of its parts, which leaves room for traces and for
+  // parts of other pages that pass through. The slack keeps very small pages usable.
   private static final double PAGE_SPREAD = 3.0;
   private static final double PAGE_SLACK_MM = 3.0;
 
@@ -160,6 +161,8 @@ final class RfPagePlacement {
         }
       }
     }
+    // A fixed part of the same page pulls like four connections, a network suggestion like two.
+    // Pages without either start on a ring at 30 percent of the board size from its centre.
     for (int i = 0; i < n; i++) {
       Group group = groups.get(i);
       if (group.anchored) {
@@ -196,6 +199,8 @@ final class RfPagePlacement {
         group.posY = cy + 0.3 * (b[3] - b[1]) * StrictMath.sin(angle);
       }
     }
+    // Damped relaxation: each round moves a centre a tenth of the way toward its neighbours.
+    // A faint pull to the middle keeps unconnected pages from drifting.
     for (int iteration = 0; iteration < 300; iteration++) {
       for (int i = 0; i < n; i++) {
         Group group = groups.get(i);
@@ -236,6 +241,7 @@ final class RfPagePlacement {
     double dx = c.posX - a.posX;
     double dy = c.posY - a.posY;
     double d = Math.hypot(dx, dy);
+    // Page areas may overlap slightly, since they already include spare room.
     double wanted = (a.radius + c.radius) * 0.9;
     if (d >= wanted) {
       return;
@@ -607,46 +613,8 @@ final class RfPagePlacement {
     return result;
   }
 
-  static boolean isCan(Component part) {
-    return RfLayoutKind.isRfCan(
-        part.name, part.getPackage() == null ? "" : part.getPackage().name, part.getPartNumber());
-  }
-
-  static boolean ignoreNet(Net net) {
-    if (net.containsPlane()) {
-      return true;
-    }
-    String name = net.name == null ? "" : net.name.toUpperCase(Locale.ROOT);
-    return name.equals("GROUND")
-        || name.startsWith("GND")
-        || name.equals("VSS")
-        || name.equals("AGND")
-        || name.equals("DGND");
-  }
-
-  static boolean supplyNet(Net net) {
-    String name = net.name == null ? "" : net.name.toUpperCase(Locale.ROOT);
-    name = name.substring(name.lastIndexOf('/') + 1);
-    return name.startsWith("+")
-        || name.contains("VCC")
-        || name.contains("VDD")
-        || name.startsWith("VIN")
-        || name.equals("VBUS");
-  }
-
-  static boolean rfNet(Net net) {
-    if (net.getEffectiveRfSpec() != null) {
-      return true;
-    }
-    String netClass =
-        net.getNetClass() == null || net.getNetClass().getName() == null
-            ? ""
-            : net.getNetClass().getName().toUpperCase(Locale.ROOT);
-    if (netClass.startsWith("RF") || netClass.contains(",RF") || netClass.contains("PA_MATCH")) {
-      return true;
-    }
-    String name = net.name == null ? "" : net.name.toUpperCase(Locale.ROOT);
-    name = name.substring(name.lastIndexOf('/') + 1);
-    return name.startsWith("RF") || name.contains("SWR");
+  static boolean isCan(RoutingJob job, Component part) {
+    return RfPartKind.isCan(
+        part.name, RfPlacementModel.footprintOf(job, part), RfPlacementModel.valueOf(job, part));
   }
 }

@@ -137,6 +137,11 @@ class RfPluginGuiSettingsTest {
     assertFalse(defaults.get("layout_place_in_cans").getAsBoolean());
     assertEquals(90, defaults.get("layout_rotation_step").getAsInt());
     assertEquals(2.0, defaults.get("layout_spacing").getAsDouble());
+    assertEquals(4.0, defaults.get("layout_rf_weight").getAsDouble());
+    assertEquals(0.15, defaults.get("layout_supply_weight").getAsDouble());
+    assertEquals(3.0, defaults.get("layout_decoupling_weight").getAsDouble());
+    assertEquals(4.0, defaults.get("layout_page_weight").getAsDouble());
+    assertEquals(10.0, defaults.get("layout_rf_separation_mm").getAsDouble());
   }
 
   private static void assertBasicRfLabel(JsonObject rf, String name, String label) {

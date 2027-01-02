@@ -357,6 +357,12 @@ These flags match the RF controls in the KiCad plugin **Basic Settings** and **A
 - **`--router.rf.layout_place_in_cans=[true|false]`**: Place unlocked parts inside the RF can of their page. Default is `false`. Used only when layout suggestion is on. The KiCad plugin **Basic Settings** tab exposes this as **Place Parts Inside The Page RF Can**.
 - **`--router.rf.layout_rotation_step=[degrees]`**: Rotation step in degrees. Default is `90`. Moved parts end on absolute multiples of the step. Other angles only when chosen. The KiCad plugin **Basic Settings** tab exposes this as **Rotation Step**.
 - **`--router.rf.layout_spacing=[factor]`**: Routing room kept between parts by layout placement, from `0` to `4`. Default is `2.0`. `0` turns it off and larger values leave more room. Pads of different nets on two parts always keep the clearance the board rules give that pair, up to 2 mm. The KiCad plugin **Basic Settings** tab exposes this as **Routing Room**.
+- **`--router.rf.layout_rf_weight=[value]`**: Weight of RF connection length in layout placement. An ordinary connection weighs 1. Default is `4.0`.
+- **`--router.rf.layout_supply_weight=[value]`**: Weight of supply connection length in layout placement. An ordinary connection weighs 1. Default is `0.15`.
+- **`--router.rf.layout_decoupling_weight=[value]`**: Weight that pulls a decoupling capacitor to the supply pin it serves. Default is `3.0`.
+- **`--router.rf.layout_page_weight=[value]`**: Weight that keeps a part inside the area of its schematic page. Default is `4.0`.
+- **`--router.rf.layout_rf_separation_mm=[value]`**: Wanted distance in millimetres between the input and output of an RF stage. Default is `10.0`.
+- **`--router.rf.layout_rf_nets=[names]`**: Net classes or nets that layout placement treats as RF, besides those with RF values or an RF class name. `*` matches any text. Separate entries with commas. Default is empty.
 - **`--router.rf.layout_place_timeout=[HH:MM:SS]`**: Optional time limit that stops the placement improvement search early. Default is unset, so only the fixed step limit applies.
 - **`--router.rf.layout_can_assignments=[assignments]`**: Which parts belong to which RF can when a page has several cans. Format `SH1:U1,C1;SH2:U2`. Empty leaves those parts outside. The KiCad plugin **Basic Settings** tab exposes this as **RF Can Assignments**.
 

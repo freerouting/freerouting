@@ -16,8 +16,12 @@ import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
 import app.freerouting.geometry.planar.PlacementTransform;
+import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.RfLayoutKind;
+import app.freerouting.rules.RfPartKind;
+import app.freerouting.settings.RfSettings;
+import app.freerouting.settings.sources.DefaultSettings;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -39,13 +43,16 @@ import java.util.TreeMap;
  */
 final class RfPlacementModel {
 
-  static final double RF_WEIGHT = 4.0;
-  static final double SUPPLY_WEIGHT = 0.15;
+  // Smallest gap between courtyards, so that rounding never makes two of them touch.
   static final double GAP_MM = 0.1;
+  // Caps the first copper margin. Larger high-voltage clearances would block whole boards.
   private static final double MAX_COPPER_CLEARANCE_MM = 2.0;
+  // Stands in for a missing courtyard, like the usual nominal courtyard excess.
   private static final double FALLBACK_MARGIN_MM = 0.25;
+  // Room between parts and the wall of a shield can, enough for the wall and one clearance.
   private static final double CAN_PAD_MARGIN_MM = 0.4;
   private static final double CAN_MIN_INSET_MM = 0.5;
+  // Search grid for a free place: fine near the target, coarser over the rest of the board.
   private static final double GRID_MM = 0.5;
   private static final double FINE_GRID_MM = 0.25;
   private static final double FINE_RANGE_MM = 3.0;
@@ -62,6 +69,14 @@ final class RfPlacementModel {
   final List<double[][]> outline = new ArrayList<>();
   final double[] bounds = emptyBox();
   final double clearance;
+  final double rfWeight;
+  final double supplyWeight;
+  final double decouplingWeight;
+  final double pageWeight;
+  final double rfSeparation;
+  // Rail net of each capacitor that the decoupling identifier found, by component id.
+  final Map<Integer, Integer> decoupling = new HashMap<>();
+  RfPlacementNets roles;
   RfPlacementRoom room;
   // Turns the ring of page centres for alternative starting layouts.
   double pageTurn;
@@ -75,6 +90,9 @@ final class RfPlacementModel {
     Component component;
     String name;
     String kind;
+    // Kind as the trained networks know it.
+    String modelKind;
+    boolean thermistor;
     String page = "";
     int index;
     boolean movable;
@@ -151,8 +169,15 @@ final class RfPlacementModel {
     double posY;
     double[] box;
     double[] startBox;
+    String number = "";
+    String function = "";
+    boolean typed;
+    boolean passive;
+    boolean power;
     boolean ground;
     NetLink net;
+    // Supply net that is carried by a plane. It adds no length but still needs decoupling.
+    NetLink planeRail;
   }
 
   /** One net that counts as a connection. */
@@ -162,6 +187,9 @@ final class RfPlacementModel {
     boolean rf;
     boolean supply;
     boolean power;
+    boolean powered;
+    boolean plane;
+    boolean ground;
     double weight;
     double cost;
     final List<Pad> pads = new ArrayList<>();
@@ -204,6 +232,17 @@ final class RfPlacementModel {
     this.step = configured == null || configured <= 0 ? 90.0 : configured;
     this.rotations = RfPlacementGeometry.allowedRotations(step);
     this.clearance = RfPlacementGeometry.edgeClearanceMm(job);
+    RfSettings rf = job.routerSettings.rf;
+    RfSettings base = new DefaultSettings().getSettings().rf;
+    this.rfWeight = setting(rf.layoutRfWeight, base.layoutRfWeight);
+    this.supplyWeight = setting(rf.layoutSupplyWeight, base.layoutSupplyWeight);
+    this.decouplingWeight = setting(rf.layoutDecouplingWeight, base.layoutDecouplingWeight);
+    this.pageWeight = setting(rf.layoutPageWeight, base.layoutPageWeight);
+    this.rfSeparation = setting(rf.layoutRfSeparationMm, base.layoutRfSeparationMm);
+  }
+
+  private static double setting(Double value, double fallback) {
+    return value == null || !Double.isFinite(value) || value < 0.0 ? fallback : value;
   }
 
   /** Reads the board. Returns null when the outline cannot be used. */
@@ -334,12 +373,12 @@ final class RfPlacementModel {
       Part part = new Part();
       part.component = component;
       part.name = component.name == null ? "" : component.name;
-      part.kind =
+      part.modelKind =
           RfLayoutKind.of(
               part.name,
               component.getPackage() == null ? "" : component.getPackage().name,
               component.getPartNumber());
-      part.can = RfPagePlacement.isCan(component);
+      part.can = RfPagePlacement.isCan(job, component);
       part.movable = RfLayoutPlacement.mayMove(job, component);
       part.front = component.placedOnFront();
       part.page = RfPagePlacement.pageOf(job, component);
@@ -361,6 +400,7 @@ final class RfPlacementModel {
               .thenComparingInt(Item::firstLayer)
               .thenComparingInt(Item::lastLayer));
       readGeometry(part, own);
+      classify(part);
       parts.add(part);
     }
     parts.sort(
@@ -371,6 +411,49 @@ final class RfPlacementModel {
     for (int i = 0; i < parts.size(); i++) {
       parts.get(i).index = i;
     }
+  }
+
+  private void classify(Part part) {
+    KiCadFootprintPages.Details details = details(job, part.component);
+    boolean powered = false;
+    if (details != null) {
+      for (Pad pad : part.pads) {
+        KiCadFootprintPages.PinData data = details.pins().get(pad.number);
+        if (data != null) {
+          pad.function = data.function();
+          pad.typed = !data.type().isEmpty();
+          pad.passive = data.type().startsWith("passive");
+          pad.power = data.power();
+          powered |= pad.power;
+        }
+      }
+    }
+    String footprint = footprintOf(job, part.component);
+    String value = valueOf(job, part.component);
+    part.kind = RfPartKind.of(part.name, footprint, value, part.pads.size(), powered);
+    part.thermistor =
+        part.pads.size() <= 4
+            && RfPartKind.isThermistor(
+                part.name, footprint, value, details == null ? "" : details.description());
+  }
+
+  private static KiCadFootprintPages.Details details(RoutingJob job, Component component) {
+    return job.kicadFootprintPages == null ? null : job.kicadFootprintPages.details(component.name);
+  }
+
+  static String footprintOf(RoutingJob job, Component component) {
+    KiCadFootprintPages.Details details = details(job, component);
+    if (details != null && !details.footprint().isEmpty()) {
+      return details.footprint();
+    }
+    return component.getPackage() == null ? "" : component.getPackage().name;
+  }
+
+  static String valueOf(RoutingJob job, Component component) {
+    KiCadFootprintPages.Details details = details(job, component);
+    return details != null && !details.value().isEmpty()
+        ? details.value()
+        : component.getPartNumber();
   }
 
   private double[] toLocal(Part part, double x, double y) {
@@ -522,6 +605,7 @@ final class RfPlacementModel {
         pad.part = part;
         pad.index = part.pads.size();
         pad.id = pin.getId();
+        pad.number = pinName(pin);
         pad.posX = at[0];
         pad.posY = at[1];
         pad.box = local;
@@ -735,8 +819,13 @@ final class RfPlacementModel {
   }
 
   private void readNets() {
+    roles = new RfPlacementNets(this);
     Map<String, NetLink> byNumber = new TreeMap<>();
+    Map<NetLink, Net> source = new HashMap<>();
     for (Part part : parts) {
+      if (part.can) {
+        continue;
+      }
       for (Pad pad : part.pads) {
         Pin pin = (Pin) job.board.getItem(pad.id);
         if (pin.netCount() == 0) {
@@ -746,15 +835,16 @@ final class RfPlacementModel {
         if (net == null) {
           continue;
         }
-        if (RfPagePlacement.ignoreNet(net)) {
-          pad.ground = true;
-          continue;
-        }
-        if (part.can) {
-          continue;
-        }
         NetLink link =
-            byNumber.computeIfAbsent(net.name + "\u0000" + net.subnetNumber, _ -> newLink(net));
+            byNumber.computeIfAbsent(
+                net.name + "\u0000" + net.subnetNumber,
+                _ -> {
+                  NetLink created = new NetLink();
+                  created.number = net.netNumber;
+                  created.name = net.name == null ? "" : net.name.toUpperCase(Locale.ROOT);
+                  source.put(created, net);
+                  return created;
+                });
         link.pads.add(pad);
         pad.net = link;
         if (!link.parts.contains(part)) {
@@ -762,13 +852,35 @@ final class RfPlacementModel {
         }
       }
     }
+    roles.classify(new ArrayList<>(byNumber.values()), source);
+    List<String> supplies = new ArrayList<>();
+    int rfCount = 0;
     for (NetLink link : byNumber.values()) {
-      if (link.parts.size() < 2) {
+      if (link.supply && link.parts.size() > 1) {
+        supplies.add(source.get(link).name);
+      }
+      if (link.rf && link.parts.size() > 1) {
+        rfCount++;
+      }
+    }
+    job.logInfo(
+        "Placement nets: "
+            + rfCount
+            + " RF, "
+            + supplies.size()
+            + " supply"
+            + (supplies.isEmpty() ? "." : " (" + String.join(", ", supplies) + ")."));
+    for (NetLink link : byNumber.values()) {
+      boolean carried = link.plane && link.supply;
+      if (link.ground || carried || link.parts.size() < 2) {
         for (Pad pad : link.pads) {
           pad.net = null;
+          pad.ground = link.ground;
+          pad.planeRail = carried ? link : null;
         }
         continue;
       }
+      link.weight = link.rf ? rfWeight : link.supply ? supplyWeight : 1.0;
       nets.add(link);
       for (Part part : link.parts) {
         part.nets.add(link);
@@ -781,21 +893,6 @@ final class RfPlacementModel {
       }
       part.connections = Math.max(0, others.size() - 1);
     }
-  }
-
-  private static NetLink newLink(Net net) {
-    NetLink link = new NetLink();
-    link.number = net.netNumber;
-    link.name = net.name == null ? "" : net.name.toUpperCase(Locale.ROOT);
-    String netClass =
-        net.getNetClass() == null || net.getNetClass().getName() == null
-            ? ""
-            : net.getNetClass().getName().toUpperCase(Locale.ROOT);
-    link.supply = RfPagePlacement.supplyNet(net);
-    link.power = netClass.contains("POWER");
-    link.rf = !link.supply && RfPagePlacement.rfNet(net);
-    link.weight = link.rf ? RF_WEIGHT : link.supply ? SUPPLY_WEIGHT : 1.0;
-    return link;
   }
 
   Part partOf(Component component) {

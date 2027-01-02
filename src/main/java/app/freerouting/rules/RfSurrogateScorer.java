@@ -55,7 +55,7 @@ public final class RfSurrogateScorer {
 
   /**
    * Chains for layout placement. Besides the usual RF names, a short frequency in an RF net class
-   * such as {@code RF_50,RF_145M} counts. {@code model} may be {@code null}.
+   * such as {@code RF_50R,RF_870M} counts. {@code model} may be {@code null}.
    */
   public static List<ScorableChain> placementChains(RoutingBoard board, RfSurrogateModel model) {
     List<ScorableChain> result = new ArrayList<>();

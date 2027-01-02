@@ -30,16 +30,27 @@ import java.util.Set;
  */
 final class RfPlacementRoom {
 
+  // Upper end of router.rf.layout_spacing. Beyond it few parts still fit with their room.
   static final double MAX_FACTOR = 4.0;
+  // Caps the pad clearance used for placement, so that high-voltage rules do not block it.
   private static final double MAX_CLEARANCE_MM = 2.0;
+  // Covers rounding of coordinates.
   private static final double SAFETY_MM = 0.01;
+  // Gap between a pad and its reserved via, about one common clearance.
   private static final double VIA_STUB_MM = 0.15;
+  // Pads of one net this close can share a via, as neighbouring pins of one IC do.
   private static final double SHARE_MM = 1.5;
+  // Share of the room kept between parts that belong together, such as a capacitor and its IC.
   private static final double CLOSE_SHARE = 0.4;
+  // Limit of escape room at factor 1, enough for several traces to leave a dense package.
   private static final double MAX_ESCAPE_MM = 3.0;
+  // Cell of the crowding grid, about the size of a small group of parts.
   private static final double CELL_MM = 6.0;
+  // Crowding cost relative to millimetres of connection length.
   private static final double CROWD_WEIGHT = 1.5;
+  // Cost of a part placed without its room, worth a few millimetres of detour.
   private static final double SQUEEZED_COST = 5.0;
+  // Crowding learned from a missing connection: most at its ends, less along the way, capped.
   private static final double LEARNED_END = 0.6;
   private static final double LEARNED_PATH = 0.15;
   private static final double LEARNED_MAX = 3.0;
@@ -107,7 +118,7 @@ final class RfPlacementRoom {
     for (ConductionArea area : model.job.board.getConductionAreas()) {
       for (int i = 0; i < area.netCount(); i++) {
         Net net = rules.nets.get(area.getNetNumber(i));
-        if (net != null && net.containsPlane()) {
+        if (net != null && net.containsPlane() && model.roles.plane(net)) {
           planeLayers.computeIfAbsent(net.netNumber, _ -> new HashSet<>()).add(area.getLayer());
         }
       }
@@ -423,6 +434,7 @@ final class RfPlacementRoom {
     rows = (int) Math.ceil((b[3] - b[1]) / cell) + 1;
     load = new double[columns * rows];
     learned = new double[columns * rows];
+    // Share of a cell that may be filled for free. More routing room lowers it.
     limit = Math.max(0.2, 0.6 - 0.2 * factor);
     for (Part part : model.parts) {
       if (part.movable && !part.can && part.demand > 0.0) {
@@ -448,7 +460,7 @@ final class RfPlacementRoom {
             missing));
   }
 
-  /** Extra area factor for page sizing. */
+  /** Extra area factor for page sizing: half again as much area per unit of the factor. */
   double spread() {
     return 1.0 + 0.5 * factor;
   }

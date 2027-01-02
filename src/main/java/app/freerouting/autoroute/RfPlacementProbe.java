@@ -28,6 +28,7 @@ import java.util.function.BooleanSupplier;
  */
 final class RfPlacementProbe {
 
+  // Fixed search limits per connection, so that a short pass gives the same result every time.
   private static final long STEPS_PER_CONNECTION = 250_000L;
   private static final long STEPS_PER_RF_CONNECTION = 300_000L;
   // Score given per unit of accepted RF gain, in multiples of the known error of the network.

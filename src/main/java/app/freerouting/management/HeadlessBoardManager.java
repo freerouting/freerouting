@@ -1043,7 +1043,8 @@ public class HeadlessBoardManager implements BoardManager {
         }
         KiCadFootprintPages jsonPages = KiCadFootprintPages.fromJson(jsonBytes);
         if (jsonPages != null) {
-          this.routingJob.kicadFootprintPages = jsonPages;
+          this.routingJob.kicadFootprintPages =
+              KiCadFootprintPages.merge(jsonPages, this.routingJob.kicadFootprintPages);
         }
       }
       return dsnResult;

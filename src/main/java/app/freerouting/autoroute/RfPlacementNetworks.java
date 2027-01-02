@@ -165,7 +165,7 @@ final class RfPlacementNetworks {
         }
         double[] features =
             RfLayoutModel.features(
-                part.kind,
+                part.modelKind,
                 true,
                 !part.front,
                 part.index,
@@ -246,7 +246,7 @@ final class RfPlacementNetworks {
         boolean rf = part.nets.stream().anyMatch(link -> link.rf);
         nodes.add(
             new RfGraphPlacementModel.Node(
-                part.kind,
+                part.modelKind,
                 box[2] - box[0],
                 box[3] - box[1],
                 !part.front,

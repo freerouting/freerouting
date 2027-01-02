@@ -448,7 +448,7 @@ public final class HeadlessRoutingSession {
         }
         KiCadFootprintPages jsonPages = KiCadFootprintPages.fromJson(designBytes);
         if (jsonPages != null) {
-          job.kicadFootprintPages = jsonPages;
+          job.kicadFootprintPages = KiCadFootprintPages.merge(jsonPages, job.kicadFootprintPages);
         }
       } else {
         readResult =
@@ -559,9 +559,8 @@ public final class HeadlessRoutingSession {
           if (job.kicadFootprintLocks == null) {
             job.kicadFootprintLocks = KiCadFootprintLocks.parse(text);
           }
-          if (job.kicadFootprintPages == null) {
-            job.kicadFootprintPages = KiCadFootprintPages.parse(text);
-          }
+          job.kicadFootprintPages =
+              KiCadFootprintPages.merge(job.kicadFootprintPages, KiCadFootprintPages.parse(text));
           if (job.kicadProjectDirectory == null && kicadBoardName != null) {
             try {
               java.nio.file.Path named = java.nio.file.Path.of(kicadBoardName);

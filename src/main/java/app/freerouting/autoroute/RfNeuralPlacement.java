@@ -18,6 +18,7 @@ import app.freerouting.geometry.planar.Point;
 import app.freerouting.rules.PhysicalLengthUnits;
 import app.freerouting.rules.RfNeuralAcceptance;
 import app.freerouting.rules.RfNeuralRfRules;
+import app.freerouting.rules.RfPartKind;
 import app.freerouting.rules.RfSurrogateScorer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -323,9 +324,7 @@ public final class RfNeuralPlacement {
       if (!mayMoveByLock(job, component)) {
         continue;
       }
-      if (isConnector(component)
-          || isMountingHole(component)
-          || nearBoardEdge(job.board, component)) {
+      if (staysFixed(job, component) || nearBoardEdge(job.board, component)) {
         continue;
       }
       if (hasLockedCopper(job.board, component, chain.netNumbers())) {
@@ -541,14 +540,16 @@ public final class RfNeuralPlacement {
     return false;
   }
 
-  private static boolean isConnector(Component component) {
-    String text = component.name == null ? "" : component.name.toUpperCase();
-    return text.startsWith("J") || text.contains("CONN") || text.contains("SMA");
-  }
-
-  private static boolean isMountingHole(Component component) {
-    String text = component.name == null ? "" : component.name.toUpperCase();
-    return text.startsWith("H") || text.startsWith("MH");
+  /** Connectors and mechanical parts such as mounting holes are never moved. */
+  private static boolean staysFixed(RoutingJob job, Component component) {
+    String kind =
+        RfPartKind.of(
+            component.name,
+            RfPlacementModel.footprintOf(job, component),
+            RfPlacementModel.valueOf(job, component),
+            component.getPackage() == null ? -1 : component.getPackage().pinCount(),
+            false);
+    return "connector".equals(kind) || "mechanical".equals(kind);
   }
 
   private static boolean nearBoardEdge(RoutingBoard board, Component component) {
