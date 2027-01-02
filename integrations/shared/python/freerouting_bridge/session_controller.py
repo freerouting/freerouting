@@ -273,7 +273,7 @@ class SessionController:
                     )
                     self._emit("host.log", {"level": "WARN", "message": reason})
                     self._set_state("routing", reason)
-                elif not rf_settings.get("layout_model"):
+                elif not rf_settings.get("layout_model") and not rf_settings.get("layout_graph_model"):
                     self._emit(
                         "host.log",
                         {
@@ -398,7 +398,8 @@ class SessionController:
                 return
             self._restore_or_discard()
             self._emit("host.error", {"code": err.code, "message": err.message})
-            self._set_state("error", f"Routing failed: {err.message}", can_discard=False)
+            prefix = "" if err.code == "PLACEMENT_NETWORK_FAILED" else "Routing failed: "
+            self._set_state("error", f"{prefix}{err.message}", can_discard=False)
         except Exception as exc:
             with self._lock:
                 aborted = job_id in self._aborted_job_ids

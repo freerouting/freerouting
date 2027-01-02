@@ -118,6 +118,7 @@ class RfCircuitPlacementTest extends RoutingFixtureTest {
     job.routerSettings.maxThreads = 1;
     job.routerSettings.rf.enabled = true;
     job.routerSettings.rf.layoutSuggestion = true;
+    job.routerSettings.rf.layoutEffort = app.freerouting.settings.PlacementEffort.FAST;
     job.routerSettings.rf.layoutCircuitFollow = true;
     job.routerSettings.rf.layoutPlaceSeed = 1;
     job.routerSettings.setRunRouter(false);

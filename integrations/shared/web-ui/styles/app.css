@@ -234,6 +234,20 @@ button.btn-ghost {
   margin-top: 10px;
 }
 
+#placement-metrics.hidden {
+  display: none;
+}
+
+.placement-networks {
+  grid-column: span 2;
+}
+
+#placement-networks {
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .metric-box {
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);

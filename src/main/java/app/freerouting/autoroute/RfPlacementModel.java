@@ -63,6 +63,9 @@ final class RfPlacementModel {
   final double[] bounds = emptyBox();
   final double clearance;
   RfPlacementRoom room;
+  // Turns the ring of page centres for alternative starting layouts.
+  double pageTurn;
+  java.util.Random pageJitter;
   private boolean rectangular;
   private double[][] fineOffsets;
   private double[][] coarseOffsets;
@@ -1203,17 +1206,22 @@ final class RfPlacementModel {
 
   /** Writes every placed movable part to the board. */
   void apply() {
+    applyTo(job.board);
+  }
+
+  /** Writes every placed movable part to the board or to an untouched copy of it. */
+  void applyTo(RoutingBoard board) {
     for (Part part : parts) {
       if (part.movable && part.placed) {
         RfLayoutPlacement.moveWithoutOutlineUpdate(
-            job.board,
-            part.component,
+            board,
+            board.components.get(part.component.id),
             part.posX * scale,
             part.posY * scale,
             part.mirror * (rotations[part.rot] - part.startRot));
       }
     }
-    job.board.invalidateEdgePinNetCache();
+    board.invalidateEdgePinNetCache();
   }
 
   static double[] emptyBox() {

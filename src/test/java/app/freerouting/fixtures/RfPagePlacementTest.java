@@ -154,7 +154,7 @@ class RfPagePlacementTest extends RoutingFixtureTest {
     assertTrue(
         log.stream().anyMatch(line -> line.contains("Unplaced parts stayed where they were: X1")));
     assertTrue(
-        log.stream().anyMatch(line -> line.matches("(?s).*accepted [1-9]\\d* improving.*")),
+        job.placementStats.row(app.freerouting.autoroute.RfPlacementStats.MOVES).accepted > 0,
         "no improving step was accepted");
   }
 
@@ -282,6 +282,7 @@ class RfPagePlacementTest extends RoutingFixtureTest {
     job.routerSettings.maxThreads = 1;
     job.routerSettings.rf.enabled = true;
     job.routerSettings.rf.layoutSuggestion = true;
+    job.routerSettings.rf.layoutEffort = app.freerouting.settings.PlacementEffort.FAST;
     job.routerSettings.rf.layoutCircuitFollow = true;
     job.routerSettings.rf.layoutPageTogether = true;
     job.routerSettings.rf.layoutPlaceSeed = 1;

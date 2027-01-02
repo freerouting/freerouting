@@ -285,7 +285,7 @@ final class AutorouteConnectionRouter {
           }
         }
       }
-      long effectiveSearchSteps = maxSearchSteps(ripupPassNo);
+      long effectiveSearchSteps = Math.min(router.probeSearchSteps, maxSearchSteps(ripupPassNo));
       if (protectedCoupledNeighbors) {
         effectiveSearchSteps = Math.min(effectiveSearchSteps, COUPLED_NEIGHBOR_MAX_SEARCH_STEPS);
       }
@@ -372,7 +372,8 @@ final class AutorouteConnectionRouter {
                 + routeNetNo
                 + " could not route strictly on its coupled partner's signal layer(s); retrying"
                 + " without hard layer restriction.");
-        SearchLimit retryLimit = new WorkLimit(maxSearchSteps(ripupPassNo));
+        SearchLimit retryLimit =
+            new WorkLimit(Math.min(router.probeSearchSteps, maxSearchSteps(ripupPassNo)));
         AutorouteEngine retryEngine =
             router.board.initAutoroute(
                 routeNetNo, autorouteControl.traceClearanceClassIndex, router.thread, retryLimit);

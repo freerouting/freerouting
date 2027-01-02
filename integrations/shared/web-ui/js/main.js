@@ -106,6 +106,7 @@ function initApp() {
   // Control buttons
   document.getElementById("btn-start").addEventListener("click", () => {
     document.getElementById("error-banner").classList.add("hidden");
+    dashboard.resetPlacement();
     transport.send("route.start", {
       settings: state.values,
       routing_scope: scopePicker.getScopePayload(),
@@ -116,6 +117,7 @@ function initApp() {
   if (placeButton) {
     placeButton.addEventListener("click", () => {
       document.getElementById("error-banner").classList.add("hidden");
+      dashboard.resetPlacement();
       transport.send("route.place", {
         settings: state.values,
         routing_scope: scopePicker.getScopePayload(),

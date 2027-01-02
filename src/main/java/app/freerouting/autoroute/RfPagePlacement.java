@@ -188,7 +188,10 @@ final class RfPagePlacement {
         fixed[i][1] += 2.0 * group.posY;
         fixed[i][2] += 2.0;
       } else {
-        double angle = 2.0 * Math.PI * i / n;
+        double angle = 2.0 * Math.PI * i / n + model.pageTurn;
+        if (model.pageJitter != null) {
+          angle += (model.pageJitter.nextDouble() - 0.5) * Math.PI;
+        }
         group.posX = cx + 0.3 * (b[2] - b[0]) * StrictMath.cos(angle);
         group.posY = cy + 0.3 * (b[3] - b[1]) * StrictMath.sin(angle);
       }

@@ -198,6 +198,9 @@ public class RoutingJob implements Serializable, Comparable<RoutingJob> {
    */
   public transient java.util.Set<String> layoutAllowedCanOverlap;
 
+  /** Counts and score curve of the last iterative layout placement. */
+  public transient app.freerouting.autoroute.RfPlacementStats placementStats;
+
   @SerializedName("initial_session")
   @Schema(description = "Details of the initial session (.ses or .json) file to import")
   public BoardFileDetails initialSession;

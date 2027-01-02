@@ -783,6 +783,18 @@ public final class BatchAutorouter extends NamedAlgorithm {
     }
   }
 
+  long probeSearchSteps = Long.MAX_VALUE;
+
+  /**
+   * Routes one connection for a short routing pass of layout placement, with a fixed limit on
+   * search steps.
+   */
+  public AutorouteAttemptResult probeConnection(Item item, int routeNetNo, long maxSearchSteps) {
+    this.probeSearchSteps = maxSearchSteps;
+    return autorouteItem(
+        item, routeNetNo, new java.util.TreeSet<>(), new java.util.LinkedHashMap<>(), 1);
+  }
+
   // Tries to route an item on a specific net. Returns true, if the item is
   // routed.
   AutorouteAttemptResult autorouteItem(

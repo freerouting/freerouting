@@ -38,19 +38,16 @@ public final class RfLayoutPlacement {
         || !job.routerSettings.rf.featuresEnabled()) {
       return;
     }
+    RfPlacementNetworks networks = RfPlacementNetworks.load(job);
     job.layoutCourtyardOrigins = RfPlacementGeometry.snapshotPoses(job.board);
     if (job.kicadCourtyards == null) {
       job.logWarning(
           "Courtyard data is missing. Layout placement used pad bounding boxes. Send the KiCad"
               + " board so courtyards can be checked.");
     }
-    boolean modelReady = true;
-    if (job.routerSettings.rf.layoutModel == null || job.routerSettings.rf.layoutModel.isBlank()) {
-      job.logWarning(
-          "Layout suggestion was requested, but no layout model is loaded. The model step was"
-              + " skipped. A layout suggestion is placement only and is never used for traces or"
-              + " copper.");
-      modelReady = false;
+    boolean modelReady = networks.layoutModel != null;
+    if (!modelReady) {
+      job.logInfo("No layout model is set. Layout placement uses schematic pages and connections.");
     }
     if (job.kicadFootprintLocks == null && !unknownLocksMayMove(job)) {
       job.logWarning(
@@ -64,15 +61,22 @@ public final class RfLayoutPlacement {
       job.logWarning("Layout placement stopped: Edge.Cuts has no usable bounding box.");
       return;
     }
-    boolean seeded = modelReady && placeWithModel(job, model);
-    RfPagePlacement.announce(job);
     boolean pages = Boolean.TRUE.equals(job.routerSettings.rf.layoutPageTogether);
     boolean cans = Boolean.TRUE.equals(job.routerSettings.rf.layoutPlaceInCans);
     boolean follow = !Boolean.FALSE.equals(job.routerSettings.rf.layoutCircuitFollow);
-    if (!follow) {
-      job.logInfo("Circuit-following placement is off. The layout-model poses were kept.");
+    if (follow) {
+      search(job, model, networks, pages, cans);
+      RfCircuitPlacement.reportChains(model);
+      if (cans) {
+        job.layoutAllowedCanOverlap = RfPagePlacement.usedCans(model);
+      }
+      model.apply();
+      return;
     }
-    if (!pages && !cans && !follow) {
+    boolean seeded = modelReady && placeWithModel(job, model);
+    RfPagePlacement.announce(job);
+    job.logInfo("Circuit-following placement is off. The layout-model poses were kept.");
+    if (!pages && !cans) {
       if (seeded) {
         model.apply();
       }
@@ -82,9 +86,9 @@ public final class RfLayoutPlacement {
     model.room.finish();
     List<RfPlacementModel.Group> groups = pages ? RfPagePlacement.groups(model) : List.of();
     if (seeded) {
-      compareWithModel(job, model, groups, cans, follow);
+      compareWithModel(job, model, groups, cans);
     } else {
-      RfCircuitPlacement.reportUnplaced(job, placeByRules(model, groups, cans, follow, true));
+      RfCircuitPlacement.reportUnplaced(job, placeByRules(model, groups, cans, true));
     }
     RfCircuitPlacement.reportChains(model);
     if (cans) {
@@ -93,27 +97,81 @@ public final class RfLayoutPlacement {
     model.apply();
   }
 
-  /** Runs rule-based placement with and without the model start and keeps the better result. */
-  private static void compareWithModel(
+  /** Builds the starting layouts and improves them. */
+  private static void search(
       RoutingJob job,
       RfPlacementModel model,
-      List<RfPlacementModel.Group> groups,
-      boolean cans,
-      boolean follow) {
+      RfPlacementNetworks networks,
+      boolean pages,
+      boolean cans) {
+    logGroundPlanes(job);
+    RfPagePlacement.announce(job);
+    RfCircuitPlacement.addTerms(model);
+    model.room.finish();
+    List<RfPlacementModel.Group> groups = pages ? RfPagePlacement.groups(model) : List.of();
+    RfPlacementSearch search = new RfPlacementSearch(model, networks);
+    List<RfPlacementSearch.Layout> starts = new ArrayList<>();
+    java.util.Map<RfPlacementSearch.Layout, String> fromNetwork = new java.util.LinkedHashMap<>();
+    placeByRules(model, groups, cans, true);
+    starts.add(search.capture("rules"));
+    int count = RfPlacementSearch.effort(job).starts();
+    Integer seed = job.routerSettings.rf.layoutPlaceSeed;
+    for (int i = 1; i < count && !search.stopped(); i++) {
+      model.pageTurn = 2.0 * Math.PI * i / count;
+      model.pageJitter = new java.util.Random((seed == null ? 1 : seed) * 1000L + i);
+      placeByRules(model, groups, cans, false);
+      starts.add(search.capture("rules " + (i + 1)));
+    }
+    model.pageTurn = 0.0;
+    model.pageJitter = null;
+    for (RfPlacementNetworks.Source source : networks.sources) {
+      if (search.stopped()) {
+        break;
+      }
+      double[][] poses = source.layout();
+      for (RfPlacementModel.Part part : model.parts) {
+        double[] pose = poses[part.index];
+        part.seedX = pose == null ? Double.NaN : pose[0];
+        part.seedY = pose == null ? Double.NaN : pose[1];
+        part.seedRot = pose == null ? 0 : (int) pose[2];
+      }
+      // The suggested poses steer the page centres and the place and rotation of each part.
+      placeByRules(model, groups, cans, false);
+      for (RfPlacementModel.Part part : model.parts) {
+        part.seedX = Double.NaN;
+      }
+      String label = source.name().replace("Suggestions from ", "");
+      RfPlacementSearch.Layout layout = search.capture(label);
+      starts.add(layout);
+      fromNetwork.put(layout, source.name());
+    }
+    search.run(starts, fromNetwork);
+    List<RfPlacementModel.Part> unplaced = new ArrayList<>();
+    for (RfPlacementModel.Part part : model.parts) {
+      if (part.movable && !part.can && !part.placed) {
+        unplaced.add(part);
+      }
+    }
+    RfCircuitPlacement.reportUnplaced(job, unplaced);
+  }
+
+  /** Runs rule-based placement with and without the model start and keeps the better result. */
+  private static void compareWithModel(
+      RoutingJob job, RfPlacementModel model, List<RfPlacementModel.Group> groups, boolean cans) {
     RfPlacementModel.State start = model.save();
     double[][] seeds = new double[model.parts.size()][];
     for (RfPlacementModel.Part part : model.parts) {
       seeds[part.index] = new double[] {part.seedX, part.seedY};
       part.seedX = Double.NaN;
     }
-    List<RfPlacementModel.Part> plainFailed = placeByRules(model, groups, cans, follow, false);
+    List<RfPlacementModel.Part> plainFailed = placeByRules(model, groups, cans, false);
     double plainCost = model.totalCost();
     RfPlacementModel.State plain = model.save();
     model.restore(start);
     for (RfPlacementModel.Part part : model.parts) {
       part.seedX = seeds[part.index][0];
     }
-    List<RfPlacementModel.Part> seededFailed = placeByRules(model, groups, cans, follow, true);
+    List<RfPlacementModel.Part> seededFailed = placeByRules(model, groups, cans, true);
     double seededCost = model.totalCost();
     boolean keep =
         seededFailed.size() < plainFailed.size()
@@ -132,11 +190,7 @@ public final class RfLayoutPlacement {
   }
 
   private static List<RfPlacementModel.Part> placeByRules(
-      RfPlacementModel model,
-      List<RfPlacementModel.Group> groups,
-      boolean cans,
-      boolean follow,
-      boolean log) {
+      RfPlacementModel model, List<RfPlacementModel.Group> groups, boolean cans, boolean log) {
     for (RfPlacementModel.Part part : model.parts) {
       if (part.movable) {
         model.setPose(part, part.startX, part.startY, model.rotationIndex(part.startRot));
@@ -160,12 +214,7 @@ public final class RfLayoutPlacement {
         todo.add(part);
       }
     }
-    List<RfPlacementModel.Part> failed =
-        RfCircuitPlacement.parkFailed(model, RfCircuitPlacement.construct(model, todo, null));
-    if (follow) {
-      RfCircuitPlacement.improve(model);
-    }
-    return failed;
+    return RfCircuitPlacement.parkFailed(model, RfCircuitPlacement.construct(model, todo, null));
   }
 
   private static boolean placeWithModel(RoutingJob job, RfPlacementModel placement) {

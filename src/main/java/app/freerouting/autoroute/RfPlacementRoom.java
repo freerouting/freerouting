@@ -39,6 +39,10 @@ final class RfPlacementRoom {
   private static final double MAX_ESCAPE_MM = 3.0;
   private static final double CELL_MM = 6.0;
   private static final double CROWD_WEIGHT = 1.5;
+  private static final double SQUEEZED_COST = 5.0;
+  private static final double LEARNED_END = 0.6;
+  private static final double LEARNED_PATH = 0.15;
+  private static final double LEARNED_MAX = 3.0;
   private static final double[][] DIRECTIONS = {
     {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
   };
@@ -60,6 +64,8 @@ final class RfPlacementRoom {
   private int rows;
   private double[] load;
   private double limit;
+  // Extra crowding learned from missing connections of a short routing pass.
+  private double[] learned;
 
   /** Copper of one part: pads first, then reserved vias and their stubs. */
   static final class Copper {
@@ -359,9 +365,15 @@ final class RfPlacementRoom {
    */
   private void measureRoom(Part part) {
     int connected = 0;
+    double widest = channel;
+    double demand = 0.0;
     for (Pad pad : part.pads) {
       if (pad.net != null) {
         connected++;
+        NetClass netClass = netOf(pad).getNetClass();
+        double own = netClass == null ? channel : Math.max(channel, channelOf(netClass));
+        widest = Math.max(widest, Math.min(own, 3.0 * channel));
+        demand += own;
       }
     }
     if (connected == 0) {
@@ -374,10 +386,11 @@ final class RfPlacementRoom {
       double perSide = connected / 4.0;
       room = Math.min(MAX_ESCAPE_MM, channel * (1.5 + Math.sqrt(perSide)));
     } else {
-      room = channel * 0.5;
+      // Wide traces need a wider channel between neighbours.
+      room = (channel + widest) * 0.25;
     }
     part.room = factor * room;
-    part.demand = connected * channel;
+    part.demand = demand;
   }
 
   /** Marks two parts that should stay close, such as a decoupling capacitor and its IC. */
@@ -408,6 +421,7 @@ final class RfPlacementRoom {
     columns = (int) Math.ceil((b[2] - b[0]) / cell) + 1;
     rows = (int) Math.ceil((b[3] - b[1]) / cell) + 1;
     load = new double[columns * rows];
+    learned = new double[columns * rows];
     limit = Math.max(0.2, 0.6 - 0.2 * factor);
     for (Part part : model.parts) {
       if (part.movable && !part.can && part.demand > 0.0) {
@@ -580,7 +594,36 @@ final class RfPlacementRoom {
   }
 
   private double crowdCost(Part part) {
-    double excess = load[row(part.centreY()) * columns + column(part.centreX())] - limit;
-    return excess <= 0.0 ? 0.0 : CROWD_WEIGHT * factor * excess * Math.sqrt(part.area + 1.0) * 4.0;
+    int at = row(part.centreY()) * columns + column(part.centreX());
+    double size = Math.sqrt(part.area + 1.0);
+    double excess = load[at] - limit;
+    double cost = excess <= 0.0 ? 0.0 : CROWD_WEIGHT * factor * excess * size * 4.0;
+    if (part.squeezed) {
+      // A part placed without its routing room and via places.
+      cost += SQUEEZED_COST * factor;
+    }
+    return cost + learned[at] * size;
+  }
+
+  /** Adds crowding along a connection that a short routing pass could not make. */
+  void learn(double x0, double y0, double x1, double y1) {
+    if (learned == null) {
+      return;
+    }
+    int steps = (int) Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (cell / 2.0)) + 1;
+    Set<Integer> seen = new HashSet<>();
+    for (int i = 0; i <= steps; i++) {
+      double t = i / (double) steps;
+      int at = row(y0 + t * (y1 - y0)) * columns + column(x0 + t * (x1 - x0));
+      if (seen.add(at)) {
+        double weight = i == 0 || i == steps ? LEARNED_END : LEARNED_PATH;
+        learned[at] = Math.min(LEARNED_MAX, learned[at] + weight);
+      }
+    }
+  }
+
+  /** Crowding learned at a point. */
+  double learnedAt(double x, double y) {
+    return learned == null ? 0.0 : learned[row(y) * columns + column(x)];
   }
 }

@@ -34,6 +34,9 @@ final class PlacementTestBoard {
   final double height;
   final List<Part> parts = new ArrayList<>();
   final List<String> log = new ArrayList<>();
+  String netClass = "kicad_default";
+  int traceWidth = 200;
+  String keepout = "";
 
   PlacementTestBoard(double width, double height) {
     this.width = width;
@@ -145,6 +148,7 @@ final class PlacementTestBoard {
         .append(" 0 ")
         .append(um(-height))
         .append(" 0 0))");
+    s.append(keepout);
     s.append("(via VIA)(rule (width 200)(clearance 100)))\n(placement\n");
     for (Part part : mixed(parts, random)) {
       s.append("(component pkg_")
@@ -185,9 +189,13 @@ final class PlacementTestBoard {
       }
       s.append("))\n");
     }
-    s.append("(class kicad_default ")
+    s.append("(class ")
+        .append(netClass)
+        .append(' ')
         .append(String.join(" ", netNames()))
-        .append(" (circuit (use_via VIA))(rule (width 200)(clearance 100)))))");
+        .append(" (circuit (use_via VIA))(rule (width ")
+        .append(traceWidth)
+        .append(")(clearance 100)))))");
     return s.toString();
   }
 
@@ -211,9 +219,23 @@ final class PlacementTestBoard {
     job.routerSettings.rf.enabled = true;
     job.routerSettings.rf.layoutSuggestion = true;
     job.routerSettings.rf.layoutSpacing = 0.0;
+    job.routerSettings.rf.layoutEffort = app.freerouting.settings.PlacementEffort.FAST;
     job.kicadFootprintLocks = KiCadFootprintLocks.fromJson(json(null));
-    job.addLogEntryAddedEventListener(event -> log.add(event.getLogEntry().getMessage()));
+    job.addLogEntryAddedEventListener(
+        event -> log.add(event.getLogEntry().getMessage().replaceFirst("^\\[[^\\]]*\\] ", "")));
     return job;
+  }
+
+  /** Model with every movable part placed where it starts. */
+  static RfPlacementModel givenModel(RoutingJob job) {
+    RfPlacementModel model = RfPlacementModel.build(job);
+    for (RfPlacementModel.Part part : model.parts) {
+      if (part.movable) {
+        part.active = true;
+        part.placed = true;
+      }
+    }
+    return model;
   }
 
   static Map<String, String> poses(RoutingJob job) {

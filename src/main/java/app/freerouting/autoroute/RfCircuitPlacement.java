@@ -4,7 +4,6 @@ import app.freerouting.autoroute.RfPlacementModel.Group;
 import app.freerouting.autoroute.RfPlacementModel.NetLink;
 import app.freerouting.autoroute.RfPlacementModel.Pad;
 import app.freerouting.autoroute.RfPlacementModel.Part;
-import app.freerouting.autoroute.RfPlacementModel.State;
 import app.freerouting.autoroute.RfPlacementModel.Term;
 import app.freerouting.autoroute.decoupling.CapacitorCandidate;
 import app.freerouting.autoroute.decoupling.DecouplingIdentifier;
@@ -19,7 +18,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 
 /**
@@ -40,9 +38,6 @@ final class RfCircuitPlacement {
   private static final double GROUP_WEIGHT = 4.0;
   private static final double SEED_WEIGHT = 1.0;
   private static final double CROSS_PAGE = 0.25;
-  private static final int STEPS_PER_PART = 3000;
-  private static final int MAX_STEPS = 800_000;
-  private static final int CROWD_REFRESH = 20_000;
 
   private RfCircuitPlacement() {}
 
@@ -497,6 +492,9 @@ final class RfCircuitPlacement {
         if (part.group != null && part.group.main == part) {
           score += 1000.0;
         }
+        if (model.pageJitter != null) {
+          score += model.pageJitter.nextDouble() * 4.0;
+        }
         if (score > bestScore) {
           bestScore = score;
           next = part;
@@ -635,132 +633,8 @@ final class RfCircuitPlacement {
     job.logWarning("Unplaced parts stayed where they were: " + String.join(", ", names) + ".");
   }
 
-  /** Seeded improvement with a fixed step count. A timeout can only end it early. */
-  static void improve(RfPlacementModel model) {
-    List<Part> movable = new ArrayList<>();
-    for (Part part : model.parts) {
-      if (part.movable
-          && part.placed
-          && !part.can
-          && (!part.nets.isEmpty() || !part.terms.isEmpty())) {
-        movable.add(part);
-      }
-    }
-    if (movable.isEmpty()) {
-      model.job.logInfo("Circuit-following placement found no movable component.");
-      return;
-    }
-    RoutingJob job = model.job;
-    int seed =
-        job.routerSettings.rf.layoutPlaceSeed == null ? 1 : job.routerSettings.rf.layoutPlaceSeed;
-    Random random = new Random(seed);
-    long limitNanos = timeoutNanos(job);
-    long started = System.nanoTime();
-    int steps = Math.min(MAX_STEPS, STEPS_PER_PART * movable.size());
-    double span = Math.max(model.bounds[2] - model.bounds[0], model.bounds[3] - model.bounds[1]);
-    double cost = model.totalCost();
-    final double before = cost;
-    double bestCost = cost;
-    State best = model.save();
-    int accepted = 0;
-    int rotations = model.rotations.length;
-    for (int step = 0; step < steps; step++) {
-      if ((step & 255) == 0
-          && ((job.thread != null && job.thread.isStopRequested())
-              || (limitNanos > 0 && System.nanoTime() - started > limitNanos))) {
-        job.logInfo(
-            "Circuit-following placement stopped after "
-                + step
-                + " trial(s). The best placement found was kept.");
-        break;
-      }
-      if (model.room.factor > 0.0 && step > 0 && step % CROWD_REFRESH == 0) {
-        // The crowding grid is refreshed in fixed intervals, so the cost scale shifts slightly.
-        cost = model.totalCost();
-        bestCost = cost;
-        best = model.save();
-      }
-      double progress = step / (double) steps;
-      double temperature = 6.0 * StrictMath.pow(0.002, progress);
-      double reach = Math.max(0.5, span * 0.25 * StrictMath.pow(0.02, progress));
-      Part part = movable.get(random.nextInt(movable.size()));
-      double oldX = part.posX;
-      double oldY = part.posY;
-      int oldRot = part.rot;
-      int kind = random.nextInt(10);
-      if (kind == 0 && movable.size() > 1) {
-        Part other = movable.get(random.nextInt(movable.size()));
-        if (other == part
-            || other.host != part.host
-            || other.group != part.group
-            || other.area > 2.5 * part.area
-            || part.area > 2.5 * other.area) {
-          continue;
-        }
-        double delta = trySwap(model, part, other, temperature, random);
-        if (!Double.isNaN(delta)) {
-          cost += delta;
-          accepted++;
-        }
-      } else {
-        double oldCost = model.cachedLocalCost(part);
-        boolean ok;
-        if (kind <= 2 && rotations > 1) {
-          model.setCentre(part, part.centreX(), part.centreY(), random.nextInt(rotations));
-          ok = model.legal(part);
-        } else if (kind <= 4) {
-          double[] target = neighbourCentre(model, part);
-          if (target == null) {
-            continue;
-          }
-          double x = target[0] + (random.nextDouble() - 0.5) * reach;
-          double y = target[1] + (random.nextDouble() - 0.5) * reach;
-          int rot = random.nextBoolean() ? oldRot : random.nextInt(rotations);
-          ok = model.placeNearest(part, x, y, new int[] {rot}, 6.0);
-        } else {
-          model.setPose(
-              part,
-              oldX + (random.nextDouble() * 2.0 - 1.0) * reach,
-              oldY + (random.nextDouble() * 2.0 - 1.0) * reach,
-              oldRot);
-          ok = model.legal(part);
-        }
-        if (!ok) {
-          model.setPose(part, oldX, oldY, oldRot);
-          continue;
-        }
-        double delta = model.localCost(part) - oldCost;
-        if (accept(delta, temperature, random)) {
-          model.commitLocalCost(part);
-          cost += delta;
-          if (delta < 0.0) {
-            accepted++;
-          }
-        } else {
-          model.setPose(part, oldX, oldY, oldRot);
-        }
-      }
-      if (cost < bestCost - 1.0e-6 && (progress > 0.5 || (step & 63) == 0)) {
-        bestCost = cost;
-        best = model.save();
-      }
-    }
-    if (cost > bestCost) {
-      model.restore(best);
-    }
-    regroup(model, movable);
-    job.logInfo(
-        String.format(
-            Locale.ROOT,
-            "Circuit-following placement accepted %d improving trial(s). Connection cost %.1f"
-                + " before, %.1f after.",
-            accepted,
-            before,
-            model.totalCost()));
-  }
-
   /** Brings parts that drifted away from their page back next to the main part of the page. */
-  private static void regroup(RfPlacementModel model, List<Part> movable) {
+  static void regroup(RfPlacementModel model, List<Part> movable) {
     for (int pass = 0; pass < 3; pass++) {
       boolean moved = false;
       for (Part part : movable) {
@@ -797,50 +671,7 @@ final class RfCircuitPlacement {
     }
   }
 
-  private static boolean accept(double delta, double temperature, Random random) {
-    return delta < 0.0 || random.nextDouble() < StrictMath.exp(-delta / temperature);
-  }
-
-  private static double trySwap(
-      RfPlacementModel model, Part a, Part b, double temperature, Random random) {
-    final double ax = a.posX;
-    final double ay = a.posY;
-    final double bx = b.posX;
-    final double by = b.posY;
-    double acx = a.centreX();
-    double acy = a.centreY();
-    double oldCost = pairCost(model, a, b, true);
-    model.setCentre(a, b.centreX(), b.centreY(), a.rot);
-    model.setCentre(b, acx, acy, b.rot);
-    if (model.legal(a) && model.legal(b)) {
-      double delta = pairCost(model, a, b, false) - oldCost;
-      if (accept(delta, temperature, random)) {
-        model.commitLocalCost(a);
-        model.commitLocalCost(b);
-        return delta;
-      }
-    }
-    model.setPose(a, ax, ay, a.rot);
-    model.setPose(b, bx, by, b.rot);
-    return Double.NaN;
-  }
-
-  private static double pairCost(RfPlacementModel model, Part a, Part b, boolean cached) {
-    double total = cached ? model.cachedLocalCost(a) : model.localCost(a);
-    for (NetLink link : b.nets) {
-      if (!a.nets.contains(link)) {
-        total += cached ? link.cost : link.weight * model.netLength(link);
-      }
-    }
-    for (Term term : b.terms) {
-      if (!a.terms.contains(term)) {
-        total += cached ? term.cost : term.compute();
-      }
-    }
-    return total;
-  }
-
-  private static long timeoutNanos(RoutingJob job) {
+  static long timeoutNanos(RoutingJob job) {
     String text = job.routerSettings.rf.layoutPlaceTimeout;
     if (text == null || text.isBlank()) {
       return 0L;
