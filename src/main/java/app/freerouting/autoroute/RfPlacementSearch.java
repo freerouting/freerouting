@@ -66,7 +66,6 @@ final class RfPlacementSearch {
   private Map<String, Long> kept;
   private double cost;
   private double shown = Double.POSITIVE_INFINITY;
-  private Layout first;
 
   RfPlacementSearch(RfPlacementModel model, RfPlacementNetworks networks) {
     this.model = model;
@@ -133,7 +132,7 @@ final class RfPlacementSearch {
    */
   void run(List<Layout> starts, Map<Layout, String> fromNetwork) {
     PlacementEffort effort = effort(job);
-    first = starts.get(0);
+    Layout first = starts.get(0);
     model.restore(first.state);
     collect();
     stats.firstScore = first.score;
@@ -352,12 +351,7 @@ final class RfPlacementSearch {
       for (double[] gap : best.probe.gaps()) {
         model.room.learn(gap[0], gap[1], gap[2], gap[3]);
       }
-      model.restore(first.state);
-      first.score = model.totalCost();
-      stats.firstScore = first.score;
       model.restore(best.state);
-      best.score = model.totalCost();
-      shown = best.score;
       collect();
       List<Part> crowded = new ArrayList<>();
       for (Part part : movable) {
@@ -366,7 +360,10 @@ final class RfPlacementSearch {
         }
       }
       focus = crowded;
+      model.room.steer(true);
       Layout candidate = anneal(best, steps, 2.0, 0.1);
+      model.room.steer(false);
+      store(candidate);
       focus = List.of();
       if (stopped()) {
         break;

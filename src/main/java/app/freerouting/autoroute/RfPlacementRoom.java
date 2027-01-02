@@ -66,6 +66,7 @@ final class RfPlacementRoom {
   private double limit;
   // Extra crowding learned from missing connections of a short routing pass.
   private double[] learned;
+  private boolean steering;
 
   /** Copper of one part: pads first, then reserved vias and their stubs. */
   static final class Copper {
@@ -602,7 +603,7 @@ final class RfPlacementRoom {
       // A part placed without its routing room and via places.
       cost += SQUEEZED_COST * factor;
     }
-    return cost + learned[at] * size;
+    return steering ? cost + learned[at] * size : cost;
   }
 
   /** Adds crowding along a connection that a short routing pass could not make. */
@@ -620,6 +621,14 @@ final class RfPlacementRoom {
         learned[at] = Math.min(LEARNED_MAX, learned[at] + weight);
       }
     }
+  }
+
+  /**
+   * Lets learned crowding steer the search. Layouts are compared without it, because the missing
+   * connections are then counted directly.
+   */
+  void steer(boolean on) {
+    steering = on;
   }
 
   /** Crowding learned at a point. */

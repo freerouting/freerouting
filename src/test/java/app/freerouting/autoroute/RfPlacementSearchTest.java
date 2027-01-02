@@ -161,6 +161,8 @@ class RfPlacementSearchTest {
     model.setCentre(part, 20, -15, 0);
     double before = model.totalCost();
     model.room.learn(20, -15, 30, -15);
+    assertEquals(before, model.totalCost(), 1.0e-9);
+    model.room.steer(true);
     assertTrue(model.room.learnedAt(20, -15) > 0);
     assertTrue(model.totalCost() > before);
   }
