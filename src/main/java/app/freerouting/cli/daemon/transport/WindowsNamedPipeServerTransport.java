@@ -22,25 +22,42 @@ public final class WindowsNamedPipeServerTransport implements IpcServerTransport
   private static final int BUFFER_SIZE = 64 * 1024;
 
   private final String fullPipePath;
+  private final long acceptTimeoutMs;
   private final Arena serverArena;
   private final MemorySegment pipeHandle;
   private final MemorySegment connectEvent;
   private final MemorySegment shutdownEvent;
   private final AtomicBoolean closed = new AtomicBoolean(false);
+  private final ReentrantLock lifecycleLock = new ReentrantLock();
+  private boolean resourcesClosed = false;
 
   /**
-   * Creates and binds a Windows Named Pipe server at {@code \\.\pipe\<name>}.
+   * Creates and binds a Windows Named Pipe server at {@code \\.\pipe\<name>} with no idle accept
+   * timeout.
    *
    * @param pipeName bare pipe name or full {@code \\.\pipe\<name>} path
    * @throws IOException if not running on Windows or if pipe creation fails
    */
   public WindowsNamedPipeServerTransport(String pipeName) throws IOException {
+    this(pipeName, 0L);
+  }
+
+  /**
+   * Creates and binds a Windows Named Pipe server at {@code \\.\pipe\<name>}.
+   *
+   * @param pipeName bare pipe name or full {@code \\.\pipe\<name>} path
+   * @param acceptTimeoutMs optional timeout in milliseconds while waiting for a client connection
+   *     ({@code <= 0} waits indefinitely)
+   * @throws IOException if not running on Windows or if pipe creation fails
+   */
+  public WindowsNamedPipeServerTransport(String pipeName, long acceptTimeoutMs) throws IOException {
     if (!isWindows()) {
       throw new IOException(
           "Windows Named Pipes (--cli.daemon=pipe) are only supported on Windows. "
               + "Use --cli.daemon=stdio on this platform.");
     }
     this.fullPipePath = PipeNameValidator.validateAndNormalize(pipeName);
+    this.acceptTimeoutMs = Math.max(0L, acceptTimeoutMs);
     this.serverArena = Arena.ofShared();
 
     boolean success = false;
@@ -126,11 +143,19 @@ public final class WindowsNamedPipeServerTransport implements IpcServerTransport
           MemorySegment handles = waitArena.allocate(ValueLayout.ADDRESS, 2);
           handles.setAtIndex(ValueLayout.ADDRESS, 0, connectEvent);
           handles.setAtIndex(ValueLayout.ADDRESS, 1, shutdownEvent);
+          int waitTimeout =
+              acceptTimeoutMs > 0L
+                  ? (int) Math.min(acceptTimeoutMs, Integer.MAX_VALUE - 1)
+                  : Win32NamedPipeBindings.INFINITE;
           int wait =
-              Win32NamedPipeBindings.waitForMultipleObjects(
-                  callState, 2, handles, 0, Win32NamedPipeBindings.INFINITE);
-          if (wait == Win32NamedPipeBindings.WAIT_OBJECT_0 + 1 || closed.get()) {
+              Win32NamedPipeBindings.waitForMultipleObjects(callState, 2, handles, 0, waitTimeout);
+          if (wait == Win32NamedPipeBindings.WAIT_TIMEOUT
+              || wait == Win32NamedPipeBindings.WAIT_OBJECT_0 + 1
+              || closed.get()) {
             Win32NamedPipeBindings.cancelIoEx(pipeHandle, overlapped);
+            MemorySegment cancelTransferred = waitArena.allocate(ValueLayout.JAVA_INT);
+            Win32NamedPipeBindings.getOverlappedResult(
+                callState, pipeHandle, overlapped, cancelTransferred, 1);
             return null;
           }
           if (wait != Win32NamedPipeBindings.WAIT_OBJECT_0) {
@@ -165,21 +190,35 @@ public final class WindowsNamedPipeServerTransport implements IpcServerTransport
 
   @Override
   public void requestShutdown() {
-    if (closed.compareAndSet(false, true)) {
-      Win32NamedPipeBindings.setEvent(shutdownEvent);
+    lifecycleLock.lock();
+    try {
+      if (!resourcesClosed && closed.compareAndSet(false, true)) {
+        Win32NamedPipeBindings.setEvent(shutdownEvent);
+      }
+    } finally {
+      lifecycleLock.unlock();
     }
   }
 
   @Override
   public void close() {
-    closed.set(true);
-    Win32NamedPipeBindings.setEvent(shutdownEvent);
-    Win32NamedPipeBindings.cancelIoEx(pipeHandle, MemorySegment.NULL);
-    Win32NamedPipeBindings.disconnectNamedPipe(pipeHandle);
-    closeIfValid(connectEvent);
-    closeIfValid(shutdownEvent);
-    closeIfValid(pipeHandle);
-    serverArena.close();
+    lifecycleLock.lock();
+    try {
+      if (resourcesClosed) {
+        return;
+      }
+      resourcesClosed = true;
+      closed.set(true);
+      Win32NamedPipeBindings.setEvent(shutdownEvent);
+      Win32NamedPipeBindings.cancelIoEx(pipeHandle, MemorySegment.NULL);
+      Win32NamedPipeBindings.disconnectNamedPipe(pipeHandle);
+      closeIfValid(connectEvent);
+      closeIfValid(shutdownEvent);
+      closeIfValid(pipeHandle);
+      serverArena.close();
+    } finally {
+      lifecycleLock.unlock();
+    }
   }
 
   private static void closeIfValid(MemorySegment handle) {

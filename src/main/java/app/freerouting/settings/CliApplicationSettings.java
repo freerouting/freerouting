@@ -80,6 +80,12 @@ public class CliApplicationSettings implements Serializable {
   @SerializedName("daemon_max_frame_bytes")
   public int daemonMaxFrameBytes = DEFAULT_DAEMON_MAX_FRAME_BYTES;
 
+  @SerializedName("daemon_parent_pid")
+  public long daemonParentPid = 0L;
+
+  @SerializedName("daemon_idle_timeout_seconds")
+  public int daemonIdleTimeoutSeconds = 0;
+
   /** Creates CLI settings with default values. */
   public CliApplicationSettings() {}
 }

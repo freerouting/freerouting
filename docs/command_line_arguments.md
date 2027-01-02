@@ -215,6 +215,12 @@ Below is a comprehensive list of command-line options available in Freerouting, 
 - **`--cli.daemon_max_frame_bytes=[bytes]`**
   Sets the maximum allowed size in bytes of a single incoming NDJSON frame in daemon mode (default: `67108864` / 64 MiB).
 
+- **`--cli.daemon_parent_pid=[pid]`**
+  Optional parent process ID for daemon mode (`0` disables, default). When set, the daemon exits immediately if the process is no longer running and automatically shuts down (cancelling any active job) when that parent process exits. In `stdio` mode, an idle daemon waiting on `stdin` still exits on OS pipe EOF.
+
+- **`--cli.daemon_idle_timeout_seconds=[seconds]`**
+  Optional idle timeout in seconds while waiting for a client connection in `--cli.daemon=pipe` mode (`0` disables, default). Active connected routing or DRC jobs are not affected.
+
 - **`--logging.console.enabled=[true|false]`**
   Enables or disables console logging. Default is `true`.
 

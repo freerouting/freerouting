@@ -851,6 +851,49 @@ public class GlobalSettings implements Serializable {
           return false;
         }
       }
+      if ("cli.daemon_parent_pid".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_parent_pid'.");
+          return false;
+        }
+        try {
+          long parsedPid = Long.parseLong(newValue.trim());
+          if (parsedPid < 0L) {
+            FRLogger.warn(
+                "Invalid value '"
+                    + newValue
+                    + "' for 'cli.daemon_parent_pid': must be non-negative.");
+            return false;
+          }
+          cliSettings.daemonParentPid = parsedPid;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn("Invalid long value '" + newValue + "' for 'cli.daemon_parent_pid'.");
+          return false;
+        }
+      }
+      if ("cli.daemon_idle_timeout_seconds".equalsIgnoreCase(propertyName)) {
+        if (newValue == null || newValue.isBlank()) {
+          FRLogger.warn("Invalid empty value for 'cli.daemon_idle_timeout_seconds'.");
+          return false;
+        }
+        try {
+          int parsedSeconds = Integer.parseInt(newValue.trim());
+          if (parsedSeconds < 0) {
+            FRLogger.warn(
+                "Invalid value '"
+                    + newValue
+                    + "' for 'cli.daemon_idle_timeout_seconds': must be non-negative.");
+            return false;
+          }
+          cliSettings.daemonIdleTimeoutSeconds = parsedSeconds;
+          return true;
+        } catch (Exception e) {
+          FRLogger.warn(
+              "Invalid integer value '" + newValue + "' for 'cli.daemon_idle_timeout_seconds'.");
+          return false;
+        }
+      }
       if ("plugin.ui_mode".equalsIgnoreCase(propertyName)) {
         PluginSettings.UiMode parsed = PluginSettings.UiMode.parseOrNull(newValue);
         if (parsed == null) {
