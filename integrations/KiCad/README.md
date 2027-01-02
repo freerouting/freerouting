@@ -96,6 +96,8 @@ KiCad disables its Protobuf IPC server by default. Enable it once before using F
 
    CLI examples: `--router.rf.layout_suggestion=true`, `--router.rf.layout_model=/path/to/v22_layout`, `--router.rf.layout_effort=Thorough`, `--router.rf.layout_page_together=true`, `--router.rf.layout_place_in_cans=false`, `--router.rf.layout_rotation_step=90`, `--router.rf.layout_spacing=2.0`, `--router.rf.omit_rf_cans=true`, `--router.rf.neural_candidates=8`, and `--router.rf.neural_perturbation_mm=0.02`. The plugin reads each footprint page from the live board first, then from the `.kicad_pcb`. If schematic files are present, the plugin window warns about parts missing on one side or placed on another page. The schematic and the board page data are never changed.
 
+   The plugin reads positions, zones and the board outline from the open board, including outline segments inside footprints. If it has to read the saved file and the board has unsaved changes, it asks you to save first. Before a moved or turned part is written, the plugin compares it with the original. If anything other than position and rotation would change, such as a 3D model, text or field, nothing is written and the window says why. One undo in KiCad restores the whole layout.
+
 5. Click **Start Routing**:
    - Watch live metrics, logs, and canvas previews as Freerouting routes and optimizes the board.
    - Use **Pause / Resume**, **Stop & Keep Best**, or **Abort** at any time.
