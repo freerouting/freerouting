@@ -374,7 +374,8 @@ public class HeadlessBoardManager implements BoardManager {
             rules,
             boardCommunication);
     this.settingsApplier.reset();
-    this.settingsApplier.applyAll(this.board, this.routingJob);
+    // The stackup is left to applyKiCadBoardStackup, which runs when a board is loaded.
+    this.settingsApplier.applyAllExceptStackup(this.board, this.routingJob);
   }
 
   /**

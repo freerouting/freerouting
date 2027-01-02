@@ -61,6 +61,18 @@ public final class BoardSettingsApplier {
 
   /** Applies all board-level router settings overrides onto {@code board}. */
   public void applyAll(RoutingBoard board, RoutingJob routingJob) {
+    applyAll(board, routingJob, true);
+  }
+
+  /**
+   * Applies all board-level router settings overrides onto {@code board} except the physical
+   * stackup, which the caller applies itself.
+   */
+  public void applyAllExceptStackup(RoutingBoard board, RoutingJob routingJob) {
+    applyAll(board, routingJob, false);
+  }
+
+  private void applyAll(RoutingBoard board, RoutingJob routingJob, boolean withStackup) {
     if (board == null || routingJob == null || routingJob.routerSettings == null) {
       return;
     }
@@ -74,7 +86,9 @@ public final class BoardSettingsApplier {
     applyPlaneAsObstacleOverride(board, routingJob);
     applyClearanceToleranceOverride(board, routingJob);
     applyMeanderSettingsOverride(board, routingJob);
-    applyPhysicalStackup(board, routingJob);
+    if (withStackup) {
+      applyPhysicalStackup(board, routingJob);
+    }
     applyDiffPairAdvisorSettings(board, routingJob);
     applyRfNetSettings(board, routingJob);
   }
