@@ -133,6 +133,7 @@ class RfPlacementSearchTest {
         "(keepout \"\" (rect F.Cu 9000 -20000 10000 0))"
             + "(keepout \"\" (rect B.Cu 9000 -20000 10000 0))";
     board.part("J1", 5, 10, true, new Pad("1", 0, 0, "A"));
+    board.part("J3", 25, 4, true, new Pad("1", 0, 0, "A"));
     board.two("R1", 15, 5, false, "A", "C");
     board.two("R2", 20, 15, false, "C", "D");
     board.part("J2", 25, 10, true, new Pad("1", 0, 0, "D"));
@@ -144,6 +145,7 @@ class RfPlacementSearchTest {
     assertTrue(stats.missing > 0);
     assertTrue(stats.routingRounds >= 1);
     assertTrue(stats.routingRounds <= PlacementEffort.THOROUGH.routingRounds());
+    assertEquals(PlacementEffort.THOROUGH.steps(2), stats.steps);
     assertTrue(job.board.getTraces().isEmpty());
   }
 

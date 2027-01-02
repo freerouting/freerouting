@@ -35,6 +35,7 @@ public final class RfPlacementStats {
   public int routingRounds;
   public int missing = -1;
   public int outsideRange;
+  public int unroutedChains;
   public boolean stopped;
 
   RfPlacementStats() {

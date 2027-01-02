@@ -11,11 +11,11 @@ public enum PlacementEffort {
   @SerializedName(
       value = "Normal",
       alternate = {"normal", "NORMAL"})
-  NORMAL("Normal", 20_000, 4_000_000, 3, 0),
+  NORMAL("Normal", 25_000, 5_000_000, 3, 0),
   @SerializedName(
       value = "Thorough",
       alternate = {"thorough", "THOROUGH"})
-  THOROUGH("Thorough", 50_000, 10_000_000, 4, 4);
+  THOROUGH("Thorough", 110_000, 22_000_000, 4, 6);
 
   private final String label;
   private final int stepsPerPart;

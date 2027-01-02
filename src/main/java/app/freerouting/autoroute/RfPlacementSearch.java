@@ -27,7 +27,7 @@ final class RfPlacementSearch {
   private static final int CROWD_REFRESH = 20_000;
   private static final int NETWORK_REFRESH = 50_000;
   private static final int CURVE_POINTS = 10;
-  private static final int PROBE_CONNECTIONS = 160;
+  private static final int PROBE_CONNECTIONS = 400;
   private static final double MISSING_COST = 40.0;
   private static final int PATIENCE = 2;
 
@@ -217,6 +217,7 @@ final class RfPlacementSearch {
       best = choose(probe, best, results, rounds > 0);
       if (rounds > 0 && best.probe != null) {
         best = learn(probe, best, rounds, (budget - searchBudget) / rounds);
+        best = spendRest(probe, best, (int) (budget - stats.steps));
       }
     }
     for (Map.Entry<Layout, String> entry : fromNetwork.entrySet()) {
@@ -241,6 +242,8 @@ final class RfPlacementSearch {
     if (networks.rfScoring) {
       job.logInfo(
           "RF scores outside the training range of the network: " + stats.outsideRange + ".");
+      job.logInfo(
+          "RF chains not scored because they were not routed: " + stats.unroutedChains + ".");
     }
     job.logInfo(
         String.format(
@@ -383,6 +386,28 @@ final class RfPlacementSearch {
       shown = best.score;
       point(best.score, "routing round " + stats.routingRounds);
     }
+    return best;
+  }
+
+  /** Uses the steps left when learning ended early, so that every run does the same work. */
+  private Layout spendRest(RfPlacementProbe probe, Layout best, int steps) {
+    if (steps <= 0 || stopped()) {
+      return best;
+    }
+    round++;
+    Layout candidate = anneal(best, steps, 1.5, 0.08);
+    if (!stopped()) {
+      candidate.probe = probe.run(true);
+      if (candidate.probe != null) {
+        report(candidate, true);
+        if (judge(probe, candidate, best)) {
+          best = candidate;
+        }
+      }
+    }
+    stats.missing = best.probe.missing();
+    shown = best.score;
+    point(best.score, "final check");
     return best;
   }
 

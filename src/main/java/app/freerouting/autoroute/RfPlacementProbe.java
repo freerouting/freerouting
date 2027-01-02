@@ -28,7 +28,7 @@ import java.util.function.BooleanSupplier;
  */
 final class RfPlacementProbe {
 
-  private static final long STEPS_PER_CONNECTION = 100_000L;
+  private static final long STEPS_PER_CONNECTION = 250_000L;
   private static final long STEPS_PER_RF_CONNECTION = 300_000L;
   // Score given per unit of accepted RF gain, in multiples of the known error of the network.
   private static final double RF_WEIGHT = 20.0;
@@ -162,7 +162,13 @@ final class RfPlacementProbe {
         tried++;
         AutorouteAttemptResult result = router.probeConnection(item, link.number, steps);
         if (result.state != AutorouteAttemptState.ROUTED) {
-          failures.put(link.number, result.state + " " + result.details);
+          String details = result.details == null ? "" : result.details;
+          int because = details.indexOf("because ");
+          failures.put(
+              link.number,
+              because < 0
+                  ? String.valueOf(result.state)
+                  : details.substring(because + 8).replaceAll("\\.$", ""));
           break;
         }
       }
@@ -214,8 +220,6 @@ final class RfPlacementProbe {
   private Map<String, Chain> measure(RoutingBoard board) {
     Map<String, Chain> result = new LinkedHashMap<>();
     for (ScorableChain chain : networks.rfChains) {
-      stats.row(RfPlacementStats.RF_NET).tried++;
-      stats.called(RfPlacementStats.RF_NET);
       Map<String, Double> inputs = RfSurrogateScorer.measuredInputs(board, chain);
       if (inputs == null || inputs.get("path_length_mm") == null) {
         RfChainMeasurement.Result measured =
@@ -231,8 +235,11 @@ final class RfPlacementProbe {
                 + ": not routed in the short routing pass ("
                 + why
                 + ").");
+        stats.unroutedChains++;
         continue;
       }
+      stats.row(RfPlacementStats.RF_NET).tried++;
+      stats.called(RfPlacementStats.RF_NET);
       double knownError = 0.0;
       if (networks.rfModel != null) {
         RfSurrogateScorer.ChainScore score =
