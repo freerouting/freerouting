@@ -405,7 +405,9 @@ class KiCadIpcBoardReader:
                     # Layer name lookup failed; default to F.Cu
                     pass
 
-                rotation_deg = fp.orientation.value_degrees if hasattr(fp.orientation, "value_degrees") else 0.0
+                rotation_deg = self._angle_degrees(
+                    getattr(fp, "orientation", None), f"footprint {ref}"
+                )
 
                 comp_dict: Dict[str, Any] = {
                     "reference": ref,
@@ -433,13 +435,37 @@ class KiCadIpcBoardReader:
                         pass
                 if not fp_pads:
                     fp_pads = pads_by_footprint.get(fp_id, [])
+                is_back = layer_name == "B.Cu"
                 for pad in fp_pads:
-                    pad_dict = self._serialize_pad(pad, fp.position, rotation_deg, copper_layer_names)
+                    pad_dict = self._serialize_pad(
+                        pad, fp.position, rotation_deg, copper_layer_names, is_back
+                    )
                     comp_dict["pads"].append(pad_dict)
 
                 data["components"].append(comp_dict)
+        except RuntimeError:
+            raise
         except Exception as e:
             logger.warning(f"Could not read footprints via IPC: {e}")
+
+    @staticmethod
+    def _angle_degrees(angle: Any, what: str) -> float:
+        """Reads a KiCad angle in degrees.
+
+        Current kipy exposes ``Angle.degrees``. Older wrappers used
+        ``value_degrees``. A missing or non-numeric angle is an error.
+        """
+        if angle is None:
+            raise RuntimeError(f"Cannot read {what} rotation: angle is missing")
+        degrees = getattr(angle, "degrees", None)
+        if isinstance(degrees, (int, float)) and not isinstance(degrees, bool):
+            return float(degrees)
+        value_degrees = getattr(angle, "value_degrees", None)
+        if isinstance(value_degrees, (int, float)) and not isinstance(value_degrees, bool):
+            return float(value_degrees)
+        if isinstance(angle, (int, float)) and not isinstance(angle, bool):
+            return float(angle)
+        raise RuntimeError(f"Cannot read {what} rotation: angle has no numeric degrees")
 
     def _serialize_pad(
         self,
@@ -447,6 +473,7 @@ class KiCadIpcBoardReader:
         fp_pos: Any,
         fp_rot_deg: float,
         copper_layer_names: Optional[List[str]] = None,
+        is_back: bool = False,
     ) -> Dict[str, Any]:
         """Serializes a single pad object."""
         net_name = pad.net.name if pad.net and pad.net.name else ""
@@ -504,14 +531,28 @@ class KiCadIpcBoardReader:
             elif not layers:
                 layers = ["F.Cu"]
 
-        # Calculate relative offset from component origin
+        # Board delta in KiCad coordinates (Y down). Undo the footprint
+        # rotation with KiCad's own direction, then mirror X on the back so
+        # KiCadJsonReader can apply its back-side mirror.
         dx_nm = pad.position.x - fp_pos.x
         dy_nm = pad.position.y - fp_pos.y
-
-        # Un-rotate offset by component rotation (inverse rotation matrix)
-        angle_rad = -math.radians(fp_rot_deg)
+        angle_rad = math.radians(fp_rot_deg)
         unrot_x = (dx_nm * math.cos(angle_rad) - dy_nm * math.sin(angle_rad)) / 1e6
         unrot_y = (dx_nm * math.sin(angle_rad) + dy_nm * math.cos(angle_rad)) / 1e6
+        if is_back:
+            unrot_x = -unrot_x
+
+        pad_num_label = pad_num if pad_num else "?"
+        padstack_angle = getattr(ps, "angle", None) if ps else None
+        if padstack_angle is None:
+            padstack_angle = getattr(pad, "orientation", None)
+        pad_rot_deg = self._angle_degrees(padstack_angle, f"pad {pad_num_label}")
+        relative_rot = pad_rot_deg - fp_rot_deg
+        relative_rot = (relative_rot + 180.0) % 360.0 - 180.0
+        # Java turns the pad, then mirrors it on the back. Negate the local
+        # angle so that mirror restores KiCad's board direction.
+        if is_back:
+            relative_rot = -relative_rot
 
         return {
             "name": pad_num,
@@ -523,6 +564,7 @@ class KiCadIpcBoardReader:
                 "x": round(pad.position.x / 1e6, 6),
                 "y": round(pad.position.y / 1e6, 6),
             },
+            "rotation": round(relative_rot, 4),
             "drill": round(drill_mm, 6),
             "layers": layers,
         }
