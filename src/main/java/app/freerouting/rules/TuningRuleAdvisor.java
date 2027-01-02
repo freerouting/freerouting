@@ -221,7 +221,14 @@ public final class TuningRuleAdvisor {
             : umToBoard(DEFAULT_AUTO_MAX_UNCOUPLED_UM, communication);
 
     rules.differentialPairs.add(
-        new DifferentialPair(posNet, negNet, pair.baseName(), gapBoard, skewBoard, uncoupledBoard));
+        new DifferentialPair(
+            posNet,
+            negNet,
+            pair.baseName(),
+            gapBoard,
+            skewBoard,
+            uncoupledBoard,
+            pair.maxSkewPs()));
 
     // Propagate 3W meander spacing downstream so length tuning matches the solved width.
     double spacingMm = Math.max(0.15, (3.0 * widthUm) / 1000.0);

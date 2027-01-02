@@ -180,6 +180,72 @@ const SAMPLE_SCHEMA = {
         },
       },
     },
+    decoupling: {
+      type: "object",
+      properties: {
+        enabled: {
+          type: "boolean",
+          description: "Run decoupling capacitor pre-routing pass",
+          default: false,
+          "x-ui": { tier: "basic", group: "decoupling", label: "Enabled" },
+        },
+        lock_mode: {
+          type: "string",
+          enum: ["NONE", "SOFT", "HARD"],
+          description: "Locking mode applied to routed decoupling straps and vias",
+          default: "SOFT",
+          "x-ui": { tier: "basic", group: "decoupling", label: "Lock Mode" },
+        },
+        max_owner_radius_mm: {
+          type: "number",
+          description: "Maximum search radius between a decoupling capacitor and an IC pin",
+          default: 5.0,
+          "x-ui": { tier: "advanced", group: "decoupling", label: "Max Owner Radius (mm)", unit: "mm" },
+        },
+        power_nets: {
+          type: "array",
+          items: { type: "string" },
+          description: "Explicit net names to treat as power supply rails",
+          default: [],
+          "x-ui": { tier: "advanced", group: "decoupling", label: "Power Nets" },
+        },
+        ground_nets: {
+          type: "array",
+          items: { type: "string" },
+          description: "Explicit net names to treat as ground / return nets",
+          default: [],
+          "x-ui": { tier: "advanced", group: "decoupling", label: "Ground Nets" },
+        },
+      },
+    },
+    coupled_diff_pair_routing: {
+      type: "boolean",
+      description: "Enable coupled virtual-trunk routing for registered differential pairs",
+      default: false,
+      "x-ui": { tier: "basic", group: "differential_pairs", label: "Coupled Diff Pair Routing" },
+    },
+    auto_detect_diff_pairs: {
+      type: "boolean",
+      description: "Automatically detect differential pairs from net names during board setup",
+      default: false,
+      "x-ui": { tier: "basic", group: "differential_pairs", label: "Auto Detect Diff Pairs" },
+    },
+    diff_pair_target_impedance_ohms: {
+      type: "number",
+      description: "Optional target differential impedance in ohms (e.g. 90 or 100)",
+      "x-ui": { tier: "basic", group: "differential_pairs", label: "Diff Pair Target Impedance (ohms)", unit: "ohm" },
+    },
+    stackup_profile: {
+      type: "string",
+      description: "Stackup preset name (auto, 2layer, 4layer, or 6layer)",
+      "x-ui": { tier: "advanced", group: "differential_pairs", label: "Stackup Profile" },
+    },
+    length_tuning: {
+      type: "boolean",
+      description: "Perform post-route trace length tuning and differential pair skew equalization",
+      default: false,
+      "x-ui": { tier: "basic", group: "length_tuning", label: "Length Tuning" },
+    },
   },
 };
 
@@ -235,6 +301,10 @@ export class MockBridgeHost {
             layout_effort: "Normal",
             layout_rf_scoring: false,
           },
+          decoupling: { enabled: false, lock_mode: "SOFT", max_owner_radius_mm: 5.0, power_nets: [], ground_nets: [] },
+          coupled_diff_pair_routing: false,
+          auto_detect_diff_pairs: false,
+          length_tuning: false,
         },
         saved_settings: this.savedSettings,
         plugin_settings: { dev_mode: true, live_preview: true, preview_max_hz: 5 },

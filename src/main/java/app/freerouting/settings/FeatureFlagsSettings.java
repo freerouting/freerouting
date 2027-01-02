@@ -41,19 +41,34 @@ public class FeatureFlagsSettings implements Serializable {
   @SerializedName("load_adjacent_files")
   public boolean loadAdjacentFiles;
 
-  /**
-   * Whether post-route trace length tuning is enabled. Default is false until real-board validation
-   * completes.
-   */
+  /** Whether post-route trace length tuning is enabled. Default is true. */
   @SerializedName("length_tuning")
-  public boolean lengthTuning;
+  public boolean lengthTuning = true;
+
+  /** Whether coupled differential-pair routing and auto-detection are enabled. Default is true. */
+  @SerializedName("diff_pair_routing")
+  public boolean diffPairRouting = true;
 
   /**
-   * Whether coupled differential-pair routing and auto-detection are enabled. Default is false
-   * until real-board validation completes.
+   * Whether Pillar 2 isolation, rule-area keepout, and creepage extensions are enabled. Default is
+   * false until verified across PCBench tiers.
    */
-  @SerializedName("diff_pair_routing")
-  public boolean diffPairRouting;
+  @SerializedName("isolation_rules")
+  public boolean isolationRules;
+
+  /**
+   * Whether RF reference-plane continuity checks and GCPW guard-corridor rules are enabled. Default
+   * is false until verified across PCBench tiers.
+   */
+  @SerializedName("rf_plane_constraints")
+  public boolean rfPlaneConstraints;
+
+  /**
+   * Whether post-route ground via fencing/stitching along RF nets is enabled. Default is false
+   * until verified across PCBench tiers.
+   */
+  @SerializedName("ground_via_stitching")
+  public boolean groundViaStitching;
 
   /**
    * Returns whether the global {@code length_tuning} feature flag is enabled. Returns {@code false}
@@ -71,5 +86,32 @@ public class FeatureFlagsSettings implements Serializable {
   public static boolean isDiffPairRoutingEnabled() {
     GlobalSettings gs = GlobalSettings.current();
     return gs != null && gs.featureFlags != null && gs.featureFlags.diffPairRouting;
+  }
+
+  /**
+   * Returns whether the global {@code isolation_rules} feature flag is enabled. Returns {@code
+   * false} when global settings are unavailable or the flag is off.
+   */
+  public static boolean isIsolationRulesEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags.isolationRules;
+  }
+
+  /**
+   * Returns whether the global {@code rf_plane_constraints} feature flag is enabled. Returns {@code
+   * false} when global settings are unavailable.
+   */
+  public static boolean isRfPlaneConstraintsEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags.rfPlaneConstraints;
+  }
+
+  /**
+   * Returns whether the global {@code ground_via_stitching} feature flag is enabled. Returns {@code
+   * false} when global settings are unavailable.
+   */
+  public static boolean isGroundViaStitchingEnabled() {
+    GlobalSettings gs = GlobalSettings.current();
+    return gs != null && gs.featureFlags.groundViaStitching;
   }
 }

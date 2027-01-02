@@ -141,10 +141,10 @@ class KiCadRuleConditionTest {
   @Test
   void whatFreeroutingCannotEvaluateIsUnknownAndReported() {
     KiCadRuleCondition geometric =
-        KiCadRuleCondition.parse("A.NetClass == 'MAINS' && A.intersectsArea('zone')");
+        KiCadRuleCondition.parse("A.NetClass == 'MAINS' && A.someUnknownFn('zone')");
     assertEquals(Tri.UNKNOWN, geometric.evaluate(MAINS_TRACK, SIGNAL_TRACK));
     assertEquals(Tri.FALSE, geometric.evaluate(SIGNAL_TRACK, SIGNAL_TRACK));
-    assertTrue(geometric.unsupportedParts().getFirst().contains("intersectsArea"));
+    assertTrue(geometric.unsupportedParts().getFirst().contains("someUnknownFn"));
 
     KiCadRuleCondition numeric = KiCadRuleCondition.parse("A.Track_Width > 0.3mm");
     assertEquals(Tri.UNKNOWN, numeric.evaluate(MAINS_TRACK, SIGNAL_TRACK));

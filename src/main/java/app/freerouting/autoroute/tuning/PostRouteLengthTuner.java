@@ -21,8 +21,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntToDoubleFunction;
 
 /**
  * Post-route optimization engine that equalizes trace lengths to satisfy target length constraints
@@ -183,6 +185,7 @@ public final class PostRouteLengthTuner {
         }
         FRLogger.info(
             String.format(
+                Locale.ROOT,
                 "PostRouteLengthTuner: tuned net '%s' — added %.2f mm "
                     + "(start: %.2f mm, end: %.2f mm, target: %.2f mm)",
                 net.name,
@@ -496,9 +499,34 @@ public final class PostRouteLengthTuner {
       boolean fortyFiveDegreeOnly,
       double oneMm,
       BooleanSupplier stopRequested) {
+    return tuneNetExtraLength(
+        board,
+        net,
+        layer -> remainingDeficit,
+        maxAllowedExtra,
+        selfSpacingFactor,
+        fortyFiveDegreeOnly,
+        oneMm,
+        stopRequested);
+  }
+
+  /**
+   * Package-private single-pass corridor meander insertion helper accepting a per-layer deficit
+   * converter so time-domain callers convert picosecond deficits using each candidate corridor's
+   * own layer propagation factor.
+   */
+  static int tuneNetExtraLength(
+      RoutingBoard board,
+      Net net,
+      IntToDoubleFunction deficitByLayer,
+      double maxAllowedExtra,
+      double selfSpacingFactor,
+      boolean fortyFiveDegreeOnly,
+      double oneMm,
+      BooleanSupplier stopRequested) {
     if (board == null
         || net == null
-        || remainingDeficit <= 0.0
+        || deficitByLayer == null
         || maxAllowedExtra <= 0.0
         || (stopRequested != null && stopRequested.getAsBoolean())) {
       return 0;
@@ -583,6 +611,11 @@ public final class PostRouteLengthTuner {
       if (oppClear >= scanMinAmp) {
         Direction oppNorm = prefNorm.turn45Degree(4);
         reusableConfigs.add(new TuningAttemptConfig(oppNorm, oppClear, true));
+      }
+
+      double remainingDeficit = deficitByLayer.applyAsDouble(traceLayer);
+      if (remainingDeficit <= 0.0) {
+        continue;
       }
 
       double origTraceLength = targetTrace.polyline().lengthApprox();

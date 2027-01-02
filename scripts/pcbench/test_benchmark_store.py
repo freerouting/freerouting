@@ -75,7 +75,7 @@ class BenchmarkStoreTest(unittest.TestCase):
                 mock_proc.stderr.readline.side_effect = [b"", b""]
                 mock_popen.return_value = mock_proc
 
-                # Test with neck_width_um = 254.0
+                # Test with neck_width_um = 254.0 and extra_args
                 record = store.route_single_board(
                     jar,
                     board_dir,
@@ -95,11 +95,14 @@ class BenchmarkStoreTest(unittest.TestCase):
                     cancel,
                     force_kill,
                     neck_width_um=254.0,
+                    extra_args=["--router.length_tuning=true"],
                 )
                 self.assertIsNotNone(record)
                 self.assertEqual(record["neck_width_um"], 254.0)
+                self.assertEqual(record["extra_args"], ["--router.length_tuning=true"])
                 cmd = mock_popen.call_args[0][0]
                 self.assertIn("--router.neck_width_um=254", cmd)
+                self.assertIn("--router.length_tuning=true", cmd)
 
                 # Test without neck_width_um
                 record2 = store.route_single_board(

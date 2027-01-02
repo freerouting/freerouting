@@ -284,6 +284,14 @@ public sealed class NamedPipeDaemonClient : IAsyncDisposable
             case "progress":
                 OnProgress?.Invoke(obj);
                 return;
+            case "log":
+                if (obj["message"] is JsonValue logValue &&
+                    logValue.TryGetValue<string>(out var logMsg) &&
+                    !string.IsNullOrWhiteSpace(logMsg))
+                {
+                    OnLog?.Invoke(logMsg);
+                }
+                return;
             case "checkpoint":
                 OnCheckpoint?.Invoke(obj);
                 return;

@@ -184,36 +184,42 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName(
       value = "meander_min_amplitude_mm",
       alternate = {"meanderMinAmplitudeMm"})
+  @Schema(description = "Minimum amplitude for trace length tuning meanders in millimeters.")
   public Double meanderMinAmplitudeMm;
 
   /** Maximum amplitude for trace length tuning meanders in millimeters. */
   @SerializedName(
       value = "meander_max_amplitude_mm",
       alternate = {"meanderMaxAmplitudeMm"})
+  @Schema(description = "Maximum amplitude for trace length tuning meanders in millimeters.")
   public Double meanderMaxAmplitudeMm;
 
   /** Spacing between parallel meander traces in millimeters. */
   @SerializedName(
       value = "meander_spacing_mm",
       alternate = {"meanderSpacingMm"})
+  @Schema(description = "Spacing between parallel meander traces in millimeters.")
   public Double meanderSpacingMm;
 
   /** Corner style for meander turns (FILLET or CHAMFER). */
   @SerializedName(
       value = "meander_corner_style",
       alternate = {"meanderCornerStyle"})
+  @Schema(description = "Corner style for meander turns (FILLET or CHAMFER).")
   public String meanderCornerStyle;
 
   /** Corner radius percentage for meander turns (0 to 100). */
   @SerializedName(
       value = "meander_radius_percentage",
       alternate = {"meanderRadiusPercentage"})
+  @Schema(description = "Corner radius percentage for meander turns (0 to 100).")
   public Double meanderRadiusPercentage;
 
   /** Whether meanders are restricted to one side of the baseline track. */
   @SerializedName(
       value = "meander_single_sided",
       alternate = {"meanderSingleSided"})
+  @Schema(description = "Restrict length-tuning meanders to one side of the baseline trace.")
   public Boolean meanderSingleSided;
 
   /**
@@ -223,6 +229,9 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName(
       value = "length_tuning",
       alternate = {"lengthTuning", "length_tuning_enabled", "lengthTuningEnabled"})
+  @Schema(
+      description =
+          "Run post-route length tuning and diff-pair skew equalization (requires feature_flags.length_tuning).")
   public Boolean lengthTuning;
 
   /**
@@ -232,6 +241,9 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName(
       value = "meander_self_spacing_factor",
       alternate = {"meanderSelfSpacingFactor"})
+  @Schema(
+      description =
+          "Minimum self-spacing multiplier relative to trace width for meanders (e.g. 3.0 = 3W).")
   public Double meanderSelfSpacingFactor;
 
   /**
@@ -241,6 +253,9 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName(
       value = "coupled_diff_pair_routing",
       alternate = {"coupledDiffPairRouting"})
+  @Schema(
+      description =
+          "Enable coupled virtual-trunk routing for diff pairs (requires feature_flags.diff_pair_routing).")
   public Boolean coupledDiffPairRouting;
 
   /**
@@ -250,6 +265,9 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName(
       value = "auto_detect_diff_pairs",
       alternate = {"autoDetectDiffPairs"})
+  @Schema(
+      description =
+          "Auto-detect differential pairs from net names (requires feature_flags.diff_pair_routing).")
   public Boolean autoDetectDiffPairs;
 
   /**
@@ -259,6 +277,9 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName(
       value = "diff_pair_target_impedance_ohms",
       alternate = {"diffPairTargetImpedanceOhms"})
+  @Schema(
+      description =
+          "Target differential impedance in ohms (e.g. 90 or 100) solved against stackup_profile.")
   public Double diffPairTargetImpedanceOhms;
 
   /**
@@ -268,6 +289,9 @@ public class RouterSettings implements Serializable, Cloneable {
   @SerializedName(
       value = "stackup_profile",
       alternate = {"stackupProfile"})
+  @Schema(
+      description =
+          "Stackup preset (auto, 2layer, 4layer, or 6layer) for differential impedance solving.")
   public String stackupProfile;
 
   /**

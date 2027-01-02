@@ -153,4 +153,50 @@ class KiCadBoardStackupTest {
     assertNotNull(empty);
     assertFalse(empty.isPresent());
   }
+
+  @Test
+  void appliesStackupZPositionsThroughHeadlessBoardManager() {
+    String pcb =
+        """
+        (kicad_pcb (version 20240108)
+          (setup
+            (stackup
+              (layer "F.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 1" (type "core") (thickness 1.53) (material "FR4") (epsilon_r 4.5))
+              (layer "B.Cu" (type "copper") (thickness 0.035))
+            )
+          )
+        )
+        """;
+    app.freerouting.core.RoutingJob job = new app.freerouting.core.RoutingJob();
+    job.kicadBoardStackup = KiCadBoardStackup.parse(pcb, "two_layer.kicad_pcb");
+
+    LayerStructure ls =
+        new LayerStructure(new Layer[] {new Layer("F.Cu", true), new Layer("B.Cu", true)});
+    app.freerouting.rules.BoardRules rules =
+        new app.freerouting.rules.BoardRules(
+            ls, app.freerouting.rules.ClearanceMatrix.getDefaultInstance(ls, 100));
+    app.freerouting.board.state.Communication comm =
+        new app.freerouting.board.state.Communication(
+            app.freerouting.board.model.structure.Unit.MM,
+            1000,
+            new app.freerouting.board.state.Communication.SpecctraParserInfo(
+                "\"", null, null, null, null, false),
+            new app.freerouting.io.CoordinateTransform(1000, 0, 0),
+            new app.freerouting.board.actions.ItemIdGenerator(),
+            new app.freerouting.board.state.BoardObserverAdaptor());
+    app.freerouting.management.HeadlessBoardManager manager =
+        new app.freerouting.management.HeadlessBoardManager(job);
+    manager.createBoard(
+        new app.freerouting.geometry.planar.IntBox(0, 0, 10000, 10000),
+        ls,
+        new app.freerouting.geometry.planar.PolylineShape[0],
+        null,
+        rules,
+        comm);
+    assertEquals(0.0, manager.getRoutingBoard().layerStructure.viaLengthMm(0, 1), 1e-6);
+
+    manager.applyKiCadBoardStackup();
+    assertEquals(1.565, manager.getRoutingBoard().layerStructure.viaLengthMm(0, 1), 1e-6);
+  }
 }

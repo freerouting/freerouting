@@ -37,4 +37,9 @@ namespace Basic
         public int hx;
         public int hy;
     }
+
+    public struct TV7_Layer
+    {
+        public System.UInt32 ID;
+    }
 }

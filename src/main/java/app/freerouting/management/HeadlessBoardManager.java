@@ -41,6 +41,7 @@ import app.freerouting.io.kicad.KiCadFootprintPages;
 import app.freerouting.io.kicad.KiCadJsonReader;
 import app.freerouting.io.kicad.KiCadNetlessCopper;
 import app.freerouting.io.kicad.KiCadProject;
+import app.freerouting.io.kicad.KiCadRuleAreaImporter;
 import app.freerouting.io.specctra.DsnReadOptions;
 import app.freerouting.io.specctra.DsnReader;
 import app.freerouting.io.specctra.DsnWriter;
@@ -50,6 +51,7 @@ import app.freerouting.management.jobs.ThreadActionListener;
 import app.freerouting.rules.BoardRules;
 import app.freerouting.rules.DefaultItemClearanceClasses;
 import app.freerouting.rules.DifferentialPairDetector;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -376,6 +378,31 @@ public class HeadlessBoardManager implements BoardManager {
   }
 
   /**
+   * Fills missing copper-layer Z positions from the KiCad board's physical stackup so via barrel
+   * lengths are exact across CLI, GUI, and headless board-manager load paths.
+   */
+  public void applyKiCadBoardStackup() {
+    if (this.routingJob == null
+        || this.routingJob.kicadBoardStackup == null
+        || !this.routingJob.kicadBoardStackup.isPresent()
+        || this.board == null
+        || this.board.layerStructure == null) {
+      return;
+    }
+    int applied =
+        this.board.layerStructure.applyLayerZPositions(
+            this.routingJob.kicadBoardStackup.layerZPositionsMm());
+    if (applied > 0) {
+      FRLogger.info(
+          "KiCad board '"
+              + this.routingJob.kicadBoardStackup.sourceName()
+              + "': applied stackup Z positions to "
+              + applied
+              + " layer(s).");
+    }
+  }
+
+  /**
    * Translates the KiCad custom design rules of the job into clearance classes. Runs before the
    * other clearance overrides, so that they also reach the classes it adds, and after the net class
    * exclusions, which the split net classes inherit.
@@ -515,6 +542,35 @@ public class HeadlessBoardManager implements BoardManager {
             + " planes, pad connection to "
             + matchedPads
             + " pads.");
+  }
+
+  /**
+   * Inserts polygonal KiCad {@code (keepout ...)} rule areas from the KiCad board as wire, via, and
+   * component obstacle areas when {@code feature_flags.isolation_rules} is enabled.
+   */
+  private void applyKiCadRuleAreas() {
+    if (!FeatureFlagsSettings.isIsolationRulesEnabled()) {
+      return;
+    }
+    KiCadBoardZones boardZones = this.routingJob.kicadBoardZones;
+    if (boardZones == null || this.board == null || boardZones.ruleAreas().isEmpty()) {
+      return;
+    }
+    KiCadRuleAreaImporter.Result result = KiCadRuleAreaImporter.insert(this.board, boardZones);
+    this.routingJob.logInfo(
+        "KiCad board '"
+            + boardZones.sourceName()
+            + "': inserted "
+            + result.ruleAreas()
+            + " rule area(s) ("
+            + result.wireAreas()
+            + " wire, "
+            + result.viaAreas()
+            + " via, "
+            + result.componentAreas()
+            + " component obstacle(s)"
+            + (result.skipped() > 0 ? "; " + result.skipped() + " skipped" : "")
+            + ").");
   }
 
   /**
@@ -837,9 +893,11 @@ public class HeadlessBoardManager implements BoardManager {
       }
       this.routingJob.routerSettings.applyBoardSpecificOptimizations(this.board);
       this.routingJob.routerSettings.applyNetClassExclusions(this.board);
+      applyKiCadBoardStackup();
       applyKiCadDesignRules();
       applyKiCadProjectMinTrackWidth();
       applyKiCadZoneFillRules();
+      applyKiCadRuleAreas();
       applyKiCadNetlessCopper();
       this.settingsApplier.applyAll(this.board, this.routingJob);
     }

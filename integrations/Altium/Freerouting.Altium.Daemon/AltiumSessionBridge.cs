@@ -24,6 +24,7 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
     private readonly IAltiumBoardBridge _boardBridge;
     private readonly NamedPipeDaemonClient _daemon;
     private readonly LoopbackWebUiHost _webUiHost;
+    private readonly Action<string, Exception?>? _errorLogger;
     private readonly List<string> _recentLogs = new();
     private readonly object _logLock = new();
     private JsonObject _sessionSettings = new();
@@ -37,13 +38,29 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
     public AltiumSessionBridge(
         IAltiumBoardBridge boardBridge,
         NamedPipeDaemonClient daemon,
-        string webUiDir)
+        string webUiDir,
+        Action<string, Exception?>? errorLogger = null)
     {
         _boardBridge = boardBridge;
         _daemon = daemon;
+        _errorLogger = errorLogger;
         _webUiHost = new LoopbackWebUiHost(webUiDir, OnUiMessage);
 
-        _daemon.OnProgress += msg => _ = _webUiHost.BroadcastAsync("host.progress", msg);
+        _daemon.OnProgress += msg =>
+        {
+            _ = _webUiHost.BroadcastAsync("host.progress", msg);
+            if (msg["message"] is JsonValue msgValue &&
+                msgValue.TryGetValue<string>(out var message) &&
+                !string.IsNullOrWhiteSpace(message))
+            {
+                AppendLog(message);
+                _ = _webUiHost.BroadcastAsync("host.log", new JsonObject
+                {
+                    ["level"] = "INFO",
+                    ["message"] = message,
+                });
+            }
+        };
         _daemon.OnUpdateAvailable += msg => _ = _webUiHost.BroadcastAsync("host.update_available", msg);
         _daemon.OnLog += line =>
         {
@@ -93,6 +110,14 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
             AppendLog($"[ERROR] {msgType}: {ex.Message}");
             try
             {
+                _errorLogger?.Invoke($"Operation '{msgType}' failed", ex);
+            }
+            catch
+            {
+                // Best-effort external error logging.
+            }
+            try
+            {
                 await _webUiHost.BroadcastAsync("host.error", new JsonObject
                 {
                     ["code"] = msgType == "route.apply" ? "APPLY_FAILED" : "ROUTE_ERROR",
@@ -134,6 +159,7 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
                 await _webUiHost.BroadcastAsync("host.init", initPayload).ConfigureAwait(false);
                 break;
             }
+            case "settings.save":
             case "settings.update":
             {
                 if (payload["settings"] is JsonObject updated)
@@ -156,13 +182,16 @@ public sealed class AltiumSessionBridge : IAsyncDisposable
                 }
                 await _webUiHost.BroadcastAsync("host.diagnostics", new JsonObject
                 {
-                    ["host_eda"] = "Altium Designer",
-                    ["host_version"] = _boardBridge.HostVersion,
-                    ["freerouting_version"] = _freeroutingVersion ?? "",
-                    ["state"] = _state,
-                    ["plugin_settings"] = ReadPluginSettingsFromEnv(),
-                    ["saved_settings"] = _sessionSettings.DeepClone(),
-                    ["recent_logs"] = logsCopy,
+                    ["bundle"] = new JsonObject
+                    {
+                        ["host_eda"] = "Altium Designer",
+                        ["host_version"] = _boardBridge.HostVersion,
+                        ["freerouting_version"] = _freeroutingVersion ?? "",
+                        ["state"] = _state,
+                        ["plugin_settings"] = ReadPluginSettingsFromEnv(),
+                        ["saved_settings"] = _sessionSettings.DeepClone(),
+                        ["recent_logs"] = logsCopy,
+                    },
                 }).ConfigureAwait(false);
                 break;
             }

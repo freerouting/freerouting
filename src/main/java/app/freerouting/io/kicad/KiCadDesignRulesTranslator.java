@@ -19,6 +19,7 @@ import app.freerouting.rules.Net;
 import app.freerouting.rules.NetClass;
 import app.freerouting.rules.ViaInfo;
 import app.freerouting.rules.ViaRule;
+import app.freerouting.settings.FeatureFlagsSettings;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -176,6 +177,9 @@ public final class KiCadDesignRulesTranslator {
 
   /** The via count rules, in file order. */
   private final List<ViaCountRule> viaCountRules = new ArrayList<>();
+
+  /** The {@code disallow via} rules, evaluated independently from {@code viaCountRules}. */
+  private final List<ViaCountRule> disallowViaRules = new ArrayList<>();
 
   /** The components with a pad exported as a keepout, in the order found. */
   private final Set<String> padKeepoutComponents = new LinkedHashSet<>();
@@ -821,6 +825,31 @@ public final class KiCadDesignRulesTranslator {
       if (rule.maxVias() != null) {
         addViaCountRule(rule, prefix);
       }
+      if (!rule.disallowed().isEmpty()) {
+        if (FeatureFlagsSettings.isIsolationRulesEnabled() && rule.disallows("via")) {
+          addDisallowViaRule(rule, prefix);
+        }
+        List<String> unsupportedDisallow = new ArrayList<>();
+        for (String target : rule.disallowed()) {
+          if (!FeatureFlagsSettings.isIsolationRulesEnabled() || !"via".equals(target)) {
+            unsupportedDisallow.add(target);
+          }
+        }
+        if (!unsupportedDisallow.isEmpty()) {
+          warnings.add(
+              prefix
+                  + "constraint disallow "
+                  + String.join(" ", unsupportedDisallow)
+                  + " not yet enforced by routing engine");
+        }
+      }
+      if (rule.condition() != null && rule.condition().testsTheArea()) {
+        warnings.add(
+            prefix
+                + "intersectsArea/within spatial rule-area predicate evaluated as UNKNOWN"
+                + " (rule-area geometry not attached to translator);"
+                + " the rule may apply conservatively");
+      }
       if (rule.clearanceUm() == null && rule.creepageUm() == null) {
         continue;
       }
@@ -955,12 +984,28 @@ public final class KiCadDesignRulesTranslator {
               + " not translated (only a maximum of 0 is translated, by taking the vias away)");
       return;
     }
+    warnViaRestriction(rule, prefix, "the via count");
+  }
+
+  private void addDisallowViaRule(KiCadDesignRules.Rule rule, String prefix) {
+    boolean noVia = !rule.ignored();
+    disallowViaRules.add(new ViaCountRule(rule.name(), rule.condition(), noVia));
+    if (!noVia) {
+      warnings.add(prefix + "severity ignore: disallow via is not enforced");
+      return;
+    }
+    warnViaRestriction(rule, prefix, "disallow via");
+  }
+
+  private void warnViaRestriction(KiCadDesignRules.Rule rule, String prefix, String label) {
     if (rule.layer() != null) {
       warnings.add(
           prefix
               + "layer '"
               + rule.layer()
-              + "' not applied to the via count: the vias are taken away on every layer");
+              + "' not applied to "
+              + label
+              + ": the vias are taken away on every layer");
     }
     if (rule.condition() != null && !rule.condition().unsupportedParts().isEmpty()) {
       warnings.add(
@@ -971,12 +1016,15 @@ public final class KiCadDesignRulesTranslator {
   }
 
   /**
-   * The nets that may have no via: as for the clearances, the last rule that surely matches a via
-   * of the net sets its limit, and a later rule that may match makes its limit possible too.
+   * The nets that may have no via: {@code via_count} and {@code disallow via} rules are evaluated
+   * independently, so a later {@code via_count max > 0} does not override an earlier {@code
+   * disallow via}.
    */
   private List<Net> netsWithoutVias() {
     List<Net> result = new ArrayList<>();
-    if (viaCountRules.stream().noneMatch(ViaCountRule::noVia)) {
+    boolean hasViaCount = viaCountRules.stream().anyMatch(ViaCountRule::noVia);
+    boolean hasDisallowVia = disallowViaRules.stream().anyMatch(ViaCountRule::noVia);
+    if (!hasViaCount && !hasDisallowVia) {
       return result;
     }
     Set<ViaCountRule> matching = new HashSet<>();
@@ -989,39 +1037,55 @@ public final class KiCadDesignRulesTranslator {
       KiCadRuleCondition.Item via =
           new KiCadRuleCondition.Item(
               ItemType.VIA, net.name, kicadClassName(net.getNetClass()), null, null, false);
-      boolean noVia = false;
-      for (ViaCountRule rule : viaCountRules) {
-        Tri match = rule.condition() == null ? Tri.TRUE : rule.condition().evaluate(via);
-        if (match == Tri.TRUE) {
-          noVia = rule.noVia();
-        } else if (match == Tri.UNKNOWN) {
-          noVia |= rule.noVia();
-          unknown.add(rule);
-        }
-        if (match != Tri.FALSE) {
-          matching.add(rule);
-        }
-      }
-      if (noVia) {
+      boolean noViaCount = evaluateNoVia(via, viaCountRules, matching, unknown);
+      boolean noDisallowVia = evaluateNoVia(via, disallowViaRules, matching, unknown);
+      if (noViaCount || noDisallowVia) {
         result.add(net);
       }
     }
     for (ViaCountRule rule : viaCountRules) {
-      if (rule.noVia() && !matching.contains(rule)) {
-        warnings.add(
-            "rule '" + rule.name() + "': constraint via_count matches no net of the design");
-      } else if (rule.noVia()
-          && unknown.contains(rule)
-          && rule.condition().unsupportedParts().isEmpty()) {
-        // e.g. a condition on B, which is no item for a via count
-        warnings.add(
-            "rule '"
-                + rule.name()
-                + "': condition cannot be evaluated for a single via: the vias are taken away"
-                + " wherever the rule may match");
-      }
+      warnUnmatchedViaRule(rule, "constraint via_count", matching, unknown);
+    }
+    for (ViaCountRule rule : disallowViaRules) {
+      warnUnmatchedViaRule(rule, "disallow via", matching, unknown);
     }
     return result;
+  }
+
+  private static boolean evaluateNoVia(
+      KiCadRuleCondition.Item via,
+      List<ViaCountRule> rules,
+      Set<ViaCountRule> matching,
+      Set<ViaCountRule> unknown) {
+    boolean noVia = false;
+    for (ViaCountRule rule : rules) {
+      Tri match = rule.condition() == null ? Tri.TRUE : rule.condition().evaluate(via);
+      if (match == Tri.TRUE) {
+        noVia = rule.noVia();
+      } else if (match == Tri.UNKNOWN) {
+        noVia |= rule.noVia();
+        unknown.add(rule);
+      }
+      if (match != Tri.FALSE) {
+        matching.add(rule);
+      }
+    }
+    return noVia;
+  }
+
+  private void warnUnmatchedViaRule(
+      ViaCountRule rule, String label, Set<ViaCountRule> matching, Set<ViaCountRule> unknown) {
+    if (rule.noVia() && !matching.contains(rule)) {
+      warnings.add("rule '" + rule.name() + "': " + label + " matches no net of the design");
+    } else if (rule.noVia()
+        && unknown.contains(rule)
+        && rule.condition().unsupportedParts().isEmpty()) {
+      warnings.add(
+          "rule '"
+              + rule.name()
+              + "': condition cannot be evaluated for a single via: the vias are taken away"
+              + " wherever the rule may match");
+    }
   }
 
   /**
@@ -1094,7 +1158,7 @@ public final class KiCadDesignRulesTranslator {
         warnings.add(
             "net '"
                 + net.name
-                + "' may have no via (via_count max 0), but the design already has "
+                + "' may have no via (via_count max 0 / disallow via), but the design already has "
                 + count
                 + ": they are kept");
       }
@@ -1130,6 +1194,9 @@ public final class KiCadDesignRulesTranslator {
    * circular netless pad keepouts.
    */
   private void warnImageKeepouts() {
+    if (FeatureFlagsSettings.isIsolationRulesEnabled()) {
+      return;
+    }
     int keepoutCount = 0;
     for (Item item : board.getItems()) {
       if (item instanceof ObstacleArea && item.getComponentId() > 0 && !isPadKeepout(item)) {
@@ -1261,7 +1328,10 @@ public final class KiCadDesignRulesTranslator {
         kind = Kind.VIA;
       } else if (item instanceof ConductionArea && item.netCount() > 0) {
         kind = Kind.AREA;
-      } else if (isPadKeepout(item)) {
+      } else if (isPadKeepout(item)
+          || (FeatureFlagsSettings.isIsolationRulesEnabled()
+              && item instanceof ObstacleArea
+              && item.getComponentId() > 0)) {
         kind = Kind.PAD_KEEPOUT;
         Component component = board.components.get(item.getComponentId());
         if (component != null) {
@@ -1435,7 +1505,7 @@ public final class KiCadDesignRulesTranslator {
         }
       }
       int clearance = designPossible ? Math.max(best, base) : best;
-      if (padToPad) {
+      if (padToPad && !FeatureFlagsSettings.isIsolationRulesEnabled()) {
         if (bestCreepage > clearance) {
           padCreepageRules.add(creepageRule);
         }

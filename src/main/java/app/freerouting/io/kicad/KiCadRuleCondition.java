@@ -94,6 +94,9 @@ public final class KiCadRuleCondition {
    * @param courtyards the courtyards the item may touch, every other courtyard of the board missed
    *     for sure; null where they are unknown: without the courtyards of the board, or for copper
    *     the router may add, move or remove
+   * @param areas optional map of rule-area names (lowercase) to intersection and containment
+   *     results for {@code intersectsArea()} and {@code within()} evaluation; empty/null when
+   *     unknown
    */
   public record Item(
       ItemType type,
@@ -105,7 +108,34 @@ public final class KiCadRuleCondition {
       String libraryId,
       String renamedFrom,
       boolean inDiffPair,
-      List<Courtyard> courtyards) {
+      List<Courtyard> courtyards,
+      Map<String, AreaRelation> areas) {
+
+    /** Backward-compatible constructor without spatial rule-area map. */
+    public Item(
+        ItemType type,
+        String netName,
+        String netClass,
+        String footprint,
+        String padNumber,
+        boolean smd,
+        String libraryId,
+        String renamedFrom,
+        boolean inDiffPair,
+        List<Courtyard> courtyards) {
+      this(
+          type,
+          netName,
+          netClass,
+          footprint,
+          padNumber,
+          smd,
+          libraryId,
+          renamedFrom,
+          inDiffPair,
+          courtyards,
+          null);
+    }
 
     /** An item whose courtyards are unknown. */
     public Item(
@@ -203,7 +233,8 @@ public final class KiCadRuleCondition {
           libraryId,
           null,
           inDiffPair,
-          courtyards);
+          courtyards,
+          areas);
     }
   }
 
@@ -217,6 +248,14 @@ public final class KiCadRuleCondition {
    */
   public record Courtyard(String reference, String libraryId, Tri front, Tri back) {}
 
+  /**
+   * Relation between an item and a named KiCad rule area.
+   *
+   * @param intersects whether the item intersects the rule area
+   * @param within whether the item is wholly contained within the rule area
+   */
+  public record AreaRelation(Tri intersects, Tri within) {}
+
   /** Whether a condition asks about the footprint of an item: its reference or library. */
   private static final Pattern FOOTPRINT_TEST =
       Pattern.compile("(?i)memberOfFootprint|\\.\\s*(reference|parent)\\b");
@@ -224,6 +263,9 @@ public final class KiCadRuleCondition {
   /** Whether a condition asks about the courtyards an item touches. */
   private static final Pattern COURTYARD_TEST =
       Pattern.compile("(?i)\\b(intersects|inside)(front|back)?courtyard\\s*\\(");
+
+  /** Whether a condition asks about rule areas an item intersects or lies within. */
+  private static final Pattern AREA_TEST = Pattern.compile("(?i)\\b(intersectsarea|within)\\s*\\(");
 
   private static final Set<String> PROPERTIES =
       Set.of("netclass", "netname", "type", "pad_type", "reference", "parent", "pad_number");
@@ -239,7 +281,9 @@ public final class KiCadRuleCondition {
           "intersectsbackcourtyard",
           "insidecourtyard",
           "insidefrontcourtyard",
-          "insidebackcourtyard");
+          "insidebackcourtyard",
+          "intersectsarea",
+          "within");
 
   private final String expression;
   private final Node root;
@@ -288,6 +332,11 @@ public final class KiCadRuleCondition {
    */
   public boolean testsTheCourtyard() {
     return COURTYARD_TEST.matcher(expression).find();
+  }
+
+  /** Whether the condition uses {@code intersectsArea()} or {@code within()}. */
+  public boolean testsTheArea() {
+    return AREA_TEST.matcher(expression).find();
   }
 
   /**
@@ -830,6 +879,16 @@ public final class KiCadRuleCondition {
                 courtyard(item, arg, true, false);
             case "intersectsbackcourtyard", "insidebackcourtyard" ->
                 courtyard(item, arg, false, true);
+            case "intersectsarea", "within" -> {
+              if (item.areas() == null || item.areas().isEmpty()) {
+                yield Tri.UNKNOWN;
+              }
+              AreaRelation relation = item.areas().get(arg.toLowerCase(Locale.ROOT));
+              if (relation == null) {
+                yield Tri.UNKNOWN;
+              }
+              yield "within".equals(name) ? relation.within() : relation.intersects();
+            }
             default -> Tri.UNKNOWN;
           });
     }

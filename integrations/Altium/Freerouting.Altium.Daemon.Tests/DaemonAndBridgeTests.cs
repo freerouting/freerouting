@@ -80,13 +80,39 @@ public class DaemonAndBridgeTests
     public async Task AltiumSessionBridge_HandleUiMessageAsync_CatchesExtractionErrorAndSetsErrorState()
     {
         var failingBridge = new ThrowingBoardBridge();
+        string? loggedMessage = null;
+        Exception? loggedException = null;
         await using var daemon = new NamedPipeDaemonClient("nonexistent-cli");
-        await using var session = new AltiumSessionBridge(failingBridge, daemon, webUiDir: Path.GetTempPath());
+        await using var session = new AltiumSessionBridge(
+            failingBridge,
+            daemon,
+            webUiDir: Path.GetTempPath(),
+            errorLogger: (msg, ex) =>
+            {
+                loggedMessage = msg;
+                loggedException = ex;
+            });
 
         await session.HandleUiMessageAsync("route.start", new JsonObject());
 
-        // Should not throw and should have moved out of "extracting" into "error".
+        // Should not throw, should have invoked errorLogger, and moved out of "extracting" into "error".
+        Assert.NotNull(loggedMessage);
+        Assert.IsType<InvalidOperationException>(loggedException);
         var ex = await Record.ExceptionAsync(() => session.HandleUiMessageAsync("route.apply", new JsonObject()));
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public async Task AltiumSessionBridge_AcceptsSettingsSaveMessage()
+    {
+        var failingBridge = new ThrowingBoardBridge();
+        await using var daemon = new NamedPipeDaemonClient("nonexistent-cli");
+        await using var session = new AltiumSessionBridge(failingBridge, daemon, webUiDir: Path.GetTempPath());
+
+        var ex = await Record.ExceptionAsync(() => session.HandleUiMessageAsync(
+            "settings.save",
+            new JsonObject { ["settings"] = new JsonObject { ["exact_copper"] = true } }));
+
         Assert.Null(ex);
     }
 

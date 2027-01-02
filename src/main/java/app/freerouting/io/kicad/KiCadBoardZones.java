@@ -146,6 +146,41 @@ public final class KiCadBoardZones {
     }
   }
 
+  /**
+   * One rule area (keepout zone) of the board.
+   *
+   * @param name optional name of the rule area ({@code (name "...")}), empty if unnamed
+   * @param layers its layers as written ({@code F.Cu}, or a wildcard such as {@code *.Cu})
+   * @param xUm polygon outline x coordinates in micrometres
+   * @param yUm polygon outline y coordinates in micrometres (KiCad y axis points down)
+   * @param tracksNotAllowed true when {@code (tracks not_allowed)} is set
+   * @param viasNotAllowed true when {@code (vias not_allowed)} is set
+   * @param padsNotAllowed true when {@code (pads not_allowed)} is set
+   * @param copperPourNotAllowed true when {@code (copperpour not_allowed)} is set
+   * @param footprintsNotAllowed true when {@code (footprints not_allowed)} is set
+   */
+  public record RuleArea(
+      String name,
+      List<String> layers,
+      double[] xUm,
+      double[] yUm,
+      boolean tracksNotAllowed,
+      boolean viasNotAllowed,
+      boolean padsNotAllowed,
+      boolean copperPourNotAllowed,
+      boolean footprintsNotAllowed) {
+
+    /** Number of vertices in the polygon outline. */
+    public int cornerCount() {
+      return xUm.length;
+    }
+
+    /** Whether the rule area applies on the copper layer of this name. */
+    public boolean isOnLayer(String layerName) {
+      return matchesLayer(layers, layerName, null);
+    }
+  }
+
   private static boolean matchesLayer(
       List<String> layers, String layerName, KiCadLayerNames layerNames) {
     KiCadLayerNames names = layerNames == null ? KiCadLayerNames.empty() : layerNames;
@@ -161,19 +196,25 @@ public final class KiCadBoardZones {
 
   private final String sourceName;
   private final List<Zone> zones;
+  private final List<RuleArea> ruleAreas;
   private final List<Pad> pads;
+  private final List<String> copperLayers;
   private final Double minTrackWidthUm;
   private final KiCadLayerNames layerNames;
 
   private KiCadBoardZones(
       String sourceName,
       List<Zone> zones,
+      List<RuleArea> ruleAreas,
       List<Pad> pads,
+      List<String> copperLayers,
       Double minTrackWidthUm,
       KiCadLayerNames layerNames) {
     this.sourceName = sourceName;
     this.zones = List.copyOf(zones);
+    this.ruleAreas = List.copyOf(ruleAreas);
     this.pads = List.copyOf(pads);
+    this.copperLayers = List.copyOf(copperLayers);
     this.minTrackWidthUm = minTrackWidthUm;
     this.layerNames = layerNames == null ? KiCadLayerNames.empty() : layerNames;
   }
@@ -181,6 +222,16 @@ public final class KiCadBoardZones {
   /** Fixed and user copper names of the board, for rules that name a layer. */
   public KiCadLayerNames layerNames() {
     return layerNames;
+  }
+
+  /** The rule areas (keepout zones) of the board, in file order. */
+  public List<RuleArea> ruleAreas() {
+    return ruleAreas;
+  }
+
+  /** The copper layers declared in the board's {@code (layers ...)} table, in file order. */
+  public List<String> copperLayers() {
+    return copperLayers;
   }
 
   /**
@@ -232,6 +283,7 @@ public final class KiCadBoardZones {
       throw new IllegalArgumentException("not a KiCad board file: no (kicad_pcb ...)");
     }
     List<Zone> zones = new ArrayList<>();
+    List<RuleArea> ruleAreas = new ArrayList<>();
     List<Pad> pads = new ArrayList<>();
     List<String> copperLayers = new ArrayList<>();
     KiCadLayerNames layerNames = KiCadLayerNames.parse(text);
@@ -251,13 +303,13 @@ public final class KiCadBoardZones {
       }
       switch (reader.readAtom()) {
         case "zone" -> {
-          Zone zone = readZone(reader, layerNames);
+          Zone zone = readZone(reader, ruleAreas, layerNames);
           if (zone != null) {
             zones.add(zone);
           }
         }
         case "footprint", "module" ->
-            readFootprint(reader, version, copperLayers, pads, layerNames);
+            readFootprint(reader, version, copperLayers, pads, ruleAreas, layerNames);
         case "layers" -> readCopperLayers(reader, copperLayers);
         case "setup" -> minTrackWidthUm = readTraceMin(reader);
         case "version" -> {
@@ -267,7 +319,8 @@ public final class KiCadBoardZones {
         default -> reader.skipToEndOfList();
       }
     }
-    return new KiCadBoardZones(sourceName, zones, pads, minTrackWidthUm, layerNames);
+    return new KiCadBoardZones(
+        sourceName, zones, ruleAreas, pads, copperLayers, minTrackWidthUm, layerNames);
   }
 
   /**
@@ -354,7 +407,9 @@ public final class KiCadBoardZones {
       int version,
       List<String> copperLayers,
       List<Pad> pads,
+      List<RuleArea> ruleAreas,
       KiCadLayerNames layerNames) {
+
     double[] at = new double[3];
     PadConnection connection = PadConnection.INHERITED;
     List<PadDraft> drafts = new ArrayList<>();
@@ -382,6 +437,7 @@ public final class KiCadBoardZones {
           reader.skipToEndOfList();
         }
         case "pad" -> drafts.add(readPad(reader, version));
+        case "zone" -> readZone(reader, ruleAreas, layerNames);
         default -> reader.skipToEndOfList();
       }
     }
@@ -553,13 +609,20 @@ public final class KiCadBoardZones {
     }
   }
 
-  /** Reads the rest of a {@code (zone ...)}; returns null for a rule area. */
-  private static Zone readZone(Reader reader, KiCadLayerNames layerNames) {
+  /**
+   * Reads the rest of a {@code (zone ...)}; adds rule areas to {@code ruleAreas} and returns null
+   * for them, or returns the copper {@link Zone}.
+   */
+  private static Zone readZone(
+      Reader reader, List<RuleArea> ruleAreas, KiCadLayerNames layerNames) {
     String netName = "";
+    String name = "";
     List<String> layers = new ArrayList<>();
     double clearance = 0;
     double minThickness = 0;
     boolean ruleArea = false;
+    // keepout disallow flags: [tracks, vias, pads, copperpour, footprints]
+    boolean[] keepoutFlags = new boolean[5];
     PadConnection[] padConnection = {PadConnection.THERMAL};
     double[] thermal = new double[4];
     double[] box = {
@@ -568,6 +631,7 @@ public final class KiCadBoardZones {
       Double.NEGATIVE_INFINITY,
       Double.NEGATIVE_INFINITY
     };
+    List<double[]> outlinePoints = new ArrayList<>();
     while (true) {
       reader.skipBlanks();
       if (reader.isFinished()) {
@@ -582,6 +646,10 @@ public final class KiCadBoardZones {
       }
       String keyword = reader.readAtom();
       switch (keyword) {
+        case "name" -> {
+          name = reader.readAtom();
+          reader.skipToEndOfList();
+        }
         case "net_name" -> {
           netName = reader.readAtom();
           reader.skipToEndOfList();
@@ -602,7 +670,7 @@ public final class KiCadBoardZones {
         }
         case "keepout" -> {
           ruleArea = true;
-          reader.skipToEndOfList();
+          readKeepout(reader, keepoutFlags);
         }
         case "min_thickness" -> {
           minThickness = toUm(reader.readAtom());
@@ -610,11 +678,33 @@ public final class KiCadBoardZones {
         }
         case "connect_pads" -> clearance = readConnectPads(reader, padConnection);
         case "fill" -> readFill(reader, thermal);
-        case "polygon" -> readOutline(reader, box);
+        case "polygon" -> readOutline(reader, box, outlinePoints);
         default -> reader.skipToEndOfList();
       }
     }
-    if (ruleArea || box[0] > box[2]) {
+    if (ruleArea) {
+      if (outlinePoints.size() >= 3) {
+        double[] xUm = new double[outlinePoints.size()];
+        double[] yUm = new double[outlinePoints.size()];
+        for (int i = 0; i < outlinePoints.size(); i++) {
+          xUm[i] = outlinePoints.get(i)[0];
+          yUm[i] = outlinePoints.get(i)[1];
+        }
+        ruleAreas.add(
+            new RuleArea(
+                name,
+                layers,
+                xUm,
+                yUm,
+                keepoutFlags[0],
+                keepoutFlags[1],
+                keepoutFlags[2],
+                keepoutFlags[3],
+                keepoutFlags[4]));
+      }
+      return null;
+    }
+    if (box[0] > box[2]) {
       return null;
     }
     return new Zone(
@@ -634,6 +724,37 @@ public final class KiCadBoardZones {
             : thermal[3] == 2 ? CornerSmoothing.CHAMFER : CornerSmoothing.NONE,
         thermal[2],
         layerNames);
+  }
+
+  /**
+   * Reads the rest of {@code (keepout (tracks ...) (vias ...) (pads ...) (copperpour ...)
+   * (footprints ...))} into {@code flags}.
+   */
+  private static void readKeepout(Reader reader, boolean[] flags) {
+    while (true) {
+      reader.skipBlanks();
+      if (reader.isFinished() || reader.leaveList()) {
+        return;
+      }
+      if (!reader.enterList()) {
+        reader.readAtom();
+        continue;
+      }
+      String key = reader.readAtom();
+      String value = reader.readAtom();
+      boolean notAllowed = "not_allowed".equals(value);
+      switch (key) {
+        case "tracks" -> flags[0] = notAllowed;
+        case "vias" -> flags[1] = notAllowed;
+        case "pads" -> flags[2] = notAllowed;
+        case "copperpour" -> flags[3] = notAllowed;
+        case "footprints" -> flags[4] = notAllowed;
+        default -> {
+          // ignore unknown keepout sub-keys
+        }
+      }
+      reader.skipToEndOfList();
+    }
   }
 
   /** How KiCad smooths the corners of the outline of a zone before it fills it. */
@@ -703,8 +824,11 @@ public final class KiCadBoardZones {
     }
   }
 
-  /** Reads the rest of {@code (polygon (pts (xy 1 2) ...))} into the bounding box. */
-  private static void readOutline(Reader reader, double[] box) {
+  /**
+   * Reads the rest of {@code (polygon (pts (xy 1 2) ...))} into the bounding box and optional
+   * vertex list.
+   */
+  private static void readOutline(Reader reader, double[] box, List<double[]> points) {
     int depth = 1;
     while (depth > 0) {
       reader.skipBlanks();
@@ -722,6 +846,9 @@ public final class KiCadBoardZones {
           box[1] = Math.min(box[1], y);
           box[2] = Math.max(box[2], x);
           box[3] = Math.max(box[3], y);
+          if (points != null) {
+            points.add(new double[] {x, y});
+          }
         }
       } else {
         reader.readAtom();

@@ -49,7 +49,14 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("start_ripup_costs", new double[] {0, Double.NaN}),
           Map.entry("copper_to_edge_clearance_um", new double[] {0.0, Double.NaN}),
           Map.entry("rf.layout_spacing", new double[] {0.0, 4.0}),
-          Map.entry("hole_to_hole_um", new double[] {0.0, Double.NaN}));
+          Map.entry("hole_to_hole_um", new double[] {0.0, Double.NaN}),
+          Map.entry("diff_pair_target_impedance_ohms", new double[] {0.0, Double.NaN}),
+          Map.entry("meander_self_spacing_factor", new double[] {0.0, Double.NaN}),
+          Map.entry("decoupling.max_owner_radius_mm", new double[] {0.0, Double.NaN}),
+          Map.entry("decoupling.max_strap_length_mm", new double[] {0.0, Double.NaN}),
+          Map.entry("decoupling.trace_width_scale", new double[] {0.0, Double.NaN}),
+          Map.entry("decoupling.ripup_cost_multiplier", new double[] {0.0, Double.NaN}),
+          Map.entry("decoupling.max_door_expansions", new double[] {1, Double.NaN}));
 
   private static final Set<String> BASIC_TIER_PATHS =
       Set.of(
@@ -68,6 +75,12 @@ public final class RouterSettingsSchemaGenerator {
           "optimizer.enabled",
           "optimizer.max_passes",
           "optimizer.patience",
+          "decoupling.enabled",
+          "decoupling.lock_mode",
+          "coupled_diff_pair_routing",
+          "auto_detect_diff_pairs",
+          "diff_pair_target_impedance_ohms",
+          "length_tuning",
           "rf.enabled",
           "rf.derive_widths_from_stackup",
           "rf.apply_voltage_clearance",
@@ -337,6 +350,12 @@ public final class RouterSettingsSchemaGenerator {
     if ("layers".equals(path)) {
       return "layers";
     }
+    if (path.contains("diff_pair") || "stackup_profile".equals(path)) {
+      return "differential_pairs";
+    }
+    if ("length_tuning".equals(path) || path.startsWith("meander_")) {
+      return "length_tuning";
+    }
     return "general";
   }
 
@@ -349,6 +368,9 @@ public final class RouterSettingsSchemaGenerator {
     }
     if (jsonName.endsWith("_hz")) {
       return "Hz";
+    }
+    if (jsonName.endsWith("_ohms")) {
+      return "ohm";
     }
     return null;
   }
@@ -363,6 +385,7 @@ public final class RouterSettingsSchemaGenerator {
     overrides.put("um", "(um)");
     overrides.put("mm", "(mm)");
     overrides.put("hz", "(Hz)");
+    overrides.put("ohms", "(ohms)");
 
     String[] parts = jsonName.split("_");
     StringBuilder sb = new StringBuilder();
