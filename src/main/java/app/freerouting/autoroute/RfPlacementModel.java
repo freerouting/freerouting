@@ -204,6 +204,8 @@ final class RfPlacementModel {
     double posX;
     double posY;
     double radius;
+    // Radius used to keep page centres apart, reduced when all pages exceed the board.
+    double pitch;
     boolean anchored;
   }
 

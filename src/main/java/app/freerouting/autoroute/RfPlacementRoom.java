@@ -32,6 +32,10 @@ final class RfPlacementRoom {
 
   // Upper end of router.rf.layout_spacing. Beyond it few parts still fit with their room.
   static final double MAX_FACTOR = 4.0;
+  // Share of one board side that parts and their room may fill before the room is reduced.
+  // Above about half, irregular shapes no longer pack without long detours.
+  private static final double MAX_FILL = 0.55;
+  private static final double MIN_FIT = 0.25;
   // Caps the pad clearance used for placement, so that high-voltage rules do not block it.
   private static final double MAX_CLEARANCE_MM = 2.0;
   // Covers rounding of coordinates.
@@ -94,7 +98,7 @@ final class RfPlacementRoom {
   RfPlacementRoom(RfPlacementModel model) {
     this.model = model;
     Double configured = model.job.routerSettings.rf.layoutSpacing;
-    this.factor =
+    double wanted =
         configured == null || configured.isNaN()
             ? 0.0
             : Math.max(0.0, Math.min(MAX_FACTOR, configured));
@@ -118,16 +122,89 @@ final class RfPlacementRoom {
     for (ConductionArea area : model.job.board.getConductionAreas()) {
       for (int i = 0; i < area.netCount(); i++) {
         Net net = rules.nets.get(area.getNetNumber(i));
-        if (net != null && net.containsPlane() && model.roles.plane(net)) {
+        if (net != null && net.containsPlane() && model.roles.planeOn(net, area.getLayer())) {
           planeLayers.computeIfAbsent(net.netNumber, _ -> new HashSet<>()).add(area.getLayer());
         }
       }
     }
     NetClass base = classes == 0 ? null : rules.getDefaultNetClass();
     channel = base == null ? 0.4 : channelOf(base);
+    this.factor = fitted(wanted);
     for (Part part : model.parts) {
       build(part);
     }
+  }
+
+  /**
+   * Reduces the routing room on a dense board. When the parts and their room would fill more of one
+   * side than can be packed, the room shrinks until they fit, down to a quarter of the wish.
+   */
+  private double fitted(double wanted) {
+    if (wanted <= 0.0 || matrix.length == 0) {
+      return wanted;
+    }
+    double board = 0.0;
+    for (double[][] polygon : model.outline) {
+      double area = 0.0;
+      for (int i = 0; i < polygon.length; i++) {
+        double[] a = polygon[i];
+        double[] b = polygon[(i + 1) % polygon.length];
+        area += a[0] * b[1] - b[0] * a[1];
+      }
+      board += Math.abs(area) / 2.0;
+    }
+    for (Part part : model.parts) {
+      if (!part.can) {
+        measureRoom(part, 1.0);
+      }
+    }
+    double result = wanted;
+    for (int i = 0; i < 12 && result > wanted * MIN_FIT; i++) {
+      if (fill(result) <= MAX_FILL * board) {
+        break;
+      }
+      result = Math.max(wanted * MIN_FIT, result * 0.85);
+    }
+    for (Part part : model.parts) {
+      part.room = 0.0;
+      part.demand = 0.0;
+    }
+    if (result < wanted) {
+      model.job.logInfo(
+          String.format(
+              Locale.ROOT,
+              "The board is dense. Routing room factor %.2f was reduced to %.2f.",
+              wanted,
+              result));
+    }
+    return result;
+  }
+
+  private double fill(double scale) {
+    double front = 0.0;
+    double back = 0.0;
+    for (Part part : model.parts) {
+      if (part.can || (!part.movable && !part.placed)) {
+        continue;
+      }
+      double area;
+      if (part.movable) {
+        double extra = part.room * scale;
+        area = (part.local[2] - part.local[0] + extra) * (part.local[3] - part.local[1] + extra);
+      } else {
+        double[] b = model.bounds;
+        area =
+            Math.max(0.0, Math.min(b[2], part.box[2]) - Math.max(b[0], part.box[0]))
+                * Math.max(0.0, Math.min(b[3], part.box[3]) - Math.max(b[1], part.box[1]));
+      }
+      if (part.front || part.through) {
+        front += area;
+      }
+      if (!part.front || part.through) {
+        back += area;
+      }
+    }
+    return Math.max(front, back);
   }
 
   private double clearance(int a, int b) {
@@ -175,7 +252,7 @@ final class RfPlacementRoom {
     }
     if (factor > 0.0 && !part.can && matrix.length > 0) {
       reserveVias(part, boxes, info);
-      measureRoom(part);
+      measureRoom(part, factor);
     }
     Copper copper = new Copper();
     copper.count = boxes.size();
@@ -375,7 +452,7 @@ final class RfPlacementRoom {
    * class, so two neighbours leave room for one trace. ICs and connectors keep escape room that
    * grows with the number of connected pads per side.
    */
-  private void measureRoom(Part part) {
+  private void measureRoom(Part part, double factor) {
     int connected = 0;
     double widest = channel;
     double demand = 0.0;

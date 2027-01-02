@@ -51,6 +51,7 @@ final class RfPlacementNets {
   private final RfPlacementModel model;
   private final List<Pattern> chosenRf = new ArrayList<>();
   private final Map<Integer, Double> planeShare = new HashMap<>();
+  private final Map<Long, Double> layerShare = new HashMap<>();
 
   RfPlacementNets(RfPlacementModel model) {
     this.model = model;
@@ -86,6 +87,7 @@ final class RfPlacementNets {
       double share = Math.abs(sum) / 2.0 / (model.scale * model.scale) / board;
       for (int i = 0; i < area.netCount(); i++) {
         planeShare.merge(area.getNetNumber(i), share, Double::sum);
+        layerShare.merge(layerKey(area.getNetNumber(i), area.getLayer()), share, Double::sum);
       }
     }
   }
@@ -117,6 +119,16 @@ final class RfPlacementNets {
     Double share = planeShare.get(net.netNumber);
     // A plane flag without any zone was set on purpose by the user or the input file.
     return share == null ? net.containsPlane() : share >= PLANE_SHARE;
+  }
+
+  private static long layerKey(int net, int layer) {
+    return ((long) net << 32) | layer;
+  }
+
+  /** Whether the net has a plane on this layer. A small pour beside a plane elsewhere is none. */
+  boolean planeOn(Net net, int layer) {
+    return plane(net)
+        && layerShare.getOrDefault(layerKey(net.netNumber, layer), 0.0) >= PLANE_SHARE;
   }
 
   /** RF by value, by the documented class rule, or by the user's list. */

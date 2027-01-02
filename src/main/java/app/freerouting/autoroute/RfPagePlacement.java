@@ -81,17 +81,21 @@ final class RfPagePlacement {
       }
       Group group = new Group();
       group.name = entry.getKey();
-      double area = 0.0;
+      double front = 0.0;
+      double back = 0.0;
       for (Part part : entry.getValue()) {
         if (part.can || (!part.movable && !part.placed)) {
           continue;
         }
         group.members.add(part);
         if (part.movable) {
-          area += part.area;
+          front += part.front || part.through ? part.area : 0.0;
+          back += !part.front || part.through ? part.area : 0.0;
         }
       }
-      if (area <= 0.0) {
+      // Parts on opposite sides share the same place, so the fuller side sets the size.
+      double area = Math.max(front, back);
+      if (area <= 0.0 || !cohesive(model, group)) {
         continue;
       }
       group.main = mainPart(group.members);
@@ -115,6 +119,36 @@ final class RfPagePlacement {
     return result;
   }
 
+  /**
+   * Whether the parts of a page belong together. A page whose parts connect only to other pages,
+   * such as a root page that holds loose test points, is not kept together.
+   */
+  private static boolean cohesive(RfPlacementModel model, Group group) {
+    boolean outward = false;
+    for (Part part : group.members) {
+      List<double[]> links = model.links.get(part);
+      if (links != null) {
+        for (double[] link : links) {
+          if (model.parts.get((int) link[0]).page.equals(part.page)) {
+            return true;
+          }
+        }
+      }
+      for (NetLink link : part.nets) {
+        for (Part other : link.parts) {
+          if (other == part) {
+            continue;
+          }
+          if (other.page.equals(part.page)) {
+            return true;
+          }
+          outward |= !link.supply;
+        }
+      }
+    }
+    return !outward;
+  }
+
   private static Part mainPart(List<Part> members) {
     return members.stream()
         .min(
@@ -131,6 +165,17 @@ final class RfPagePlacement {
     double[] b = model.bounds;
     double cx = (b[0] + b[2]) / 2.0;
     double cy = (b[1] + b[3]) / 2.0;
+    // Page areas include spare room. When together they exceed the board, their centres move
+    // closer in proportion, so that connections and not crowding decide where pages go.
+    double wanted = 0.0;
+    for (Group group : groups) {
+      wanted += Math.PI * group.radius * group.radius;
+    }
+    double board = (b[2] - b[0]) * (b[3] - b[1]);
+    double shrink = wanted > board ? Math.sqrt(board / wanted) : 1.0;
+    for (Group group : groups) {
+      group.pitch = group.radius * shrink;
+    }
     Map<Group, Integer> index = new HashMap<>();
     for (int i = 0; i < n; i++) {
       index.put(groups.get(i), i);
@@ -225,8 +270,8 @@ final class RfPagePlacement {
       }
       for (Group group : groups) {
         if (!group.anchored) {
-          double mx = Math.min(group.radius, (b[2] - b[0]) / 2.0);
-          double my = Math.min(group.radius, (b[3] - b[1]) / 2.0);
+          double mx = Math.min(group.pitch, (b[2] - b[0]) / 2.0);
+          double my = Math.min(group.pitch, (b[3] - b[1]) / 2.0);
           group.posX = Math.max(b[0] + mx, Math.min(b[2] - mx, group.posX));
           group.posY = Math.max(b[1] + my, Math.min(b[3] - my, group.posY));
         }
@@ -242,7 +287,7 @@ final class RfPagePlacement {
     double dy = c.posY - a.posY;
     double d = Math.hypot(dx, dy);
     // Page areas may overlap slightly, since they already include spare room.
-    double wanted = (a.radius + c.radius) * 0.9;
+    double wanted = (a.pitch + c.pitch) * 0.9;
     if (d >= wanted) {
       return;
     }

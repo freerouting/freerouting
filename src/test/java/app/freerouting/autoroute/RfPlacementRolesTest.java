@@ -136,6 +136,71 @@ class RfPlacementRolesTest {
   }
 
   @Test
+  void smallPourOnAnotherLayerIsNoPlaneThere() {
+    PlacementTestBoard board = board("VCC", "SIG");
+    board.keepout = plane("GND", 30000) + plane("GND", 2000).replace("B.Cu", "F.Cu");
+    RoutingJob job = board.dsnJob(null);
+    RfPlacementModel model = RfPlacementModel.build(job);
+    app.freerouting.rules.Net ground = job.board.rules.nets.get("GND", 1);
+    assertTrue(model.roles.plane(ground));
+    assertFalse(model.roles.planeOn(ground, 0));
+    assertTrue(model.roles.planeOn(ground, 1));
+  }
+
+  @Test
+  void routingRoomShrinksOnlyOnDenseBoards() {
+    for (boolean dense : new boolean[] {false, true}) {
+      PlacementTestBoard board = new PlacementTestBoard(dense ? 10 : 60, dense ? 10 : 60);
+      for (int i = 0; i < 16; i++) {
+        board.two("R" + i, 100 + 5 * i, 0, false, "N" + i, "N" + (i + 1));
+      }
+      RoutingJob job = board.dsnJob(null);
+      job.routerSettings.rf.layoutSpacing = 2.0;
+      double factor = RfPlacementModel.build(job).room.factor;
+      if (dense) {
+        assertTrue(factor < 2.0 && factor >= 0.5, "factor " + factor);
+      } else {
+        assertEquals(2.0, factor);
+      }
+    }
+  }
+
+  @Test
+  void partsThatOnlyConnectOutwardFormNoGroup() {
+    PlacementTestBoard board = new PlacementTestBoard(100, 60);
+    board.part(
+        "U1",
+        20,
+        30,
+        false,
+        new Pad("1", -2, -1, "A"),
+        new Pad("2", -2, 1, "B"),
+        new Pad("3", 2, -1, "C"));
+    board.two("R1", 30, 30, false, "A", "B");
+    board.two("R2", 35, 30, false, "C", "D");
+    board.two("J1", 90, 30, true, "E", "F");
+    board.two("R3", 80, 30, false, "E", "G");
+    board.two("R4", 50, 10, false, "D", "H");
+    board.two("R5", 50, 50, false, "G", "I");
+    RoutingJob job = board.dsnJob(null);
+    StringBuilder text = new StringBuilder("(kicad_pcb");
+    for (PlacementTestBoard.Part part : board.parts) {
+      String page = part.ref().equals("R4") || part.ref().equals("R5") ? "/" : "/one/";
+      text.append("(footprint \"x\" (property \"Reference\" \"")
+          .append(part.ref())
+          .append("\") (path \"")
+          .append(page)
+          .append(part.ref())
+          .append("\"))");
+    }
+    job.kicadFootprintPages = KiCadFootprintPages.parse(text.append(')').toString());
+    RfPlacementModel model = RfPlacementModel.build(job);
+    assertEquals(1, RfPagePlacement.groups(model).size());
+    assertNull(part(model, "R4").group, "Parts that only connect outward form no group");
+    assertEquals(part(model, "U1"), part(model, "R1").group.main);
+  }
+
+  @Test
   void footprintAndValueComeBeforeTheReference() {
     assertEquals(
         "connector", RfPartKind.of("X1", "Connector_PinHeader:PinHeader_1x04", "", 4, false));
