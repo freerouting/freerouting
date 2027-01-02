@@ -62,6 +62,7 @@ public class RfSettings implements Serializable, Cloneable {
    * routing is unchanged.
    */
   @SerializedName("surrogate_model")
+  @Schema(description = "File of the RF scoring network, such as v23_measured.surrogate.json.")
   public String surrogateModel;
 
   /** When {@code true}, try neural RF routing after optimization. Default is {@code false}. */
@@ -140,8 +141,36 @@ public class RfSettings implements Serializable, Cloneable {
    * Directory of the trained layout model. Default is unset. Weights stay outside the repository.
    */
   @SerializedName("layout_model")
-  @Schema(description = "Directory of the trained layout placement model. Default is unset.")
+  @Schema(
+      description =
+          "Directory of the v22 layout network. When set, layout placement uses its suggestions"
+              + " and stops with an error if it cannot be loaded. Empty turns it off.")
   public String layoutModel;
+
+  /** Directory or file of the v26_2/B graph placement network. Empty turns it off. */
+  @SerializedName("layout_graph_model")
+  @Schema(
+      description =
+          "Directory or file of the v26_2/B graph placement network. When set, layout placement"
+              + " uses its suggestions and stops with an error if it cannot be loaded. Empty turns"
+              + " it off.")
+  public String layoutGraphModel;
+
+  /** When {@code true}, the RF scoring network counts when layout placement chooses a layout. */
+  @SerializedName("layout_rf_scoring")
+  @Schema(
+      description =
+          "Score RF chains with the RF scoring network after short routing rounds and let that"
+              + " score count when layout placement chooses between layouts.")
+  public Boolean layoutRfScoring;
+
+  /** Amount of work done by iterative layout placement. */
+  @SerializedName("layout_effort")
+  @Schema(
+      description =
+          "How long layout placement searches. Fast, Normal or Thorough. Thorough also learns"
+              + " from short routing rounds.")
+  public PlacementEffort layoutEffort;
 
   /**
    * Frequency band used as a layout-model feature. Default is unset, which the model treats as UHF.

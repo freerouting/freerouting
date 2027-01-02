@@ -48,6 +48,64 @@ public final class RfSurrogateScorer {
       String startPad,
       String endPad) {}
 
+  private static final java.util.regex.Pattern SHORT_FREQUENCY =
+      java.util.regex.Pattern.compile(
+          "(?:^|,)RF_(?:.*_)?(\\d+(?:\\.\\d+)?)(M|G)(?:HZ)?(?:_|$|,)",
+          java.util.regex.Pattern.CASE_INSENSITIVE);
+
+  /**
+   * Chains for layout placement. Besides the usual RF names, a short frequency in an RF net class
+   * such as {@code RF_50,RF_145M} counts. {@code model} may be {@code null}.
+   */
+  public static List<ScorableChain> placementChains(RoutingBoard board, RfSurrogateModel model) {
+    List<ScorableChain> result = new ArrayList<>();
+    if (board == null || board.rules == null) {
+      return result;
+    }
+    for (Chain chain : buildChains(board, model, true)) {
+      if (chain.refusal == null
+          && chain.scoredFrequencyMhz != null
+          && chain.startPad != null
+          && chain.endPad != null) {
+        result.add(
+            new ScorableChain(
+                chain.netNames,
+                chain.netNumbers,
+                chain.scoredFrequencyMhz,
+                chain.startPad,
+                chain.endPad));
+      }
+    }
+    result.sort((a, b) -> chainKey(a.netNames()).compareTo(chainKey(b.netNames())));
+    return result;
+  }
+
+  /** Scores a chain found by {@link #placementChains}. */
+  public static ChainScore scorePlacementChain(
+      RoutingBoard board,
+      RfSurrogateModel model,
+      ScorableChain wanted,
+      Map<String, Double> referenceInputs) {
+    for (Chain chain : buildChains(board, model, true)) {
+      if (chain.netNumbers.equals(wanted.netNumbers())) {
+        return scoreChain(board, model, chain, Map.of(), referenceInputs);
+      }
+    }
+    return refuse(wanted.netNames().get(0), (double) wanted.frequencyMhz(), "chain is unclear");
+  }
+
+  private static Double shortFrequencyMhz(Net net) {
+    if (net.getNetClass() == null || net.getNetClass().getExportName() == null) {
+      return null;
+    }
+    java.util.regex.Matcher matcher = SHORT_FREQUENCY.matcher(net.getNetClass().getExportName());
+    if (!matcher.find()) {
+      return null;
+    }
+    double value = Double.parseDouble(matcher.group(1));
+    return "G".equalsIgnoreCase(matcher.group(2)) ? value * 1000.0 : value;
+  }
+
   /** Returns the chains that the model can score, ordered by the lowest net number. */
   public static List<ScorableChain> scorableChains(RoutingBoard board, RfSurrogateModel model) {
     List<ScorableChain> result = new ArrayList<>();
@@ -374,6 +432,11 @@ public final class RfSurrogateScorer {
   }
 
   private static List<Chain> buildChains(RoutingBoard board, RfSurrogateModel model) {
+    return buildChains(board, model, false);
+  }
+
+  private static List<Chain> buildChains(
+      RoutingBoard board, RfSurrogateModel model, boolean shortNames) {
     TreeMap<Integer, NetInfo> rfNets = new TreeMap<>();
     for (int netNumber = 1; netNumber <= board.rules.nets.maxNetNumber(); netNumber++) {
       Net net = board.rules.nets.get(netNumber);
@@ -382,7 +445,10 @@ public final class RfSurrogateScorer {
       }
       RfNetSpec spec = net.getEffectiveRfSpec();
       if (spec == null || spec.frequencyHz() == null) {
-        if (hasRfResult(board, net.name)) {
+        Double named = shortNames ? shortFrequencyMhz(net) : null;
+        if (named != null) {
+          rfNets.put(netNumber, new NetInfo(netNumber, net.name, named));
+        } else if (hasRfResult(board, net.name)) {
           rfNets.put(netNumber, new NetInfo(netNumber, net.name, null));
         }
         continue;
@@ -421,9 +487,58 @@ public final class RfSurrogateScorer {
     List<Chain> chains = new ArrayList<>();
     for (List<NetInfo> members : grouped.values()) {
       members.sort((a, b) -> Integer.compare(a.netNumber, b.netNumber));
-      chains.add(finishChain(board, model, members, componentNets));
+      Chain chain = finishChain(board, model, members, componentNets);
+      if (shortNames && members.size() == 1 && "chain ends are unclear".equals(chain.refusal)) {
+        chain = singleNetChain(board, model, members.get(0));
+      }
+      chains.add(chain);
     }
     return chains;
+  }
+
+  /**
+   * A lone RF net, such as the line between an amplifier and its coupling capacitor. The path runs
+   * between the two parts with the most pins.
+   */
+  private static Chain singleNetChain(RoutingBoard board, RfSurrogateModel model, NetInfo net) {
+    List<String> names = List.of(net.name);
+    Set<Integer> numbers = Set.of(net.netNumber);
+    Integer scored =
+        model == null
+            ? nearestDefaultFrequency(net.frequencyMhz)
+            : model.nearestFrequencyMhz(net.frequencyMhz);
+    if (scored == null) {
+      return new Chain(
+          names, numbers, net.frequencyMhz, null, "frequency is unsupported", null, null);
+    }
+    TreeMap<String, String> byPart = new TreeMap<>();
+    Map<String, Integer> size = new java.util.HashMap<>();
+    for (Pin pin : board.getPins()) {
+      Component component = board.components.get(pin.getComponentId());
+      if (!pin.containsNet(net.netNumber) || component == null || component.name == null) {
+        continue;
+      }
+      String id = component.name + "." + pin.name();
+      byPart.merge(component.name, id, (a, b) -> a.compareTo(b) <= 0 ? a : b);
+      size.put(
+          component.name,
+          (isConnector(component) ? 100_000 : 0)
+              + (component.getPackage() == null ? 0 : component.getPackage().pinCount()));
+    }
+    List<String> parts = new ArrayList<>(byPart.keySet());
+    if (parts.size() < 2) {
+      return new Chain(
+          names, numbers, net.frequencyMhz, null, "chain ends are unclear", null, null);
+    }
+    parts.sort((a, b) -> Integer.compare(size.get(b), size.get(a)));
+    return new Chain(
+        names,
+        numbers,
+        net.frequencyMhz,
+        scored,
+        null,
+        byPart.get(parts.get(0)),
+        byPart.get(parts.get(1)));
   }
 
   private static Chain finishChain(

@@ -304,6 +304,9 @@ public class DefaultSettings implements SettingsSource {
     settings.rf.placementAllowAll = false;
     settings.rf.layoutSuggestion = false;
     settings.rf.layoutModel = null;
+    settings.rf.layoutGraphModel = null;
+    settings.rf.layoutRfScoring = false;
+    settings.rf.layoutEffort = app.freerouting.settings.PlacementEffort.NORMAL;
     settings.rf.layoutBand = null;
     settings.rf.omitRfCans = false;
     settings.rf.layoutCircuitFollow = true;

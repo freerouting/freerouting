@@ -80,6 +80,11 @@ public final class RouterSettingsSchemaGenerator {
           "rf.layout_place_in_cans",
           "rf.layout_rotation_step",
           "rf.layout_spacing",
+          "rf.layout_effort",
+          "rf.layout_model",
+          "rf.layout_graph_model",
+          "rf.layout_rf_scoring",
+          "rf.surrogate_model",
           "rf.layout_can_assignments");
 
   private static final Map<String, String> PATH_LABELS =
@@ -96,6 +101,11 @@ public final class RouterSettingsSchemaGenerator {
           Map.entry("rf.layout_place_in_cans", "Place Parts Inside The Page RF Can"),
           Map.entry("rf.layout_rotation_step", "Rotation Step"),
           Map.entry("rf.layout_spacing", "Routing Room"),
+          Map.entry("rf.layout_effort", "Placement Effort"),
+          Map.entry("rf.layout_model", "Layout Network (v22_layout)"),
+          Map.entry("rf.layout_graph_model", "Graph Placement Network (v26_2/B)"),
+          Map.entry("rf.layout_rf_scoring", "Score Placement With RF Network"),
+          Map.entry("rf.surrogate_model", "RF Scoring Network (v23_measured)"),
           Map.entry("rf.layout_can_assignments", "RF Can Assignments"));
 
   private static final Set<String> READ_ONLY_PATHS = Set.of("validation_warnings");

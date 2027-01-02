@@ -78,6 +78,15 @@ public final class DaemonJobRunner {
       }
       safeWrite(channel, DaemonProtocol.errorFrame(jobId, "SESSION_SETUP_FAILED", e.getMessage()));
       return;
+    } catch (RuntimeException e) {
+      if (!isPlacementNetworkError(e.getMessage())) {
+        throw e;
+      }
+      if (onBeforeTerminalFrame != null) {
+        onBeforeTerminalFrame.run();
+      }
+      writePlacementNetworkError(channel, jobId, e.getMessage());
+      return;
     }
 
     boolean isKiCadInput =
@@ -148,10 +157,31 @@ public final class DaemonJobRunner {
     if (onBeforeTerminalFrame != null) {
       onBeforeTerminalFrame.run();
     }
+    if (isPlacementNetworkError(result.errorMessage())) {
+      writePlacementNetworkError(channel, jobId, result.errorMessage());
+      return;
+    }
     safeWrite(
         channel,
         DaemonProtocol.routeResultFrame(
             jobId, routingJob, result, cancelMode, cmd.options(), cmd.design().name()));
+  }
+
+  private static final String PLACEMENT_NETWORK_ERROR = "Layout placement stopped: the ";
+
+  private static boolean isPlacementNetworkError(String message) {
+    return message != null
+        && message.contains(PLACEMENT_NETWORK_ERROR)
+        && message.contains(" network is switched on but cannot be used");
+  }
+
+  private static void writePlacementNetworkError(IpcChannel channel, String jobId, String message) {
+    safeWrite(
+        channel,
+        DaemonProtocol.errorFrame(
+            jobId,
+            "PLACEMENT_NETWORK_FAILED",
+            message.substring(message.indexOf(PLACEMENT_NETWORK_ERROR))));
   }
 
   /** Executes a {@code drc} request and writes the {@link KiCadDrcReport} result frame. */

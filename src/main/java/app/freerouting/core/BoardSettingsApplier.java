@@ -138,7 +138,20 @@ public final class BoardSettingsApplier {
         && routingJob.routerSettings.rf != null
         && routingJob.routerSettings.rf.surrogateModel != null
         && !routingJob.routerSettings.rf.surrogateModel.isBlank()) {
-      routingJob.loadSurrogateModel();
+      try {
+        routingJob.loadSurrogateModel();
+      } catch (RuntimeException e) {
+        if (Boolean.TRUE.equals(routingJob.routerSettings.rf.layoutSuggestion)
+            && Boolean.TRUE.equals(routingJob.routerSettings.rf.layoutRfScoring)) {
+          throw new IllegalArgumentException(
+              "Layout placement stopped: the v23_measured network is switched on but cannot be"
+                  + " used ("
+                  + e.getMessage()
+                  + "). Check router.rf.surrogate_model or switch the network off.",
+              e);
+        }
+        throw e;
+      }
     }
   }
 
