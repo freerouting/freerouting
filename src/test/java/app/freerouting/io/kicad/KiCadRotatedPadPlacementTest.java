@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Places the JSON that the IPC reader must emit for rotated and back-side footprints, then compares
- * every finished pin with the KiCad pad centre, bounding box and net.
+ * every finished pin with the KiCad pad centre, bounding box, net and layer.
  */
 class KiCadRotatedPadPlacementTest {
 
@@ -69,14 +69,13 @@ class KiCadRotatedPadPlacementTest {
         KiCadJsonReader.readBoard(new StringReader(correctedReaderJson()), null, null);
     assertInstanceOf(BoardReadResult.Success.class, result);
     RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
-    int checked = 0;
-    for (Pin pin : board.getPins()) {
-      boolean back = board.components.get(pin.getComponentId()).name.startsWith("B");
-      assertEquals(back ? 1 : 0, pin.firstLayer());
-      assertEquals(back ? 1 : 0, pin.lastLayer());
-      checked++;
+    assertEquals(20, board.getPins().size());
+    for (String angle : new String[] {"0", "45", "90", "180", "270"}) {
+      for (String pinName : new String[] {"1", "2"}) {
+        assertLayer(board, "F" + angle, pinName, "F.Cu");
+        assertLayer(board, "B" + angle, pinName, "B.Cu");
+      }
     }
-    assertEquals(20, checked);
   }
 
   @Test
@@ -344,11 +343,21 @@ class KiCadRotatedPadPlacementTest {
       }
     }
     String label = ref + "-" + pinName;
+    assertLayer(board, ref, pinName, ref.startsWith("B") ? "B.Cu" : "F.Cu");
     assertEquals(kicadX, measuredX, TOLERANCE_MM, label + " centre X");
     assertEquals(kicadY, measuredY, TOLERANCE_MM, label + " centre Y");
     assertEquals(bboxW, measuredW, TOLERANCE_MM, label + " width");
     assertEquals(bboxH, measuredH, TOLERANCE_MM, label + " height");
     assertEquals(netName, measuredNet, label + " net");
+  }
+
+  private static void assertLayer(
+      RoutingBoard board, String ref, String pinName, String layerName) {
+    String label = ref + "-" + pinName;
+    Pin pin = findPin(board, ref, pinName);
+    assertNotNull(pin, label);
+    assertEquals(layerName, board.layerStructure.layers[pin.firstLayer()].name, label + " layer");
+    assertEquals(layerName, board.layerStructure.layers[pin.lastLayer()].name, label + " layer");
   }
 
   private static void assertPadShape(
