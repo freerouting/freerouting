@@ -49,7 +49,7 @@ public final class KiCadFootprintLocks {
       if (reference == null) {
         continue;
       }
-      locks.put(reference, LOCKED.matcher(block).find());
+      locks.put(reference, isLocked(block));
       starts.region(end, text.length());
     }
     return new KiCadFootprintLocks(locks);
@@ -110,11 +110,51 @@ public final class KiCadFootprintLocks {
     return text.find() ? text.group(1) : null;
   }
 
+  /** Only a lock on the footprint itself counts, not one on a text or shape inside it. */
+  private static boolean isLocked(String block) {
+    Matcher lock = LOCKED.matcher(block);
+    if (!lock.find()) {
+      return false;
+    }
+    int i = 1;
+    while (i < block.length()) {
+      char c = block.charAt(i);
+      if (c == '"') {
+        i++;
+        while (i < block.length() && block.charAt(i) != '"') {
+          i += block.charAt(i) == '\\' ? 2 : 1;
+        }
+      } else if (c == '(') {
+        if (lock.region(i, block.length()).lookingAt()) {
+          return true;
+        }
+        int end = matchingEnd(block, i);
+        if (end < 0) {
+          return false;
+        }
+        i = end;
+        continue;
+      }
+      i++;
+    }
+    return false;
+  }
+
   private static int matchingEnd(String text, int start) {
     int depth = 0;
+    boolean quoted = false;
     for (int i = start; i < text.length(); i++) {
       char c = text.charAt(i);
-      if (c == '(') {
+      if (quoted) {
+        // Parentheses inside quoted text do not open or close a block.
+        if (c == '\\') {
+          i++;
+        } else if (c == '"') {
+          quoted = false;
+        }
+      } else if (c == '"') {
+        quoted = true;
+      } else if (c == '(') {
         depth++;
       } else if (c == ')') {
         depth--;

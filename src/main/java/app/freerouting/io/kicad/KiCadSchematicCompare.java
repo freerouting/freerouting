@@ -121,7 +121,7 @@ public final class KiCadSchematicCompare {
 
   private static void readSchematic(
       Path file, Map<String, SchematicPart> schematic, Set<String> labels) throws IOException {
-    String text = Files.readString(file, StandardCharsets.UTF_8);
+    String text = withoutLibrarySymbols(Files.readString(file, StandardCharsets.UTF_8));
     collect(HIER, text, labels);
     collect(GLOBAL, text, labels);
     collect(LOCAL, text, labels);
@@ -147,7 +147,7 @@ public final class KiCadSchematicCompare {
       if (!Files.isRegularFile(child)) {
         continue;
       }
-      String childText = Files.readString(child, StandardCharsets.UTF_8);
+      String childText = withoutLibrarySymbols(Files.readString(child, StandardCharsets.UTF_8));
       Matcher childRefs = REFERENCE.matcher(childText);
       String instance = i < ids.size() ? ids.get(i) : names.get(i);
       while (childRefs.find()) {
@@ -159,6 +159,33 @@ public final class KiCadSchematicCompare {
             reference, new SchematicPart(reference, names.get(i), files.get(i), instance));
       }
     }
+  }
+
+  /** Drops the lib_symbols block, whose Reference properties are only prefixes such as "C". */
+  private static String withoutLibrarySymbols(String text) {
+    int start = text.indexOf("(lib_symbols");
+    if (start < 0) {
+      return text;
+    }
+    int depth = 0;
+    boolean quoted = false;
+    for (int i = start; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (quoted) {
+        if (c == '\\') {
+          i++;
+        } else if (c == '"') {
+          quoted = false;
+        }
+      } else if (c == '"') {
+        quoted = true;
+      } else if (c == '(') {
+        depth++;
+      } else if (c == ')' && --depth == 0) {
+        return text.substring(0, start) + text.substring(i + 1);
+      }
+    }
+    return text;
   }
 
   private static void collect(Pattern pattern, String text, Set<String> labels) {

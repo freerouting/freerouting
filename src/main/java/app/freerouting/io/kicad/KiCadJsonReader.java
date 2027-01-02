@@ -159,6 +159,13 @@ public final class KiCadJsonReader {
         int clVal = (int) Math.round(nc.clearance * scaleFactor);
         clearanceMatrix.setValue(clNo, clNo, clVal);
         clearanceMatrix.setValue(1, clNo, clVal); // spacing between default and class
+        clearanceMatrix.setValue(clNo, 1, clVal);
+        // KiCad applies the larger clearance of two classes.
+        for (int j = 0; j < i; j++) {
+          int other = (int) Math.round(additionalNetClasses.get(j).clearance * scaleFactor);
+          clearanceMatrix.setValue(clNo, j + 2, Math.max(clVal, other));
+          clearanceMatrix.setValue(j + 2, clNo, Math.max(clVal, other));
+        }
       }
 
       if (hasEdgeClearance) {
@@ -493,6 +500,10 @@ public final class KiCadJsonReader {
 
       // Populate footprint templates
       for (KiCadBoardJson.ComponentJson comp : boardJson.components) {
+        if (comp.pads != null && comp.pads.stream().anyMatch(KiCadJsonReader::isStencilOnly)) {
+          comp.pads = new ArrayList<>(comp.pads);
+          comp.pads.removeIf(KiCadJsonReader::isStencilOnly);
+        }
         // Create padstacks and pins for the component package
         List<Package.Pin> packagePins = new ArrayList<>();
         for (KiCadBoardJson.PadJson pad : comp.pads) {
@@ -501,7 +512,16 @@ public final class KiCadJsonReader {
           double dx = pad.size.x * scaleFactor / 2.0;
           double dy = pad.size.y * scaleFactor / 2.0;
           ConvexShape padShape;
-          if ("circle".equalsIgnoreCase(pad.shape)) {
+          boolean custom = pad.bounds != null && pad.bounds.size() == 2;
+          if (custom) {
+            int ax = (int) Math.round(pad.bounds.get(0).x * scaleFactor);
+            int ay = (int) Math.round(-pad.bounds.get(0).y * scaleFactor);
+            int bx = (int) Math.round(pad.bounds.get(1).x * scaleFactor);
+            int by = (int) Math.round(-pad.bounds.get(1).y * scaleFactor);
+            padShape =
+                new IntBox(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by))
+                    .toSimplex();
+          } else if ("circle".equalsIgnoreCase(pad.shape)) {
             double radius = Math.min(pad.size.x, pad.size.y) * scaleFactor / 2.0;
             padShape = new Circle(IntPoint.ZERO, (int) Math.round(radius));
           } else if ("oval".equalsIgnoreCase(pad.shape)) {
@@ -568,9 +588,27 @@ public final class KiCadJsonReader {
           }
 
           String padstackName = getDescriptivePadstackName(pad, layerCount, startLayer, endLayer);
+          if (pad.npth) {
+            padstackName = "Hole" + padstackName;
+          }
+          if (custom) {
+            IntBox extent = padShape.boundingBox();
+            padstackName =
+                "Cust"
+                    + padstackName
+                    + "_"
+                    + extent.ll.x
+                    + "_"
+                    + extent.ll.y
+                    + "_"
+                    + extent.ur.x
+                    + "_"
+                    + extent.ur.y;
+          }
           Padstack padstack = padstacks.get(padstackName);
           if (padstack == null) {
             padstack = padstacks.add(padstackName, shapes, isDrillable, false);
+            padstack.holeOnly = pad.npth;
           }
           FloatPoint exactRel =
               new FloatPoint(pad.offset.x * scaleFactor, -pad.offset.y * scaleFactor);
@@ -645,7 +683,15 @@ public final class KiCadJsonReader {
           Net targetNet = boardRules.nets.get(pad.netName, 1);
           int netNumber = targetNet != null ? targetNet.netNumber : 0;
           int[] netNumbers = netNumber > 0 ? new int[] {netNumber} : new int[0];
-          board.insertPin(boardComp.id, padIndex, netNumbers, 1, FixedState.SYSTEM_FIXED);
+          int pinClass = 1;
+          if (targetNet != null && targetNet.getNetClass() != null) {
+            pinClass =
+                targetNet
+                    .getNetClass()
+                    .defaultItemClearanceClasses
+                    .get(DefaultItemClearanceClasses.ItemClass.PIN);
+          }
+          board.insertPin(boardComp.id, padIndex, netNumbers, pinClass, FixedState.SYSTEM_FIXED);
         }
       }
 
@@ -747,6 +793,20 @@ public final class KiCadJsonReader {
       return new BoardReadResult.ParseError(
           "json_payload", "Exception occurred: " + e.getMessage());
     }
+  }
+
+  /** A pad without a hole that lies only on paste or mask layers carries no copper. */
+  private static boolean isStencilOnly(KiCadBoardJson.PadJson pad) {
+    if (pad == null || pad.drill > 0.0 || pad.layers == null || pad.layers.isEmpty()) {
+      return false;
+    }
+    for (String layer : pad.layers) {
+      String name = layer == null ? "" : layer.toLowerCase(Locale.ROOT);
+      if (!name.endsWith(".paste") && !name.endsWith(".mask")) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -966,6 +1026,7 @@ public final class KiCadJsonReader {
     }
     if (source.clearance > 0) {
       target.setTraceClearanceClass(clearanceClassIndex);
+      target.defaultItemClearanceClasses.setAll(clearanceClassIndex);
     }
   }
 

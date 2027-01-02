@@ -55,6 +55,7 @@ class KiCadIpcBoardWriter:
         commit_message: str = "Freerouting Autoroute",
         scoped_net_names: Optional[set[str]] = None,
         original_components: Optional[List[Dict[str, Any]]] = None,
+        restore_poses: bool = False,
     ) -> Dict[str, int]:
         """Applies moved footprints, traces, and vias in an atomic commit.
 
@@ -77,7 +78,9 @@ class KiCadIpcBoardWriter:
         from kipy.geometry import Vector2
         from kipy.proto.board.board_types_pb2 import BL_F_Cu, BL_B_Cu
 
-        moves, refusal = self._planned_component_moves(board_data, original_components)
+        moves, refusal = self._planned_component_moves(
+            board_data, original_components, restore_poses
+        )
         if refusal is not None:
             logger.error(refusal)
             raise ValueError(refusal)
@@ -323,6 +326,7 @@ class KiCadIpcBoardWriter:
                             "reference": pose["reference"],
                             "original": self._live_pose(pose["reference"]),
                             "target": pose,
+                            "restore": True,
                         }
                         for pose in restore
                     ]
@@ -352,6 +356,7 @@ class KiCadIpcBoardWriter:
         self,
         board_data: Dict[str, Any],
         original_components: Optional[List[Dict[str, Any]]],
+        restore_poses: bool = False,
     ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
         targets = board_data.get("components") or []
         if not targets:
@@ -390,14 +395,20 @@ class KiCadIpcBoardWriter:
                     " was when the board was read. Nothing was written."
                 )
             snapped_target = dict(target)
-            snapped_target["rotation"] = self._snap_rotation_degrees(
-                float(target.get("rotation", 0.0)),
-                float(original.get("rotation", 0.0)),
-            )
+            if not restore_poses:
+                snapped_target["rotation"] = self._snap_rotation_degrees(
+                    float(target.get("rotation", 0.0)),
+                    float(original.get("rotation", 0.0)),
+                )
             if self._same_pose(original, snapped_target):
                 continue
             moves.append(
-                {"reference": reference, "original": original, "target": snapped_target}
+                {
+                    "reference": reference,
+                    "original": original,
+                    "target": snapped_target,
+                    "restore": restore_poses,
+                }
             )
         return moves, None
 
@@ -440,12 +451,29 @@ class KiCadIpcBoardWriter:
                         " Nothing was written."
                     )
             position = target.get("position") or {}
+            rotation = float(target.get("rotation", 0.0))
+            if not move.get("restore"):
+                rotation = self._snap_rotation_degrees(
+                    rotation, float(move["original"].get("rotation", 0.0))
+                )
+            import footprint_pose
+
+            if footprint_pose.is_protobuf_footprint(fp):
+                try:
+                    footprint_pose.apply_pose(
+                        self.board,
+                        fp,
+                        int(round(float(position.get("x", 0.0)) * 1e6)),
+                        int(round(float(position.get("y", 0.0)) * 1e6)),
+                        rotation,
+                    )
+                except footprint_pose.PoseError as error:
+                    raise ValueError(
+                        f"Cannot move component {reference}: {error}. Nothing was written."
+                    ) from error
+                continue
             fp.position = Vector2.from_xy_mm(
                 float(position.get("x", 0.0)), float(position.get("y", 0.0))
-            )
-            rotation = self._snap_rotation_degrees(
-                float(target.get("rotation", 0.0)),
-                float(move["original"].get("rotation", 0.0)),
             )
             self._set_rotation(fp, rotation, reference)
             updated = self.board.update_items(fp)
@@ -546,16 +574,8 @@ class KiCadIpcBoardWriter:
 
     @staticmethod
     def _snap_rotation_degrees(predicted: float, start: float) -> float:
-        """Snaps a written rotation to the nearest 90-degree step from the start pose."""
-        start_n = float(start) % 360.0
-        predicted_n = float(predicted) % 360.0
-        delta = predicted_n - start_n
-        while delta > 180.0:
-            delta -= 360.0
-        while delta < -180.0:
-            delta += 360.0
-        snapped = start_n + math.floor(delta / 90.0 + 0.5) * 90.0
-        return snapped % 360.0
+        """Snaps a written rotation to exactly 0, 90, 180 or 270 degrees."""
+        return (math.floor((float(predicted) % 360.0) / 90.0 + 0.5) * 90.0) % 360.0
 
     @staticmethod
     def _same_pose(left: Dict[str, Any], right: Dict[str, Any]) -> bool:

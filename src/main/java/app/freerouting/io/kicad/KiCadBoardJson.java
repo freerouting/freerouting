@@ -86,6 +86,11 @@ public class KiCadBoardJson {
     public Point2D position; // Absolute position on the board.
     public double rotation; // Pad rotation relative to the footprint, in degrees. Default 0.
     public double drill;
+    public boolean npth; // Non-plated hole.
+
+    /** Two opposite corners of a custom pad's extent, relative to the pad, y down. Optional. */
+    public List<Point2D> bounds;
+
     public List<String> layers = new ArrayList<>(); // Layers this pad exists on.
   }
 

@@ -189,9 +189,19 @@ public final class KiCadFootprintPages {
 
   private static int matchingEnd(String text, int start) {
     int depth = 0;
+    boolean quoted = false;
     for (int i = start; i < text.length(); i++) {
       char c = text.charAt(i);
-      if (c == '(') {
+      if (quoted) {
+        // Parentheses inside quoted text do not open or close a block.
+        if (c == '\\') {
+          i++;
+        } else if (c == '"') {
+          quoted = false;
+        }
+      } else if (c == '"') {
+        quoted = true;
+      } else if (c == '(') {
         depth++;
       } else if (c == ')') {
         depth--;

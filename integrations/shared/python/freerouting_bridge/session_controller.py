@@ -692,8 +692,37 @@ def _property_values(text: str, name: str) -> list[str]:
     return values
 
 
+def _without_library_symbols(text: str) -> str:
+    """Drops the lib_symbols block, whose Reference properties are only prefixes such as "C"."""
+    start = text.find("(lib_symbols")
+    if start < 0:
+        return text
+    depth = 0
+    quoted = False
+    escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return text[:start] + text[index + 1 :]
+    return text
+
+
 def _schematic_references(text: str) -> list[str]:
-    return [ref for ref in _property_values(text, "Reference") if _placed_reference(ref)]
+    body = _without_library_symbols(text)
+    return [ref for ref in _property_values(body, "Reference") if _placed_reference(ref)]
 
 
 def _board_pages_from_pcb(text: str) -> Dict[str, tuple[str, str]]:

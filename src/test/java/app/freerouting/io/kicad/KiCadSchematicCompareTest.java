@@ -65,6 +65,7 @@ class KiCadSchematicCompareTest {
         directory.resolve("radio.kicad_sch"),
         """
         (kicad_sch
+          (lib_symbols (symbol "Device:C" (property "Reference" "C") (property "Value" "(x")))
           (global_label "RF-antenna")
           (symbol (property "Reference" "U3"))
         )

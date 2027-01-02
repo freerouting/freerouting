@@ -36,6 +36,7 @@ class KiCadBoardAdapter(EdaBoardAdapter):
         self._active_scoped_nets: Optional[set[str]] = None
         self._cached_snapshot: Optional[Dict[str, Any]] = None
         self._original_components: Optional[List[Dict[str, Any]]] = None
+        self._written = False
 
     def set_routing_scope(self, routing_scope: Optional[Dict[str, Any]]) -> None:
         if not routing_scope or routing_scope.get("mode") != "selected":
@@ -124,6 +125,7 @@ class KiCadBoardAdapter(EdaBoardAdapter):
         else:
             board_data = reader.read_board_data()
         self._original_components = list(board_data.get("components") or [])
+        self._written = False
         sidecars = reader.read_sidecar_files()
         board_json_str = json.dumps(board_data)
 
@@ -149,6 +151,7 @@ class KiCadBoardAdapter(EdaBoardAdapter):
         if output_format != "kicad_json":
             return
         writer = self._ensure_writer()
+        self._written = True
         writer.apply_preview(
             json.loads(content), original_components=self._original_components
         )
@@ -158,6 +161,7 @@ class KiCadBoardAdapter(EdaBoardAdapter):
             raise ValueError(f"Unsupported output format for KiCad IPC writer: {output_format}")
         writer = self._ensure_writer()
         writer.discard_preview()
+        self._written = True
         return writer.write_routed_board(
             json.loads(content),
             replace_unfixed=True,
@@ -181,8 +185,12 @@ class KiCadBoardAdapter(EdaBoardAdapter):
             return
         writer = self._ensure_writer()
         writer.discard_preview()
+        if not self._written:
+            return
+        self._written = False
         writer.write_routed_board(
             snapshot,
+            restore_poses=True,
             replace_unfixed=True,
             commit_message="Freerouting Restore Original",
             original_components=writer.snapshot_components(),

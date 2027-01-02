@@ -566,3 +566,14 @@ def test_session_controller_passes_rf_plugin_settings_to_daemon() -> None:
     controller.handle_ui_message("route.start", {"settings": rf_settings})
     assert done.wait(timeout=3.0)
     assert captured["settings"] == rf_settings
+
+
+def test_library_symbols_are_not_schematic_references():
+    from freerouting_bridge.session_controller import _schematic_references
+
+    text = (
+        '(kicad_sch (lib_symbols (symbol "Device:C" (property "Reference" "C")'
+        ' (property "Description" "a (b")))) (symbol "X" (property "Reference" "U9"))))'
+        ' (symbol (property "Reference" "C1")))'
+    )
+    assert _schematic_references(text) == ["C1"]

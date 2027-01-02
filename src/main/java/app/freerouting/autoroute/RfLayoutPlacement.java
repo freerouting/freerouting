@@ -356,6 +356,10 @@ public final class RfLayoutPlacement {
         parts.add(component);
       }
     }
+    parts.sort(
+        java.util.Comparator.comparing((Component c) -> c.name == null ? "" : c.name)
+            .thenComparingDouble(c -> c.getExactLocation() == null ? 0.0 : c.getExactLocation().x)
+            .thenComparingDouble(c -> c.getExactLocation() == null ? 0.0 : c.getExactLocation().y));
     return parts;
   }
 

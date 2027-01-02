@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -28,6 +29,63 @@ logger = logging.getLogger("freerouting.ipc")
 
 _OUTLINE_EPS_MM = 0.1
 _ARC_STEP_MM = 0.25
+
+
+def _call_or_value(owner: Any, name: str, default: Any = False) -> Any:
+    """Reads a kipy member that is a method in some versions and a property in others."""
+    value = getattr(owner, name, default)
+    return value() if callable(value) else value
+
+
+def _saved_poses(text: str) -> Dict[str, tuple]:
+    """Footprint positions and angles in .kicad_pcb text, keyed by reference."""
+    poses: Dict[str, tuple] = {}
+    for block in re.split(r"\n\s?\s?\((?:footprint|module) ", text)[1:]:
+        ref = re.search(r'\((?:property "Reference"|fp_text reference) "?([^"\s)]+)', block)
+        at = re.search(r"\(at ([-\d.]+) ([-\d.]+)(?: ([-\d.]+))?\)", block)
+        if ref and at:
+            poses[ref.group(1)] = (
+                float(at.group(1)),
+                float(at.group(2)),
+                float(at.group(3) or 0.0),
+            )
+    return poses
+
+
+def _is_technical_only(layers: List[str]) -> bool:
+    """Whether a pad lies only on solder paste or solder mask layers."""
+    return bool(layers) and all(str(layer).endswith((".Paste", ".Mask")) for layer in layers)
+
+
+def _custom_pad_bounds(layer: Any, half_x: float, half_y: float):
+    """Extent of a custom pad in its own frame, in millimetres, or None for other pads."""
+    if getattr(layer, "shape", None) != 7:
+        return None
+    xs, ys = [-half_x, half_x], [-half_y, half_y]
+    try:
+        for shape in layer.custom_shapes:
+            stroke = getattr(getattr(getattr(shape, "attributes", None), "stroke", None), "width", 0)
+            grow = (stroke or 0) / 2e6
+            kind = type(shape).__name__
+            if kind == "BoardCircle":
+                c = _nm_xy(shape.center)
+                r = float(shape.radius()) / 1e6
+                points = [{"x": c["x"] - r, "y": c["y"] - r}, {"x": c["x"] + r, "y": c["y"] + r}]
+            elif kind == "BoardSegment":
+                points = [_nm_xy(shape.start), _nm_xy(shape.end)]
+            elif kind == "BoardArc":
+                points = _tessellate_arc(_nm_xy(shape.start), _nm_xy(shape.mid), _nm_xy(shape.end))
+            elif kind == "BoardRectangle":
+                points = [_nm_xy(shape.top_left), _nm_xy(shape.bottom_right)]
+            else:
+                points = [p for contour in _polygon_contours(shape) for p in contour]
+            for p in points:
+                xs += [p["x"] - grow, p["x"] + grow]
+                ys += [p["y"] - grow, p["y"] + grow]
+    except (AttributeError, TypeError, ValueError) as exc:
+        logger.warning(f"Could not read a custom pad shape: {exc}")
+        return None
+    return [min(xs), min(ys), max(xs), max(ys)]
 
 
 def _nm_xy(point: Any) -> Dict[str, float]:
@@ -274,6 +332,45 @@ def _chain_open_polylines(polylines: List[List[Dict[str, float]]]) -> List[List[
     return contours
 
 
+def _on_segment(point, a, b) -> Optional[float]:
+    """Position of a point along segment a-b in 0..1, or None when it is off the segment."""
+    dx, dy = b["x"] - a["x"], b["y"] - a["y"]
+    length2 = dx * dx + dy * dy
+    if length2 <= 0.0:
+        return None
+    t = ((point["x"] - a["x"]) * dx + (point["y"] - a["y"]) * dy) / length2
+    if t < -1e-6 or t > 1.0 + 1e-6:
+        return None
+    foot = {"x": a["x"] + t * dx, "y": a["y"] + t * dy}
+    return t if _same_point(point, foot) else None
+
+
+def _cut_notch(outer, inner):
+    """Cuts a closed contour that shares one edge with the outline out of the outline."""
+    outer = _drop_closing_point(outer)
+    inner = _drop_closing_point(inner)
+    count = len(inner)
+    for i, a in enumerate(outer):
+        b = outer[(i + 1) % len(outer)]
+        for k in range(count):
+            p, q = inner[k], inner[(k + 1) % count]
+            tp, tq = _on_segment(p, a, b), _on_segment(q, a, b)
+            if tp is None or tq is None:
+                continue
+            # Walk around the notch, leaving out the shared edge.
+            if tp < tq:
+                walk = [inner[(k - n) % count] for n in range(count)]
+            else:
+                walk = [inner[(k + 1 + n) % count] for n in range(count)]
+            merged = outer[: i + 1] + walk + outer[i + 1 :]
+            cleaned = []
+            for point in merged:
+                if not cleaned or not _same_point(cleaned[-1], point):
+                    cleaned.append(point)
+            return _drop_closing_point(cleaned)
+    return None
+
+
 def _split_outer_and_holes(
     contours: List[List[Dict[str, float]]],
 ) -> tuple[List[Dict[str, float]], List[List[Dict[str, float]]]]:
@@ -284,6 +381,10 @@ def _split_outer_and_holes(
     outer = usable[0]
     holes: List[List[Dict[str, float]]] = []
     for contour in usable[1:]:
+        cut = _cut_notch(outer, contour)
+        if cut is not None:
+            outer = cut
+            continue
         sample = contour[0]
         if _point_in_contour(sample, outer):
             holes.append(contour)
@@ -434,7 +535,53 @@ class KiCadIpcBoardReader:
                     }
                 except Exception as exc:
                     logger.debug(f"Could not read sidecar {candidate}: {exc}")
+        live = self._live_board_text()
+        if live is not None:
+            sidecars["kicad_board"] = {"name": f"{stem}.kicad_pcb", "content_utf8": live}
+        elif "kicad_board" in sidecars:
+            self._require_saved(sidecars["kicad_board"]["content_utf8"])
         return sidecars
+
+    def _live_board_text(self) -> Optional[str]:
+        """The open board in .kicad_pcb format, including unsaved changes."""
+        get_as_string = getattr(self.board, "get_as_string", None)
+        if not callable(get_as_string):
+            return None
+        try:
+            text = get_as_string()
+        except Exception as exc:
+            logger.warning(f"Could not read the open board as text: {exc}")
+            return None
+        return text if isinstance(text, str) and text.lstrip().startswith("(kicad_pcb") else None
+
+    def _require_saved(self, text: str) -> None:
+        """Refuses to use a board file that differs from the open board."""
+        saved = _saved_poses(text)
+        if not saved:
+            return
+        changed: List[str] = []
+        for fp in self.board.get_footprints():
+            field = getattr(fp, "reference_field", None)
+            ref = getattr(getattr(field, "text", None), "value", "") or ""
+            if not ref:
+                continue
+            pose = saved.get(ref)
+            rotation = self._angle_degrees(getattr(fp, "orientation", None), f"footprint {ref}")
+            if (
+                pose is None
+                or abs(pose[0] - fp.position.x / 1e6) > 1e-3
+                or abs(pose[1] - fp.position.y / 1e6) > 1e-3
+                or abs((pose[2] - rotation + 180.0) % 360.0 - 180.0) > 0.01
+            ):
+                changed.append(ref)
+        if changed:
+            raise RuntimeError(
+                "The board has unsaved changes ("
+                + ", ".join(sorted(changed)[:5])
+                + (" and more" if len(changed) > 5 else "")
+                + "). This KiCad version cannot send the open board, so courtyards and zones"
+                " must come from the file. Save the board in KiCad and try again."
+            )
 
     def get_selection_names(self) -> tuple[List[str], List[str]]:
         """Returns (selected_net_names, selected_component_refs) from current KiCad selection."""
@@ -631,7 +778,15 @@ class KiCadIpcBoardReader:
         open_polylines: List[List[Dict[str, float]]] = []
         fallback_points: List[Dict[str, float]] = []
         try:
-            shapes = self.board.get_shapes()
+            shapes = list(self.board.get_shapes())
+            # Footprints such as edge connectors can carry part of the board edge.
+            try:
+                for fp in self.board.get_footprints():
+                    for s in getattr(getattr(fp, "definition", None), "shapes", None) or []:
+                        if getattr(s, "layer", None) == BL_Edge_Cuts:
+                            shapes.append(s)
+            except (TypeError, AttributeError) as exc:
+                logger.debug(f"Could not read footprint edge shapes: {exc}")
             for s in shapes:
                 # Check if on Edge.Cuts layer (layer enum or name)
                 is_edge_cut = False
@@ -811,6 +966,11 @@ class KiCadIpcBoardReader:
                     pad_dict = self._serialize_pad(
                         pad, fp.position, rotation_deg, copper_layer_names, is_back
                     )
+                    if pad_dict.get("drill", 0.0) <= 0.0 and _is_technical_only(
+                        pad_dict.get("layers") or []
+                    ):
+                        # Paste-only and mask-only pads carry no copper.
+                        continue
                     comp_dict["pads"].append(pad_dict)
 
                 data["components"].append(comp_dict)
@@ -875,6 +1035,7 @@ class KiCadIpcBoardReader:
         size_y_mm = 1.0
         drill_mm = 0.0
         layers = ["F.Cu"]
+        bounds = None
 
         ps = pad.padstack
         if ps:
@@ -911,6 +1072,7 @@ class KiCadIpcBoardReader:
                     size_y = getattr(first_cl.size, "y", getattr(first_cl.size, "y_nm", 1000000))
                     size_x_mm = size_x / 1e6
                     size_y_mm = size_y / 1e6
+                bounds = _custom_pad_bounds(first_cl, size_x_mm / 2.0, size_y_mm / 2.0)
             elif drill_mm > 0:
                 shape_name = "circle"
                 size_x_mm = drill_mm
@@ -944,7 +1106,7 @@ class KiCadIpcBoardReader:
         if is_back:
             relative_rot = -relative_rot
 
-        return {
+        result = {
             "name": pad_num,
             "netName": net_name,
             "shape": shape_name,
@@ -958,6 +1120,15 @@ class KiCadIpcBoardReader:
             "drill": round(drill_mm, 6),
             "layers": layers,
         }
+        if drill_mm > 0 and not net_name and getattr(pad, "pad_type", None) == 4:
+            result["npth"] = True
+        if bounds is not None:
+            flip = -1.0 if is_back else 1.0
+            result["bounds"] = [
+                {"x": round(flip * bounds[0], 6), "y": round(bounds[1], 6)},
+                {"x": round(flip * bounds[2], 6), "y": round(bounds[3], 6)},
+            ]
+        return result
 
     def _collect_traces(self, data: Dict[str, Any], layer_id_to_index: Dict[Any, int]) -> None:
         """Extracts existing tracks."""
@@ -1045,13 +1216,20 @@ class KiCadIpcBoardReader:
                         # Nodes collection is not iterable or structure differs across KiCad versions
                         pass
 
-                data["conductionAreas"].append({
-                    "id": zone_id,
-                    "netName": net_name,
-                    "layerIndex": layer_idx,
-                    "isObstacle": bool(z.is_rule_area) if hasattr(z, "is_rule_area") else False,
-                    "polygon": points
-                })
-                zone_id += 1
+                is_rule_area = bool(_call_or_value(z, "is_rule_area"))
+                indices = [layer_id_to_index[l] for l in (z.layers or []) if l in layer_id_to_index]
+                if not indices:
+                    if z.layers and layer_id_to_index:
+                        continue
+                    indices = [layer_idx]
+                for index in sorted(set(indices)):
+                    data["conductionAreas"].append({
+                        "id": zone_id,
+                        "netName": net_name,
+                        "layerIndex": index,
+                        "isObstacle": is_rule_area,
+                        "polygon": points
+                    })
+                    zone_id += 1
         except Exception as e:
             logger.warning(f"Could not read zones via IPC: {e}")

@@ -151,13 +151,17 @@ final class RfPlacementRoom {
             pin.lastLayer()
           });
     }
+    for (double[] hole : part.holes) {
+      boxes.add(Arrays.copyOf(hole, 4));
+      info.add(new int[] {0, (int) hole[8], 0, model.job.board.getLayerCount() - 1});
+    }
     if (factor > 0.0 && !part.can && matrix.length > 0) {
       reserveVias(part, boxes, info);
       measureRoom(part);
     }
     Copper copper = new Copper();
     copper.count = boxes.size();
-    copper.pads = part.pads.size();
+    copper.pads = part.pads.size() + part.holes.size();
     copper.net = new int[copper.count];
     copper.cls = new int[copper.count];
     copper.from = new int[copper.count];
@@ -179,10 +183,14 @@ final class RfPlacementRoom {
       double sin = StrictMath.sin(angle);
       double[] union = RfPlacementModel.emptyBox();
       for (int i = 0; i < copper.count; i++) {
-        double[] box =
-            !part.movable && i < copper.pads
-                ? part.pads.get(i).startBox
-                : RfPlacementModel.rotateBox(boxes.get(i), cos, sin);
+        double[] box;
+        if (!part.movable && i < part.pads.size()) {
+          box = part.pads.get(i).startBox;
+        } else if (!part.movable && i < copper.pads) {
+          box = Arrays.copyOfRange(part.holes.get(i - part.pads.size()), 4, 8);
+        } else {
+          box = RfPlacementModel.rotateBox(boxes.get(i), cos, sin);
+        }
         copper.boxes[r][i] = box;
         RfPlacementModel.extend(union, box[0], box[1]);
         RfPlacementModel.extend(union, box[2], box[3]);

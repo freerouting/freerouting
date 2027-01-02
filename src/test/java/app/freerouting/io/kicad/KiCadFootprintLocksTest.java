@@ -33,6 +33,21 @@ class KiCadFootprintLocksTest {
   }
 
   @Test
+  void ignoresQuotedParenthesesAndLockedChildren() {
+    String board =
+        """
+        (kicad_pcb
+          (footprint "U" (descr "smiling :(") (property "Reference" "U1"))
+          (footprint "U" (property "Reference" "U2") (fp_text user "x" (locked yes)))
+          (gr_text "100" (locked yes))
+        )
+        """;
+    KiCadFootprintLocks locks = KiCadFootprintLocks.parse(board);
+    assertEquals(Boolean.FALSE, locks.locked("U1"));
+    assertEquals(Boolean.FALSE, locks.locked("U2"));
+  }
+
+  @Test
   void readsFpTextReferenceWhenThePropertyIsMissing() {
     String board =
         """

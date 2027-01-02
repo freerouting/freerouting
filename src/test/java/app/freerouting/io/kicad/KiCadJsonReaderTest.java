@@ -636,6 +636,68 @@ class KiCadJsonReaderTest {
   }
 
   @Test
+  void pasteOnlyPadIsNotCopper() {
+    String json =
+        """
+        {
+          "designName": "MaskOnlyTestBoard",
+          "unit": "MM",
+          "resolution": 1000.0,
+          "layers": [
+            {"index": 0, "name": "F.Cu", "type": "signal"},
+            {"index": 1, "name": "B.Cu", "type": "signal"}
+          ],
+          "netClasses": [
+            {
+              "name": "Default",
+              "clearance": 0.25,
+              "traceWidth": 0.25,
+              "viaDiameter": 0.8,
+              "viaDrill": 0.4,
+              "netNames": ["Default"]
+            }
+          ],
+          "nets": [],
+          "components": [
+            {
+              "reference": "LOGO1",
+              "value": "Logo",
+              "footprint": "Symbol:Logo",
+              "position": {"x": 10.0, "y": 10.0},
+              "rotation": 0.0,
+              "layer": "F.Cu",
+              "pads": [
+                {
+                  "name": "1",
+                  "netName": "",
+                  "shape": "circle",
+                  "size": {"x": 1.0, "y": 1.0},
+                  "offset": {"x": 0.0, "y": 0.0},
+                  "position": {"x": 10.0, "y": 10.0},
+                  "drill": 0.0,
+                  "layers": ["F.Paste"]
+                }
+              ]
+            }
+          ],
+          "outline": {
+            "corners": [
+              {"x": 0.0, "y": 0.0},
+              {"x": 50.0, "y": 0.0},
+              {"x": 50.0, "y": 50.0},
+              {"x": 0.0, "y": 50.0}
+            ]
+          }
+        }
+        """;
+
+    BoardReadResult result = KiCadJsonReader.readBoard(new StringReader(json), null, null);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    assertEquals(1, board.components.count());
+    assertTrue(board.getPins().isEmpty());
+  }
+
+  @Test
   void testNonCopperPadWithoutDrill() {
     String json =
         """

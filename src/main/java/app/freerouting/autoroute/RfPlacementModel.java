@@ -9,8 +9,13 @@ import app.freerouting.board.model.structure.Component;
 import app.freerouting.board.model.structure.FixedState;
 import app.freerouting.board.model.structure.Unit;
 import app.freerouting.core.RoutingJob;
+import app.freerouting.core.library.Package;
+import app.freerouting.core.library.Padstack;
+import app.freerouting.geometry.planar.Circle;
+import app.freerouting.geometry.planar.ConvexShape;
 import app.freerouting.geometry.planar.FloatPoint;
 import app.freerouting.geometry.planar.IntBox;
+import app.freerouting.geometry.planar.PlacementTransform;
 import app.freerouting.rules.Net;
 import app.freerouting.rules.RfLayoutKind;
 import java.util.ArrayList;
@@ -86,6 +91,8 @@ final class RfPlacementModel {
     double[] local = emptyBox();
     double[] localInner;
     final List<Pad> pads = new ArrayList<>();
+    // Holes and keepouts of the part: local box, box relative to the start, clearance class.
+    final List<double[]> holes = new ArrayList<>();
     final List<NetLink> nets = new ArrayList<>();
     final List<Term> terms = new ArrayList<>();
     List<double[]> fixedBoxes;
@@ -221,7 +228,7 @@ final class RfPlacementModel {
       }
       double[][] polygon = new double[corners.length][];
       for (int k = 0; k < corners.length; k++) {
-        polygon[k] = new double[] {corners[k].x / scale, corners[k].y / scale};
+        polygon[k] = new double[] {snap(corners[k].x / scale), snap(corners[k].y / scale)};
         extend(bounds, polygon[k][0], polygon[k][1]);
       }
       outline.add(polygon);
@@ -268,10 +275,44 @@ final class RfPlacementModel {
         obstacles.add(box);
       }
     }
+    obstacles.sort(Arrays::compare);
+  }
+
+  /**
+   * Rounds to whole micrometres, so that the same board read from DSN and from the live plugin
+   * gives the same numbers.
+   */
+  static double snap(double mm) {
+    return Math.round(mm * 1000.0) / 1000.0 + 0.0;
+  }
+
+  private static double[] snap(double[] values) {
+    for (int i = 0; i < values.length; i++) {
+      values[i] = snap(values[i]);
+    }
+    return values;
   }
 
   private double[] boxMm(IntBox box) {
-    return new double[] {box.ll.x / scale, box.ll.y / scale, box.ur.x / scale, box.ur.y / scale};
+    return snap(
+        new double[] {box.ll.x / scale, box.ll.y / scale, box.ur.x / scale, box.ur.y / scale});
+  }
+
+  private String netName(Item item) {
+    if (item.netCount() == 0) {
+      return "";
+    }
+    Net net = job.board.rules.nets.get(item.getNetNumber(0));
+    return net == null || net.name == null ? "" : net.name;
+  }
+
+  private static String pinName(Item item) {
+    if (item instanceof Pin pin && pin.name() != null) {
+      // DSN export adds a suffix such as "@1" to repeated pad names.
+      int at = pin.name().indexOf('@');
+      return at < 0 ? pin.name() : pin.name().substring(0, at);
+    }
+    return "";
   }
 
   private void readParts() {
@@ -302,16 +343,28 @@ final class RfPlacementModel {
       if (!part.front && board.components.getFlipStyleRotateFirst()) {
         part.mirror = -1.0;
       }
-      part.startX = component.getExactLocation().x / scale;
-      part.startY = component.getExactLocation().y / scale;
+      part.startX = snap(component.getExactLocation().x / scale);
+      part.startY = snap(component.getExactLocation().y / scale);
       part.startRot = component.getRotationInDegree();
       List<Item> own = items.getOrDefault(component.id, new ArrayList<>());
-      own.sort(Comparator.comparingInt(Item::getId));
+      // The order must not depend on item numbers, which differ between input formats.
+      own.sort(
+          Comparator.comparing(RfPlacementModel::pinName)
+              .thenComparingDouble(item -> snap(item.boundingBox().ll.x / scale))
+              .thenComparingDouble(item -> snap(item.boundingBox().ll.y / scale))
+              .thenComparingDouble(item -> snap(item.boundingBox().ur.x / scale))
+              .thenComparingDouble(item -> snap(item.boundingBox().ur.y / scale))
+              .thenComparing(this::netName)
+              .thenComparingInt(Item::firstLayer)
+              .thenComparingInt(Item::lastLayer));
       readGeometry(part, own);
       parts.add(part);
     }
     parts.sort(
-        Comparator.comparing((Part part) -> part.name).thenComparingInt(p -> p.component.id));
+        Comparator.comparing((Part part) -> part.name)
+            .thenComparingDouble(p -> p.startX)
+            .thenComparingDouble(p -> p.startY)
+            .thenComparingDouble(p -> p.startRot));
     for (int i = 0; i < parts.size(); i++) {
       parts.get(i).index = i;
     }
@@ -323,7 +376,69 @@ final class RfPlacementModel {
     double sin = StrictMath.sin(angle);
     double dx = x - part.startX;
     double dy = y - part.startY;
-    return new double[] {dx * cos - dy * sin, dx * sin + dy * cos};
+    return new double[] {snap(dx * cos - dy * sin), snap(dx * sin + dy * cos)};
+  }
+
+  /** Placement of the part at rotation 0, so that off-angle parts keep exact pad geometry. */
+  private PlacementTransform upright(Part part) {
+    return new PlacementTransform(
+        FloatPoint.ZERO, 0.0, !part.front, job.board.components.getFlipStyleRotateFirst());
+  }
+
+  private Package.Pin packagePin(Part part, Pin pin) {
+    Package pack = part.component.getPackage();
+    return pack == null ? null : pack.getPin(pin.getPinIndex());
+  }
+
+  private double[] pinCentre(Part part, Pin pin, FloatPoint centre) {
+    Package.Pin own = packagePin(part, pin);
+    if (own == null) {
+      return toLocal(part, centre.x / scale, centre.y / scale);
+    }
+    FloatPoint at = upright(part).point(own.getExactRelativeLocation());
+    return new double[] {snap(at.x / scale), snap(at.y / scale)};
+  }
+
+  private double[] pinBox(Part part, Pin pin, double[] box) {
+    Package.Pin own = packagePin(part, pin);
+    Padstack padstack = pin.getPadstack();
+    if (own == null || padstack == null || padstack.placedAbsolute) {
+      return localBox(part, box);
+    }
+    PlacementTransform transform = upright(part);
+    double[] result = emptyBox();
+    for (int layer = 0; layer < padstack.boardLayerCount(); layer++) {
+      extendBy(result, padstack.getShape(layer), transform, own);
+      ConvexShape[] extra = padstack.getAuxiliaryShapes(layer);
+      if (extra != null) {
+        for (ConvexShape shape : extra) {
+          extendBy(result, shape, transform, own);
+        }
+      }
+    }
+    return result[0] > result[2] ? localBox(part, box) : snap(result);
+  }
+
+  private void extendBy(
+      double[] box, ConvexShape shape, PlacementTransform transform, Package.Pin own) {
+    if (shape == null || shape.isEmpty()) {
+      return;
+    }
+    IntBox b = shape.boundingBox();
+    FloatPoint[] corners =
+        shape instanceof Circle
+            ? new FloatPoint[] {
+              new FloatPoint(b.ll.x, b.ll.y),
+              new FloatPoint(b.ur.x, b.ll.y),
+              new FloatPoint(b.ur.x, b.ur.y),
+              new FloatPoint(b.ll.x, b.ur.y)
+            }
+            : shape.cornerApproxArr();
+    for (FloatPoint corner : corners) {
+      FloatPoint at =
+          transform.padPoint(corner, own.getExactRelativeLocation(), own.rotationInDegree);
+      extend(box, at.x / scale, at.y / scale);
+    }
   }
 
   private double[] localBox(Part part, double[] box) {
@@ -345,12 +460,13 @@ final class RfPlacementModel {
     }
     localWidth = Math.max(0.0, localWidth);
     localHeight = Math.max(0.0, localHeight);
-    return new double[] {
-      centre[0] - localWidth / 2.0,
-      centre[1] - localHeight / 2.0,
-      centre[0] + localWidth / 2.0,
-      centre[1] + localHeight / 2.0
-    };
+    return snap(
+        new double[] {
+          centre[0] - localWidth / 2.0,
+          centre[1] - localHeight / 2.0,
+          centre[0] + localWidth / 2.0,
+          centre[1] + localHeight / 2.0
+        });
   }
 
   private void readGeometry(Part part, List<Item> own) {
@@ -377,14 +493,28 @@ final class RfPlacementModel {
       double[] box = boxMm(itemBox);
       extend(world, box[0], box[1]);
       extend(world, box[2], box[3]);
-      double[] local = localBox(part, box);
+      double[] local = item instanceof Pin pin ? pinBox(part, pin, box) : localBox(part, box);
       if (!part.hasCourtyard) {
         extend(part.local, local[0] - FALLBACK_MARGIN_MM, local[1] - FALLBACK_MARGIN_MM);
         extend(part.local, local[2] + FALLBACK_MARGIN_MM, local[3] + FALLBACK_MARGIN_MM);
       }
+      if (isHole(item)) {
+        double[] hole = new double[9];
+        System.arraycopy(local, 0, hole, 0, 4);
+        hole[4] = snap(box[0] - part.startX);
+        hole[5] = snap(box[1] - part.startY);
+        hole[6] = snap(box[2] - part.startX);
+        hole[7] = snap(box[3] - part.startY);
+        hole[8] = 1;
+        if (part.holes.stream().noneMatch(other -> Arrays.equals(other, hole))) {
+          part.holes.add(hole);
+        }
+        part.through = true;
+        continue;
+      }
       if (item instanceof Pin pin) {
         FloatPoint centre = pin.getCenter().toFloat();
-        final double[] at = toLocal(part, centre.x / scale, centre.y / scale);
+        final double[] at = pinCentre(part, pin, centre);
         Pad pad = new Pad();
         pad.part = part;
         pad.index = part.pads.size();
@@ -436,8 +566,8 @@ final class RfPlacementModel {
         part.innerBoxes[r] = rotateBox(part.localInner, cos, sin);
       }
       for (Pad pad : part.pads) {
-        part.padX[r][pad.index] = pad.posX * cos - pad.posY * sin;
-        part.padY[r][pad.index] = pad.posX * sin + pad.posY * cos;
+        part.padX[r][pad.index] = snap(pad.posX * cos - pad.posY * sin);
+        part.padY[r][pad.index] = snap(pad.posX * sin + pad.posY * cos);
       }
     }
     part.posX = part.startX;
@@ -467,8 +597,8 @@ final class RfPlacementModel {
     for (Pad pad : part.pads) {
       Pin pin = (Pin) job.board.getItem(pad.id);
       FloatPoint centre = pin.getCenter().toFloat();
-      part.padX[0][pad.index] = centre.x / scale - part.startX;
-      part.padY[0][pad.index] = centre.y / scale - part.startY;
+      part.padX[0][pad.index] = snap(centre.x / scale - part.startX);
+      part.padY[0][pad.index] = snap(centre.y / scale - part.startY);
     }
     part.rot = 0;
     if (part.can) {
@@ -478,6 +608,14 @@ final class RfPlacementModel {
     }
     part.active = touchesBoard(fixed);
     part.placed = part.active;
+  }
+
+  /** DSN export writes a non-plated hole as keepouts, the live plugin as a pad. */
+  private static boolean isHole(Item item) {
+    if (item instanceof Pin pin) {
+      return pin.getPadstack() != null && pin.getPadstack().holeOnly;
+    }
+    return item.getClass() == ObstacleArea.class && item.netCount() == 0;
   }
 
   private double copperClearance(Pin pin) {
@@ -588,13 +726,13 @@ final class RfPlacementModel {
     for (int i = 0; i < 4; i++) {
       double x = box[(i & 1) * 2];
       double y = box[1 + (i >> 1) * 2];
-      extend(result, x * cos - y * sin, x * sin + y * cos);
+      extend(result, snap(x * cos - y * sin), snap(x * sin + y * cos));
     }
     return result;
   }
 
   private void readNets() {
-    Map<Integer, NetLink> byNumber = new TreeMap<>();
+    Map<String, NetLink> byNumber = new TreeMap<>();
     for (Part part : parts) {
       for (Pad pad : part.pads) {
         Pin pin = (Pin) job.board.getItem(pad.id);
@@ -612,7 +750,8 @@ final class RfPlacementModel {
         if (part.can) {
           continue;
         }
-        NetLink link = byNumber.computeIfAbsent(net.netNumber, _ -> newLink(net));
+        NetLink link =
+            byNumber.computeIfAbsent(net.name + "\u0000" + net.subnetNumber, _ -> newLink(net));
         link.pads.add(pad);
         pad.net = link;
         if (!link.parts.contains(part)) {

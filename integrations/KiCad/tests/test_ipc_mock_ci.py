@@ -292,7 +292,7 @@ class TestMockIpcCi(unittest.TestCase):
         # Add zone for GND net to verify containsPlane is set to True
         mock_zone = MagicMock()
         mock_zone.net = mock_board.nets[1]  # GND
-        mock_zone.is_rule_area = False
+        mock_zone.is_rule_area = lambda: False
         mock_zone.layers = [0]
         mock_zone.outline = None
         mock_board.zones.append(mock_zone)
@@ -432,6 +432,65 @@ class TestMockIpcCi(unittest.TestCase):
         self.assertEqual(max(hole_xs), 22.0)
         self.assertEqual(min(hole_ys), 4.0)
         self.assertEqual(max(hole_ys), 8.0)
+
+    def test_footprint_notch_is_cut_out_of_the_outline(self):
+        mock_board = MockBoard()
+        mock_board.shapes.append(BoardRectangle((0, 0), (40000000, 20000000), layer=44))
+        fp = MockFootprint("fp_1", "J1", "conn", (38000000, 10000000))
+        fp.definition.shapes = [
+            BoardSegment((40.0, 8.0), (30.0, 8.0)),
+            BoardSegment((30.0, 8.0), (30.0, 12.0)),
+            BoardSegment((30.0, 12.0), (40.0, 12.0)),
+            BoardSegment((40.0, 12.0), (40.0, 8.0)),
+        ]
+        mock_board.footprints.append(fp)
+        outline = self._read_mock_board(mock_board)["outline"]
+        self.assertEqual(outline["holes"], [])
+        self.assertEqual(len(outline["corners"]), 8)
+        self.assertIn({"x": 30.0, "y": 8.0}, outline["corners"])
+
+    def test_paste_only_pad_is_left_out(self):
+        mock_board = MockBoard()
+        names = mock_board.get_layer_name
+        mock_board.get_layer_name = lambda layer: "F.Paste" if layer == 50 else names(layer)
+        mock_board.footprints.append(MockFootprint("fp_1", "U1", "ic", (10000000, 10000000)))
+        mock_board.pads.append(MockPad("fp_1", "1", (10000000, 10000000), mock_board.nets[1]))
+        paste = MockPad("fp_1", "", (10000000, 10000000), mock_board.nets[0])
+        paste.padstack.layers = [50]
+        mock_board.pads.append(paste)
+        pads = self._read_mock_board(mock_board)["components"][0]["pads"]
+        self.assertEqual([pad["name"] for pad in pads], ["1"])
+
+    def test_board_text_comes_from_the_open_board_or_asks_to_save(self):
+        import tempfile
+        from ipc_board_reader import KiCadIpcBoardReader
+
+        mock_board = MockBoard()
+        fp = MockFootprint("fp_1", "R1", "1k", (10000000, 5000000))
+        mock_board.footprints.append(fp)
+        reader = KiCadIpcBoardReader.__new__(KiCadIpcBoardReader)
+        reader._board = mock_board
+        reader._project = mock_board.project
+        saved = '(kicad_pcb\n\t(footprint "R"\n\t\t(at 10 5)\n\t\t(property "Reference" "R1")\n\t)\n)'
+        with tempfile.TemporaryDirectory() as folder:
+            mock_board.project.path = folder
+            (Path(folder) / "mock_board.kicad_pcb").write_text(saved, encoding="utf-8")
+            self.assertEqual(reader.read_sidecar_files()["kicad_board"]["content_utf8"], saved)
+            fp.position = MockProtoVec2(12000000, 5000000)
+            with self.assertRaisesRegex(RuntimeError, "Save the board"):
+                reader.read_sidecar_files()
+            live = saved.replace("(at 10 5)", "(at 12 5)")
+            mock_board.get_as_string = lambda: live
+            self.assertEqual(reader.read_sidecar_files()["kicad_board"]["content_utf8"], live)
+
+    def test_rotation_snaps_to_an_absolute_quarter_turn(self):
+        from ipc_board_writer import KiCadIpcBoardWriter
+
+        for start in (45.0, -30.0, 0.0):
+            for wanted, expected in ((0.0, 0.0), (100.0, 90.0), (-170.0, 180.0), (-90.0, 270.0)):
+                self.assertEqual(
+                    KiCadIpcBoardWriter._snap_rotation_degrees(wanted, start), expected
+                )
 
     def test_edge_cut_segments_snap_small_endpoint_gaps(self):
         mock_board = MockBoard()
