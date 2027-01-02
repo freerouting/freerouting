@@ -64,6 +64,22 @@ class KiCadRotatedPadPlacementTest {
   }
 
   @Test
+  void padsStayOnTheBoardLayerTheyName() {
+    BoardReadResult result =
+        KiCadJsonReader.readBoard(new StringReader(correctedReaderJson()), null, null);
+    assertInstanceOf(BoardReadResult.Success.class, result);
+    RoutingBoard board = (RoutingBoard) ((BoardReadResult.Success) result).board();
+    int checked = 0;
+    for (Pin pin : board.getPins()) {
+      boolean back = board.components.get(pin.getComponentId()).name.startsWith("B");
+      assertEquals(back ? 1 : 0, pin.firstLayer());
+      assertEquals(back ? 1 : 0, pin.lastLayer());
+      checked++;
+    }
+    assertEquals(20, checked);
+  }
+
+  @Test
   void ownPadRotationOf30And45DegreesMatchesKiCadSizeAndDirection() {
     BoardReadResult result =
         KiCadJsonReader.readBoard(new StringReader(ownRotationReaderJson()), null, null);

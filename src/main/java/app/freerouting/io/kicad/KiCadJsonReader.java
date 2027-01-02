@@ -570,6 +570,12 @@ public final class KiCadJsonReader {
             if (hasMatchedCopperLayer) {
               startLayer = lowestIdx;
               endLayer = highestIdx;
+              if ("B.Cu".equalsIgnoreCase(comp.layer)) {
+                // The JSON names board layers. A padstack holds package layers, which DrillItem
+                // mirrors for a back-side component, so undo that mirror here.
+                startLayer = layerCount - 1 - highestIdx;
+                endLayer = layerCount - 1 - lowestIdx;
+              }
             }
           }
 
