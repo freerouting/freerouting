@@ -88,7 +88,7 @@ public sealed class NamedPipeDaemonClient : IAsyncDisposable
         var psi = new ProcessStartInfo
         {
             FileName = _cliPath,
-            Arguments = $"--cli.daemon=pipe --cli.daemon_pipe={_pipeName}"
+            Arguments = $"--cli.daemon=pipe --cli.daemon_pipe={_pipeName} --cli.daemon_parent_pid={Process.GetCurrentProcess().Id}"
                 + (_checkForUpdates ? "" : " --plugin.check_for_updates=false"),
             UseShellExecute = false,
             CreateNoWindow = true,

@@ -33,6 +33,7 @@ final class Win32NamedPipeBindings {
 
   static final int INFINITE = 0xFFFFFFFF;
   static final int WAIT_OBJECT_0 = 0;
+  static final int WAIT_TIMEOUT = 0x00000102;
 
   static final int ERROR_BROKEN_PIPE = 109;
   static final int ERROR_NO_DATA = 232;

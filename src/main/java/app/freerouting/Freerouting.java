@@ -57,8 +57,8 @@ public class Freerouting {
           + ")";
   public static GlobalSettings globalSettings;
   public static String bridgeToken = java.util.UUID.randomUUID().toString();
-  private static Server apiServer; // API server instance
-  private static Server mcpServer; // MCP server instance
+  private static volatile Server apiServer; // API server instance
+  private static volatile Server mcpServer; // MCP server instance
   private static java.io.PrintStream originalSystemOut;
 
   private static boolean initializeCli(GlobalSettings globalSettings) {
@@ -70,18 +70,8 @@ public class Freerouting {
   }
 
   private static void shutdownApplication() {
-    // Stop the API server
-    try {
-      if (apiServer != null) {
-        apiServer.stop();
-      }
-      if (mcpServer != null) {
-        mcpServer.stop();
-      }
-    } catch (Exception e) {
-      FRLogger.error("Error stopping API server", e);
-    }
-
+    stopApiServer();
+    stopMcpServer();
     FRTelemetry.appClosed();
   }
 
@@ -232,6 +222,17 @@ public class Freerouting {
         apiServer.stop();
       } catch (Exception e) {
         FRLogger.error("Error stopping API server", e);
+      }
+    }
+  }
+
+  /** Stops the MCP server if it is currently running. */
+  public static void stopMcpServer() {
+    if (mcpServer != null && mcpServer.isRunning()) {
+      try {
+        mcpServer.stop();
+      } catch (Exception e) {
+        FRLogger.error("Error stopping MCP server", e);
       }
     }
   }

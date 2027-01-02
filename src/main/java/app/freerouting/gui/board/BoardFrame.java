@@ -1352,8 +1352,11 @@ public class BoardFrame extends WindowBase {
         FRLogger.error("Error saving settings to the freerouting.json file.", e);
       }
 
-      // If we started the GUI, we must shut down both the GUI and the API (if it's
-      // running)
+      if (boardPanel != null && boardPanel.boardHandling != null) {
+        boardPanel.boardHandling.stopAutorouterAndRouteOptimizer();
+      }
+
+      // If we started the GUI, we must shut down the GUI, API, and MCP servers
       if (Freerouting.globalSettings != null) {
         if (Freerouting.globalSettings.guiSettings != null) {
           Freerouting.globalSettings.guiSettings.isRunning = false;
@@ -1366,6 +1369,7 @@ public class BoardFrame extends WindowBase {
         }
       }
       Freerouting.stopApiServer();
+      Freerouting.stopMcpServer();
     }
 
     @Override

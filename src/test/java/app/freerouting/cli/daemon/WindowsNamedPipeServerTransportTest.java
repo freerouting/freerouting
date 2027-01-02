@@ -106,6 +106,38 @@ class WindowsNamedPipeServerTransportTest {
     }
   }
 
+  @Test
+  void exitsPipeDaemonAfterIdleAcceptTimeout() throws Exception {
+    String pipeName = "freerouting-idle-" + UUID.randomUUID();
+    GlobalSettings settings = new GlobalSettings();
+    settings.cliSettings.daemon = CliApplicationSettings.DaemonMode.PIPE;
+    settings.cliSettings.daemonPipe = pipeName;
+    settings.cliSettings.daemonIdleTimeoutSeconds = 1;
+    settings.settingsMergerProtype = new SettingsMerger(new DefaultSettings());
+
+    long startMs = System.currentTimeMillis();
+    int exitCode = DaemonRunner.run(settings, null, null);
+    long elapsedMs = System.currentTimeMillis() - startMs;
+
+    assertEquals(0, exitCode);
+    assertTrue(elapsedMs >= 800L && elapsedMs < 10_000L, "elapsedMs=" + elapsedMs);
+  }
+
+  @Test
+  void exitsPipeDaemonImmediatelyWhenParentPidIsNotAlive() throws Exception {
+    Process deadProcess = new ProcessBuilder("cmd.exe", "/c", "exit", "0").start();
+    assertTrue(deadProcess.waitFor(5, TimeUnit.SECONDS));
+
+    String pipeName = "freerouting-dead-parent-" + UUID.randomUUID();
+    GlobalSettings settings = new GlobalSettings();
+    settings.cliSettings.daemon = CliApplicationSettings.DaemonMode.PIPE;
+    settings.cliSettings.daemonPipe = pipeName;
+    settings.cliSettings.daemonParentPid = deadProcess.pid();
+    settings.settingsMergerProtype = new SettingsMerger(new DefaultSettings());
+
+    assertEquals(0, DaemonRunner.run(settings, null, null));
+  }
+
   private static RandomAccessFile connectWithRetry(String pipePath) throws Exception {
     long deadline = System.currentTimeMillis() + 10_000L;
     while (true) {

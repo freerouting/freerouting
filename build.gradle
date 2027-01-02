@@ -428,7 +428,10 @@ tasks.register('executableJar', Jar) {
     from files(sourceSets.main.output)
 
     manifest {
-        attributes manifestAttributes + ['Main-Class': project.mainClassName]
+        attributes manifestAttributes + [
+            'Main-Class': project.mainClassName,
+            'Enable-Native-Access': 'ALL-UNNAMED'
+        ]
     }
 }
 
