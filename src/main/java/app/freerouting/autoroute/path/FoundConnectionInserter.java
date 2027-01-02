@@ -126,7 +126,12 @@ public final class FoundConnectionInserter {
     if (!newInstance.insertVia(newInstance.lastCorner, currentLayer, startLayer)) {
       return null;
     }
-    if (targetItem instanceof PolylineTrace toTrace
+    if (ctrl.areaRouting != null) {
+      if (!newInstance.connectInArea(newInstance.firstCorner, targetItem, targetLayer)
+          || !newInstance.connectInArea(newInstance.lastCorner, startItem, startLayer)) {
+        return null;
+      }
+    } else if (targetItem instanceof PolylineTrace toTrace
         && !board.connectToTrace(
             newInstance.firstCorner,
             toTrace,
@@ -134,7 +139,8 @@ public final class FoundConnectionInserter {
             ctrl.traceClearanceClassIndex)) {
       return null;
     }
-    if (startItem instanceof PolylineTrace toTrace
+    if (ctrl.areaRouting == null
+        && startItem instanceof PolylineTrace toTrace
         && !board.connectToTrace(
             newInstance.lastCorner,
             toTrace,
@@ -159,6 +165,14 @@ public final class FoundConnectionInserter {
       return null;
     }
     return newInstance;
+  }
+
+  private boolean connectInArea(IntPoint corner, Item item, int layer) {
+    if (!(item instanceof PolylineTrace toTrace)) {
+      return true;
+    }
+    int[] at = AreaTraceInserter.atPoint(ctrl, layer, corner);
+    return board.connectToTrace(corner, toTrace, at[0], at[1]);
   }
 
   private static String formatPoint(Point point) {
@@ -190,6 +204,20 @@ public final class FoundConnectionInserter {
     // line for line.
     final double savedEdgeToTurnDist = board.rules.getPinEdgeToTurnDist();
     board.rules.setPinEdgeToTurnDist(-1);
+    if (ctrl.areaRouting != null
+        && ctrl.areaRouting.rule(trace.layer) != null
+        && (!ctrl.areaRouting.genericNeckdownAllowed(trace.layer)
+            || AreaTraceInserter.crosses(trace.corners, ctrl.areaRouting.rule(trace.layer)))) {
+      boolean inserted =
+          new AreaTraceInserter(board, ctrl, trace.layer)
+              .insert(trace.corners, ctrl.areaRouting.rule(trace.layer));
+      board.rules.setPinEdgeToTurnDist(savedEdgeToTurnDist);
+      if (this.firstCorner == null) {
+        this.firstCorner = trace.corners[0];
+      }
+      this.lastCorner = trace.corners[trace.corners.length - 1];
+      return inserted;
+    }
 
     // Look for pins att the start and the end of trace in case that neckdown is necessary.
     Pin startPin = null;
@@ -912,6 +940,15 @@ public final class FoundConnectionInserter {
     netNumbers[0] = ctrl.netNumber;
     ViaInfo viaInfo = null;
     boolean foundSuitableSpan = false;
+    int[] halfWidths = this.ctrl.traceHalfWidth;
+    int traceClass = this.ctrl.traceClearanceClassIndex;
+    if (this.ctrl.areaRouting != null && location != null) {
+      halfWidths = halfWidths.clone();
+      for (int layer = 0; layer < halfWidths.length; layer++) {
+        int[] at = AreaTraceInserter.atPoint(this.ctrl, layer, location);
+        halfWidths[layer] = at[0];
+      }
+    }
     for (int i = 0; i < this.ctrl.viaRule.viaCount(); i++) {
       ViaInfo currentViaInfo = this.ctrl.viaRule.getVia(i);
       Padstack currentViaPadstack = currentViaInfo.getPadstack();
@@ -928,8 +965,8 @@ public final class FoundConnectionInserter {
               this.ctrl.maxShoveTraceRecursionDepth,
               this.ctrl.maxShoveViaRecursionDepth,
               this.board,
-              this.ctrl.traceHalfWidth,
-              this.ctrl.traceClearanceClassIndex,
+              halfWidths,
+              traceClass,
               this.ctrl.viaAttachAllowed(currentViaInfo))
           && this.ctrl.viaHoleAllowed(this.board, currentViaInfo, location, netNumbers)) {
         viaInfo = currentViaInfo;
@@ -973,8 +1010,8 @@ public final class FoundConnectionInserter {
         viaInfo,
         location,
         netNumbers,
-        this.ctrl.traceClearanceClassIndex,
-        this.ctrl.traceHalfWidth,
+        traceClass,
+        halfWidths,
         this.ctrl.maxShoveTraceRecursionDepth,
         this.ctrl.maxShoveViaRecursionDepth,
         this.board,

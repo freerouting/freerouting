@@ -299,6 +299,7 @@ public final class BatchAutorouter extends NamedAlgorithm {
             || settings.autorouter.startNecked;
     // Also read by the optimizer, which has start_necked off but necks only the nets found here.
     if (board != null) {
+      app.freerouting.rules.AreaTraceRules.follow(board);
       addNeckedNets(board, board.getTraces(), neckedRouteNets);
     }
     this.connectionRouter = new AutorouteConnectionRouter(this);

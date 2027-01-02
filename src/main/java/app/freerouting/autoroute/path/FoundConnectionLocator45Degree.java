@@ -140,6 +140,9 @@ public class FoundConnectionLocator45Degree extends FoundConnectionLocator {
     } else {
       shrinkOffset = this.ctrl.getTraceClearanceOffset(this.currentTraceLayer);
     }
+    if (this.ctrl.areaRouting != null) {
+      shrinkOffset -= this.ctrl.areaSaving(this.currentTraceLayer, this.currentFromPoint);
+    }
     int traceHalfwidthAdd = shrinkOffset;
 
     TileShape shrinkedRoomShape = (TileShape) roomShape.offset(-shrinkOffset);
@@ -228,6 +231,14 @@ public class FoundConnectionLocator45Degree extends FoundConnectionLocator {
     }
 
     FloatPoint nearestToDoorPoint;
+    if (this.ctrl.areaRouting != null) {
+      traceHalfwidth = this.ctrl.doorHalfWidth(currentToDoor, this.currentTraceLayer);
+      traceHalfwidthAdd =
+          (currentFromInfo.nextRoom instanceof ObstacleExpansionRoom
+                  ? this.ctrl.compensatedTraceHalfWidth[this.currentTraceLayer]
+                  : this.ctrl.getTraceClearanceOffset(this.currentTraceLayer))
+              - (this.ctrl.compensatedTraceHalfWidth[this.currentTraceLayer] - traceHalfwidth);
+    }
     if (currentToDoor.dimension == 2) {
       // May not happen in free angle routing mode because then corners are cut off.
       TileShape toDoorShape = currentToDoor.getShape();

@@ -496,6 +496,10 @@ final class AutorouteConnectionRouter {
     int neckHalfWidth = AutorouteControl.neckHalfWidth(router.board, router.settings);
     boolean narrowerSomewhere = false;
     for (int i = 0; i < originalControl.layerCount; i++) {
+      if (originalControl.areaRouting != null
+          && !originalControl.areaRouting.genericNeckdownAllowed(i)) {
+        continue;
+      }
       if (originalControl.layerActive[i] && originalControl.traceHalfWidth[i] > neckHalfWidth) {
         narrowerSomewhere = true;
         break;
@@ -517,6 +521,9 @@ final class AutorouteConnectionRouter {
     neckControl.netsNotToRip = originalControl.netsNotToRip;
     neckControl.removeUnconnectedVias = router.isRemoveUnconnectedVias();
     for (int i = 0; i < neckControl.layerCount; i++) {
+      if (neckControl.areaRouting != null && !neckControl.areaRouting.genericNeckdownAllowed(i)) {
+        continue;
+      }
       int compensation = neckControl.compensatedTraceHalfWidth[i] - neckControl.traceHalfWidth[i];
       neckControl.traceHalfWidth[i] = Math.min(neckControl.traceHalfWidth[i], neckHalfWidth);
       neckControl.compensatedTraceHalfWidth[i] = neckControl.traceHalfWidth[i] + compensation;

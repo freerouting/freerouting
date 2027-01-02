@@ -134,6 +134,9 @@ public final class RoutingPipeline {
       }
     }
     app.freerouting.autoroute.RfNeuralPlacement.run(this.job);
+    if (this.job != null) {
+      app.freerouting.rules.AreaTraceRules.follow(this.job.board);
+    }
     if (this.job != null && this.job.board != null && this.autorouter != null) {
       this.autorouter.useBoard(this.job.board);
     }

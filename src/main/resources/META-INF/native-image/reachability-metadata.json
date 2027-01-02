@@ -1173,6 +1173,34 @@
       ]
     },
     {
+      "type": "app.freerouting.rules.AreaTraceRules",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.AreaTraceRules$Area",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.AreaTraceRules$Area[]",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.AreaTraceRules$Zone",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.AreaTraceRules$Zone[]",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.AreaTraceRules$LayerRule",
+      "serializable": true
+    },
+    {
+      "type": "app.freerouting.rules.AreaTraceRules$LayerRule[]",
+      "serializable": true
+    },
+    {
       "type": "app.freerouting.rules.BoardRules",
       "serializable": true
     },

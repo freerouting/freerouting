@@ -438,6 +438,18 @@ public class BoardRules implements Serializable {
     return result;
   }
 
+  private AreaTraceRules areaTraceRules;
+
+  /** The area-dependent trace widths and clearances, or null if the board has none. */
+  public AreaTraceRules getAreaTraceRules() {
+    return areaTraceRules;
+  }
+
+  /** Sets the area-dependent trace widths and clearances. */
+  public void setAreaTraceRules(AreaTraceRules rules) {
+    this.areaTraceRules = rules;
+  }
+
   private int minAllowedTraceHalfWidth;
 
   /**

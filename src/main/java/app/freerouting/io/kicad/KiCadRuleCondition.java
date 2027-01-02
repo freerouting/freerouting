@@ -380,6 +380,42 @@ public final class KiCadRuleCondition {
     return result;
   }
 
+  /** The courtyard selectors of the condition, each with the sides it tests (f, b or both). */
+  List<String> courtyardSelectors() {
+    List<String> out = new ArrayList<>();
+    collectCourtyardSelectors(root, out);
+    return out;
+  }
+
+  /** Whether {@code selector}, as {@link #courtyardSelectors()} gives it, names the courtyard. */
+  static Tri selects(String selector, Courtyard courtyard) {
+    char sides = selector.charAt(0);
+    Item item = new Item(ItemType.TRACK, "", "", null, null, false, null, null, List.of(courtyard));
+    return courtyard(item, selector.substring(1), sides != 'b', sides != 'f');
+  }
+
+  private static void collectCourtyardSelectors(Node node, List<String> out) {
+    switch (node) {
+      case Or(Node left, Node right) -> {
+        collectCourtyardSelectors(left, out);
+        collectCourtyardSelectors(right, out);
+      }
+      case And(Node left, Node right) -> {
+        collectCourtyardSelectors(left, out);
+        collectCourtyardSelectors(right, out);
+      }
+      case Not(Node operand) -> collectCourtyardSelectors(operand, out);
+      case Call c when c.name().endsWith("courtyard") && !c.args().isEmpty() -> {
+        char sides = c.name().contains("front") ? 'f' : c.name().contains("back") ? 'b' : 'a';
+        String selector = sides + c.args().getFirst();
+        if (!out.contains(selector)) {
+          out.add(selector);
+        }
+      }
+      default -> {}
+    }
+  }
+
   private static void collectNameTests(Node node, List<Node> out) {
     switch (node) {
       case Or(Node left, Node right) -> {

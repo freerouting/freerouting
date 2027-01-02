@@ -68,7 +68,9 @@ public final class ViaOptimizer {
       int tracePullTightAccuracy,
       int maxRecursionDepth,
       ViaMoveHistory history) {
-    if (via.isShoveFixed() || isCoupledDiffPairItem(board, via)) {
+    if (via.isShoveFixed()
+        || isCoupledDiffPairItem(board, via)
+        || app.freerouting.rules.AreaTraceRules.touchesReducedTrace(board, via)) {
       return false;
     }
     if (maxRecursionDepth <= 0) {

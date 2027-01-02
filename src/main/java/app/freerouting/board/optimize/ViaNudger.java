@@ -159,7 +159,8 @@ public final class ViaNudger {
             || via.isUserFixed()
             || ViaOptimizer.isCoupledDiffPairItem(board, via)
             || touchesConductionArea(via)
-            || hasShoveFixedContact(via)) {
+            || hasShoveFixedContact(via)
+            || app.freerouting.rules.AreaTraceRules.touchesReducedTrace(board, via)) {
           continue;
         }
         int halfPitch = halfPitch(via);

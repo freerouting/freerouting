@@ -78,6 +78,9 @@ class FoundConnectionLocatorAnyAngle extends FoundConnectionLocator {
 
     double traceHalfwidthExact = this.ctrl.compensatedTraceHalfWidth[this.currentTraceLayer];
     double traceHalfwidthMax = this.ctrl.getTraceClearanceOffset(this.currentTraceLayer);
+    int areaSaving = this.ctrl.areaSaving(this.currentTraceLayer, this.currentFromPoint);
+    traceHalfwidthExact -= areaSaving;
+    traceHalfwidthMax -= areaSaving;
     final double traceHalfwidthMiddle = traceHalfwidthExact + cTolerance;
 
     BacktrackElement currentToInfo = this.backtrackArray[this.currentToDoorIndex];

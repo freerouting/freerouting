@@ -116,6 +116,45 @@ public class AutorouteEngine {
       AutorouteControl ctrl,
       SortedSet<Item> rippedItemList,
       Map<Item, Integer> ripupCosts) {
+    if (ctrl.areaRouting == null) {
+      return routeOnce(startSet, destSet, ctrl, rippedItemList, ripupCosts);
+    }
+    ctrl.areaRouting.enforceOutsideMinimum(board);
+    boolean retry = ctrl.areaRouting.canNarrowFurther();
+    AutorouteAttemptResult result =
+        routeOnce(startSet, destSet, ctrl, rippedItemList, ripupCosts, retry);
+    if (retry && result.state == AutorouteAttemptState.FAILED && !isStopRequested()) {
+      // the preferred width inside the areas found no way: try their minimum width
+      ctrl.areaRouting.setNarrowest(true);
+      SortedSet<Item> ripped = new java.util.TreeSet<>();
+      try {
+        result = routeOnce(startSet, destSet, ctrl, ripped, ripupCosts, false);
+      } finally {
+        ctrl.areaRouting.setNarrowest(false);
+        if (rippedItemList != null) {
+          rippedItemList.addAll(ripped);
+        }
+      }
+    }
+    return result;
+  }
+
+  private AutorouteAttemptResult routeOnce(
+      Set<Item> startSet,
+      Set<Item> destSet,
+      AutorouteControl ctrl,
+      SortedSet<Item> rippedItemList,
+      Map<Item, Integer> ripupCosts) {
+    return routeOnce(startSet, destSet, ctrl, rippedItemList, ripupCosts, false);
+  }
+
+  private AutorouteAttemptResult routeOnce(
+      Set<Item> startSet,
+      Set<Item> destSet,
+      AutorouteControl ctrl,
+      SortedSet<Item> rippedItemList,
+      Map<Item, Integer> ripupCosts,
+      boolean undoOnFailure) {
     ConnectionSearchOutcome outcome =
         searchAndBacktrack(startSet, destSet, ctrl, rippedItemList, ripupCosts);
     if (outcome.failureResult != null) {
@@ -127,9 +166,22 @@ public class AutorouteEngine {
     if (observersActivated) {
       this.board.startNotifyObservers();
     }
+    if (undoOnFailure) {
+      board.generateSnapshot();
+    }
     ripConnections(board, rippedItemList, ctrl.removeUnconnectedVias);
     FoundConnectionInserter insertFoundConnectionAlgo =
         FoundConnectionInserter.getInstance(outcome.locator, board, ctrl);
+    if (undoOnFailure) {
+      if (insertFoundConnectionAlgo == null) {
+        board.undo(null);
+        if (rippedItemList != null) {
+          rippedItemList.clear();
+        }
+      } else {
+        board.popSnapshot();
+      }
+    }
 
     if (observersActivated) {
       this.board.endNotifyObservers();

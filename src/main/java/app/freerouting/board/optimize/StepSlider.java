@@ -125,7 +125,8 @@ public final class StepSlider {
         if (trace == null
             || trace.isShoveFixed()
             || trace.isUserFixed()
-            || ViaOptimizer.isCoupledDiffPairItem(board, trace)) {
+            || ViaOptimizer.isCoupledDiffPairItem(board, trace)
+            || app.freerouting.rules.AreaTraceRules.isReducedTrace(board, trace)) {
           continue;
         }
         List<Point[]> moves = moves(trace);

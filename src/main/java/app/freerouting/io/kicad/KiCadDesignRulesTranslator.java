@@ -67,7 +67,12 @@ import java.util.regex.Pattern;
  * where it is: the pins, the zones, and the traces and vias the design fixes. The courtyards such
  * an item touches join the group it falls in, so that a fixed trace inside a courtyard can get a
  * clearance class of its own. For the traces and vias the router may add, move or remove, they stay
- * unknown.
+ * unknown, except that traces the router adds inside a courtyard may get the lower clearance the
+ * rules allow there ({@link app.freerouting.rules.AreaTraceRules}).
+ *
+ * <p>When a {@code track_width} rule tests a courtyard, the track width rules are translated too:
+ * the net classes get the width outside the courtyards, and the router may narrow traces inside
+ * them.
  */
 public final class KiCadDesignRulesTranslator {
 
@@ -89,7 +94,26 @@ public final class KiCadDesignRulesTranslator {
       Map<String, List<String>> splitNetClasses,
       List<String> netClassesWithoutVias,
       List<String> warnings,
-      int translatedHighSpeedRules) {
+      int translatedHighSpeedRules,
+      int translatedWidthRules) {
+
+    /** Backward-compatible constructor without track width rule count. */
+    public Result(
+        int translatedRules,
+        int addedClearanceClasses,
+        Map<String, List<String>> splitNetClasses,
+        List<String> netClassesWithoutVias,
+        List<String> warnings,
+        int translatedHighSpeedRules) {
+      this(
+          translatedRules,
+          addedClearanceClasses,
+          splitNetClasses,
+          netClassesWithoutVias,
+          warnings,
+          translatedHighSpeedRules,
+          0);
+    }
 
     /** Backward-compatible constructor without high-speed rule count. */
     public Result(
@@ -178,6 +202,14 @@ public final class KiCadDesignRulesTranslator {
   /** The courtyards the items touch, null unless the courtyards are known and a rule tests one. */
   private KiCadCourtyardContacts contacts;
 
+  /** The courtyard areas for routed traces, null without them. */
+  private KiCadCourtyardAreas areas;
+
+  private final List<KiCadCourtyardAreas.WidthRule> widthRules = new ArrayList<>();
+  private int translatedWidthRules;
+  private boolean areaWidths;
+  private Map<Integer, int[]> outsideHalfWidths = Map.of();
+
   private KiCadDesignRulesTranslator(
       BasicBoard board, KiCadCourtyards courtyards, KiCadLayerNames layerNames) {
     this.board = board;
@@ -251,10 +283,20 @@ public final class KiCadDesignRulesTranslator {
     for (String warning : designRules.warnings()) {
       warnings.add(source + ": " + warning);
     }
+    areaWidths =
+        courtyards != null
+            && designRules.rules().stream()
+                .anyMatch(
+                    r ->
+                        r.trackWidth() != null
+                            && !r.ignored()
+                            && r.condition() != null
+                            && r.condition().testsTheCourtyard());
     List<ClearanceRule> rules = clearanceRules(designRules);
     if (courtyards != null
-        && rules.stream()
-            .anyMatch(r -> r.condition() != null && r.condition().testsTheCourtyard())) {
+        && (areaWidths
+            || rules.stream()
+                .anyMatch(r -> r.condition() != null && r.condition().testsTheCourtyard()))) {
       contacts = new KiCadCourtyardContacts(board, courtyards);
       List<String> unused = contacts.unusedCourtyards();
       if (!unused.isEmpty()) {
@@ -266,6 +308,23 @@ public final class KiCadDesignRulesTranslator {
                 + " functions are unknown for them");
       }
     }
+    if (contacts != null) {
+      List<KiCadRuleCondition> scoped = new ArrayList<>();
+      for (ClearanceRule rule : rules) {
+        if (rule.condition() != null && rule.condition().testsTheCourtyard()) {
+          scoped.add(rule.condition());
+        }
+      }
+      areas =
+          new KiCadCourtyardAreas(
+              board,
+              courtyards,
+              widthRules,
+              scoped,
+              net -> kicadClassName(net.getNetClass()),
+              warnings);
+      outsideHalfWidths = areas.outsideHalfWidths();
+    }
     // before the clearances may split the net classes, which the conditions name
     List<Net> netsWithoutVias = netsWithoutVias();
     int translatedHighSpeed =
@@ -275,7 +334,15 @@ public final class KiCadDesignRulesTranslator {
     warnDuplicateReferences();
     if (rules.isEmpty()) {
       List<String> withoutVias = takeVias(netsWithoutVias);
-      return new Result(0, 0, Map.of(), withoutVias, List.copyOf(warnings), translatedHighSpeed);
+      finishAreas();
+      return new Result(
+          0,
+          0,
+          Map.of(),
+          withoutVias,
+          List.copyOf(warnings),
+          translatedHighSpeed,
+          translatedWidthRules);
     }
     if (!renamed.isEmpty()
         && rules.stream()
@@ -333,6 +400,11 @@ public final class KiCadDesignRulesTranslator {
         custom[j][i] = values;
       }
     }
+
+    Map<List<Integer>, int[][]> inside =
+        areas == null || areas.groups.isEmpty()
+            ? Map.of()
+            : insideClearances(rules, entityList, cellOfEntity, cellRepresentatives, custom);
 
     // 4. Groups of cells with the same clearance class and the same clearances to every cell
     Map<String, Integer> groupOfSignature = new LinkedHashMap<>();
@@ -407,8 +479,21 @@ public final class KiCadDesignRulesTranslator {
               + ": the rules apply to these keepouts as to pads without net of unknown number and"
               + " plating, from the keepout edge, which includes the hole clearance");
     }
+    if (!inside.isEmpty()) {
+      added +=
+          addInsideClasses(
+              inside,
+              entityList,
+              cellOfEntity,
+              itemEntities,
+              classOfGroup,
+              groupOfCell,
+              rules,
+              cellRepresentatives);
+    }
     Map<String, List<String>> split = updateNetClasses(newClass);
     List<String> withoutVias = takeVias(netsWithoutVias);
+    finishAreas();
     if (added > 0) {
       board.searchTreeManager.reinsertTreeItems();
     }
@@ -421,7 +506,282 @@ public final class KiCadDesignRulesTranslator {
               + " KiCad checks it)");
     }
     return new Result(
-        translatedRules, added, split, withoutVias, List.copyOf(warnings), translatedHighSpeed);
+        translatedRules,
+        added,
+        split,
+        withoutVias,
+        List.copyOf(warnings),
+        translatedHighSpeed,
+        translatedWidthRules);
+  }
+
+  /**
+   * The clearances of routed traces inside each courtyard group, by {cell, group}: per other cell
+   * and layer the value KiCad requires there, or null where it is nowhere lower.
+   */
+  private Map<List<Integer>, int[][]> insideClearances(
+      List<ClearanceRule> rules,
+      List<Entity> entities,
+      Map<EntityKey, Integer> cellOfEntity,
+      List<Entity> cells,
+      int[][][] custom) {
+    Map<List<Integer>, int[][]> result = new LinkedHashMap<>();
+    Set<Integer> seen = new HashSet<>();
+    for (Entity entity : entities) {
+      if (entity.key().kind() != Kind.TRACE || entity.key().courtyards() != null) {
+        continue;
+      }
+      int cell = cellOfEntity.get(entity.key());
+      if (seen.contains(cell) || !areas.clearanceAllowed(entity.key().net()) || !seen.add(cell)) {
+        continue;
+      }
+      Entity self = cells.get(cell);
+      for (int g = 0; g < areas.groups.size(); g++) {
+        Entity in = insideEntity(self, g);
+        int[][] values = new int[cells.size()][];
+        boolean lower = false;
+        for (int j = 0; j < cells.size(); j++) {
+          Entity other = cells.get(j);
+          int[] v = effectiveClearance(rules, in, other);
+          int[] out = custom[cell][j];
+          for (int layer = 0; layer < layerCount; layer++) {
+            int base =
+                out != null && out[layer] >= 0
+                    ? out[layer]
+                    : matrix.getValue(
+                        self.key().clearanceClass(), other.key().clearanceClass(), layer, false);
+            if (v[layer] < base) {
+              lower = true;
+            } else {
+              v[layer] = base;
+            }
+          }
+          values[j] = v;
+        }
+        if (lower) {
+          result.put(List.of(cell, g), values);
+        }
+      }
+    }
+    return result;
+  }
+
+  private Entity insideEntity(Entity entity, int group) {
+    KiCadRuleCondition.Item i = entity.item();
+    List<KiCadRuleCondition.Courtyard> touched = areas.groups.get(group).touched;
+    EntityKey k = entity.key();
+    return new Entity(
+        new EntityKey(k.kind(), k.net(), k.clearanceClass(), k.owner(), touched),
+        new KiCadRuleCondition.Item(
+            i.type(),
+            i.netName(),
+            i.netClass(),
+            i.footprint(),
+            i.padNumber(),
+            i.smd(),
+            i.libraryId(),
+            i.renamedFrom(),
+            i.inDiffPair(),
+            touched));
+  }
+
+  private int[] effectiveClearance(List<ClearanceRule> rules, Entity a, Entity b) {
+    int[] custom = customClearance(rules, a, b);
+    int[] result = new int[layerCount];
+    for (int layer = 0; layer < layerCount; layer++) {
+      result[layer] =
+          custom != null && custom[layer] >= 0
+              ? custom[layer]
+              : matrix.getValue(a.key().clearanceClass(), b.key().clearanceClass(), layer, false);
+    }
+    return result;
+  }
+
+  /** Adds a clearance class for the routed traces inside the courtyards. */
+  private int addInsideClasses(
+      Map<List<Integer>, int[][]> inside,
+      List<Entity> entities,
+      Map<EntityKey, Integer> cellOfEntity,
+      Map<Item, EntityKey> itemEntities,
+      int[] classOfGroup,
+      int[] groupOfCell,
+      List<ClearanceRule> rules,
+      List<Entity> cells) {
+    int added = 0;
+    Map<String, Integer> classOfSignature = new HashMap<>();
+    Map<List<Integer>, Integer> classOfInside = new LinkedHashMap<>();
+    List<Set<Integer>> usedByGroup = new ArrayList<>();
+    for (KiCadCourtyardAreas.Group group : areas.groups) {
+      Set<Integer> used = new TreeSet<>();
+      for (Item item : itemEntities.keySet()) {
+        if (item instanceof Pin && group.components.contains(item.getComponentId())) {
+          used.add(item.clearanceClassIndex());
+        }
+      }
+      usedByGroup.add(used);
+    }
+    for (Map.Entry<List<Integer>, int[][]> entry : inside.entrySet()) {
+      int cell = entry.getKey().get(0);
+      int g = entry.getKey().get(1);
+      int base = classOfGroup[groupOfCell[cell]];
+      Map<Integer, int[]> row = new LinkedHashMap<>();
+      for (int j = 0; j < entry.getValue().length; j++) {
+        int other = classOfGroup[groupOfCell[j]];
+        int[] values = entry.getValue()[j].clone();
+        row.merge(other, values, KiCadDesignRulesTranslator::larger);
+      }
+      // two traces inside the same group
+      Entity in = insideEntity(cells.get(cell), g);
+      int[] self = effectiveClearance(rules, in, in);
+      for (int layer = 0; layer < layerCount; layer++) {
+        self[layer] = Math.min(self[layer], matrix.getValue(base, base, layer, false));
+      }
+      String signature = base + "|" + g + "|" + Arrays.toString(self) + describeRow(row);
+      Integer target = classOfSignature.get(signature);
+      if (target == null) {
+        target = copyClass(base);
+        added++;
+        classOfSignature.put(signature, target);
+        for (Map.Entry<Integer, int[]> column : row.entrySet()) {
+          for (int layer = 0; layer < layerCount; layer++) {
+            matrix.setValue(target, column.getKey(), layer, column.getValue()[layer]);
+            matrix.setValue(column.getKey(), target, layer, column.getValue()[layer]);
+          }
+        }
+        for (int layer = 0; layer < layerCount; layer++) {
+          matrix.setValue(target, target, layer, self[layer]);
+        }
+      }
+      classOfInside.put(entry.getKey(), target);
+    }
+    // between two inside classes of the same group
+    List<List<Integer>> keys = new ArrayList<>(classOfInside.keySet());
+    Map<List<Integer>, int[]> pairs = new LinkedHashMap<>();
+    for (int a = 0; a < keys.size(); a++) {
+      for (int b = a + 1; b < keys.size(); b++) {
+        List<Integer> ka = keys.get(a);
+        List<Integer> kb = keys.get(b);
+        int ca = classOfInside.get(ka);
+        int cb = classOfInside.get(kb);
+        if (ca == cb || !ka.get(1).equals(kb.get(1))) {
+          continue;
+        }
+        int[] v =
+            effectiveClearance(
+                rules,
+                insideEntity(cells.get(ka.get(0)), ka.get(1)),
+                insideEntity(cells.get(kb.get(0)), kb.get(1)));
+        for (int layer = 0; layer < layerCount; layer++) {
+          v[layer] = Math.min(v[layer], matrix.getValue(ca, cb, layer, false));
+        }
+        pairs.merge(
+            List.of(Math.min(ca, cb), Math.max(ca, cb)), v, KiCadDesignRulesTranslator::larger);
+      }
+    }
+    for (Map.Entry<List<Integer>, int[]> pair : pairs.entrySet()) {
+      for (int layer = 0; layer < layerCount; layer++) {
+        matrix.setValue(pair.getKey().get(0), pair.getKey().get(1), layer, pair.getValue()[layer]);
+        matrix.setValue(pair.getKey().get(1), pair.getKey().get(0), layer, pair.getValue()[layer]);
+      }
+    }
+    for (Entity entity : entities) {
+      if (entity.key().kind() != Kind.TRACE || entity.key().courtyards() != null) {
+        continue;
+      }
+      Net net = board.rules.nets.get(entity.key().net());
+      if (net == null
+          || net.getNetClass() == null
+          || net.getNetClass().getTraceClearanceClass() != entity.key().clearanceClass()
+          || !areas.clearanceAllowed(net.netNumber)) {
+        continue;
+      }
+      int cell = cellOfEntity.get(entity.key());
+      int base = classOfGroup[groupOfCell[cell]];
+      for (int g = 0; g < areas.groups.size(); g++) {
+        Integer target = classOfInside.get(List.of(cell, g));
+        if (target == null) {
+          continue;
+        }
+        int[] saving = new int[layerCount];
+        for (int layer = 0; layer < layerCount; layer++) {
+          int least = Integer.MAX_VALUE;
+          for (int other : usedByGroup.get(g)) {
+            least =
+                Math.min(
+                    least,
+                    matrix.getValue(base, other, layer, false)
+                        - matrix.getValue(target, other, layer, false));
+          }
+          if (least == Integer.MAX_VALUE) {
+            least =
+                matrix.getValue(base, base, layer, false)
+                    - matrix.getValue(target, target, layer, false);
+          }
+          saving[layer] = Math.max(0, least);
+        }
+        areas.setClearance(
+            net.netNumber, g, new KiCadCourtyardAreas.Clearance(target, base, saving));
+      }
+    }
+    return added;
+  }
+
+  private static int[] larger(int[] a, int[] b) {
+    for (int i = 0; i < a.length; i++) {
+      a[i] = Math.max(a[i], b[i]);
+    }
+    return a;
+  }
+
+  private static String describeRow(Map<Integer, int[]> row) {
+    StringBuilder text = new StringBuilder();
+    for (Map.Entry<Integer, int[]> e : row.entrySet()) {
+      text.append('|').append(e.getKey()).append('=').append(Arrays.toString(e.getValue()));
+    }
+    return text.toString();
+  }
+
+  /** Gives the net classes their outside widths and stores the area rules on the board. */
+  private void finishAreas() {
+    if (areas == null) {
+      return;
+    }
+    Map<NetClass, Map<List<Integer>, List<Net>>> parts = new LinkedHashMap<>();
+    for (int n = 1; n <= board.rules.nets.maxNetNumber(); n++) {
+      Net net = board.rules.nets.get(n);
+      if (net == null || net.getNetClass() == null || !outsideHalfWidths.containsKey(n)) {
+        continue;
+      }
+      List<Integer> widths = Arrays.stream(outsideHalfWidths.get(n)).boxed().toList();
+      parts
+          .computeIfAbsent(net.getNetClass(), c -> new LinkedHashMap<>())
+          .computeIfAbsent(widths, c -> new ArrayList<>())
+          .add(net);
+    }
+    for (Map.Entry<NetClass, Map<List<Integer>, List<Net>>> entry : parts.entrySet()) {
+      NetClass original = entry.getKey();
+      int part = 0;
+      for (Map.Entry<List<Integer>, List<Net>> nets : entry.getValue().entrySet()) {
+        NetClass target = original;
+        if (part++ > 0) {
+          String name = original.getName() + "_w" + part;
+          while (board.rules.netClasses.get(name) != null) {
+            name += "_";
+          }
+          target =
+              board.rules.netClasses.append(
+                  name, board.layerStructure, matrix, original.isIgnoredByAutorouter);
+          target.copySettingsFrom(original);
+          for (Net net : nets.getValue()) {
+            net.setClass(target);
+          }
+        }
+        for (int layer = 0; layer < nets.getKey().size(); layer++) {
+          target.setTraceHalfWidth(layer, nets.getKey().get(layer));
+        }
+      }
+    }
+    areas.finish();
   }
 
   // ------------------------------------------------------------------------------------------
@@ -433,7 +793,24 @@ public final class KiCadDesignRulesTranslator {
       for (String warning : rule.warnings()) {
         warnings.add(prefix + warning);
       }
+      boolean widthTaken = areaWidths && rule.trackWidth() != null && addWidthRule(rule, prefix);
       for (String constraint : rule.otherConstraints()) {
+        if (widthTaken && constraint.startsWith("track_width")) {
+          continue;
+        }
+        if (courtyards == null
+            && rule.trackWidth() != null
+            && constraint.startsWith("track_width")
+            && rule.condition() != null
+            && rule.condition().testsTheCourtyard()) {
+          warnings.add(
+              prefix
+                  + "constraint "
+                  + constraint
+                  + " not translated: the courtyards are not known without the KiCad board"
+                  + " (.kicad_pcb)");
+          continue;
+        }
         warnings.add(
             prefix
                 + "constraint "
@@ -459,32 +836,9 @@ public final class KiCadDesignRulesTranslator {
                 + " applied conservatively as routing clearance"
                 + " (slots and milling cutouts are not modelled)");
       }
-      boolean[] layers = new boolean[layerCount];
-      if (rule.layer() == null) {
-        Arrays.fill(layers, true);
-      } else if ("outer".equalsIgnoreCase(rule.layer())) {
-        layers[0] = true;
-        layers[layerCount - 1] = true;
-      } else if ("inner".equalsIgnoreCase(rule.layer())) {
-        for (int layer = 1; layer < layerCount - 1; layer++) {
-          layers[layer] = true;
-        }
-      } else {
-        Pattern pattern = KiCadRuleCondition.wildcard(rule.layer());
-        boolean any = false;
-        for (int layer = 0; layer < layerCount; layer++) {
-          String boardName = board.layerStructure.layers[layer].name;
-          String canonical = layerNames.canonicalName(boardName);
-          layers[layer] =
-              pattern.matcher(boardName).matches()
-                  || (canonical != null && pattern.matcher(canonical).matches());
-          any |= layers[layer];
-        }
-        if (!any) {
-          warnings.add(
-              prefix + "layer '" + rule.layer() + "' is not a copper layer of the design, skipped");
-          continue;
-        }
+      boolean[] layers = ruleLayers(rule, prefix);
+      if (layers == null) {
+        continue;
       }
       if (rule.condition() != null && !rule.condition().unsupportedParts().isEmpty()) {
         warnings.add(
@@ -500,7 +854,8 @@ public final class KiCadDesignRulesTranslator {
                         + " is applied wherever it may match"
                     : "the courtyards are tested for the pins, the zones and the fixed traces and"
                         + " vias: for the copper the router adds, the rule is applied wherever it"
-                        + " may match"));
+                        + " may match, except that traces inside a courtyard may use a lower"
+                        + " clearance"));
       }
       translatedRules++;
       if (rule.clearanceUm() != null) {
@@ -515,6 +870,70 @@ public final class KiCadDesignRulesTranslator {
       }
     }
     return result;
+  }
+
+  /** The layers a rule applies to, or null (with a warning) if its layer is unknown. */
+  private boolean[] ruleLayers(KiCadDesignRules.Rule rule, String prefix) {
+    boolean[] layers = new boolean[layerCount];
+    if (rule.layer() == null) {
+      Arrays.fill(layers, true);
+    } else if ("outer".equalsIgnoreCase(rule.layer())) {
+      layers[0] = true;
+      layers[layerCount - 1] = true;
+    } else if ("inner".equalsIgnoreCase(rule.layer())) {
+      for (int layer = 1; layer < layerCount - 1; layer++) {
+        layers[layer] = true;
+      }
+    } else {
+      Pattern pattern = KiCadRuleCondition.wildcard(rule.layer());
+      boolean any = false;
+      for (int layer = 0; layer < layerCount; layer++) {
+        String boardName = board.layerStructure.layers[layer].name;
+        String canonical = layerNames.canonicalName(boardName);
+        layers[layer] =
+            pattern.matcher(boardName).matches()
+                || (canonical != null && pattern.matcher(canonical).matches());
+        any |= layers[layer];
+      }
+      if (!any) {
+        warnings.add(
+            prefix + "layer '" + rule.layer() + "' is not a copper layer of the design, skipped");
+        return null;
+      }
+    }
+    return layers;
+  }
+
+  /** Keeps a track width rule, or warns why it is skipped. Always true: the rule is handled. */
+  private boolean addWidthRule(KiCadDesignRules.Rule rule, String prefix) {
+    boolean scoped = rule.condition() != null && rule.condition().testsTheCourtyard();
+    if (rule.ignored()) {
+      warnings.add(prefix + "severity ignore: the track width is not limited, the rule is skipped");
+      return true;
+    }
+    if (rule.condition() != null && !rule.condition().unsupportedParts().isEmpty()) {
+      warnings.add(
+          prefix
+              + String.join(", ", rule.condition().unsupportedParts())
+              + " cannot be evaluated: constraint track_width not translated");
+      return true;
+    }
+    if (rule.condition() != null
+        && rule.condition().expression().toUpperCase(Locale.ROOT).contains("${CLASS:")) {
+      warnings.add(
+          prefix + "component classes cannot be evaluated: constraint track_width not translated");
+      return true;
+    }
+    boolean[] layers = ruleLayers(rule, prefix);
+    if (layers != null) {
+      widthRules.add(
+          new KiCadCourtyardAreas.WidthRule(
+              rule.name(), layers, rule.condition(), rule.trackWidth()));
+      if (scoped) {
+        translatedWidthRules++;
+      }
+    }
+    return true;
   }
 
   /**
@@ -1176,6 +1595,11 @@ public final class KiCadDesignRulesTranslator {
       text.append(", ")
           .append(result.translatedHighSpeedRules())
           .append(" high-speed rule(s) applied");
+    }
+    if (result.translatedWidthRules() > 0) {
+      text.append(", ")
+          .append(result.translatedWidthRules())
+          .append(" courtyard track width rule(s) applied");
     }
     for (Map.Entry<String, List<String>> entry : result.splitNetClasses().entrySet()) {
       text.append(", net class '")
