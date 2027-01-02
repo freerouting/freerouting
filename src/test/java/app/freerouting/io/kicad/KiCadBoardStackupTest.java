@@ -67,6 +67,39 @@ class KiCadBoardStackupTest {
   }
 
   @Test
+  void sumsEveryDielectricSheetSeparatedByAddsublayer() {
+    String pcb =
+        """
+        (kicad_pcb (version 20240108)
+          (setup
+            (stackup
+              (layer "F.Cu" (type "copper") (thickness 0.035))
+              (layer "dielectric 1" (type "core") (thickness 0.1) (material "Rogers4350B")
+                (epsilon_r 3.66) (loss_tangent 0.0037)
+                addsublayer (thickness 0.2) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+              (layer "B.Cu" (type "copper") (thickness 0.035))
+            )
+          )
+        )
+        """;
+
+    KiCadBoardStackup stackup = KiCadBoardStackup.parse(pcb, "sublayers.kicad_pcb");
+    assertEquals(1, stackup.dielectricLayers().size());
+    assertEquals(0.3, stackup.dielectricLayers().get(0).thicknessMm(), 1e-9);
+    assertEquals(0.0, stackup.zMmForLayer("F.Cu"), 1e-9);
+    assertEquals(0.335, stackup.zMmForLayer("B.Cu"), 1e-9);
+    assertEquals(0.370, stackup.totalThicknessMm(), 1e-9);
+
+    LayerStructure layers =
+        new LayerStructure(
+            new Layer[] {
+              new Layer("F.Cu", true), new Layer("B.Cu", true),
+            });
+    layers.applyLayerZPositions(stackup.layerZPositionsMm());
+    assertEquals(0.335, layers.viaLengthMm(0, 1), 1e-9);
+  }
+
+  @Test
   void returnsEmptyStackupWhenMissingOrMalformed() {
     KiCadBoardStackup missing =
         KiCadBoardStackup.parse("(kicad_pcb (setup (pad_to_mask_clearance 0)))", "none.kicad_pcb");

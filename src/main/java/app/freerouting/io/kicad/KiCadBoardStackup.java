@@ -129,14 +129,21 @@ public final class KiCadBoardStackup {
         copper.add(new CopperLayerEntry(layerName, thicknessMm, centerZ));
         cursorZ += thicknessMm;
       } else if ("core".equalsIgnoreCase(layerType) || "prepreg".equalsIgnoreCase(layerType)) {
+        // KiCad writes a further sheet after the atom addsublayer, each with its own thickness.
+        // Layer height and via length use the sum. Material and permittivity stay those of the
+        // first sheet, which is what a single-sheet layer already stored.
+        double dielectricThicknessMm = 0.0;
+        for (SexprNode sheetThickness : layerNode.childrenNamed("thickness")) {
+          dielectricThicknessMm += Math.max(0.0, sheetThickness.number(0, 0.0));
+        }
         SexprNode materialNode = layerNode.child("material");
         String material = materialNode != null ? materialNode.atom(0) : "";
         Double epsilonR = optionalPositiveNumber(layerNode.child("epsilon_r"));
         Double lossTangent = optionalNonNegativeNumber(layerNode.child("loss_tangent"));
         dielectric.add(
             new DielectricLayerEntry(
-                layerName, layerType, thicknessMm, material, epsilonR, lossTangent));
-        cursorZ += thicknessMm;
+                layerName, layerType, dielectricThicknessMm, material, epsilonR, lossTangent));
+        cursorZ += dielectricThicknessMm;
       }
     }
 
